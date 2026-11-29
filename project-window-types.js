@@ -66,4 +66,15 @@ function updateProjectWindowAllocation(database,projectId,typeId,quantity){
  const next=setWindowAllocation(database.orders,c.rootId,c.types,c.allocations,{projectId,typeId,quantity});
  return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowAllocations:next}:o)};
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,projectWindowCatalog,updateProjectWindowAllocation};
+
+function addProjectWindowType(database,projectId,type){
+ const c=projectWindowCatalog(database,projectId);
+ if(c.rootId!==String(projectId))throw Error('Тип создается в родительском проекте');
+ const owner=database.orders.find(o=>String(o.id)===c.rootId);
+ if(owner.archived)throw Error('Архивный проект');
+ if(!type||typeof type.id!=='string'||!type.id.trim()||typeof type.name!=='string'||!type.name.trim())throw Error('Укажите название и ID типа');
+ const types=[...c.types,{id:type.id,name:type.name.trim(),planned:type.planned??null,revision:1,geometry:null}];
+ summarizeWindowTypes(database.orders,c.rootId,types,c.allocations);
+ return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:types}:o)};
+}
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,projectWindowCatalog,updateProjectWindowAllocation,addProjectWindowType};
