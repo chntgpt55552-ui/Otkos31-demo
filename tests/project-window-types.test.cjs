@@ -12,3 +12,6 @@ test('completed geometry snapshot does not follow later type edits',()=>{const t
 
 const {projectWindowCatalog:catalog,updateProjectWindowAllocation:update}=require('../project-window-types.js');
 test('nested project inherits catalog and updates owner without touching journal',()=>{const db={orders:orders.map(o=>o.id==='h'?{...o,windowTypes:types}:o),journal:[{id:'posted'}]};assert.equal(catalog(db,'f').rootId,'h');const next=update(db,'f',1,10);assert.equal(catalog(next,'r').allocations[0].quantity,10);assert.equal(catalog(db,'f').allocations.length,0);assert.equal(next.journal,db.journal);assert.throws(()=>update(next,'c',1,1));});
+
+const {addProjectWindowType:add}=require('../project-window-types.js');
+test('create type only in catalog owner, reject duplicate and invalid plan',()=>{const db={orders,journal:[]};const next=add(db,'h',{id:'t',name:'Тип 1',planned:145});assert.equal(catalog(next,'f').types[0].planned,145);assert.equal(catalog(db,'h').types.length,0);assert.throws(()=>add(next,'f',{id:'x',name:'Тип 2'}));assert.throws(()=>add(next,'h',{id:'t',name:'Повтор'}));assert.throws(()=>add(next,'h',{id:'x',name:'Тип 2',planned:-1}));});
