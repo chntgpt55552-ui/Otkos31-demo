@@ -31,9 +31,42 @@ jobs:
           h=h.replace('const sw=navigator.serviceWorker','const sw=null')
           h=h.replace('<html lang=', '<html data-phone-preview lang=')
           h=h.replace('window.localStorage.getItem(key)','window.localStorage.getItem("preview:"+key)').replace('window.localStorage.setItem(key, value)','window.localStorage.setItem("preview:"+key, value)').replace('window.localStorage.removeItem(key)','window.localStorage.removeItem("preview:"+key)')
+          import json
+          orders=[dict(id='cottage',name='Коттедж Иванова',parent=None,status='В работе',customer='Иванов (тест)'),dict(id='hospital',name='Городская больница',parent=None,status='В работе',customer='ООО МедСтрой (тест)')]
+          journal=[]
+          def tx(order,kind,**kw):
+              journal.append(dict(id='demo-tx-'+str(len(journal)+1),orderId=order,kind=kind,**kw))
+          def work(order,name,qty,price,done):
+              tx(order,'accrual',group='Работы',article='Откосы',name=name,qty=qty,unit='п/м',price=price,done=done,origin='Просчёт')
+          for w,wing in enumerate(['Левое крыло','Правое крыло']):
+              wid='hospital-wing-'+str(w)
+              orders.append(dict(id=wid,name=wing,parent='hospital',status='В работе'))
+              for f in range(1,6):
+                  fid=wid+'-floor-'+str(f)
+                  status=['Исполнено','В работе','В работе','Новый замер','Просчёт'][f-1]
+                  orders.append(dict(id=fid,name=str(f)+' этаж',parent=wid,status=status))
+                  for room in range(1,11):
+                      rid=fid+'-room-'+str(room)
+                      orders.append(dict(id=rid,name='Помещение '+str(f*100+room),parent=fid,status=status))
+                      for win in range(1,3+room%2):
+                          work(rid,'Окно '+str(win)+' · откосы',5+win/2,1800,f==1)
+                      if f==1 and w==0:
+                          tx(rid,'payment',group='Оплата заказчика',article='Платежи',name='Оплата работ',amount=sum(t['qty']*t['price'] for t in journal if t['orderId']==rid and t['kind']=='accrual'),done=True,paid=True,account='Наличные')
+          for win in range(1,13):
+              work('cottage','Окно '+str(win)+' · откосы',5+win/4,1800,win<=4)
+          tx('cottage','payment',group='Оплата заказчика',article='Платежи',name='Аванс',amount=50000,done=True,paid=True,account='Наличные')
+          tx('hospital','payment',group='Оплата заказчика',article='Платежи',name='Аванс',amount=1200000,done=True,paid=True,account='Р/с с НДС')
+          assert len(orders)==114 and sum(t['kind']=='accrual' for t in journal)==262
+          assert len({o['id'] for o in orders})==len(orders)
+          h,count=re.subn(r'const sampleOrders=\[.*?\];','const sampleOrders='+json.dumps(orders,ensure_ascii=False)+';',h,count=1)
+          assert count==1
+          old="journal:defaults.map(t=>({...t,orderId:'cottage'}))"
+          assert h.count(old)==1
+          h=h.replace(old,'journal:'+json.dumps(journal,ensure_ascii=False))
+          h=h.replace('"preview:"+key','"preview:hospital-v1:"+key')
           assert not re.search(r'<script[^>]+src=',h)
           assert 'const sw=null' in h
-          assert h.count('"preview:"+key') == 3
+          assert h.count('"preview:hospital-v1:"+key') == 3
           assert 'TEST • isolated preview' in h
           (root/'preview'/'OTKOS31_TEST.html').write_text(h)
           import os
