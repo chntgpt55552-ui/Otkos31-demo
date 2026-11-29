@@ -503,3 +503,22 @@ test('window catalog card creates and persists a type',async({page})=>{
  await expect(page.locator('#ot-order-card')).toBeVisible();
  await expect(panel.locator('summary')).toContainText('1');
 });
+
+test('project children and transactions are mutually exclusive',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const id=await page.evaluate(()=>window.otHomeData().orders.find(o=>o.name==='Больница — ТЕСТ').id);
+ const kids=page.locator('[data-orders-kids="'+id+'"]');
+ const finance=page.locator('[data-orders-finance="'+id+'"]');
+ await kids.click();
+ await expect(kids).toHaveClass(/az-active/);
+ await expect(finance).not.toHaveClass(/az-active/);
+ await finance.click();
+ await expect(finance).toHaveClass(/az-active/);
+ await expect(kids).not.toHaveClass(/az-active/);
+ await kids.click();
+ await expect(kids).toHaveClass(/az-active/);
+ await expect(finance).not.toHaveClass(/az-active/);
+ await kids.click();
+ await expect(kids).not.toHaveClass(/az-active/);
+ await expect(finance).not.toHaveClass(/az-active/);
+});
