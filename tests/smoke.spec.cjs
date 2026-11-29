@@ -485,3 +485,20 @@ test('development projects have correct hierarchy and seed only once',async({pag
  await page.reload();
  expect((await read()).orders).toEqual(first.orders);
 });
+
+test('window catalog card creates and persists a type',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const key='otkos31_orders_alzex_one_journal_v1';
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)||'{}').devProjectsV1,key)).toBe(true);
+ const id=await page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)).orders.find(o=>o.name==='Больница — ТЕСТ').id,key);
+ await page.evaluate(id=>openOrderCard(id),id);
+ const panel=page.locator('[data-pass-group="windowTypes"]');
+ await panel.locator('summary').click();
+ const answers=['Тип 1','145'];
+ page.on('dialog',d=>d.accept(answers.shift()));
+ await panel.getByRole('button',{name:'+ Тип окна',exact:true}).click();
+ await expect.poll(()=>page.evaluate(({k,id})=>JSON.parse(window.otStorage.getItem(k)).orders.find(o=>o.id===id).windowTypes?.[0]?.planned,{k:key,id})).toBe(145);
+ await page.reload();
+ await page.evaluate(id=>openOrderCard(id),id);
+ await expect(panel.locator('summary')).toContainText('1');
+});
