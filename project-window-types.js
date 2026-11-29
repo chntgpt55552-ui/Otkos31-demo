@@ -31,4 +31,17 @@ function summarizeWindowTypes(orders,rootId,types,allocations){
  }
  return [...result.values()];
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes};
+
+// Return a new allocation list only after validating the entire proposed change.
+function setWindowAllocation(orders,rootId,types,allocations,change){
+ const projectId=String(change.projectId),typeId=String(change.typeId);
+ const next=allocations.filter(a=>String(a.projectId)!==projectId||String(a.typeId)!==typeId);
+ next.push({projectId,typeId,quantity:change.quantity});
+ summarizeWindowTypes(orders,rootId,types,next);
+ return next.filter(a=>a.quantity!==0);
+}
+function snapshotWindowType(type){
+ if(!type||!Number.isSafeInteger(type.revision)||type.revision<1||!type.geometry)throw Error('Некорректная версия типа');
+ return JSON.parse(JSON.stringify(type));
+}
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType};
