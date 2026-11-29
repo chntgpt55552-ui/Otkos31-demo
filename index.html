@@ -889,6 +889,21 @@ if(storageRecovery==='blocked'){
 }else if(storageRecovery==='backup'){
  window.addEventListener('load',()=>alert('ОТКОС31: основная запись повреждена или отсутствует. Данные загружены из резервной копии.'));
 }
+// One-time development fixture; never overwrite existing orders or restore deleted fixtures.
+window.addEventListener('load',()=>{
+ if(storageRecovery!==null||database.devProjectsV1)return;
+ try{
+  const existing=new Set(database.orders.map(o=>String(o.id)));
+  const names=new Set(database.orders.filter(o=>o.parent==null).map(o=>o.name));
+  const roots=new Set(sampleOrders.filter(o=>o.parent==null&&!names.has(o.name)).map(o=>o.id));
+  const selected=new Set(roots);
+  for(const o of sampleOrders)if(selected.has(o.parent))selected.add(o.id);
+  const additions=sampleOrders.filter(o=>selected.has(o.id)).map(o=>({...o,id:'dev-test-v1-'+o.id,parent:o.parent==null?null:'dev-test-v1-'+o.parent}));
+  if(additions.some(o=>existing.has(o.id)))throw Error('Конфликт ID тестового проекта');
+  const next={...database,orders:[...database.orders,...additions],devProjectsV1:true};
+  commitDatabase(next);database=next;renderOrders();
+ }catch(e){console.warn('Тестовые проекты не добавлены:',e);}
+});
 // v28: a work item is completed; a cash transaction is paid. Legacy done is read compatibly.
 const CASH_KINDS = otCashKinds;
 const WORK_KINDS=new Set(['accrual']);
