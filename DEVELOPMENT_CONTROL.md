@@ -74,3 +74,7 @@
 
 ## Контрольная точка 29.11.2026 — типы окон
 Владелец подтвердил отображение тестовых проектов на телефоне по адресу https://chntgpt55552-ui.github.io/Otkos31-test/; точный SHA публикации отдельно не проверен. Версия на экране 127-preview31.5. Крылья и этажи — обычные подпроекты с произвольными названиями, без специальных сущностей. Коммиты bd26c18, 2e6852d, 8a623a2, 3a68766, acf9282, 1080cd7: модель распределения, атомарное изменение количества, независимый снимок геометрии, наследование каталога и тесты. CI новых коммитов не подтвержден. Модель пока не подключена к UI и commitDatabase. Следующий шаг: проверить тесты, подключить каталог к карточке проекта и сохранению, затем интегрировать замеры и раскрой. Main и эталон не менять. Не выпускать непроверенное обновление.
+
+
+### 31.8 brand assets checkpoint
+Generated launcher PNGs and synchronized PWA in 8911ce4; 50 unit tests passed. Connector-authenticated checkpoint triggers full CI because workflow-token pushes do not trigger push workflows. Publish only after exact checkpoint CI passes. SVG is a traced approximation of the supplied logo.
