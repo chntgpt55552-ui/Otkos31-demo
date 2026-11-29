@@ -509,6 +509,9 @@ test('project children and transactions are mutually exclusive',async({page})=>{
  const id=await page.evaluate(()=>window.otHomeData().orders.find(o=>o.name==='Больница — ТЕСТ').id);
  const kids=page.locator('[data-orders-kids="'+id+'"]');
  const finance=page.locator('[data-orders-finance="'+id+'"]');
+ // Normalize the initial state: active filters can auto-expand projects.
+ if(await kids.evaluate(el=>el.classList.contains('az-active')))await kids.click();
+ await expect(kids).not.toHaveClass(/az-active/);
  await kids.click();
  await expect(kids).toHaveClass(/az-active/);
  await expect(finance).not.toHaveClass(/az-active/);
