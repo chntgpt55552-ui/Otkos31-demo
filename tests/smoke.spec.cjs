@@ -467,3 +467,21 @@ test('group purchase form saves once and persists across reload',async({page})=>
  expect(freshIdReplay).toBe(true);
  expect(await page.evaluate(()=>window.otStockJournal().filter(t=>t.purchaseGroupId))).toEqual(rows);
 });
+
+test('development projects have correct hierarchy and seed only once',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const key='otkos31_orders_alzex_one_journal_v1';
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)||'{}').devProjectsV1,key)).toBe(true);
+ const read=()=>page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)),key);
+ const first=await read();
+ const hospital=first.orders.filter(o=>o.name==='Больница — ТЕСТ'&&o.parent==null);
+ expect(hospital).toHaveLength(1);
+ const wings=first.orders.filter(o=>o.parent===hospital[0].id);
+ expect(wings.map(o=>o.name).sort()).toEqual(['Левое крыло','Правое крыло']);
+ for(const wing of wings)expect(first.orders.filter(o=>o.parent===wing.id).map(o=>o.name).sort()).toEqual(['1 этаж','2 этаж','3 этаж','4 этаж','5 этаж']);
+ const cottage=first.orders.filter(o=>o.name==='Коттедж — ТЕСТ'&&o.parent==null);
+ expect(cottage).toHaveLength(1);
+ expect(first.orders.filter(o=>o.parent===cottage[0].id)).toHaveLength(0);
+ await page.reload();
+ expect((await read()).orders).toEqual(first.orders);
+});
