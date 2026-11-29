@@ -425,6 +425,9 @@ test('group purchase form saves once and persists across reload',async({page})=>
  db.journal=db.journal.filter(x=>!['stockOut','purchase','stockMove','stockReturn'].includes(x.kind));
  db.journal.push(t);
  window.otStorage.setItem(key,JSON.stringify(db));
+ const dirs=window.otDirectoryAPI.read();
+ dirs.counterparty=[...new Set([...(dirs.counterparty||[]),'CI Test Supplier'])];
+ window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify(dirs));
  return m.id;
  });
  await page.reload();
@@ -436,7 +439,8 @@ test('group purchase form saves once and persists across reload',async({page})=>
  await page.getByRole('button',{name:'+ Групповая закупка',exact:true}).click();
  const form=page.locator('#ot-module-page');
  await expect(form.getByRole('heading',{name:'Групповая закупка'})).toBeVisible();
- await form.locator('select').first().selectOption({index:1});
+ await expect(form.locator('select').first().locator('option[value="CI Test Supplier"]')).toHaveCount(1);
+ await form.locator('select').first().selectOption({value:'CI Test Supplier'});
  const prices=form.locator('input[type=number]');
  const count=await prices.count();
  expect(count).toBeGreaterThan(0);
