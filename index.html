@@ -384,7 +384,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.14';
+window.otVersion = '127-preview31.15';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -751,6 +751,7 @@ window.otJournalIntegrity=otJournalIntegrity;
 window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 </script><script src="project-window-types.js"></script>
 <script src="project-window-types-ui.js"></script>
+<script src="work-analytics.js"></script>
 <script>
 (function(){
 const $=id=>document.getElementById(id),KEY='otkos31_orders_alzex_one_journal_v1';

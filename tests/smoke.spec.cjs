@@ -83,6 +83,7 @@ test('PWA service worker and offline reload',async({page,context})=>{
  await context.setOffline(true);
  try{
  await page.reload();
+ expect(await page.evaluate(()=>typeof window.workAnalytics)).toBe('function');
  await page.locator('#ot-module-nav [data-module=home]').click();
  await expect(page.locator('.home-cal-grid button').first()).toBeVisible();
  await expect(page.locator('#ot-module-page')).not.toContainText('Ошибка главного экрана');
