@@ -1086,6 +1086,11 @@ function otEstimateTerms(v){
  }
  return {fixed,rates,discount:otEstimateAmount(v.discount,'скидка')};
 }
+function otPreEstimate(v){
+ const price=otEstimateAmount(v.revenue,'стоимость работ и материалов');
+ const f=window.OtEstimatePricing.totals(price,otEstimateTerms(v));
+ return {revenue:f.revenue/100,cost:f.cost/100,profit:f.profit/100,margin:f.margin};
+}
 function otSavePassport(patch,extra=[],journal=database.journal){if(['customerGroupId','contractPartyId','parent','counterparty','party'].some(k=>Object.prototype.hasOwnProperty.call(patch,k))){const ids=new Set([String(activeOrder)]);for(let i=0;i<database.orders.length;i++)for(const o of database.orders)if(ids.has(String(o.parent)))ids.add(String(o.id));const linked=database.orders.filter(o=>ids.has(String(o.id))&&database.journal.some(t=>String(t.orderId)===String(o.id)));for(const o of linked){const e=otEffective(o);if(e.contractPartyId||e.customerGroupId){const initial=String(o.id)===String(activeOrder)&&!e.contractPartyId&&patch.contractPartyId&&Object.keys(patch).every(k=>['contractPartyId','counterparty'].includes(k))&&otArchiveKey(e.counterparty)===otArchiveKey(patch.counterparty);if(!initial)throw Error('Изменение связи запрещено: в проекте или подпроектах есть операции. Требуется отдельная корректировка договора.')}}}const next={...database,journal,orders:[...database.orders.map(o=>String(o.id)===String(activeOrder)?{...o,...patch}:o),...extra]};commitDatabase(next);database=next;const y=window.scrollY;showOrderCard({id:activeOrder},false);window.scrollTo(0,y);}
 function otPartyProfile(name){return (otReadDirectories().partyProfiles||[]).find(x=>otArchiveKey(x.name)===otArchiveKey(name))}
 function otPartySave(p){const d=otReadDirectories();d.partyProfiles=(d.partyProfiles||[]).filter(x=>x.id!==p.id);d.partyProfiles.push(p);d.counterparty=otDirectoryValues('counterparty',[p.name]);window.otStorage.setItem(otDirectoryKey,JSON.stringify(d))}
@@ -1166,6 +1171,7 @@ $('ot-order-card').addEventListener('click',e=>{
  const deductions=[];
  for(const [key,label] of [['commission','Комиссия'],['tax','Налоги']]){
   const basis=add('select','',add('label',label+' · способ расчёта'));
+  basis.setAttribute('aria-label',label+' · способ расчёта');
   add('option','Сумма, ₽',basis).value='fixed';
   add('option','Процент от выручки после скидки',basis).value='percent';
   basis.value=o.preEstimate?.[key+'Mode']==='percent'?'percent':'fixed';
