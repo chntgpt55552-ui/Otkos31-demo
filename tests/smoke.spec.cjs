@@ -847,6 +847,51 @@ test('slope price list fills a new estimate and preserves a saved negotiated amo
  expect(await readRates()).toEqual(rates);
 });
 
+test('estimate compares a target price with fixed and percentage fees',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const orderId='target-margin-order';
+ await page.addInitScript(({key,orderId})=>{
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,journal:[],orders:[{
+   id:orderId,name:'Целевая маржа заказа',status:'В работе',parent:null,
+   preEstimate:{revenue:1500,discount:50,materials:1000,commission:100,tax:50},
+  }]}));
+ },{key,orderId});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+orderId+'"]').click();
+ const openEstimate=async()=>{
+  const fold=page.locator('[data-oc-section="measure"]');
+  if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
+  await page.getByRole('button',{name:'Просчёт',exact:true}).click();
+ };
+ const dialog=page.locator('dialog[open]');
+ const target=dialog.getByLabel('Целевая маржа, %',{exact:true});
+ const targetLine=dialog.locator('[data-estimate-variant="target"]');
+ const apply=dialog.getByRole('button',{name:'Подставить целевую цену'});
+ const revenue=dialog.getByLabel('Стоимость работ и материалов',{exact:true});
+ await openEstimate();
+ await expect(dialog.locator('[data-estimate-variant="current"]')).toContainText(/Затраты 1\s150 ₽/);
+ await target.fill('20');
+ await expect(targetLine).toContainText(/Цена 1\s487,5 ₽/);
+ await dialog.getByLabel('Комиссия · способ расчёта',{exact:true}).selectOption('percent');
+ await dialog.getByLabel('Комиссия, %',{exact:true}).fill('10');
+ await dialog.getByLabel('Налоги · способ расчёта',{exact:true}).selectOption('percent');
+ await dialog.getByLabel('Налоги, %',{exact:true}).fill('5');
+ await expect(targetLine).toContainText(/Цена 1\s588,47 ₽ · Затраты 1\s230,77 ₽ · Прибыль 307,7 ₽ · Маржа 20\.00%/);
+ await apply.click();
+ await expect(revenue).toHaveValue('1588.47');
+ await target.fill('85');
+ await expect(targetLine).toContainText('должны в сумме быть меньше 100%');
+ await expect(apply).toBeDisabled();
+ await target.fill('20');
+ await dialog.getByRole('button',{name:'Сохранить просчёт',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+ await openEstimate();
+ await expect(revenue).toHaveValue('1588.47');
+ await expect(target).toHaveValue('20');
+ await expect(dialog.getByLabel('Комиссия, %',{exact:true})).toHaveValue('10');
+ await expect(dialog.getByLabel('Налоги, %',{exact:true})).toHaveValue('5');
+});
+
 test('project children and transactions are mutually exclusive',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  const id=await page.evaluate(()=>window.otHomeData().orders.find(o=>o.name==='Больница — ТЕСТ').id);

@@ -384,7 +384,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.24';
+window.otVersion = '127-preview31.25';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -781,6 +781,7 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 </script><script src="project-window-types.js"></script>
 <script src="project-window-types-ui.js"></script>
 <script src="work-analytics.js"></script>
+<script src="estimate-pricing.js"></script>
 <script>
 (function(){
 const $=id=>document.getElementById(id),KEY='otkos31_orders_alzex_one_journal_v1';
@@ -1061,7 +1062,30 @@ function otSaveMeasurementRows(rows,catalog){
   return {...original.record,name:title,revision:(original.record.revision??1)+1,geometry};
  });
 }
-function otPreEstimate(v){const mode=v.materialMode??'own';if(!['own','customer','mixed'].includes(mode))throw Error('Неизвестный источник материалов');if(mode==='customer')v={...v,materials:0};const keys=['revenue','discount','materials','salary','extras','commission','tax'];const c={};for(const k of keys){const n=Number(v[k]??(k==='salary'?v.wages:0)??0);if(!Number.isFinite(n)||n<0||n>1e10)throw Error('Некорректная сумма: '+k);c[k]=Math.round(n*100)}if(c.discount>c.revenue)throw Error('Скидка превышает стоимость');const revenue=c.revenue-c.discount,cost=c.materials+c.salary+c.extras+c.commission+c.tax;return {revenue:revenue/100,cost:cost/100,profit:(revenue-cost)/100,margin:revenue?(revenue-cost)/revenue*100:null}}
+const OT_ESTIMATE_LIMIT=1e12;
+function otEstimateAmount(value,label){
+ const n=Number(value??0);
+ if(!Number.isFinite(n)||n<0||n>OT_ESTIMATE_LIMIT/100)throw Error('Некорректная сумма · '+label);
+ return otScaled(2,n);
+}
+function otEstimateRate(value,label){
+ const n=Number(value??0);
+ if(!Number.isFinite(n)||n<0||n>100)throw Error('Укажите процент от 0 до 100 · '+label);
+ return otExactCents(n);
+}
+function otEstimateTerms(v){
+ const mode=v.materialMode??'own';
+ if(!['own','customer','mixed'].includes(mode))throw Error('Неизвестный источник материалов');
+ const material=mode==='customer'?0:otEstimateAmount(v.materials,'материалы');
+ let fixed=material+otEstimateAmount(v.salary??v.wages,'зарплата')+
+  otEstimateAmount(v.extras,'дополнительные расходы');
+ const rates=[];
+ for(const [key,label] of [['commission','комиссия'],['tax','налоги']]){
+  if(v[key+'Mode']==='percent')rates.push(otEstimateRate(v[key+'Percent'],label));
+  else fixed+=otEstimateAmount(v[key],label);
+ }
+ return {fixed,rates,discount:otEstimateAmount(v.discount,'скидка')};
+}
 function otSavePassport(patch,extra=[],journal=database.journal){if(['customerGroupId','contractPartyId','parent','counterparty','party'].some(k=>Object.prototype.hasOwnProperty.call(patch,k))){const ids=new Set([String(activeOrder)]);for(let i=0;i<database.orders.length;i++)for(const o of database.orders)if(ids.has(String(o.parent)))ids.add(String(o.id));const linked=database.orders.filter(o=>ids.has(String(o.id))&&database.journal.some(t=>String(t.orderId)===String(o.id)));for(const o of linked){const e=otEffective(o);if(e.contractPartyId||e.customerGroupId){const initial=String(o.id)===String(activeOrder)&&!e.contractPartyId&&patch.contractPartyId&&Object.keys(patch).every(k=>['contractPartyId','counterparty'].includes(k))&&otArchiveKey(e.counterparty)===otArchiveKey(patch.counterparty);if(!initial)throw Error('Изменение связи запрещено: в проекте или подпроектах есть операции. Требуется отдельная корректировка договора.')}}}const next={...database,journal,orders:[...database.orders.map(o=>String(o.id)===String(activeOrder)?{...o,...patch}:o),...extra]};commitDatabase(next);database=next;const y=window.scrollY;showOrderCard({id:activeOrder},false);window.scrollTo(0,y);}
 function otPartyProfile(name){return (otReadDirectories().partyProfiles||[]).find(x=>otArchiveKey(x.name)===otArchiveKey(name))}
 function otPartySave(p){const d=otReadDirectories();d.partyProfiles=(d.partyProfiles||[]).filter(x=>x.id!==p.id);d.partyProfiles.push(p);d.counterparty=otDirectoryValues('counterparty',[p.name]);window.otStorage.setItem(otDirectoryKey,JSON.stringify(d))}
@@ -1128,29 +1152,80 @@ $('ot-order-card').addEventListener('click',e=>{
   add('option',label,mode).value=value;
  }
  mode.value=o.preEstimate?.materialMode||'own';
+ const numberField=(label,value)=>{
+  const wrapper=add('label',label);
+  const input=add('input','',wrapper);
+  input.type='number';input.min='0';input.step='0.01';input.value=value;
+  return input;
+ };
  const fields={};
  for(const [key,label] of [['revenue','Стоимость работ и материалов'],['discount','Скидка заказчику'],
-  ['materials','Себестоимость материалов'],['salary','Зарплата'],['extras','Дополнительные расходы (без ламинации)'],
-  ['commission','Комиссия'],['tax','Налоги']]){
-  const input=add('input','',add('label',label));
-  input.type='number';input.min='0';input.step='0.01';
-  input.value=o.preEstimate?.[key]??(key==='salary'?o.preEstimate?.wages:0)??0;
-  fields[key]=input;
+  ['materials','Себестоимость материалов'],['salary','Зарплата'],['extras','Дополнительные расходы (без ламинации)']]){
+  fields[key]=numberField(label,o.preEstimate?.[key]??(key==='salary'?o.preEstimate?.wages:0)??0);
  }
+ const deductions=[];
+ for(const [key,label] of [['commission','Комиссия'],['tax','Налоги']]){
+  const basis=add('select','',add('label',label+' · способ расчёта'));
+  add('option','Сумма, ₽',basis).value='fixed';
+  add('option','Процент от выручки после скидки',basis).value='percent';
+  basis.value=o.preEstimate?.[key+'Mode']==='percent'?'percent':'fixed';
+  const amount=numberField(label,o.preEstimate?.[key]??0);
+  const percent=numberField(label+', %',o.preEstimate?.[key+'Percent']??0);
+  percent.max='100';
+  deductions.push({key,basis,amount,percent});
+ }
+ const target=numberField('Целевая маржа, %',o.preEstimate?.targetMargin??'');
+ target.max='100';
+ add('h4','Сравнение цен');
+ const comparison={
+  priceList:add('p',''),
+  current:add('p',''),
+  target:add('p',''),
+ };
+ for(const [variant,row] of Object.entries(comparison))row.dataset.estimateVariant=variant;
+ const applyTarget=add('button','Подставить целевую цену');
  const out=add('p','');
  const format=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3});
- const read=()=>({...Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,Number(input.value)])),
-  materialMode:mode.value,materials:mode.value==='customer'?0:Number(fields.materials.value)});
+ const money=cents=>format(cents/100)+' ₽';
+ const read=()=>{
+  const v={...Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,Number(input.value)])),
+   materialMode:mode.value,materials:mode.value==='customer'?0:Number(fields.materials.value),
+   targetMargin:target.value===''?null:Number(target.value)};
+  for(const {key,basis,amount,percent} of deductions){
+   v[key]=Number(amount.value);
+   if(basis.value==='percent'){
+    v[key+'Mode']='percent';
+    v[key+'Percent']=Number(percent.value);
+   }
+  }
+  return v;
+ };
+ const showPrice=(row,label,price,terms,listPrice=null)=>{
+  try{
+   const f=window.OtEstimatePricing.totals(price,terms);
+   const difference=listPrice===null?'':' · К прайсу '+(price>listPrice?'+':'')+money(price-listPrice);
+   row.textContent=label+' · Цена '+money(price)+' · Затраты '+money(f.cost)+' · Прибыль '+money(f.profit)+
+    ' · Маржа '+(f.margin===null?'—':f.margin.toFixed(2)+'%')+
+    ' · Рентабельность затрат '+(f.cost?(f.profit/f.cost*100).toFixed(2)+'%':'—')+difference;
+  }catch(e){row.textContent=label+' · '+e.message;}
+ };
  const calculate=(v,parts)=>{
   const service=(otReadDirectories().expenseServicesV1||[]).find(x=>x.id==='lamination');
   const journal=window.OtLaminationPlan.plan({journal:database.journal,orderId:o.id,parts,service,
    date:new Date().toLocaleDateString('sv-SE')});
   const lamination=journal.find(t=>t.id==='lamination:'+String(o.id));
-  const finance=otPreEstimate({...v,extras:v.extras+(lamination?.amount||0)});
-  return {journal,lamination,finance};
+  const terms=otEstimateTerms({...v,extras:v.extras+(lamination?.amount||0)});
+  return {journal,lamination,terms};
  };
- const refresh=(usePrice=false)=>{
+ const refresh=(action='preview')=>{
   fields.materials.disabled=mode.value==='customer';
+  for(const {basis,amount,percent} of deductions){
+   const percentage=basis.value==='percent';
+   amount.parentElement.style.display=percentage?'none':'';
+   percent.parentElement.style.display=percentage?'':'none';
+  }
+  for(const row of Object.values(comparison))row.textContent='';
+  applyTarget.disabled=true;
   measurements.textContent='';
   priceSummary.hidden=true;
   applyPrice.hidden=true;
@@ -1163,6 +1238,7 @@ $('ot-order-card').addEventListener('click',e=>{
    measurements.textContent=windows
     ? 'По замерам · Окна '+format(windows)+' шт. · '+format(linear)+' п/м · '+format(area)+' м² деталей'
     : 'Замеры пока не добавлены';
+   let listPrice=null;
    if(parts.length){
     const quote=otQuoteSlopes(parts,otReadDirectories().slopeRatesV1);
     priceSummary.hidden=false;
@@ -1171,26 +1247,46 @@ $('ot-order-card').addEventListener('click',e=>{
     priceSummary.textContent=applyPrice.disabled
      ? 'Задайте цену и ставку в «Справочники → Расценки откосов» · '+quote.missing.join(', ')
      : 'По прайсу откосов · Стоимость '+format(quote.revenue)+' ₽ · Плановая зарплата '+format(quote.salary)+' ₽';
-    if(usePrice&&!applyPrice.disabled){
+    if(!applyPrice.disabled)listPrice=otEstimateAmount(quote.revenue,'цена по прайсу');
+    if(action==='priceList'&&!applyPrice.disabled){
      fields.revenue.value=quote.revenue;
      fields.salary.value=quote.salary;
     }
    }
-   const {lamination,finance}=calculate(read(),parts);
+   const v=read();
+   const {lamination,terms}=calculate(v,parts);
+   if(listPrice===null)comparison.priceList.textContent='Прайс · —';
+   else showPrice(comparison.priceList,'Прайс',listPrice,terms);
+   if(v.targetMargin===null)comparison.target.textContent='Целевая цена · задайте маржу';
+   else {
+    try{
+     const margin=otEstimateRate(v.targetMargin,'целевая маржа');
+     const price=window.OtEstimatePricing.targetPrice(terms,margin,OT_ESTIMATE_LIMIT);
+     showPrice(comparison.target,'Целевая цена',price,terms,listPrice);
+     applyTarget.disabled=false;
+     if(action==='target')fields.revenue.value=price/100;
+    }catch(e){comparison.target.textContent='Целевая цена · '+e.message;}
+   }
+   const current=otEstimateAmount(fields.revenue.value,'стоимость работ и материалов');
+   showPrice(comparison.current,'Цена в просчёте',current,terms,listPrice);
+   const finance=window.OtEstimatePricing.totals(current,terms);
    out.textContent='Ламинация: '+format(lamination?.qty||0)+' м² · '+format(lamination?.amount||0)+' ₽ · '+
-    'Стоимость после скидки: '+format(finance.revenue)+' ₽ · Затраты: '+format(finance.cost)+' ₽ · '+
-    'Прогноз чистой прибыли: '+format(finance.profit)+' ₽ · Рентабельность продаж: '+
+    'Стоимость после скидки: '+money(finance.revenue)+' · Затраты: '+money(finance.cost)+' · '+
+    'Прогноз чистой прибыли: '+money(finance.profit)+' · Рентабельность продаж: '+
     (finance.margin===null?'—':finance.margin.toFixed(1)+'%');
   }catch(e){out.textContent=e.message;}
  };
- applyPrice.onclick=()=>refresh(true);
+ applyPrice.onclick=()=>refresh('priceList');
+ applyTarget.onclick=()=>refresh('target');
  d.oninput=()=>refresh();
- refresh(!o.preEstimate);
+ refresh(o.preEstimate?'preview':'priceList');
  add('button','Сохранить просчёт').onclick=()=>{
   try{
    const v=read();
    const {parts}=otProjectSpec(o.id);
-   const {journal}=calculate(v,parts);
+   const {journal,terms}=calculate(v,parts);
+   if(v.targetMargin!==null)otEstimateRate(v.targetMargin,'целевая маржа');
+   window.OtEstimatePricing.totals(otEstimateAmount(v.revenue,'стоимость работ и материалов'),terms);
    otSavePassport({preEstimate:v},[],journal);
    d.close();
   }catch(e){out.textContent=e.message;}
