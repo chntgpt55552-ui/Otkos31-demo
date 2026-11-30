@@ -15,3 +15,28 @@ test('nested project inherits catalog and updates owner without touching journal
 
 const {addProjectWindowType:add}=require('../project-window-types.js');
 test('create type only in catalog owner, reject duplicate and invalid plan',()=>{const db={orders,journal:[]};const next=add(db,'h',{id:'t',name:'Тип 1',planned:145});assert.equal(catalog(next,'f').types[0].planned,145);assert.equal(catalog(db,'h').types.length,0);assert.throws(()=>add(next,'f',{id:'x',name:'Тип 2'}));assert.throws(()=>add(next,'h',{id:'t',name:'Повтор'}));assert.throws(()=>add(next,'h',{id:'x',name:'Тип 2',planned:-1}));});
+
+const {projectMeasurementRows:measurements}=require('../project-window-types.js');
+test('cutting uses local measurements with only the current allocation of each inherited type',()=>{
+ const individual={id:'single',name:'Индивидуальное',count:1,geometry:'rectangle',parts:[{length:480,depth:210}]};
+ const geometry={mode:'advanced',geometry:'rectangle',parts:[{length:1600,depth:370}]};
+ const types=[{id:'t',name:'Тип 1',planned:145,revision:2,geometry},
+  {id:'empty',name:'Ещё без замера',planned:12,revision:1,geometry:null}];
+ const allocations=[{projectId:'f',typeId:'t',quantity:17},{projectId:'r',typeId:'t',quantity:30}];
+ const db={orders:orders.map(o=>o.id==='h'?{...o,windowTypes:types,windowAllocations:allocations}:
+  o.id==='f'?{...o,windowTypes:[individual]}:o),journal:[]};
+ assert.equal(catalog(db,'f').rootId,'h');
+ assert.deepEqual(measurements(db,'f'),[individual,{...geometry,id:'t',name:'Тип 1',count:17}]);
+ assert.equal(measurements(db,'r')[0].count,30);
+ assert.deepEqual(measurements(db,'h'),[]);
+ assert.deepEqual(measurements(db,'l'),[]);
+ assert.throws(()=>measurements(update(db,'f','empty',1),'f'),/Сохраните размеры типа «Ещё без замера»/);
+});
+
+test('creating a reusable type preserves older individual measurements',()=>{
+ const individual={id:'single',count:2,parts:[{length:400,depth:200}]};
+ const db={orders:orders.map(o=>o.id==='c'?{...o,windowTypes:[individual]}:o),journal:[]};
+ const next=add(db,'c',{id:'type',name:'Типовое'});
+ assert.deepEqual(measurements(next,'c'),[individual]);
+ assert.deepEqual(catalog(next,'c').types.map(t=>t.id),['type']);
+});

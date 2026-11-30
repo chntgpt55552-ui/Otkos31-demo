@@ -45,6 +45,10 @@ function snapshotWindowType(type){
  return JSON.parse(JSON.stringify(type));
 }
 
+function isCatalogWindowType(type){
+ return Object.hasOwn(type,'planned') || (Number.isSafeInteger(type.revision) && !Array.isArray(type.parts));
+}
+
 function projectWindowCatalog(database,projectId){
  const orders=new Map(database.orders.map(o=>[String(o.id),o]));
  const seen=new Set();let id=String(projectId);
@@ -52,12 +56,30 @@ function projectWindowCatalog(database,projectId){
   if(seen.has(id))throw Error('Цикл проектов');
   seen.add(id);
   const o=orders.get(id);
-  if(Array.isArray(o.windowTypes))return {rootId:id,types:o.windowTypes,allocations:o.windowAllocations||[]};
-  if(o.parent==null)return {rootId:id,types:[],allocations:[]};
+  const types=Array.isArray(o.windowTypes)?o.windowTypes.filter(isCatalogWindowType):[];
+  const allocations=o.windowAllocations||[];
+  if(types.length||allocations.length||o.parent==null)return {rootId:id,types,allocations};
   id=String(o.parent);
  }
  throw Error('Проект не найден');
 }
+
+function projectMeasurementRows(database,projectId){
+ const id=String(projectId);
+ const catalog=projectWindowCatalog(database,id);
+ summarizeWindowTypes(database.orders,catalog.rootId,catalog.types,catalog.allocations);
+ const project=database.orders.find(o=>String(o.id)===id);
+ const rows=(project.windowTypes||[]).filter(t=>!isCatalogWindowType(t));
+ const types=new Map(catalog.types.map(t=>[String(t.id),t]));
+ for(const allocation of catalog.allocations){
+  if(String(allocation.projectId)!==id||!allocation.quantity)continue;
+  const type=types.get(String(allocation.typeId));
+  if(!Array.isArray(type.geometry?.parts)||!type.geometry.parts.length)throw Error('Сохраните размеры типа «'+type.name+'» в каталоге проекта');
+  rows.push({...type.geometry,id:type.id,name:type.name,count:allocation.quantity});
+ }
+ return rows;
+}
+
 function updateProjectWindowAllocation(database,projectId,typeId,quantity){
  const c=projectWindowCatalog(database,projectId);
  const project=database.orders.find(o=>String(o.id)===String(projectId));
@@ -73,8 +95,9 @@ function addProjectWindowType(database,projectId,type){
  const owner=database.orders.find(o=>String(o.id)===c.rootId);
  if(owner.archived)throw Error('Архивный проект');
  if(!type||typeof type.id!=='string'||!type.id.trim()||typeof type.name!=='string'||!type.name.trim())throw Error('Укажите название и ID типа');
- const types=[...c.types,{id:type.id,name:type.name.trim(),planned:type.planned??null,revision:1,geometry:null}];
- summarizeWindowTypes(database.orders,c.rootId,types,c.allocations);
- return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:types}:o)};
+ if((owner.windowTypes||[]).some(t=>String(t.id)===type.id))throw Error('Тип с таким ID уже есть');
+ const created={id:type.id,name:type.name.trim(),planned:type.planned??null,revision:1,geometry:null};
+ summarizeWindowTypes(database.orders,c.rootId,[...c.types,created],c.allocations);
+ return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:[...(o.windowTypes||[]),created]}:o)};
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,projectWindowCatalog,updateProjectWindowAllocation,addProjectWindowType};
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType};

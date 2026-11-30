@@ -618,6 +618,61 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await expect(dialog.getByRole('row',{name:/Окно 1.*Верхняя/})).toContainText('600 × 200');
 });
 
+test('saved catalog geometry drives cutting for an allocated subproject',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const root='catalog-project', floor='catalog-floor';
+ await page.addInitScript(({key,root,floor})=>{
+  const common={status:'В работе'};
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,journal:[],orders:[
+   {...common,id:root,name:'Объект с типовыми окнами',parent:null,
+    windowTypes:[{id:'type-a',name:'Тип А',planned:8,revision:1,geometry:null},
+     {id:'type-b',name:'Тип Б',planned:10,revision:1,geometry:null}],
+    windowAllocations:[{projectId:floor,typeId:'type-a',quantity:2},
+     {projectId:'other-floor',typeId:'type-a',quantity:3}]},
+   {...common,id:floor,parent:root,name:'Первый этаж',windowTypes:[{
+    id:'single',name:'Индивидуальная деталь',count:1,mode:'advanced',geometry:'rectangle',
+    parts:[{side:'Верхняя',length:450,depth:200}],
+   }]},
+   {...common,id:'other-floor',parent:root,name:'Второй этаж'},
+  ]}));
+ },{key,root,floor});
+ await page.goto('http://127.0.0.1:8080/');
+ const openMeasure = () => page.locator('[data-oc-section="measure"] > summary').click();
+ await page.locator('[data-orders-open="'+root+'"]').click();
+ await openMeasure();
+ await page.getByRole('button',{name:'Окна и размеры',exact:true}).click();
+ const dialog=page.locator('dialog[open]');
+ await dialog.locator('summary').filter({hasText:'Тип А · типовое окно'}).click();
+ for(const [i,length] of [700,700,900].entries()){
+  const input=dialog.getByLabel('Длина детали, мм',{exact:true}).nth(i);
+  await input.fill(String(length));
+  await input.blur();
+  await dialog.getByLabel('Глубина, мм',{exact:true}).nth(i).fill('180');
+ }
+ await dialog.getByRole('button',{name:'Сохранить',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+ const saved=await page.evaluate(({key,root})=>JSON.parse(localStorage.getItem(key)).orders.find(o=>o.id===root),{key,root});
+ expect(saved.windowTypes[0]).toMatchObject({planned:8,revision:2,geometry:{parts:[
+  {length:700,depth:180},{length:700,depth:180},{length:900,depth:180},
+ ]}});
+ expect(saved.windowTypes[1]).toMatchObject({geometry:null,revision:1});
+ expect(saved.windowAllocations.map(a=>a.quantity)).toEqual([2,3]);
+
+ await page.goBack();
+ const child=page.locator('[data-orders-open="'+floor+'"]');
+ if(!await child.isVisible())await page.locator('[data-orders-kids="'+root+'"]').click();
+ await child.click();
+ await openMeasure();
+ await page.getByRole('button',{name:'Раскрой',exact:true}).click();
+ await expect(dialog.getByText(/Размещено: 7 · Не размещено: 0/)).toBeVisible();
+ const list=dialog.locator('[data-cutting-parts]');
+ await list.getByText('Список деталей · 7 шт.').click();
+ const typeRows=list.getByRole('row',{name:/Тип А/});
+ await expect(typeRows).toHaveCount(3);
+ for(const row of await typeRows.all())await expect(row.getByRole('cell').last()).toHaveText('2');
+ await expect(list.getByRole('row',{name:/Индивидуальная деталь/}).getByRole('cell').last()).toHaveText('1');
+});
+
 test('cutting part list counts copies, finishes, segments and unplaced parts',async({page})=>{
  const orderId = 'cutting-parts-order';
  await page.addInitScript(id=>{
