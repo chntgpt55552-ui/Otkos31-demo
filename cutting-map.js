@@ -59,16 +59,20 @@ function freeCells(sheet) {
   : [r]);
 }
 
-function mountPartsList(host,result) {
+function partKey(part) {
+ return JSON.stringify([part.windowId,part.partId,part.side,part.segment,
+  part.length,part.depth,part.geometry,part.material,part.finish === 'laminated']);
+}
+
+function collectParts(result) {
  const groups = new Map();
  const counts = {white:0,laminated:0};
  const addPart = (part,unplaced) => {
   const finish = part.finish === 'laminated' ? 'laminated' : 'white';
-  const key = JSON.stringify([part.windowId,part.partId,part.side,part.segment,
-   part.length,part.depth,part.geometry,part.material,finish]);
+  const key = partKey(part);
   let group = groups.get(key);
   if (!group) {
-   group = {part,finish,total:0,unplaced:0};
+   group = {key,part,finish,total:0,unplaced:0};
    groups.set(key,group);
   }
   group.total++;
@@ -79,8 +83,17 @@ function mountPartsList(host,result) {
   for (const part of sheet.parts) addPart(part,false);
  }
  for (const part of result.unplaced) addPart(part,true);
- if (!groups.size) return;
+ const ordered = [...groups.values()].sort((a,b) =>
+  String(a.part.windowId??'').localeCompare(String(b.part.windowId??''),'ru',{numeric:true}) ||
+  String(a.part.side??'').localeCompare(String(b.part.side??''),'ru') ||
+  (a.part.segment??0)-(b.part.segment??0) ||
+  (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+ for (const [i,group] of ordered.entries()) group.number = i+1;
+ return {groups,counts,ordered};
+}
 
+function mountPartsList(host,{counts,ordered}) {
+ if (!ordered.length) return;
  const details = document.createElement('details');
  details.dataset.cuttingParts = '';
  const summary = document.createElement('summary');
@@ -90,7 +103,7 @@ function mountPartsList(host,result) {
  const table = document.createElement('table');
  table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left';
  const heading = table.createTHead().insertRow();
- for (const name of ['Деталь','Размер, мм','Шт.']) {
+ for (const name of ['№','Деталь','Размер, мм','Шт.']) {
   const th = document.createElement('th');
   th.scope = 'col';
   th.textContent = name;
@@ -98,19 +111,18 @@ function mountPartsList(host,result) {
  }
 
  const body = table.createTBody();
- const ordered = [...groups.values()].sort((a,b) =>
-  String(a.part.windowId??'').localeCompare(String(b.part.windowId??''),'ru',{numeric:true}) ||
-  String(a.part.side??'').localeCompare(String(b.part.side??''),'ru') ||
-  (a.part.segment??0)-(b.part.segment??0));
- for (const {part,finish,total,unplaced} of ordered) {
+ for (const {part,finish,total,unplaced,number} of ordered) {
   const row = body.insertRow();
   row.style.cssText = 'vertical-align:top;border-top:1px solid #444';
+  const marker = row.insertCell();
+  marker.style.cssText = 'font-weight:600;padding:6px 8px 6px 0';
+  marker.textContent = number;
   const entry = row.insertCell();
   entry.style.cssText = 'overflow-wrap:anywhere;padding:6px 8px 6px 0';
   entry.textContent = part.windowId || 'Окно';
   const label = document.createElement('small');
   label.style.display = 'block';
-  label.textContent = [part.side,part.segment ? '№'+part.segment : '',
+  label.textContent = [part.side,part.segment ? 'Сегмент '+part.segment : '',
    finish === 'laminated' ? 'Ламинированная' : 'Белая'].filter(Boolean).join(' · ');
   entry.append(label);
   if (unplaced) {
@@ -133,7 +145,8 @@ function mountPartsList(host,result) {
 function mount(host,result,context = {}) {
  host.replaceChildren();
  const content = document.createElement('div');
- mountPartsList(content,result);
+ const parts = collectParts(result);
+ mountPartsList(content,parts);
  for (const [i,s] of result.sheets.entries()) {
   const section = document.createElement('section');
   const heading = document.createElement('h3');
@@ -171,20 +184,26 @@ function mount(host,result,context = {}) {
    }
   }
 
-  const fontSize = s.width/65;
   for (const p of s.parts) {
+   const number = parts.groups.get(partKey(p)).number;
+   const mark = '№'+number;
+   const size = dimensions.format(p.length)+' × '+dimensions.format(p.depth);
+   const label = [mark,p.windowId,p.side,size].filter(Boolean).join(' · ');
    const rect = draw('rect',{x:p.x,y:p.y,width:p.w,height:p.h,
     fill:p.finish==='laminated'?'#e6c49d':'#dce8f3',stroke:'#333','stroke-width':2});
-   const label = [p.finish==='laminated'?'Ламинация':'Белый',p.windowId,p.side,'№'+p.segment,
-    'экз. '+p.copy,p.length+' × '+p.depth].join(' · ');
    const title = document.createElementNS(ns,'title');
-   title.textContent = label;
+   title.textContent = [label,p.finish==='laminated'?'Ламинация':'Белая',
+    p.segment ? 'Сегмент '+p.segment : '',p.copy ? 'экз. '+p.copy : ''].filter(Boolean).join(' · ');
    rect.append(title);
-   if (p.w>fontSize*4&&p.h>fontSize*2) {
-    const t = draw('text',{x:p.x+p.w/2,y:p.y+p.h/2,
-     'font-size':Math.min(fontSize,p.w/(label.length*.6)),fill:'#222','text-anchor':'middle'});
-    t.textContent = label;
-   }
+   const along = Math.max(p.w,p.h), across = Math.min(p.w,p.h);
+   const maxFont = Math.min(s.width/26,across*.7);
+   const labelFont = Math.min(maxFont,along/(label.length*.7+1));
+   const showLabel = labelFont >= s.width/55;
+   const x = p.x+p.w/2, y = p.y+p.h/2;
+   const t = draw('text',{x,y,'font-size':showLabel ? labelFont : Math.min(maxFont,along/(mark.length*.7+1)),
+    fill:'#222','text-anchor':'middle','dominant-baseline':'central','font-weight':600,'data-cutting-mark':number});
+   if (p.h>p.w) t.setAttribute('transform','rotate(-90 '+x+' '+y+')');
+   t.textContent = showLabel ? label : mark;
   }
 
   if (remnant) {

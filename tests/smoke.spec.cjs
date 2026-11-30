@@ -568,6 +568,9 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await expect(outline).toHaveAttribute('width','800');
  await expect(outline).toHaveAttribute('height','700');
  await expect(map.locator('rect')).toHaveCount(4);
+ const mark = map.locator('text[data-cutting-mark="1"]');
+ await expect(mark).toHaveText(/^№1\b/);
+ await expect(mark).toHaveAttribute('transform',/^rotate\(-90 /);
  await page.evaluate(()=>{window.print=()=>{window.cuttingPrintCalled=true;};});
  await dialog.getByRole('button',{name:'Печать / PDF'}).click();
  expect(await page.evaluate(()=>window.cuttingPrintCalled)).toBe(true);
@@ -579,6 +582,8 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await expect(printReport.locator('h1')).toHaveText('Раскрой · Проверка раскроя');
  await expect(printReport.locator('details[open] table')).toContainText('600 × 200');
  await expect(printReport.locator('svg [data-cutting-remnant]')).toHaveAttribute('width','800');
+ await expect(printReport.locator('tbody td').first()).toHaveText('1');
+ await expect(printReport.locator('svg text[data-cutting-mark="1"]')).toHaveText(/^№1\b/);
  const pdf = await page.pdf({preferCSSPageSize:true,printBackground:true});
  expect(pdf.subarray(0,5).toString()).toBe('%PDF-');
  expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
@@ -605,6 +610,7 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await expect(outline).toHaveAttribute('width','800');
  await expect(outline).toHaveAttribute('height','700');
  await expect(map.locator('rect')).toHaveCount(4);
+ await expect(mark).toHaveText(/^№1\b/);
  await dialog.getByRole('button',{name:'Печать / PDF'}).click();
  await expect(printReport).toContainText('Подтверждённый раскрой');
  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
@@ -638,17 +644,34 @@ test('cutting part list counts copies, finishes, segments and unplaced parts',as
  await list.getByText('Список деталей · 13 шт.').click();
  await expect(list).toContainText('Белые · 9 шт. · Ламинированные · 4 шт.');
  await expect(list.getByRole('row')).toHaveCount(6);
+ const numbers = new Set();
+ const checkMarks = async (row,copies) => {
+  const number = await row.getByRole('cell').first().textContent();
+  numbers.add(number);
+  await expect(dialog.locator('text[data-cutting-mark="'+number+'"]')).toHaveCount(copies);
+  return number;
+ };
  for (const side of ['Левая','Правая']) {
   const row = list.getByRole('row',{name:new RegExp('Белое окно.*'+side)});
   await expect(row.getByRole('cell').last()).toHaveText('3');
+  await checkMarks(row,3);
  }
  const missing = list.getByRole('row',{name:/Белое окно.*Верхняя/});
  await expect(missing).toContainText('Не размещено · 3 шт.');
  await expect(missing).toContainText('1600 × 370');
+ const missingMark = await checkMarks(missing,0);
  for (const segment of [1,2]) {
-  const row = list.getByRole('row',{name:new RegExp('Окно с ламинацией.*№'+segment)});
+  const row = list.getByRole('row',{name:new RegExp('Окно с ламинацией.*Сегмент '+segment)});
   await expect(row.getByRole('cell').last()).toHaveText('2');
+  await checkMarks(row,2);
  }
+ expect(numbers.size).toBe(5);
+
+ await dialog.getByLabel('Длина листа, мм').fill('1700');
+ await dialog.getByRole('button',{name:'Рассчитать',exact:true}).click();
+ await list.getByText('Список деталей · 13 шт.').click();
+ await expect(missing.getByRole('cell').first()).toHaveText(missingMark);
+ await expect(dialog.locator('text[data-cutting-mark="'+missingMark+'"]')).toHaveCount(3);
 });
 
 test('project children and transactions are mutually exclusive',async({page})=>{
