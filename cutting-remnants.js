@@ -3,7 +3,8 @@
 function shape(){return root.OtRemnantShape||(typeof require==='function'?require('./cutting-remnant-shape.js'):null)}
 function classify(result,{minLength=300,minDepth=100}={}){
  if(![minLength,minDepth].every(n=>Number.isFinite(n)&&n>0))throw Error('Укажите минимальные размеры остатка');
- return {...result,sheets:result.sheets.map((s,i)=>({...s,free:shape().components(s.free).map((r,j)=>({...r,w:r.width,h:r.height,key:(i+1)+':'+(j+1),usable:r.cells.some(c=>c.w>=minLength&&c.h>=minDepth),material:s.material}))}))};
+ const remnantShape=shape();
+ return {...result,sheets:result.sheets.map((s,i)=>({...s,free:remnantShape.components(s.free).map((r,j)=>({...r,w:r.width,h:r.height,key:(i+1)+':'+(j+1),usable:!!remnantShape.largestRectangle(r.cells,{minLength,minDepth}),material:s.material}))}))};
 }
 function register(result,ledger,orderId,cutId){
  if(!orderId||!cutId)throw Error('Нет идентификатора раскроя');
