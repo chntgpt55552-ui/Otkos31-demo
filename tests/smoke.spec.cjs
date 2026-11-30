@@ -103,6 +103,44 @@ test('flat ledger separates accruals and payments',async({page})=>{
  await expect(headings.filter({hasText:/^Расходы/})).toHaveCount(0);
 });
 
+test('work analytics uses actual execution and only directly linked costs',async({page})=>{
+ const key = 'otkos31_orders_alzex_one_journal_v1';
+ await page.addInitScript(key=>{
+  const first = {orderId:'analytics-a',date:'2026-11-20'};
+  const second = {orderId:'analytics-b',date:'2026-11-21'};
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,orders:[
+   {id:first.orderId,name:'Первый заказ',parent:null,status:'В работе'},
+   {id:second.orderId,name:'Второй заказ',parent:null,status:'В работе'},
+  ],journal:[
+   {...first,id:'work-a',kind:'accrual',name:'Откосы',unit:'п/м',amount:1000,done:true},
+   {...first,id:'discount',kind:'orderDiscount',workId:'work-a',amount:100,done:true},
+   {...first,id:'wage',kind:'salaryPlan',workId:'work-a',amount:200,done:true},
+   {...first,id:'material',kind:'stockOut',workId:'work-a',amount:50,stockCost:50,done:true},
+   {...first,id:'direct',kind:'expense',workId:'work-a',amount:20,paid:true},
+   {...first,id:'common',kind:'expense',amount:300,paid:true},
+   {...first,id:'receipt',kind:'payment',amount:800,paid:true},
+   {...first,id:'pay',kind:'salaryPay',amount:200,paid:true},
+   {...second,id:'work-b',kind:'accrual',name:'Откосы',unit:'п/м',qty:4,amount:400,done:false},
+   {...second,id:'stage',kind:'salaryPlan',workId:'work-b',stageId:'partial',qty:2,amount:60,done:true},
+   {...second,id:'work-c',kind:'accrual',name:'Откосы',unit:'шт',amount:500,done:true},
+   {...second,id:'missing-cost',kind:'stockOut',workId:'work-c',amount:50,done:true},
+  ]}));
+ },key);
+ await page.goto('http://127.0.0.1:8080/');
+ const journalBefore = await page.evaluate(key=>localStorage.getItem(key),key);
+ await page.locator('#ot-module-nav [data-module=finance]').click();
+ const heading = page.getByText('Аналитика по видам работ',{exact:true});
+ await heading.click();
+ const report = heading.locator('..');
+ const metres = report.locator('section',{has:page.getByText('Откосы · п/м',{exact:true})});
+ await expect(metres).toContainText(/Стоимость работ: 1\s300,00\s₽/);
+ await expect(metres).toContainText(/Начислено за выполнение: 1\s100,00\s₽/);
+ await expect(metres).toContainText(/Результат по прямым затратам: 770,00\s₽/);
+ const pieces = report.locator('section',{has:page.getByText('Откосы · шт',{exact:true})});
+ await expect(pieces).toContainText('Результат по прямым затратам: нет себестоимости списания');
+ expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBe(journalBefore);
+});
+
 test('flat ledger subtotals reconcile with individual rows',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
