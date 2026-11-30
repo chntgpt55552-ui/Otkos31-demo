@@ -2,6 +2,56 @@
 'use strict';
 const ns = 'http://www.w3.org/2000/svg';
 const dimensions = new Intl.NumberFormat('ru-RU', {maximumFractionDigits:2,useGrouping:false});
+const printStyles = `
+@media print {
+ @page { size: A4; margin: 12mm; }
+ html[data-cutting-print], html[data-cutting-print] body {
+  background: white !important; color: #111 !important; margin: 0 !important;
+  padding: 0 !important; height: auto !important; overflow: visible !important;
+ }
+ html[data-cutting-print] body > :not([data-cutting-print-document]),
+ html[data-cutting-print] dialog::backdrop { display: none !important; }
+ [data-cutting-print-document] {
+  display: block !important; color: #111; font: 11pt system-ui, sans-serif;
+  print-color-adjust: exact; -webkit-print-color-adjust: exact;
+ }
+ [data-cutting-print-document] section { break-before: page; break-inside: avoid; }
+ [data-cutting-print-document] svg { display: block; max-height: 225mm; }
+ [data-cutting-print-document] tr { break-inside: avoid; }
+ [data-cutting-print-document] summary { list-style: none; font-weight: bold; }
+}
+`;
+
+function clearPrint() {
+ document.querySelector('[data-cutting-print-document]')?.remove();
+ delete document.documentElement.dataset.cuttingPrint;
+ root.removeEventListener('afterprint',clearPrint);
+}
+
+function printCutting(content,{orderName,confirmed}) {
+ clearPrint();
+ const report = document.createElement('article');
+ report.dataset.cuttingPrintDocument = '';
+ report.hidden = true;
+ const style = document.createElement('style');
+ style.textContent = printStyles;
+ const title = document.createElement('h1');
+ title.textContent = orderName ? 'Раскрой · '+orderName : 'Раскрой';
+ const status = document.createElement('p');
+ status.textContent = confirmed ? 'Подтверждённый раскрой' : 'Предварительный раскрой';
+ const layout = content.cloneNode(true);
+ for (const list of layout.querySelectorAll('details')) list.open = true;
+ report.append(style,title,status,layout);
+ document.documentElement.dataset.cuttingPrint = '';
+ document.body.append(report);
+ root.addEventListener('afterprint',clearPrint);
+ try {
+  root.print();
+ } catch (error) {
+  clearPrint();
+  throw error;
+ }
+}
 
 function freeCells(sheet) {
  return sheet.free.flatMap(r => Array.isArray(r.cells)
@@ -80,16 +130,17 @@ function mountPartsList(host,result) {
  host.append(details);
 }
 
-function mount(host,result) {
+function mount(host,result,context = {}) {
  host.replaceChildren();
- mountPartsList(host,result);
+ const content = document.createElement('div');
+ mountPartsList(content,result);
  for (const [i,s] of result.sheets.entries()) {
   const section = document.createElement('section');
   const heading = document.createElement('h3');
   const sheetLabel = 'Лист '+(i+1);
   heading.textContent = sheetLabel+' · '+s.material+' · '+s.width+' × '+s.height+' мм';
   section.append(heading);
-  host.append(section);
+  content.append(section);
 
   const cells = freeCells(s);
   const remnant = root.OtRemnantShape.largestRectangle(cells.filter(c => c.usable !== false));
@@ -146,8 +197,16 @@ function mount(host,result) {
  if (result.unplaced.length) {
   const p = document.createElement('p');
   p.textContent = 'Не размещено: '+result.unplaced.length;
-  host.append(p);
+  content.append(p);
  }
+ if (content.childElementCount && typeof root.print === 'function') {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Печать / PDF';
+  button.onclick = () => printCutting(content,context);
+  host.append(button);
+ }
+ host.append(content);
 }
 root.OtCuttingMap={mount};
 })(globalThis);
