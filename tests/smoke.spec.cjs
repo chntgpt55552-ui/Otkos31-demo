@@ -764,6 +764,7 @@ test('estimate uses allocated measurements and saves one planned lamination expe
  const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
  await openEstimate();
  await expect(dialog.getByText('По замерам · Окна 3 шт. · 2,6 п/м · 0,72 м² деталей')).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Подставить по прайсу'})).toBeDisabled();
  for(const [label,value] of [['Стоимость работ и материалов','4000'],['Себестоимость материалов','1100'],
   ['Зарплата','500'],['Дополнительные расходы (без ламинации)','100']]){
   await dialog.getByLabel(label,{exact:true}).fill(value);
@@ -781,6 +782,69 @@ test('estimate uses allocated measurements and saves one planned lamination expe
  expect(result.journal).toHaveLength(1);
  expect(result.journal[0]).toMatchObject({id:'lamination:'+floor,orderId:floor,kind:'expense',
   unit:'м²',qty:0.6,price:500,amount:300,done:false,paid:false});
+});
+
+test('slope price list fills a new estimate and preserves a saved negotiated amount',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const directoriesKey='otkos31_tx_directories_v1';
+ const orderId='price-list-order';
+ await page.addInitScript(({key,directoriesKey,orderId})=>{
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,journal:[],orders:[{
+   id:orderId,name:'Заказ по прайсу',status:'В работе',parent:null,
+   windowTypes:[
+    {id:'white',name:'Белое окно',count:2,parts:[{side:'Верхняя',length:1000,depth:250}]},
+    {id:'laminated',name:'Ламинированное окно',count:1,cuttingMaterial:'laminated',
+     parts:[{side:'Верхняя',length:1500,depth:250}]},
+   ],
+  }]}));
+  localStorage.setItem(directoriesKey,JSON.stringify({expenseServicesV1:[
+   {id:'lamination',name:'Ламинация',unit:'м²',rate:500},
+  ]}));
+ },{key,directoriesKey,orderId});
+ await page.goto('http://127.0.0.1:8080/');
+ const nav=page.locator('#ot-module-nav');
+ await nav.locator('[data-module="directories"]').click();
+ await page.getByRole('button',{name:'Расценки откосов ›',exact:true}).click();
+ for(const [name,price,wage] of [['Белые откосы','1000','300'],['Ламинированные откосы','1300','400']]){
+  const card=page.getByRole('heading',{name,exact:true}).locator('..');
+  await card.getByLabel('Цена заказчику за п/м, ₽').fill(price);
+  await card.getByLabel('Ставка монтажника за п/м, ₽').fill(wage);
+ }
+ await page.getByRole('button',{name:'Сохранить расценки',exact:true}).click();
+ await expect(page.getByRole('status').filter({hasText:'Расценки сохранены'})).toBeVisible();
+ const readRates=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)).slopeRatesV1,directoriesKey);
+ const rates=await readRates();
+ expect(rates).toEqual({white:{unit:'п/м',customer:1000,installer:300},
+  laminated:{unit:'п/м',customer:1300,installer:400}});
+
+ await nav.locator('[data-module="orders"]').click();
+ await page.locator('[data-orders-open="'+orderId+'"]').click();
+ const openEstimate=async()=>{
+  const fold=page.locator('[data-oc-section="measure"]');
+  if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
+  await page.getByRole('button',{name:'Просчёт',exact:true}).click();
+ };
+ const dialog=page.locator('dialog[open]');
+ const revenue=dialog.getByLabel('Стоимость работ и материалов',{exact:true});
+ const salary=dialog.getByLabel('Зарплата',{exact:true});
+ await openEstimate();
+ await expect(revenue).toHaveValue('3950');
+ await expect(salary).toHaveValue('1200');
+ await revenue.fill('4200');
+ await salary.fill('1250');
+ await dialog.getByRole('button',{name:'Сохранить просчёт',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+ await openEstimate();
+ await expect(revenue).toHaveValue('4200');
+ await expect(salary).toHaveValue('1250');
+ await expect(dialog.getByText(/По прайсу откосов · Стоимость 3\s950 ₽ · Плановая зарплата 1\s200 ₽/)).toBeVisible();
+ await dialog.getByRole('button',{name:'Подставить по прайсу',exact:true}).click();
+ await expect(revenue).toHaveValue('3950');
+ await expect(salary).toHaveValue('1200');
+ await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+ const saved=await page.evaluate(({key,orderId})=>JSON.parse(localStorage.getItem(key)).orders.find(o=>o.id===orderId).preEstimate,{key,orderId});
+ expect(saved).toMatchObject({revenue:4200,salary:1250});
+ expect(await readRates()).toEqual(rates);
 });
 
 test('project children and transactions are mutually exclusive',async({page})=>{
