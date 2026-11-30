@@ -543,6 +543,49 @@ test('window catalog card creates and persists a type',async({page})=>{
  await expect(panel.locator('summary')).toContainText('1');
 });
 
+test('cutting map shows the same usable rectangle in the preview and saved cut',async({page})=>{
+ const key = 'otkos31_orders_alzex_one_journal_v1';
+ const orderId = 'cutting-map-order';
+ await page.addInitScript(({key,orderId})=>{
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,journal:[],orders:[{
+   id:orderId,name:'Проверка раскроя',parent:null,status:'В работе',
+   cuttingSettings:{width:1000,height:700},
+   windowTypes:[{id:'window',name:'Окно 1',mode:'simple',count:1,
+    parts:[{side:'Верхняя',length:600,depth:200}]}],
+  }]}));
+ },{key,orderId});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+orderId+'"]').click();
+ await page.locator('[data-oc-section="measure"] > summary').click();
+ const openCut = () => page.getByRole('button',{name:'Раскрой',exact:true}).click();
+ const dialog = page.locator('dialog[open]');
+ const map = dialog.getByRole('img',{name:'Карта раскроя · лист 1'});
+ const outline = map.locator('rect[data-cutting-remnant]');
+
+ await openCut();
+ await expect(dialog.getByText('Цельный остаток · 800 × 700 мм')).toBeVisible();
+ await expect(outline).toHaveAttribute('x','200');
+ await expect(outline).toHaveAttribute('width','800');
+ await expect(outline).toHaveAttribute('height','700');
+ await expect(map.locator('rect')).toHaveCount(4);
+ await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+
+ await page.evaluate(orderId=>{
+  const layout = window.OtCutting.pack([{length:600,depth:200,count:1}],{width:1000,height:700});
+  const result = window.OtCuttingRemnants.classify(layout);
+  window.otStorage.setItem('otRemnantsV1',JSON.stringify({items:[],cuts:[{
+   orderId,date:'2026-11-25',movements:[],result,
+  }]}));
+ },orderId);
+ await openCut();
+ await expect(dialog.getByText(/Подтверждённый раскрой/)).toBeVisible();
+ await expect(dialog.getByText('Цельный остаток · 800 × 700 мм')).toBeVisible();
+ await expect(outline).toHaveAttribute('x','200');
+ await expect(outline).toHaveAttribute('width','800');
+ await expect(outline).toHaveAttribute('height','700');
+ await expect(map.locator('rect')).toHaveCount(4);
+});
+
 test('project children and transactions are mutually exclusive',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  const id=await page.evaluate(()=>window.otHomeData().orders.find(o=>o.name==='Больница — ТЕСТ').id);
