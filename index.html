@@ -1294,6 +1294,7 @@ function orderProfitFor(arr){
   completedCount:completed.length, workCount:work.length,
  };
 }
+window.otProfitAudit=entries=>{const result=orderProfitFor(entries);const nonCost=new Set(['payment','salaryPay','purchase','transfer','openingBalance','balanceAdjustment','supplierRefund','purchasePaymentReversal']);const withoutPayments=orderProfitFor(entries.filter(t=>!nonCost.has(t.kind)));return {current:result.current,forecast:result.forecast,consistent:result.current===withoutPayments.current&&result.forecast===withoutPayments.forecast,unresolvedStockCosts:result.unresolvedStockCosts};};
 function otUnpaidOther(entries) {
  return otTotalCents(entries.filter(t => ['expense','purchase','toolPurchase'].includes(t.kind) &&
   (t.liabilityConfirmed === true || t.confirmedDebt === true) && !txSettled(t))) / 100;
