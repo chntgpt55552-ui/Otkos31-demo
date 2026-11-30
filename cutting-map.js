@@ -9,8 +9,80 @@ function freeCells(sheet) {
   : [r]);
 }
 
+function mountPartsList(host,result) {
+ const groups = new Map();
+ const counts = {white:0,laminated:0};
+ const addPart = (part,unplaced) => {
+  const finish = part.finish === 'laminated' ? 'laminated' : 'white';
+  const key = JSON.stringify([part.windowId,part.partId,part.side,part.segment,
+   part.length,part.depth,part.geometry,part.material,finish]);
+  let group = groups.get(key);
+  if (!group) {
+   group = {part,finish,total:0,unplaced:0};
+   groups.set(key,group);
+  }
+  group.total++;
+  if (unplaced) group.unplaced++;
+  counts[finish]++;
+ };
+ for (const sheet of result.sheets) {
+  for (const part of sheet.parts) addPart(part,false);
+ }
+ for (const part of result.unplaced) addPart(part,true);
+ if (!groups.size) return;
+
+ const details = document.createElement('details');
+ details.dataset.cuttingParts = '';
+ const summary = document.createElement('summary');
+ summary.textContent = 'Список деталей · '+(counts.white+counts.laminated)+' шт.';
+ const totals = document.createElement('p');
+ totals.textContent = 'Белые · '+counts.white+' шт. · Ламинированные · '+counts.laminated+' шт.';
+ const table = document.createElement('table');
+ table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left';
+ const heading = table.createTHead().insertRow();
+ for (const name of ['Деталь','Размер, мм','Шт.']) {
+  const th = document.createElement('th');
+  th.scope = 'col';
+  th.textContent = name;
+  heading.append(th);
+ }
+
+ const body = table.createTBody();
+ const ordered = [...groups.values()].sort((a,b) =>
+  String(a.part.windowId??'').localeCompare(String(b.part.windowId??''),'ru',{numeric:true}) ||
+  String(a.part.side??'').localeCompare(String(b.part.side??''),'ru') ||
+  (a.part.segment??0)-(b.part.segment??0));
+ for (const {part,finish,total,unplaced} of ordered) {
+  const row = body.insertRow();
+  row.style.cssText = 'vertical-align:top;border-top:1px solid #444';
+  const entry = row.insertCell();
+  entry.style.cssText = 'overflow-wrap:anywhere;padding:6px 8px 6px 0';
+  entry.textContent = part.windowId || 'Окно';
+  const label = document.createElement('small');
+  label.style.display = 'block';
+  label.textContent = [part.side,part.segment ? '№'+part.segment : '',
+   finish === 'laminated' ? 'Ламинированная' : 'Белая'].filter(Boolean).join(' · ');
+  entry.append(label);
+  if (unplaced) {
+   const status = document.createElement('small');
+   status.style.display = 'block';
+   status.textContent = 'Не размещено · '+unplaced+' шт.';
+   entry.append(status);
+  }
+  const size = row.insertCell();
+  size.style.cssText = 'white-space:nowrap;padding:6px 8px 6px 0';
+  size.textContent = dimensions.format(part.length)+' × '+dimensions.format(part.depth);
+  const quantity = row.insertCell();
+  quantity.style.padding = '6px 0';
+  quantity.textContent = total;
+ }
+ details.append(summary,totals,table);
+ host.append(details);
+}
+
 function mount(host,result) {
  host.replaceChildren();
+ mountPartsList(host,result);
  for (const [i,s] of result.sheets.entries()) {
   const section = document.createElement('section');
   const heading = document.createElement('h3');

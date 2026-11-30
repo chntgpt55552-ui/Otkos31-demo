@@ -568,10 +568,13 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await expect(outline).toHaveAttribute('width','800');
  await expect(outline).toHaveAttribute('height','700');
  await expect(map.locator('rect')).toHaveCount(4);
+ await dialog.getByText('Список деталей · 1 шт.').click();
+ await expect(dialog.getByRole('row',{name:/Окно 1.*Верхняя/})).toContainText('600 × 200');
  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
 
  await page.evaluate(orderId=>{
-  const layout = window.OtCutting.pack([{length:600,depth:200,count:1}],{width:1000,height:700});
+  const parts = [{windowId:'Окно 1',side:'Верхняя',segment:1,length:600,depth:200,count:1}];
+  const layout = window.OtCutting.pack(parts,{width:1000,height:700});
   const result = window.OtCuttingRemnants.classify(layout);
   window.otStorage.setItem('otRemnantsV1',JSON.stringify({items:[],cuts:[{
    orderId,date:'2026-11-25',movements:[],result,
@@ -584,6 +587,47 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await expect(outline).toHaveAttribute('width','800');
  await expect(outline).toHaveAttribute('height','700');
  await expect(map.locator('rect')).toHaveCount(4);
+ await dialog.getByText('Список деталей · 1 шт.').click();
+ await expect(dialog.getByRole('row',{name:/Окно 1.*Верхняя/})).toContainText('600 × 200');
+});
+
+test('cutting part list counts copies, finishes, segments and unplaced parts',async({page})=>{
+ const orderId = 'cutting-parts-order';
+ await page.addInitScript(id=>{
+  localStorage.setItem('otkos31_orders_alzex_one_journal_v1',JSON.stringify({schemaVersion:1,journal:[],orders:[{
+   id,name:'Список для цеха',parent:null,status:'В работе',cuttingSettings:{width:1000,height:700},
+   windowTypes:[
+    {id:'white',name:'Белое окно',mode:'simple',count:3,parts:[
+     {side:'Левая',length:600,depth:200},{side:'Правая',length:600,depth:200},
+     {side:'Верхняя',length:1600,depth:370},
+    ]},
+    {id:'laminated',name:'Окно с ламинацией',mode:'advanced',count:2,cuttingMaterial:'laminated',parts:[
+     {side:'Верхняя',length:1200,depth:200,pieces:[{length:600},{length:600}]},
+    ]},
+   ],
+  }]}));
+ },orderId);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+orderId+'"]').click();
+ await page.locator('[data-oc-section="measure"] > summary').click();
+ await page.getByRole('button',{name:'Раскрой',exact:true}).click();
+ const dialog = page.locator('dialog[open]');
+ await expect(dialog.getByText(/Размещено: 10 · Не размещено: 3/)).toBeVisible();
+ const list = dialog.locator('[data-cutting-parts]');
+ await list.getByText('Список деталей · 13 шт.').click();
+ await expect(list).toContainText('Белые · 9 шт. · Ламинированные · 4 шт.');
+ await expect(list.getByRole('row')).toHaveCount(6);
+ for (const side of ['Левая','Правая']) {
+  const row = list.getByRole('row',{name:new RegExp('Белое окно.*'+side)});
+  await expect(row.getByRole('cell').last()).toHaveText('3');
+ }
+ const missing = list.getByRole('row',{name:/Белое окно.*Верхняя/});
+ await expect(missing).toContainText('Не размещено · 3 шт.');
+ await expect(missing).toContainText('1600 × 370');
+ for (const segment of [1,2]) {
+  const row = list.getByRole('row',{name:new RegExp('Окно с ламинацией.*№'+segment)});
+  await expect(row.getByRole('cell').last()).toHaveText('2');
+ }
 });
 
 test('project children and transactions are mutually exclusive',async({page})=>{
