@@ -1,0 +1,33 @@
+name: Vue orders pilot
+on:
+  push:
+    branches: [feature/vue3-fsd-orders-pilot]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: pilot/vue-orders/package-lock.json
+      - name: Verify the existing app
+        run: node scripts/sync-pwa.cjs --check && node ui-guard.cjs && node --test tests/*.test.cjs
+      - run: npm ci
+        working-directory: pilot/vue-orders
+      - run: npx playwright install --with-deps chromium
+        working-directory: pilot/vue-orders
+      - run: npm test
+        working-directory: pilot/vue-orders
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: OTKOS31-vue-orders-acceptance
+          path: |
+            pilot/vue-orders/dist/
+            pilot/vue-orders/test-results/

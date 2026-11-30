@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "devProjectsV1": true,
+  "orders": [
+    {"id":"pilot-root","name":"Больница · контрольный заказ","parent":null,"status":"В работе","category":"Объекты & подряд","counterparty":"Контрольный заказчик","installer":"Бригада А","date":"2026-11-15"},
+    {"id":"pilot-wing","name":"Левое крыло","parent":"pilot-root","status":"В работе","category":"Объекты & подряд","counterparty":"Контрольный заказчик","installer":"Бригада А","date":"2026-11-18"},
+    {"id":"pilot-floor","name":"Первый этаж · белые откосы","parent":"pilot-wing","status":"В работе","category":"Объекты & подряд","counterparty":"Контрольный заказчик","installer":"Бригада А","date":"2026-11-19"},
+    {"id":"pilot-measure","name":"Второй этаж · замер","parent":"pilot-wing","status":"Новый замер","category":"Объекты & подряд","counterparty":"Контрольный заказчик","installer":"Бригада Б","date":"2026-11-20"},
+    {"id":"pilot-archive","name":"Старый объект · архив","parent":null,"status":"Закрыто","archived":true,"category":"Архив","date":"2026-10-10"}
+  ],
+  "journal": [
+    {"id":"pilot-work-done","orderId":"pilot-floor","kind":"accrual","group":"Работы","article":"Откосы","name":"Белые откосы","amount":7200,"done":true,"date":"2026-11-22"},
+    {"id":"pilot-work-planned","orderId":"pilot-floor","kind":"accrual","group":"Работы","article":"Откосы","name":"Ламинированные откосы","amount":4800,"done":false,"date":"2026-11-22"},
+    {"id":"pilot-payment","orderId":"pilot-floor","kind":"payment","group":"Оплата заказчика","article":"Платежи","name":"Аванс заказчика","amount":3200,"paid":true,"account":"Наличные","date":"2026-11-21"}
+  ]
+}
