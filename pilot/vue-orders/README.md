@@ -25,7 +25,7 @@ npm --prefix pilot/vue-orders run build
 | Внешний вид | Снимки раскрытого дерева с транзакциями должны совпасть попиксельно на ширине 390 и 1280 пикселей. |
 | Изоляция | Архивирование и изменение оплаты недоступны. После взаимодействия контрольный журнал и исходное браузерное хранилище остаются прежними. |
 
-Автоматическая сверка сохраняет снимки эталона и Vue в отчёт Playwright. Для запуска выполнить `npx --prefix pilot/vue-orders playwright install chromium`, затем `npm --prefix pilot/vue-orders test`. При наличии установленного Chromium можно передать его путь через `CHROMIUM_PATH`.
+Автоматическая сверка сохраняет снимки эталона и Vue в `test-results`. Оба HTML и снимки доступны в артефакте `OTKOS31-vue-orders-acceptance` на странице запуска GitHub Actions. Для запуска выполнить `npx --prefix pilot/vue-orders playwright install chromium`, затем `npm --prefix pilot/vue-orders test`. При наличии установленного Chromium можно передать его путь через `CHROMIUM_PATH`.
 
 ## Точки отката
 

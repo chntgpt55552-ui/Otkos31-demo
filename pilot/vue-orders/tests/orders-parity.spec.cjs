@@ -46,10 +46,10 @@ async function select(page, id, value) {
 }
 
 async function compareImages(reference, candidate, name, testInfo) {
-  const baseline = await reference.locator('#orders-tree').screenshot({ animations: 'disabled' });
-  const preview = await candidate.locator('#orders-tree').screenshot({ animations: 'disabled' });
-  await testInfo.attach(`${name}-baseline.png`, { body: baseline, contentType: 'image/png' });
-  await testInfo.attach(`${name}-vue.png`, { body: preview, contentType: 'image/png' });
+  const baselinePath = testInfo.outputPath(`${name}-baseline.png`);
+  const previewPath = testInfo.outputPath(`${name}-vue.png`);
+  const baseline = await reference.locator('#orders-tree').screenshot({ path: baselinePath, animations: 'disabled' });
+  const preview = await candidate.locator('#orders-tree').screenshot({ path: previewPath, animations: 'disabled' });
   const old = PNG.sync.read(baseline);
   const next = PNG.sync.read(preview);
   expect([next.width, next.height]).toEqual([old.width, old.height]);
