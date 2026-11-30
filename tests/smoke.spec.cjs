@@ -729,6 +729,60 @@ test('cutting part list counts copies, finishes, segments and unplaced parts',as
  await expect(dialog.locator('text[data-cutting-mark="'+missingMark+'"]')).toHaveCount(3);
 });
 
+test('estimate uses allocated measurements and saves one planned lamination expense',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const root='estimate-project', floor='estimate-floor';
+ await page.addInitScript(({key,root,floor})=>{
+  const common={status:'В работе'};
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,journal:[],orders:[
+   {...common,id:root,name:'Объект для просчёта',parent:null,
+    windowTypes:[{id:'laminated-type',name:'Ламинированное окно',planned:8,revision:2,
+     geometry:{mode:'advanced',geometry:'rectangle',cuttingMaterial:'laminated',
+      parts:[{side:'Верхняя',length:1000,depth:300}]}}],
+    windowAllocations:[{projectId:floor,typeId:'laminated-type',quantity:2},
+     {projectId:'estimate-other',typeId:'laminated-type',quantity:3}]},
+   {...common,id:floor,parent:root,name:'Подпроект для просчёта',windowTypes:[
+    {id:'single',name:'Белое окно',count:1,mode:'advanced',geometry:'rectangle',
+     parts:[{side:'Верхняя',length:600,depth:200}]},
+   ]},
+   {...common,id:'estimate-other',parent:root,name:'Другой подпроект'},
+  ]}));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({expenseServicesV1:[
+   {id:'lamination',name:'Ламинация',unit:'м²',rate:500},
+  ]}));
+ },{key,root,floor});
+ await page.goto('http://127.0.0.1:8080/');
+ const child=page.locator('[data-orders-open="'+floor+'"]');
+ if(!await child.isVisible())await page.locator('[data-orders-kids="'+root+'"]').click();
+ await child.click();
+ const openEstimate=async()=>{
+  const fold=page.locator('[data-oc-section="measure"]');
+  if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
+  await page.getByRole('button',{name:'Просчёт',exact:true}).click();
+ };
+ const dialog=page.locator('dialog[open]');
+ const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+ await openEstimate();
+ await expect(dialog.getByText('По замерам · Окна 3 шт. · 2,6 п/м · 0,72 м² деталей')).toBeVisible();
+ for(const [label,value] of [['Стоимость работ и материалов','4000'],['Себестоимость материалов','1100'],
+  ['Зарплата','500'],['Дополнительные расходы (без ламинации)','100']]){
+  await dialog.getByLabel(label,{exact:true}).fill(value);
+ }
+ await expect(dialog.getByText(/Ламинация: 0,6 м² · 300 ₽ .*Затраты: 2\s000 ₽.*Прогноз чистой прибыли: 2\s000 ₽/)).toBeVisible();
+ expect((await saved()).journal).toEqual([]);
+ await dialog.getByRole('button',{name:'Сохранить просчёт',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+ await openEstimate();
+ await expect(dialog.getByText(/Ламинация: 0,6 м² · 300 ₽/)).toBeVisible();
+ await dialog.getByRole('button',{name:'Сохранить просчёт',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+ const result=await saved();
+ expect(result.orders.find(o=>o.id===floor).preEstimate).toMatchObject({revenue:4000,extras:100});
+ expect(result.journal).toHaveLength(1);
+ expect(result.journal[0]).toMatchObject({id:'lamination:'+floor,orderId:floor,kind:'expense',
+  unit:'м²',qty:0.6,price:500,amount:300,done:false,paid:false});
+});
+
 test('project children and transactions are mutually exclusive',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  const id=await page.evaluate(()=>window.otHomeData().orders.find(o=>o.name==='Больница — ТЕСТ').id);
