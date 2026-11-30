@@ -31,7 +31,35 @@ function targetPrice(terms,margin,maxPrice){
  throw Error('Не удалось округлить цену для целевой маржи');
 }
 
-const api={totals,targetPrice};
+const amount=n=>Number.isSafeInteger(n)&&n>=0;
+function verifyOffer(offer){
+ const {gross,discount,total,lines}=offer??{};
+ if(![gross,discount,total].every(amount)||gross-discount!==total||!Array.isArray(lines)||!lines.length||
+    !lines.every(line=>line&&typeof line.name==='string'&&typeof line.unit==='string'&&
+     Number.isFinite(line.quantity)&&line.quantity>0&&amount(line.amount))||
+    lines.reduce((sum,line)=>sum+line.amount,0)!==gross){
+  throw Error('Проверьте позиции и итог коммерческого предложения');
+ }
+ return offer;
+}
+
+function commercialOffer(gross,discount,items){
+ if(!amount(gross)||!amount(discount)||discount>gross)throw Error('Проверьте стоимость и скидку в просчёте');
+ if(!items.length||!items.every(item=>amount(item.weight)))throw Error('Проверьте объёмы позиций КП');
+ const weight=items.reduce((sum,item)=>sum+BigInt(item.weight),0n);
+ if(!weight)throw Error('Проверьте объёмы позиций КП');
+ let cumulative=0n,allocated=0n;
+ const lines=items.map(({name,unit,quantity,weight:share})=>{
+  cumulative+=BigInt(share);
+  const subtotal=(BigInt(gross)*cumulative+weight/2n)/weight;
+  const value=Number(subtotal-allocated);
+  allocated=subtotal;
+  return {name,unit,quantity,amount:value};
+ });
+ return verifyOffer({gross,discount,total:gross-discount,lines});
+}
+
+const api={totals,targetPrice,commercialOffer,verifyOffer};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else root.OtEstimatePricing=api;
 })(globalThis);

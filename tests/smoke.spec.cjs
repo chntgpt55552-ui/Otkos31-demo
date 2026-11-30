@@ -892,6 +892,79 @@ test('estimate compares a target price with fixed and percentage fees',async({pa
  await expect(dialog.getByLabel('Налоги, %',{exact:true})).toHaveValue('5');
 });
 
+test('confirmed commercial offer keeps the chosen estimate and exposes only customer prices',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const orderId='proposal-order';
+ await page.addInitScript(({key,orderId})=>{
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,journal:[],orders:[{
+   id:orderId,name:'Заказ для КП',counterparty:'Заказчик КП',status:'В работе',parent:null,
+   windowTypes:[
+    {id:'white',name:'Белое окно',count:2,parts:[{side:'Верхняя',length:1000,depth:250}]},
+    {id:'laminated',name:'Ламинированное окно',count:1,cuttingMaterial:'laminated',
+     parts:[{side:'Верхняя',length:1500,depth:250}]},
+   ],
+   preEstimate:{revenue:7500,discount:299.99,materials:1200,salary:950,extras:100,commission:140,tax:35},
+  }]}));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({
+   slopeRatesV1:{white:{unit:'п/м',customer:1000},laminated:{unit:'п/м',customer:1300}},
+   expenseServicesV1:[{id:'lamination',name:'Ламинация',unit:'м²',rate:500}],
+  }));
+ },{key,orderId});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+orderId+'"]').click();
+ const open=async(section,name)=>{
+  const fold=page.locator('[data-oc-section="'+section+'"]');
+  if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
+  await page.getByRole('button',{name,exact:true}).click();
+ };
+ const dialog=page.locator('dialog[open]');
+ const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+ const order=db=>db.orders.find(o=>o.id===orderId);
+ const savePrice=async(price)=>{
+  await open('measure','Просчёт');
+  await dialog.getByLabel('Стоимость работ и материалов',{exact:true}).fill(price);
+  await dialog.getByRole('button',{name:'Сохранить просчёт',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+ };
+ const openOffer=()=>open('docs','Коммерческое предложение');
+ const transfer=dialog.getByRole('button',{name:'Перенести из просчёта',exact:true});
+ const offer=dialog.locator('[data-commercial-offer]');
+ await savePrice('7900');
+ const firstJournal=(await read()).journal;
+ await openOffer();
+ await transfer.click();
+ await expect(offer).toContainText('Предпросмотр КП');
+ await expect(offer).toContainText(/Белые откосы · 2 п\/м · 4\s000 ₽/);
+ await expect(offer).toContainText(/Ламинированные откосы · 1,5 п\/м · 3\s900 ₽/);
+ await expect(offer).toContainText(/Итого 7\s600,01 ₽/);
+ expect(order(await read()).commercialOffer).toBeUndefined();
+ await offer.getByRole('button',{name:'Подтвердить КП',exact:true}).click();
+ await expect(offer).toContainText('Сохранённое КП');
+ const saved=order(await read()).commercialOffer;
+ expect(saved).toMatchObject({gross:790000,discount:29999,total:760001});
+ expect((await read()).journal).toEqual(firstJournal);
+ await page.evaluate(()=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+   writeText:async text=>{window.copiedOffer=text;},
+  }});
+ });
+ await offer.getByRole('button',{name:'Скопировать КП',exact:true}).click();
+ await expect(dialog.getByRole('status')).toHaveText('КП скопировано');
+ const copied=await page.evaluate(()=>window.copiedOffer);
+ expect(copied).toMatch(/Итого 7\s600,01 ₽/);
+ expect(copied).not.toMatch(/себестоимость|зарплата|прибыль|комиссия|налоги/i);
+
+ await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await savePrice('9000');
+ await openOffer();
+ await expect(offer).toContainText(/Итого 7\s600,01 ₽/);
+ await transfer.click();
+ await expect(offer).toContainText(/Итого 8\s700,01 ₽/);
+ expect(order(await read()).commercialOffer).toEqual(saved);
+ await offer.getByRole('button',{name:'Заменить сохранённое КП',exact:true}).click();
+ expect(order(await read()).commercialOffer.total).toBe(870001);
+});
+
 test('project children and transactions are mutually exclusive',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  const id=await page.evaluate(()=>window.otHomeData().orders.find(o=>o.name==='Больница — ТЕСТ').id);

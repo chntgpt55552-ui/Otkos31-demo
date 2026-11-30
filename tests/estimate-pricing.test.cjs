@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {totals,targetPrice}=require('../estimate-pricing.js');
+const {totals,targetPrice,commercialOffer,verifyOffer}=require('../estimate-pricing.js');
 const limit=1e12;
 
 test('May project reaches the approved 45 percent margin',()=>{
@@ -30,4 +30,16 @@ test('target price moves up a cent if individual fee rounding lowers margin',()=
 test('unreachable margins and out-of-range prices produce useful errors',()=>{
  assert.throws(()=>targetPrice({fixed:100,discount:0,rates:[1000,500]},8500,limit),/меньше 100%/);
  assert.throws(()=>targetPrice({fixed:limit,discount:0,rates:[0,0]},5000,limit),/превышает предел/);
+});
+
+test('commercial offer distributes the chosen price without losing a cent',()=>{
+ const items=[{name:'Белые откосы',unit:'п/м',quantity:2,weight:200000},
+  {name:'Ламинированные откосы',unit:'п/м',quantity:1.5,weight:195000}];
+ const quote=commercialOffer(420003,13334,items);
+ assert.deepEqual(quote,{gross:420003,discount:13334,total:406669,lines:[
+  {name:'Белые откосы',unit:'п/м',quantity:2,amount:212660},
+  {name:'Ламинированные откосы',unit:'п/м',quantity:1.5,amount:207343},
+ ]});
+ assert.throws(()=>verifyOffer({...quote,total:406668}),/итог коммерческого предложения/);
+ assert.throws(()=>commercialOffer(1,2,items),/стоимость и скидку/);
 });
