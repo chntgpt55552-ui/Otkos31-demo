@@ -135,5 +135,16 @@ function previewChatOrders(raw){
  const catalog=(data.cat||[]).map(a=>{if(!Array.isArray(a)||a.length!==4||typeof a[0]!=='string'||typeof a[1]!=='string'||!a[0].trim()||!a[1].trim())throw Error('Некорректный справочник');return [a[0],a[1],numeric(a[2],'закупка'),numeric(a[3],'продажа')];});
  return {orders,catalog};
 }
-root.OtOrderPlanning={terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+function consolidateProjects(orders,ids,parentId){
+ if(!Array.isArray(orders)||!Array.isArray(ids)||!ids.length)throw Error('Выберите заказы');
+ const key=v=>String(v),byId=new Map(orders.map(o=>[key(o.id),o])),target=key(parentId),selected=new Set(ids.map(key));
+ if(byId.size!==orders.length||!byId.has(target)||selected.has(target)||byId.get(target).archived)throw Error('Недопустимый родительский проект');
+ for(const id of selected){if(!byId.has(id)||byId.get(id).archived)throw Error('Заказ отсутствует или архивирован');}
+ const next=orders.map(o=>selected.has(key(o.id))?{...o,parent:byId.get(target).id}:o);
+ const graph=new Map(next.map(o=>[key(o.id),o]));
+ for(const o of next){const seen=new Set();let cur=o;while(cur){const id=key(cur.id);if(seen.has(id))throw Error('Циклическая структура проектов');seen.add(id);if(cur.parent==null||cur.parent==='')break;cur=graph.get(key(cur.parent));}}
+ const cutCandidates=next.filter(o=>selected.has(key(o.id))&&['Просчёт','Новый замер','Согласование','Замеры'].includes(o.status)).map(o=>o.id);
+ return {orders:next,cutCandidates};
+}
+root.OtOrderPlanning={consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
