@@ -1,0 +1,301 @@
+(function(root){
+'use strict';
+const shared=root.OtOrderShared, model=root.OtOrderPlanning;
+const rub=n=>n===null?'—':Number(n).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
+const percent=n=>n===null?'—':Number(n).toFixed(2)+' %';
+const labels=['Коммерческое предложение','Карта раскроя','Внутренний расчёт','Заявка поставщику','Справочник'];
+const modes={horizontal:'Горизонтальный',vertical:'Вертикальный',mixed:'Смешанный'};
+const number=(input,label)=>{
+ if(input.value.trim()===''||!Number.isFinite(Number(input.value)))throw Error('Заполните поле: '+label);
+ return Number(input.value);
+};
+function open(ctx,initial){
+ const d=document.createElement('dialog');
+ d.className='oc-picker';
+ d.dataset.orderPlanning='';
+ function el(tag,text,parent=d){
+  const node=document.createElement(tag);
+  if(text!==undefined)node.textContent=text;
+  parent.append(node);return node;
+ }
+ const fail=e=>{status.textContent=e.message;};
+ const actions=el('div','');
+ const body=el('div','');
+ const status=el('p','');
+ status.setAttribute('role','status');
+ function button(label,fn,parent=body){
+  const b=el('button',label,parent);
+  b.type='button';
+  b.onclick=()=>{try{status.textContent='';fn();}catch(e){fail(e);}};
+  return b;
+ }
+ function fold(parent,label,open=false){
+  const det=el('details','',parent);det.open=open;el('summary',label,det);return det;
+ }
+ function input(parent,label,value,type='number'){
+  const wrap=el('label',label,parent), f=el('input','',wrap);
+  f.type=type;if(type==='number'){f.min='0';f.step='any';f.inputMode='decimal';}
+  f.value=value;
+  f.setAttribute('aria-label',label);
+  return f;
+ }
+ const read=(map)=>Object.fromEntries(Object.entries(map).map(([k,f])=>[k,number(f,f.getAttribute('aria-label'))]));
+ const current=ctx.load;
+ let cfg=model.terms(current().calculationV1?.terms), estimates=null;
+ let draft=structuredClone(current().quoteDraftsV1||{mode:'simple',simple:[],extended:[],vat:0});
+ let previewUrl=null;
+ let tab=initial;
+ function clearPreview(){if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}}
+ function render(){
+  clearPreview();
+  body.replaceChildren();
+  for(const [key,b] of Object.entries(nav))b.setAttribute('aria-pressed',String(tab===key));
+  if(tab==='import')return renderImport();
+  if(tab==='plan')return renderPlan();
+  if(tab==='quote')return renderQuote();
+  return renderDocuments();
+ }
+ function select(key){tab=key;render();}
+ const nav={
+  plan:button('Листы и затраты',()=>select('plan'),actions),
+  quote:button('КП и аналитика',()=>select('quote'),actions),
+  docs:button('Предпросмотр PDF',()=>select('docs'),actions),
+ };
+ button('Закрыть',()=>d.close(),d);
+ function committedPlan(){
+  const o=current(),saved=o.calculationV1;
+  if(!saved)throw Error('Сохраните выбранный вариант в разделе «Листы и затраты»');
+  const spec=ctx.measure();
+  if(JSON.stringify(spec)!==saved.measurements)throw Error('Замеры изменились. Сравните форматы и сохраните новый вариант');
+  const key=JSON.stringify(spec)+JSON.stringify(saved.terms);
+  if(estimates?.key!==key)estimates={key,result:model.compare(spec,saved.terms)};
+  const plan=estimates.result;
+  const variant=plan.variants[saved.chosen];
+  if(!variant?.sheets)throw Error('Сохранённый вариант раскроя недоступен');
+  return {plan,variant};
+ }
+ function renderImport(){
+  el('h3','Импорт замеров JSON',body);
+  el('p','Вставьте подтверждённый JSON из чата или выберите файл. Размеры в миллиметрах.',body);
+  const json=el('textarea','',body);json.rows=5;json.setAttribute('aria-label','JSON замеров');
+  const file=el('input','',body);file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','Файл замеров JSON');
+  file.onchange=async()=>{try{
+   const selected=file.files[0];if(!selected)return;
+   if(selected.size>2000000)throw Error('Файл замеров слишком большой');
+   const data=await selected.text();if(file.files[0]===selected)json.value=data;
+  }catch(e){fail(e);}};
+  const result=el('div','',body);
+  json.oninput=()=>result.replaceChildren();
+  button('Проверить JSON',()=>{
+   const raw=json.value;
+   if(!raw.trim().replace(/^```(?:json)?\s*/i,'').startsWith('{'))throw Error('Ожидается JSON замеров версии 1');
+   const batch=shared.previewMeasurements(raw);
+   if(batch.rows.some(row=>Number(row[3])>1000||row.slice(0,2).some(n=>Number(n)>3000)))throw Error('До 1000 окон одного типа. Стороны свыше 3000 мм добавляйте через конструктор.');
+   result.replaceChildren();
+   el('p',batch.count+' окон · '+batch.meters.toFixed(2)+' п.м. · '+batch.area.toFixed(4)+' м²',result);
+   for(const [i,row] of batch.rows.entries()){
+    const [h,w,left,n,right=left,top=left]=row;
+    el('p','Тип '+(i+1)+' · '+h+'×'+w+' · глубины '+[left,right,top].join(' / ')+' · '+n+' шт.',result);
+   }
+   button('Добавить замеры в заказ',()=>{
+    if(json.value!==raw)throw Error('JSON изменился. Повторите проверку.');
+    ctx.import(batch.rows);
+    d.close();
+   },result);
+  });
+ }
+ function renderPlan(){
+  el('h3','Раскрой и плановая себестоимость',body);
+  const form=el('div','',body);
+  const formatGroup=fold(form,'Форматы и цены листов',true);
+  const fields=[];
+  const numericFields=(parent,values,keys)=>Object.fromEntries(keys.map(([k,label])=>[k,input(parent,label,values[k])]));
+  function addFormat(value){
+   const group=fold(formatGroup,value.width+'×'+value.length+' мм',fields.length<2);
+   const item={group,inputs:numericFields(group,value,[['length','Длина листа, мм'],['width','Ширина листа, мм'],
+    ['cost','Закупочная цена листа, ₽'],['sale','Отпускная цена листа, ₽'],['discount','Скидка поставщика, %']])};
+   fields.push(item);
+   button('Убрать формат',()=>{if(fields.length===1)throw Error('Оставьте хотя бы один формат');fields.splice(fields.indexOf(item),1);group.remove();result.replaceChildren();},group);
+  }
+  cfg.formats.forEach(addFormat);
+  button('+ Формат листа',()=>{if(fields.length>=8)throw Error('Максимум 8 вариантов');addFormat({length:3000,width:1500,cost:0,sale:0,discount:0});result.replaceChildren();},formatGroup);
+  const norms=numericFields(fold(form,'Нормы и припуски'),cfg.norms,[['length','Припуск по длине, мм'],
+   ['depth','Припуск по глубине, мм'],['foam','Окон на баллон пены'],['glue','Окон на Cosmofen'],
+   ['tape','Окон на рулон ленты'],['profile','Длина F-профиля, мм'],['allowance','Припуск F-профиля, мм']]);
+  const prices=numericFields(fold(form,'Ставки и закупочные цены'),cfg.prices,[['foam','Пена, ₽/шт.'],
+   ['glue','Cosmofen, ₽/шт.'],['tape','Лента, ₽/шт.'],['bags','Мешок, ₽/шт.'],
+   ['profile','F-профиль, ₽/шт.'],['labor','Монтаж, ₽/п.м.'],['delivery','Доставка, ₽']]);
+  const finance=numericFields(fold(form,'Дополнительные затраты и удержания'),cfg,[['extras','Дополнительные затраты, ₽'],
+   ['fee','Комиссия, %'],['vat','Включённый НДС, %'],['days','Рабочих дней']]);
+  const get=()=>({...read(finance),norms:read(norms),prices:read(prices),formats:fields.map(x=>read(x.inputs))});
+  const result=el('div','',body);
+  form.oninput=()=>result.replaceChildren();
+  const run=()=>{
+   const spec=ctx.measure();
+   cfg=get();
+   const key=JSON.stringify(spec)+JSON.stringify(cfg);
+   const plan=model.compare(spec,cfg);
+   estimates={key,result:plan};
+   show(plan);
+  };
+  const b=button('Сравнить форматы и себестоимость',run);
+  body.insertBefore(b,result);
+  function show(plan){
+   result.replaceChildren();
+   el('p',plan.count+' окон · '+plan.items.length+' деталей · '+plan.meters.toFixed(2)+' п.м. · '+plan.area.toFixed(4)+' м²',result);
+   const valid=plan.variants.filter(x=>x.sheets).sort((a,b)=>a.total-b.total);
+   if(valid.length)el('p','Минимальные плановые затраты: '+valid[0].title+' · '+rub(valid[0].total/100),result);
+   for(const v of plan.variants){
+    const row=fold(result,v.title+(v.error?' · не помещается':' · '+v.sheets.length+' лист. · '+rub(v.total/100)),false);
+    if(v.error){el('p',v.error,row);continue;}
+    el('p','Панели '+rub(v.panel/100)+' · остаток на последнем листе '+Math.round(v.largest.w)+'×'+Math.round(v.largest.h)+' мм',row);
+    el('p',Object.entries(modes).map(([key,title])=>title+' · '+(v.modes[key]?.sheets??'—')).join(' / '),row);
+    for(const a of v.costs)el('p',a.name+' · '+a.qty+' '+a.unit+' · '+rub(a.amount/100),row);
+    button('Сохранить вариант '+v.title,()=>{
+     const latest=ctx.measure();
+     if(JSON.stringify(latest)+JSON.stringify(get())!==estimates.key)throw Error('Данные изменились. Повторите сравнение.');
+     const o=current();
+     ctx.save({calculationV1:{terms:cfg,chosen:v.index,measurements:JSON.stringify(latest)},
+      cuttingSettings:{...o.cuttingSettings,width:v.format.length,height:v.format.width}});
+     status.textContent='Выбран формат '+v.title+' · '+rub(v.total/100);
+    },row);
+   }
+  }
+  if(estimates&&estimates.key===JSON.stringify(ctx.measure())+JSON.stringify(cfg))show(estimates.result);
+  const persisted=current().calculationV1;
+  if(persisted){
+   const f=persisted.terms.formats[persisted.chosen];
+   if(f)el('p','Сохранённый формат: '+f.width+'×'+f.length+' мм',body);
+  }
+ }
+ function renderQuote(){
+  el('h3','Просчёт и коммерческие предложения',body);
+  const group=el('div','',body);
+  for(const [key,title] of [['simple','Простое КП'],['extended','Расширенное КП']]){
+   const b=button(title,()=>{draft.mode=key;render();},group);
+   b.setAttribute('aria-pressed',String(draft.mode===key));
+  }
+  const vat=input(body,'НДС в КП, %',draft.vat);
+  const list=fold(body,'Позиции черновика',true);
+  const lines=draft[draft.mode];
+  const summary=el('div','',body);
+  function refresh(){
+   summary.replaceChildren();
+   const saved=current().quoteVersionsV1?.at(-1);
+   if(saved)el('p','Зафиксировано КП №'+saved.version+' · '+rub(saved.total),summary);
+   let offer;
+   try{offer=model.quote(lines,{project:current().name,version:'черновик',mode:draft.mode,vat:draft.vat});}catch(e){el('p',e.message,summary);return;}
+   el('p','Черновик КП · '+rub(offer.total),summary);
+   try{
+    const {plan,variant}=committedPlan(), f=model.finance(offer.total,variant.total,plan.config);
+    const metrics=[['Затраты плана',rub(f.cost)],['Комиссия',rub(f.fee)],['Включённый НДС',rub(f.vat)],
+     ['Плановая прибыль',rub(f.profit)],['Маржа от выручки',percent(f.margin)],['За рабочий день',rub(f.perDay)]];
+    for(const [label,value] of metrics)el('p',label+' · '+value,summary);
+   }catch(e){el('p',e.message,summary);}
+   const actual=ctx.profit();
+   el('p','По подтверждённым работам · '+rub(actual.current)+' · маржа '+percent(actual.current===null||!actual.earned?null:actual.current/actual.earned*100),summary);
+  }
+  vat.oninput=()=>{draft.vat=vat.value===''?null:Number(vat.value);refresh();};
+  for(const [i,row] of lines.entries()){
+   const detail=fold(list,row[0]||'Позиция '+(i+1),true);
+   for(const [k,label] of ['Название','Единица','Количество','Цена, ₽'].entries()){
+    const f=input(detail,label,row[k],k<2?'text':'number');
+    f.oninput=()=>{row[k]=k<2?f.value:f.value===''?null:Number(f.value);refresh();};
+   }
+   button('Убрать строку',()=>{lines.splice(i,1);render();},detail);
+  }
+  button('+ Строка КП',()=>{lines.push(['','шт.',1,0]);render();},list);
+  button('Добавить объём работ',()=>{
+   const rows=ctx.works();
+   if(!rows.length)throw Error('Сначала добавьте оконные замеры');
+   lines.push(...rows);render();
+  },list);
+  button('Добавить материалы из выбранного раскроя',()=>{
+   const {variant}=committedPlan();
+   lines.push(...variant.costs.filter(a=>a.category==='Материалы').map(a=>[a.name,a.unit,a.qty,a.sale]));
+   render();
+  },list);
+  button('Сохранить черновик',()=>{
+   model.quote(lines,{project:current().name,version:'черновик',mode:draft.mode,vat:draft.vat});
+   ctx.save({quoteDraftsV1:draft});status.textContent='Черновик сохранён';
+  });
+  button('Зафиксировать версию КП',()=>{
+   const o=current(), versions=o.quoteVersionsV1||[];
+   const snapshot=model.quote(lines,{project:o.name,version:(versions.at(-1)?.version??0)+1,mode:draft.mode,vat:draft.vat});
+   if(!confirm('Сохранить новую версию КП №'+snapshot.version+'?'))return;
+   ctx.save({quoteDraftsV1:draft,quoteVersionsV1:[...versions,snapshot]});
+   status.textContent='КП №'+snapshot.version+' зафиксировано';
+   refresh();
+  });
+  refresh();
+ }
+ function renderDocuments(){
+  el('h3','Документы заказа',body);
+  const o=current();
+  const versions=o.quoteVersionsV1||[];
+  const version=el('select','',body);
+  version.setAttribute('aria-label','Версия КП для PDF');
+  for(const q of [...versions].reverse())version.add(new Option('КП №'+q.version+' · '+rub(q.total),String(q.version)));
+  if(o.commercialOffer)version.add(new Option('Ранее сохранённое КП','legacy'));
+  version.add(new Option('Текущий черновик','draft'));
+  const documentType=el('select','',body);
+  documentType.setAttribute('aria-label','Документ PDF');
+  labels.forEach((name,i)=>documentType.add(new Option(name,String(i))));
+  const screen=document.createElement('div');
+  function selectedQuote(){
+   if(version.value==='legacy'){
+    const a=ctx.legacy();
+    return {project:o.name,version:'сохранённая',rows:a.lines.map(x=>[x.name,x.unit,x.quantity,x.amount/100/x.quantity]),
+     discount:a.discount/100,total:a.total/100,vat:0};
+   }
+   return versions.find(q=>String(q.version)===version.value)||
+    model.quote(draft[draft.mode],{project:o.name,version:'черновик',mode:draft.mode,vat:draft.vat});
+  }
+  function payload(i){
+   if(i===0)return {quote:selectedQuote()};
+   const {plan,variant}=committedPlan();
+   let quote={project:o.name,version:'просчёт'};
+   if(i===2)quote=selectedQuote();
+   const costs=variant.costs.map(a=>[null,o.id,a.name,a.category,a.qty,a.unit,a.price]);
+   const catalog=variant.costs.map(a=>[a.name,a.unit,a.price,a.sale,a.category]);
+   return {quote,format:variant.format,parts:plan.items.map(x=>({...x,id:x.id+' '+x.label})),sheets:variant.sheets,
+    bars:plan.bars,costs,catalog,finance:i===2?model.finance(quote.total,variant.total,plan.config):null};
+  }
+  function clear(){clearPreview();screen.replaceChildren();}
+  version.onchange=documentType.onchange=clear;
+  const renderPdf=()=>{
+   const i=Number(documentType.value);
+   return shared.renderDocumentPages(payload(i),i);
+  };
+  button('Открыть предпросмотр',()=>{
+   clear();
+   const pages=renderPdf();
+   const info=el('p','',screen);
+   const image=el('img','',screen);image.alt='Страница документа';image.style.cssText='display:block;width:100%;height:auto';
+   let index=0;
+   const move=()=>{
+    clearPreview();
+    previewUrl=URL.createObjectURL(new Blob([pages[index].bytes],{type:'image/jpeg'}));
+    image.src=previewUrl;info.textContent='Страница '+(index+1)+' из '+pages.length;
+    previous.disabled=index===0;next.disabled=index===pages.length-1;
+   };
+   const previous=button('‹ Предыдущая',()=>{index--;move();},screen);
+   const next=button('Следующая ›',()=>{index++;move();},screen);
+   move();
+  });
+  button('Скачать PDF',()=>{
+   const i=Number(documentType.value);
+   const url=URL.createObjectURL(shared.pdfBytes(renderPdf()));
+   const a=document.createElement('a');
+   a.href=url;
+   a.download=(labels[i]+' — '+o.name).replace(/[\\/:*?"<>|]/g,'_')+'.pdf';
+   d.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  });
+  body.append(screen);
+ }
+ d.onclose=()=>{clearPreview();d.remove();};
+ try{render();document.body.append(d);d.showModal();}
+ catch(e){d.remove();throw e;}
+}
+root.OtOrderPlanningUI={open};
+})(globalThis);

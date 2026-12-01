@@ -986,3 +986,67 @@ test('project children and transactions are mutually exclusive',async({page})=>{
  await expect(kids).not.toHaveClass(/az-active/);
  await expect(finance).not.toHaveClass(/az-active/);
 });
+
+test('phone order planning saves independent KP, compares sheets and downloads actual PDF',async({page},testInfo)=>{
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('dialog',d=>d.accept());
+ await page.goto('http://127.0.0.1:8080/');
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const open=async(section,name)=>{
+  const panel=page.locator('[data-oc-section="'+section+'"]');
+  if(!await panel.evaluate(e=>e.open))await panel.locator(':scope > summary').click();
+  await panel.getByRole('button',{name,exact:true}).click();
+ };
+ await page.locator('[data-orders-open="cottage"]').click();
+ const key='otkos31_orders_alzex_one_journal_v1';
+ // The site writes test fixtures once before this scenario, independently from quote planning.
+ const before=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).journal,key);
+ await open('measure','Окна и размеры');
+ await button('Импорт замеров JSON').click();
+ const dialog=page.locator('dialog[data-order-planning][open]');
+ await dialog.getByLabel('JSON замеров',{exact:true}).fill(JSON.stringify({schemaVersion:1,units:'mm',windows:[
+  {height:1420,width:1000,depth:380,count:43}
+ ]}));
+ await button('Проверить JSON').click();
+ await expect(dialog.getByText('43 окон · 165.12 п.м. · 62.7456 м²',{exact:true})).toBeVisible();
+ await button('Добавить замеры в заказ').click();
+ await open('measure','Листы и себестоимость');
+ await button('Сравнить форматы и себестоимость').click();
+ await expect(dialog.locator('summary').getByText(/1500×3000 · 17 лист/)).toBeVisible();
+ await expect(dialog.locator('summary').getByText(/2000×3000 · 12 лист/)).toBeVisible();
+ await dialog.locator('summary').getByText(/2000×3000 · 12 лист/).click();
+ await button('Сохранить вариант 2000×3000').click();
+ await expect(dialog.getByRole('status')).toContainText('Выбран формат 2000×3000');
+ await button('КП и аналитика').click();
+ await button('Добавить объём работ').click();
+ await dialog.getByLabel('Цена, ₽',{exact:true}).fill('1000');
+ await expect(dialog.getByText(/Черновик КП.*165\s120/)).toBeVisible();
+ await button('Зафиксировать версию КП').click();
+ await expect(dialog.getByRole('status')).toHaveText('КП №1 зафиксировано');
+ await button('Расширенное КП').click();
+ await button('Добавить материалы из выбранного раскроя').click();
+ await button('Сохранить черновик').click();
+ await expect(dialog.getByText(/Зафиксировано КП №1.*165\s120/)).toBeVisible();
+ await button('Предпросмотр PDF').click();
+ await button('Открыть предпросмотр').click();
+ await expect(dialog.getByAltText('Страница документа')).toBeVisible();
+ await expect(dialog.getByText('Страница 1 из 1',{exact:true})).toBeVisible();
+ const downloaded=page.waitForEvent('download');
+ await button('Скачать PDF').click();
+ const file=await downloaded;
+ const dest=testInfo.outputPath('kp-pwa.pdf');
+ await file.saveAs(dest);
+ expect(require('node:fs').readFileSync(dest).subarray(0,8).toString()).toBe('%PDF-1.4');
+ await dialog.getByLabel('Документ PDF',{exact:true}).selectOption('1');
+ await button('Открыть предпросмотр').click();
+ await button('Следующая ›').click();
+ await expect(dialog.getByText(/Страница 2 из/)).toBeVisible();
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).journal,key)).toEqual(before);
+ await page.reload();
+ await page.locator('#ot-order-card').waitFor();
+ await open('docs','Коммерческое предложение');
+ await button('Простое и расширенное КП').click();
+ await expect(dialog.getByText(/Зафиксировано КП №1.*165\s120/)).toBeVisible();
+ expect(errors).toEqual([]);
+});

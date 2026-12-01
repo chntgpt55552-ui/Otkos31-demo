@@ -1,0 +1,104 @@
+(function(root){
+'use strict';
+const defaults={
+ formats:[{length:3000,width:1500,cost:1548,sale:1720,discount:0},{length:3000,width:2000,cost:2200,sale:3550,discount:0}],
+ norms:{length:0,depth:0,foam:5,glue:5,tape:7,profile:3000,allowance:50},
+ prices:{foam:500,glue:441,tape:166.5,bags:15.3,profile:102,labor:300,delivery:0},
+ extras:0,fee:0,vat:0,days:0,
+};
+const consumables=[
+ ['foam','Пена SOUDAL','шт.',540],['glue','Cosmofen Plus','шт.',550],
+ ['tape','Малярная лента','шт.',185],['bags','Мешки','шт.',17],['profile','F-профиль','шт.',140],
+];
+const number=(n,label,positive=false,limit=1e9)=>{
+ if(typeof n!=='number'||!Number.isFinite(n)||(positive?n<=0:n<0)||n>limit)throw Error('Проверьте поле: '+label);
+ return n;
+};
+const sumCents=rows=>{
+ const n=rows.reduce((sum,row)=>sum+row.amount,0);
+ if(!Number.isSafeInteger(n))throw Error('Сумма превышает точность расчёта');
+ return n;
+};
+const round=x=>Math.round(x*1e6)/1e6;
+function terms(saved){
+ const source=saved||{};
+ return {...structuredClone(defaults),...source,
+  norms:{...defaults.norms,...source.norms},prices:{...defaults.prices,...source.prices},
+  formats:structuredClone(source.formats||defaults.formats)};
+}
+function specification(rows,parts,norms){
+ if(!parts.length)throw Error('Сначала добавьте оконные замеры');
+ const items=[];
+ let meters=0,area=0;
+ for(const [i,p] of parts.entries()){
+  if(!Number.isSafeInteger(p.count)||p.count<1||items.length+p.count>10000)throw Error('Проверьте количество деталей');
+  const w=number(p.length,'длина детали',true),h=number(p.depth,'глубина детали',true);
+  meters+=w*p.count/1000;area+=w*h*p.count/1e6;
+  for(let n=0;n<p.count;n++) items.push({
+   id:(i+1)+'-'+(n+1),label:p.windowId+' · '+p.side+(p.segment?' · '+p.segment:''),
+   finish:p.finish,rotate:!['arch','halfarch'].includes(p.geometry)&&p.fixed!==true,
+   w:round(w+norms.length),h:round(h+norms.depth),profileLength:round(w+norms.allowance),
+  });
+ }
+ return {items,meters:round(meters),area:round(area),count:rows.reduce((n,r)=>n+Number(r.count),0)};
+}
+function profileBars(parts,norms){
+ const bars=[];
+ for(const a of [...parts].sort((a,b)=>b.profileLength-a.profileLength)){
+  if(a.profileLength>norms.profile)throw Error('Деталь '+a.label+' длиннее F-профиля. Уточните норматив или сегменты.');
+  let bar=bars.find(x=>x.remaining>=a.profileLength);
+  if(!bar){bar={remaining:norms.profile,parts:[]};bars.push(bar);}
+  bar.parts.push({id:a.id,length:a.profileLength});bar.remaining=round(bar.remaining-a.profileLength);
+ }
+ return bars;
+}
+function compare(input,saved,shared=root.OtOrderShared){
+ const config=terms(saved),{norms,prices}=config;
+ for(const [key,value] of Object.entries(norms))number(value,key,['foam','glue','tape','profile'].includes(key));
+ for(const [key,value] of Object.entries(prices))number(value,key);
+ number(config.extras,'дополнительные затраты');number(config.fee,'комиссия',false,100);
+ number(config.vat,'включённый НДС',false,100);number(config.days,'рабочие дни',false,10000);
+ if(!Array.isArray(config.formats)||!config.formats.length||config.formats.length>8)throw Error('Укажите от 1 до 8 форматов листа');
+ const spec=specification(input.rows,input.parts,norms);
+ number(spec.count,'число окон',true,10000);
+ const bars=profileBars(spec.items,norms);
+ const counts={foam:Math.ceil(spec.count/norms.foam),glue:Math.ceil(spec.count/norms.glue),
+  tape:Math.ceil(spec.count/norms.tape),bags:spec.count,profile:bars.length};
+ const row=(name,unit,qty,price,category,sale=0)=>({name,unit,qty,price,category,sale,amount:shared.lineCents(qty,price)});
+ const common=consumables.map(([k,name,unit,sale])=>row(name,unit,counts[k],prices[k],'Материалы',sale));
+ common.push(row('Монтаж','п/м',spec.meters,prices.labor,'Зарплата'));
+ if(prices.delivery)common.push(row('Доставка','услуга',1,prices.delivery,'Прочие расходы'));
+ if(config.extras)common.push(row('Дополнительные расходы','услуга',1,config.extras,'Прочие расходы'));
+ const variants=config.formats.map((f,index)=>{
+  number(f.length,'длина листа',true,100000);number(f.width,'ширина листа',true,100000);
+  number(f.cost,'закупочная цена');number(f.sale,'отпускная цена');number(f.discount,'скидка поставщика',false,100);
+  const title=f.width+'×'+f.length;
+  const format={...f,material:'Сэндвич '+title};
+  const price=f.cost*(100-f.discount)/100;
+  let result;
+  try{result=shared.compareCuts(spec.items,f.length,f.width);}catch(e){return {index,format,title,error:e.message};}
+  const last=result.sheets.at(-1), largest=last.free.reduce((a,b)=>b.w*b.h>a.w*a.h?b:a,{w:0,h:0});
+  const panel=row(format.material,'лист',result.sheets.length,price,'Материалы',f.sale);
+  const costs=[panel,...common];
+  return {index,format,title,sheets:result.sheets,modes:result.modes,largest,panel:panel.amount,costs,total:sumCents(costs)};
+ });
+ return {...spec,config,variants,bars};
+}
+function quote(rows,{project,version,mode,vat},shared=root.OtOrderShared){
+ number(vat,'НДС в КП',false,100);
+ if(!['simple','extended'].includes(mode)||!Array.isArray(rows)||!rows.length||rows.length>300)throw Error('Добавьте позиции КП');
+ const copy=rows.map(([name,unit,qty,price])=>{
+  if(typeof name!=='string'||!name.trim()||typeof unit!=='string'||!unit.trim())throw Error('Заполните название и единицу КП');
+  number(qty,'количество КП',true);number(price,'цена КП');
+  return [name.trim(),unit.trim(),qty,price];
+ });
+ const total=sumCents(copy.map(a=>({amount:shared.lineCents(a[2],a[3])})))/100;
+ return {rows:copy,project,version,mode,vat,total};
+}
+function finance(revenue,cost,config,shared=root.OtOrderShared){
+ const net=shared.lineCents(1,revenue),fee=Math.round(net*config.fee/100),vat=Math.round(net*config.vat/(100+config.vat));
+ const profit=(net-cost-fee-vat)/100;
+ return {revenue,cost:cost/100,fee:fee/100,vat:vat/100,profit,margin:net?profit/net*10000:null,perDay:config.days?profit/config.days:null};
+}
+root.OtOrderPlanning={terms,compare,quote,finance};
+})(globalThis);

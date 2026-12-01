@@ -8,7 +8,7 @@ export function pdfBytes(images){
  const start=pos;put("xref\n0 "+offsets.length+"\n0000000000 65535 f \n");for(const x of offsets.slice(1))put(String(x).padStart(10,"0")+" 00000 n \n");put("trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+start+"\n%%EOF\n");return new Blob(chunks,{type:"application/pdf"});
 }
 const titles=["Коммерческое предложение","Карта раскроя","Внутренний расчёт","Заявка поставщику","Справочник","Отчёт о выполненных работах"];
-export function renderDocumentPdf(s,i){
+export function renderDocumentPages(s,i){
  if(!titles[i])throw Error("Unknown document");
  const images=[];let canvas,ctx,y;function flush(){if(!canvas)return;const data=atob(canvas.toDataURL("image/jpeg",.92).split(",")[1]);images.push({width:canvas.width,height:canvas.height,bytes:Uint8Array.from(data,c=>c.charCodeAt(0))});}
  function page(){flush();canvas=document.createElement("canvas");canvas.width=1190;canvas.height=1684;ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,1190,1684);ctx.fillStyle="#111";ctx.font="bold 34px Arial";ctx.fillText(titles[i],60,75);ctx.font="24px Arial";ctx.fillText(s.quote.project+" · версия "+s.quote.version,60,120,1070);y=170;}
@@ -68,6 +68,7 @@ export function renderDocumentPdf(s,i){
    for (const a of s.quote.rows) row([...a,quoteRowAmount(a)]);
    y += 38;
    ctx.font = "bold 28px Arial";
+   if(s.quote.discount)line("Скидка: "+s.quote.discount.toFixed(2)+" ₽");
    line("Итого: " + s.quote.total.toFixed(2) + " ₽");
    ctx.font = "24px Arial";
    if (s.quote.vat) line("Включая НДС " + s.quote.vat + "%");
@@ -112,8 +113,9 @@ export function renderDocumentPdf(s,i){
      ["Получено оплат",s.received],["Остаток оплаты по заказу",s.receivable],["Выполнено за вычетом оплат",s.performedDue]])
      line(k+" — "+(v/100).toFixed(2)+" ₽");
  }
- flush();return pdfBytes(images);
+ flush();return images;
 }
+export function renderDocumentPdf(s,i){return pdfBytes(renderDocumentPages(s,i));}
 export function downloadDocument(s,i,blob=renderDocumentPdf(s,i)){
  const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=titles[i]+" — "+s.quote.project.replace(/[\\/:*?"<>|]/g,"_")+" v"+s.quote.version+".pdf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
