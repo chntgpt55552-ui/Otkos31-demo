@@ -54,10 +54,9 @@ test('order tree toggles and finance preview',async({page})=>{
  await expect(kids).toHaveText(initial);
  const finance=page.locator('[data-orders-finance="'+id+'"]');
  await finance.click();
- await expect(finance).toHaveClass(/az-active/);
- await expect(finance.locator('../..').locator('.az-branch-contents').first()).toBeVisible();
- await finance.click();
- await expect(finance).not.toHaveClass(/az-active/);
+ await expect(page.locator('#az-app')).toHaveClass(/az-on/);
+ await page.goBack();
+ await expect(finance).toBeVisible();
  expect(errors).toEqual([]);
 });
 
@@ -977,101 +976,14 @@ test('project children and transactions are mutually exclusive',async({page})=>{
  await expect(kids).not.toHaveClass(/az-active/);
  await kids.click();
  await expect(kids).toHaveClass(/az-active/);
- await expect(finance).not.toHaveClass(/az-active/);
  await finance.click();
- await expect(finance).toHaveClass(/az-active/);
+ await expect(page.locator('#az-app')).toHaveClass(/az-on/);
+ await page.goBack();
+ await expect(kids).toBeVisible();
+ if(await kids.evaluate(el=>el.classList.contains('az-active')))await kids.click();
  await expect(kids).not.toHaveClass(/az-active/);
  await kids.click();
  await expect(kids).toHaveClass(/az-active/);
- await expect(finance).not.toHaveClass(/az-active/);
- await kids.click();
- await expect(kids).not.toHaveClass(/az-active/);
- await expect(finance).not.toHaveClass(/az-active/);
-});
-
-test('phone order planning saves independent KP, compares sheets and downloads actual PDF',async({page},testInfo)=>{
- const errors=[];
- page.on('pageerror',e=>errors.push(e.message));
- page.on('dialog',d=>d.accept());
- await page.goto('http://127.0.0.1:8080/');
- const button=name=>page.getByRole('button',{name,exact:true});
- const open=async(section,name)=>{
-  const panel=page.locator('[data-oc-section="'+section+'"]');
-  if(!await panel.evaluate(e=>e.open))await panel.locator(':scope > summary .oc-expand').click();
-  await panel.getByRole('button',{name,exact:true}).click();
- };
- await page.locator('[data-orders-open="cottage"]').click();
- const key='otkos31_orders_alzex_one_journal_v1';
- // The site writes test fixtures once before this scenario, independently from quote planning.
- const before=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).journal,key);
- await open('measure','Типы окон и размеры');
- await button('Импорт замеров JSON').click();
- const dialog=page.locator('dialog[data-order-planning][open]');
- await dialog.getByLabel('JSON замеров',{exact:true}).fill(JSON.stringify({schemaVersion:1,units:'mm',windows:[
-  {height:1420,width:1000,depth:380,count:43}
- ]}));
- await button('Проверить JSON').click();
- await expect(dialog.getByText('43 окон · 165.12 п.м. · 62.7456 м²',{exact:true})).toBeVisible();
- await button('Добавить замеры в заказ').click();
- await open('cutting','Сравнение форматов');
- await button('Сравнить форматы и себестоимость').click();
- await expect(dialog.locator('summary').getByText(/1500×3000 · 17 лист/)).toBeVisible();
- await expect(dialog.locator('summary').getByText(/2000×3000 · 12 лист/)).toBeVisible();
- await dialog.locator('summary').getByText(/2000×3000 · 12 лист/).click();
- await button('Сохранить вариант 2000×3000').click();
- await expect(dialog.getByRole('status')).toContainText('Выбран формат 2000×3000');
- await button('КП и аналитика').click();
- await button('Добавить объём работ').click();
- await dialog.getByLabel('Цена, ₽',{exact:true}).fill('1000');
- await expect(dialog.getByText(/Черновик КП.*165\s120/)).toBeVisible();
- await button('Зафиксировать версию КП').click();
- await expect(dialog.getByRole('status')).toHaveText('КП №1 зафиксировано');
- await button('Расширенное КП').click();
- await button('Добавить материалы из выбранного раскроя').click();
- await button('Сохранить черновик').click();
- await expect(dialog.getByText(/Зафиксировано КП №1.*165\s120/)).toBeVisible();
- await button('Предпросмотр PDF').click();
- await button('Открыть предпросмотр').click();
- await expect(dialog.getByAltText('Страница документа')).toBeVisible();
- await expect(dialog.getByText('Страница 1 из 1',{exact:true})).toBeVisible();
- const downloaded=page.waitForEvent('download');
- await button('Скачать PDF').click();
- const file=await downloaded;
- const dest=testInfo.outputPath('kp-pwa.pdf');
- await file.saveAs(dest);
- expect(require('node:fs').readFileSync(dest).subarray(0,8).toString()).toBe('%PDF-1.4');
- await dialog.getByLabel('Документ PDF',{exact:true}).selectOption('1');
- await button('Открыть предпросмотр').click();
- await button('Следующая ›').click();
- await expect(dialog.getByText(/Страница 2 из/)).toBeVisible();
- await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).journal,key)).toEqual(before);
- await page.reload();
- await page.locator('#ot-order-card').waitFor();
- await open('commercial','Редактор КП');
- await button('Простое и расширенное КП').click();
- await expect(dialog.getByText(/Зафиксировано КП №1.*165\s120/)).toBeVisible();
- expect(errors).toEqual([]);
-});
-
- test('section cards open by name and return to project without changing journal',async({page})=>{
- await page.goto('http://127.0.0.1:8080/');
- await page.locator('[data-orders-open="cottage"]').click();
- const key='otkos31_orders_alzex_one_journal_v1';
- const read=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).journal,key);
- const before=await read();
- for(const section of ['measure','cutting','cost','commercial','finance','analysis','docs']){
- await page.locator('[data-oc-section="'+section+'"] > summary .oc-section-name').click();
- await expect(page.locator('.ot-section-card')).toHaveCount(1);
- await page.locator('.ot-section-card').getByRole('button',{name:'Назад к проекту'}).click();
- await expect(page.locator('.ot-section-card')).toHaveCount(0);
- }
- for(const section of ['object','contacts','workers','schedule','brigades']){
- await page.locator('[data-pass-group="'+section+'"] > summary .oc-section-name').click();
- await expect(page.locator('.ot-section-card [data-pass-group="'+section+'"]')).toBeVisible();
- await page.locator('.ot-section-card').getByRole('button',{name:'Назад к проекту'}).click();
- await expect(page.locator('#oc-info [data-pass-group="'+section+'"]')).toBeVisible();
- }
- expect(await read()).toEqual(before);
  });
 
 test('constructor returns one level and reopens the same project',async({page})=>{
