@@ -110,20 +110,29 @@ function open(ctx,initial){
   if(Array.isArray(imported)){
    const group=fold(body,'Исходная себестоимость заказа',true);
    const rows=structuredClone(imported);
-   const total=el('p','',group);
-   const refresh=()=>{total.textContent='Итого: '+rub(rows.reduce((n,a)=>n+shared.lineCents(a[2],a[3]),0)/100);};
-   for(const a of rows){
-    const detail=fold(group,a[0]);
-    for(const [k,label] of ['Название','Единица','Количество','Цена, ₽'].entries()){
-     const f=input(detail,label,a[k],k<2?'text':'number');
-     f.onchange=()=>{try{a[k]=k<2?f.value:number(f,label);refresh();}catch(e){fail(e);}};
+   const total=el('p','',group), list=el('div','',group);
+   const refresh=()=>{try{total.textContent='Итого: '+rub(rows.reduce((n,a)=>n+shared.lineCents(a[2],a[3]),0)/100);}catch(e){total.textContent=e.message;}};
+   const draw=()=>{
+    list.replaceChildren();
+    for(const [i,a] of rows.entries()){
+     const detail=fold(list,a[0]||'Новая позиция');
+     for(const [k,label] of ['Название','Единица','Количество','Цена, ₽'].entries()){
+      const f=input(detail,label,a[k],k<2?'text':'number');
+      f.oninput=()=>{a[k]=k<2?f.value:f.value===''?null:Number(f.value);refresh();};
+     }
+     button('Убрать строку',()=>{rows.splice(i,1);draw();},detail);
     }
+    refresh();
+   };
+   button('+ Позиция затрат',()=>{rows.push(['','шт.',1,0]);draw();},group);
+   for(const a of current().importedCatalogV1||[]){
+    button('+ '+a[0]+' · '+rub(a[2]),()=>{rows.push([a[0],a[1],1,a[2]]);draw();},group);
    }
    button('Сохранить исходные затраты',()=>{
     for(const a of rows){if(!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0)throw Error('Проверьте позиции затрат');}
     ctx.save({importedCostsV1:rows});status.textContent='Исходные затраты сохранены';
    },group);
-   refresh();
+   draw();
   }
 
   const form=el('div','',body);
@@ -232,6 +241,11 @@ function open(ctx,initial){
    button('Убрать строку',()=>{lines.splice(i,1);render();},detail);
   }
   button('+ Строка КП',()=>{lines.push(['','шт.',1,0]);render();},list);
+  if(current().importedCatalogV1?.length){
+   const catalog=fold(list,'Позиции из импортированного справочника');
+   for(const a of current().importedCatalogV1)button('+ '+a[0]+' · '+rub(a[3]),()=>{lines.push([a[0],a[1],1,a[3]]);render();},catalog);
+  }
+
   button('Добавить объём работ',()=>{
    const rows=ctx.works();
    if(!rows.length)throw Error('Сначала добавьте оконные замеры');
