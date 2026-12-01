@@ -1201,7 +1201,7 @@ function otShowProjectConstructor(){
  add('strong','Конструктор проекта',header);
  const body=add('div','');body.className='oc-body';add('h3',o.name,body);add('p','Изменения сохраняются в текущем проекте. Порядок разделов свободный.',body);
  const routes=[['Структура проекта','passport:object'],['Заказчик и контакты','passport:contacts'],['Замеры и геометрия','windows'],['Раскрой','cut'],['Материалы и себестоимость','plan'],['Коммерческое предложение','kp'],['Итоговый расчёт','estimateCalc'],['Документы','docs']];
- for(const [label,route] of routes){const row=add('div','',body);row.className='oc-branch-row';const b=add('button',label+'  ›',row);b.type='button';b.onclick=()=>{panel.hidden=true;root.classList.remove('ot-section-open');const before=new Set(document.querySelectorAll('dialog[open]'));const proxy=document.createElement('button');proxy.dataset.ocRoute=route;root.append(proxy);try{proxy.click()}finally{proxy.remove()}const dialog=[...document.querySelectorAll('dialog[open]')].find(d=>!before.has(d));if(dialog){dialog.addEventListener('close',()=>{if(otNavigation.active('constructor')&&String(activeOrder)===String(o.id))otShowProjectConstructor()},{once:true});}else{const sub=root.querySelector('.ot-section-card:not(#ot-project-constructor)');const btn=sub?.querySelector('.oc-back');if(btn)btn.addEventListener('click',()=>{if(otNavigation.active('constructor'))otShowProjectConstructor()},{once:true});}};}
+ for(const [label,route] of routes){const row=add('div','',body);row.className='oc-branch-row';const b=add('button',label+'  ›',row);b.type='button';b.onclick=()=>otNavigation.open('constructorEditor',{id:o.id,route});}
  const done=add('button','Подтвердить изменения и вернуться к карточке',body);done.className='oc-tree-all';done.onclick=back.onclick;
  root.append(panel);root.classList.add('ot-section-open');window.scrollTo(0,0);
 }
@@ -1210,6 +1210,32 @@ otNavigation.register('constructor',{
  hash:({id})=>'constructor/'+encodeURIComponent(id),
  show:({id})=>{if(String(activeOrder)!==String(id))showOrderCard({id},false);otShowProjectConstructor();},
  hide:()=>{const root=$('ot-order-card');root.querySelector('#ot-project-constructor')?.remove();root.classList.remove('ot-section-open');}
+});
+// Keep editor history separate from the constructor and the order card.
+let otConstructorEditor=null;
+otNavigation.register('constructorEditor',{
+ valid:({id,route})=>database.orders.some(o=>String(o.id)===String(id)&&!o.archived)&&['passport:object','passport:contacts','windows','cut','plan','kp','estimateCalc','docs'].includes(route),
+ hash:({id,route})=>'constructor/'+encodeURIComponent(id)+'/'+encodeURIComponent(route),
+ show:({id,route})=>{
+  const root=$('ot-order-card');const panel=root.querySelector('#ot-project-constructor');if(panel)panel.hidden=true;
+  root.classList.remove('ot-section-open');
+  const before=new Set(document.querySelectorAll('dialog[open]'));
+  const proxy=document.createElement('button');proxy.dataset.ocRoute=route;root.append(proxy);try{proxy.click()}finally{proxy.remove()}
+  const dialog=[...document.querySelectorAll('dialog[open]')].find(d=>!before.has(d));
+  const section=root.querySelector('.ot-section-card:not(#ot-project-constructor)');
+  const back=section?.querySelector('.oc-back');
+  otConstructorEditor={dialog,back};
+  const leave=()=>{if(otNavigation.active('constructorEditor'))otNavigation.back('constructorEditor');};
+  if(dialog)dialog.addEventListener('close',leave,{once:true});
+  else if(back)back.addEventListener('click',leave,{once:true});
+  else queueMicrotask(leave);
+ },
+ hide:()=>{
+  const editor=otConstructorEditor;otConstructorEditor=null;
+  if(editor?.dialog?.open)editor.dialog.close();
+  if(editor?.back?.isConnected)editor.back.click();
+  if(otNavigation.active('constructor'))otShowProjectConstructor();
+ }
 });
 function openOrderCard(id) {
  if (knownOrderRoute({id})) otNavigation.open('card', {id});
