@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {createBackupStore} from "./backup-store.mjs";
+const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};
+const store=createBackupStore(storage);
+const s={projects:[{id:1,parent:0,name:"Test"}],journal:[],catalog:[],windows:{},extended:{},modes:{},fees:{},taxes:{},days:{},formats:{},active:1};
+assert.equal(store.load(),null);
+const raw=store.save(s);assert.deepEqual(store.load(),s);
+const changed=structuredClone(s);changed.projects[0].name="Changed";store.save(changed);
+assert.equal(store.history().length,1);assert.equal(store.preview(raw).projects,1);
+assert.throws(()=>store.restore(raw));assert.throws(()=>store.restore("bad",true));
+assert.deepEqual(store.load(),changed);
+store.rollback(0,true);assert.deepEqual(store.load(),s);
+const before=store.load();storage.setItem=()=>{throw Error("quota")};assert.throws(()=>store.save(changed));assert.deepEqual(store.load(),before);
+console.log("backup store tests passed");
