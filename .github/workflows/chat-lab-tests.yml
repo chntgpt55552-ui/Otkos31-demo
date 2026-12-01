@@ -3,6 +3,8 @@ on:
   push:
     branches: [feature/measurement-spec-3]
     paths: ['chat-lab/**', '.github/workflows/chat-lab-tests.yml']
+  pull_request:
+    paths: ['chat-lab/**', '.github/workflows/chat-lab-tests.yml']
   workflow_dispatch:
 jobs:
   backup:
