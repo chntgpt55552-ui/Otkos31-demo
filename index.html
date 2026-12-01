@@ -1028,7 +1028,7 @@ function showOrderCard({id}, captureScroll = true){
  const quickActions=root.querySelector('.oc-quick');if(quickActions)$('oc-tiles').before(quickActions);
  function sectionTreeRow([key,label,total,items]){const direct=['measure','cutting','cost','commercial','finance'].includes(key),expand=key!=='commercial';return '<details class="oc-branch" data-oc-section="'+key+'" '+(expand&&Array.isArray(ocExpanded[o.id])&&ocExpanded[o.id].includes(key)?'open':'')+'><summary>'+ (expand?'<button type="button" class="oc-expand" aria-label="Раскрыть раздел">›</button>':'<span class="oc-expand-spacer"></span>')+'<button type="button" class="oc-section-name" data-oc-route="section:'+safe(key)+'">'+safe(label)+(total?'<small>'+safe(total)+'</small>':'')+'</button>'+(direct?'<button type="button" class="oc-tree-link oc-section-direct" data-oc-route="'+safe(items[0][0])+'" aria-label="Открыть содержимое">→</button>':'')+'</summary><div class="oc-branch-items">'+items.map(([route,name])=>'<div class="oc-branch-row"><button data-oc-route="'+safe(route)+'">'+safe(name)+'</button></div>').join('')+'</div></details>';}
  $('oc-tiles').innerHTML=sections.map(sectionTreeRow).join('');
- const tiles=$('oc-tiles');
+ const tiles=$('oc-tiles');const constructorButton=document.createElement('button');constructorButton.className='oc-tree-all';constructorButton.dataset.ocRoute='constructor';constructorButton.textContent='Конструктор проекта ›';if(!o.archived)tiles.prepend(constructorButton);
  tiles.querySelectorAll('details[data-oc-section]').forEach(d=>{const key=d.dataset.ocSection;const summary=d.querySelector('summary');summary.addEventListener('click',e=>{e.preventDefault();if(e.target.closest('.oc-expand'))d.open=!d.open;});summary.addEventListener('contextmenu',e=>{e.preventDefault();const list=Array.isArray(ocFavorites[o.id])?ocFavorites[o.id]:[];if(confirm(list.includes(key)?'Убрать из избранного?':'Добавить в избранное?')){ocFavorites[o.id]=list.includes(key)?list.filter(x=>x!==key):[...list,key];ocSaveMap('ot_card_favorites',ocFavorites);}});d.addEventListener('toggle',()=>{ocExpanded[o.id]=Array.from(tiles.querySelectorAll('details[data-oc-section][open]'),x=>x.dataset.ocSection);ocSaveMap('ot_card_expanded',ocExpanded);});});
  const management=$('oc-info');let heading=management.querySelector('.oc-group-heading');if(!heading){heading=document.createElement('h3');heading.className='oc-group-heading';heading.textContent='Управление';management.prepend(heading);}
  const types=management.querySelector('[data-pass-group="windowTypes"]');if(types){const measure=tiles.querySelector('[data-oc-section="measure"] .oc-branch-items');if(measure)measure.append(types);}
@@ -1188,6 +1188,20 @@ otNavigation.register('card', {
  show: showOrderCard,
  hide: closeOrderCard,
 });
+// Project constructor: one persisted order, existing production editors.
+function otOpenProjectConstructor(){
+ const o=currentOrder();if(!o||o.archived)return;
+ const root=$('ot-order-card');root.querySelectorAll('.ot-section-card').forEach(n=>n.remove());
+ const panel=document.createElement('section');panel.className='ot-section-card';panel.id='ot-project-constructor';
+ const add=(tag,label,parent=panel)=>{const e=document.createElement(tag);e.textContent=label;parent.append(e);return e;};
+ const header=add('div','');header.className='oc-top';const back=add('button','‹',header);back.className='oc-back';back.onclick=()=>{panel.remove();root.classList.remove('ot-section-open');};
+ add('strong','Конструктор проекта',header);
+ const body=add('div','');body.className='oc-body';add('h3',o.name,body);add('p','Изменения сохраняются в текущем проекте. Порядок разделов свободный.',body);
+ const routes=[['Структура проекта','passport:object'],['Заказчик и контакты','passport:contacts'],['Замеры и геометрия','windows'],['Раскрой','cut'],['Материалы и себестоимость','plan'],['Коммерческое предложение','kp'],['Итоговый расчёт','estimateCalc'],['Документы','docs']];
+ for(const [label,route] of routes){const row=add('div','',body);row.className='oc-branch-row';const b=add('button',label+'  ›',row);b.type='button';b.onclick=()=>{panel.remove();root.classList.remove('ot-section-open');const proxy=document.createElement('button');proxy.dataset.ocRoute=route;root.append(proxy);try{proxy.click()}finally{proxy.remove()}};}
+ const done=add('button','Вернуться к карточке проекта',body);done.className='oc-tree-all';done.onclick=back.onclick;
+ root.append(panel);root.classList.add('ot-section-open');window.scrollTo(0,0);
+}
 function openOrderCard(id) {
  if (knownOrderRoute({id})) otNavigation.open('card', {id});
 }
@@ -1211,6 +1225,7 @@ $('ot-order-card').addEventListener('click',e=>{
  if(route.startsWith('child:')){openOrderCard(route.slice(6));return;}
  if(route==='info'){const d=$('ot-order-card').querySelector('.oc-details');d.open=true;d.scrollIntoView({block:'nearest'});return;}
  if(route.startsWith('quick:')){loadOrder(activeOrder,'card','finance');if(otNavigation.active('finance')){editor={kind:route.slice(6)};openTransaction();}return;}
+ if(route==='constructor'){otOpenProjectConstructor();return;}
  if(route==='plan'){try{otOpenOrderPlanning('plan');}catch(error){alert(error.message);}return;}
  if(route==='docs'||route==='kp'){
  const o=currentOrder();
@@ -2427,7 +2442,7 @@ document.getElementById('ot-create-measure').addEventListener('click',()=>{
  const next={...database,orders:[...database.orders,{id,name:name.trim(),parent:null,status:'Просчёт'}]};
  try{commitDatabase(next)}catch(err){alert('Не удалось сохранить проект: '+err.message);return}database=next;
  document.getElementById('ot-orders-status').value='measure';
- renderOrders();openOrderCard(id);
+ renderOrders();openOrderCard(id);otOpenProjectConstructor();
 });
 document.getElementById('ot-choose-directory').addEventListener('click',()=>{
  const candidates=database.orders.filter(o=>['Просчёт','Новый замер','Согласование'].includes(o.status)&&!o.archived);
