@@ -1,0 +1,25 @@
+name: Phone laboratory release
+on:
+  push:
+    branches: [release/phone-lab-20261201]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test chat-lab/*.test.mjs
+      - run: node scripts/sync-pwa.cjs --check
+      - run: npm install --prefix "$RUNNER_TEMP/otkos-build" --no-audit --no-fund esbuild@0.25.12
+      - run: ESBUILD="$RUNNER_TEMP/otkos-build/node_modules/.bin/esbuild" node scripts/build-chat-lab.cjs dist/OTKOS31-phone-lab.html
+      - run: git rev-parse HEAD > dist/BUILD.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OTKOS31-phone-lab
+          path: dist/
+          if-no-files-found: error
