@@ -93,7 +93,7 @@ test('PWA service worker and offline reload',async({page,context})=>{
 test('flat ledger separates accruals and payments',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
- await page.locator('[data-oc-route="finance"]').click();
+ await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  const headings=page.locator('#az-content .az-flat-heading');
  for(const name of ['Начисленная стоимость работ','Оплаты заказчиков','Начисления зарплаты','Выплаты зарплаты']){
@@ -144,7 +144,7 @@ test('work analytics uses actual execution and only directly linked costs',async
 test('flat ledger subtotals reconcile with individual rows',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
- await page.locator('[data-oc-route="finance"]').click();
+ await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  const groups=page.locator('#az-content .az-flat-group');
  const parse=s=>Math.round(Number(s.replace(/[^0-9,.]/g,'').replace(',','.'))*100);
@@ -274,7 +274,7 @@ test('original transaction status opens partial execution dialog without posting
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  expect(work).toBeTruthy();
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
- await page.locator('[data-oc-route="finance"]').click();
+ await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
  await page.locator('#az-status-toggle').click();
@@ -293,7 +293,7 @@ test('partial execution posts wage and persists after reload',async({page})=>{
  await page.evaluate(()=>{const key='otkos31_tx_directories_v1';const d=JSON.parse(window.otStorage.getItem(key)||'{}');d.brigadesV1=[{id:'test-crew',name:'Тестовая бригада',leader:'Монтажник',members:['Монтажник'],date:'2026-11-27',archived:false}];window.otStorage.setItem(key,JSON.stringify(d));});
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
- await page.locator('[data-oc-route="finance"]').click();
+ await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
  await page.locator('#az-status-toggle').click();
@@ -318,7 +318,7 @@ test('control order: partial wage survives repeated reload without duplication',
  await page.evaluate(()=>{const key='otkos31_tx_directories_v1';const d=JSON.parse(window.otStorage.getItem(key)||'{}');d.brigadesV1=[{id:'test-crew',name:'Тестовая бригада',leader:'Монтажник',members:['Монтажник'],date:'2026-11-27',archived:false}];window.otStorage.setItem(key,JSON.stringify(d));});
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
- await page.locator('[data-oc-route="finance"]').click();
+ await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
  await page.locator('#az-status-toggle').click();
@@ -995,7 +995,7 @@ test('phone order planning saves independent KP, compares sheets and downloads a
  const button=name=>page.getByRole('button',{name,exact:true});
  const open=async(section,name)=>{
   const panel=page.locator('[data-oc-section="'+section+'"]');
-  if(!await panel.evaluate(e=>e.open))await panel.locator(':scope > summary').click();
+  if(!await panel.evaluate(e=>e.open))await panel.locator(':scope > summary .oc-expand').click();
   await panel.getByRole('button',{name,exact:true}).click();
  };
  await page.locator('[data-orders-open="cottage"]').click();
