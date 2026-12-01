@@ -1795,13 +1795,13 @@ function renderOrders(){
  const grossContract=scopedSummary.accrued;
  // Forecast uses the full contract value, not cash advances. Future unmeasured
  // materials, taxes and other unentered costs are not silently treated as zero.
- const importedForecasts=shown.filter(o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)&&!scopedTx.some(t=>String(t.orderId)===String(o.id))).map(o=>{try{return window.OtOrderPlanning?.importedOrderFinance(o)}catch(e){return null}}).filter(Boolean);
+ const importedForecasts=shown.filter(o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)&&!scopedTx.some(t=>String(t.orderId)===String(o.id)&&['accrual','orderDiscount','salaryPlan','stockOut','stockReturn','expense','tax'].includes(t.kind))).map(o=>{try{return window.OtOrderPlanning?.importedOrderFinance(o)}catch(e){return null}}).filter(Boolean);
  const importedProfit=importedForecasts.reduce((n,f)=>n+f.profit,0);
  const forecast=grossContract-salariesPlanned-materialsUsed-otherCosts+importedProfit;
  const incomplete=scopedTx.some(t=>t.kind==='stockOut'&&!txSettled(t))||direct.length>0;
  const positive=n=>n>=0?'az-green':'az-red';
  const summaryBox=(label,value,klass,wide=false,note='')=>`<div class="ot-v62-box ${wide?'wide':''}"><small>${label}</small><strong class="${klass}">${money(value)}</strong>${note?`<div class="ot-v62-note">${note}</div>`:''}</div>`;
- $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green')+summaryBox('Я должен',myDebt,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,positive(forecast),true,(importedForecasts.length?'Включён план '+importedForecasts.length+' импортированных заказов без операций. ':'')+(incomplete?'Неполный расчёт по журналу':''));
+ $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green')+summaryBox('Я должен',myDebt,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,positive(forecast),true,(importedForecasts.length?'Включён план '+importedForecasts.length+' импортированных заказов без начислений и затрат. ':'')+(incomplete?'Неполный расчёт по журналу':''));
 
  for(const o of shown){let parent=o.parent,guard=0;while(parent&&guard++<100&&!visible.has(parent)){visible.add(parent);parent=database.orders.find(x=>String(x.id)===String(parent))?.parent}}
  const stats=database.orders;const count=st=>stats.filter(o=>o.status===st).length;
