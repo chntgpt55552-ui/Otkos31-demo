@@ -45,7 +45,7 @@ test('order tree toggles and finance preview',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  const row=page.locator('[data-orders-open]').first();
  await expect(row).toBeVisible();
- const id=await row.getAttribute('data-orders-open');
+ const id=await page.locator('[data-orders-kids]:visible').first().getAttribute('data-orders-kids');
  const kids=page.locator('[data-orders-kids="'+id+'"]');
  const initial=await kids.textContent();
  await kids.click();
@@ -532,6 +532,7 @@ test('window catalog card creates and persists a type',async({page})=>{
  const id=await page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)).orders.find(o=>o.name==='Больница — ТЕСТ').id,key);
  await page.locator('[data-orders-open="'+id+'"]').click();
  await expect(page.locator('#ot-order-card')).toBeVisible();
+ await page.locator('[data-oc-section="measure"] .oc-expand').click();
  const panel=page.locator('[data-pass-group="windowTypes"]');
  await panel.locator('summary').click();
  const answers=['Тип 1','145'];
@@ -540,6 +541,7 @@ test('window catalog card creates and persists a type',async({page})=>{
  await expect.poll(()=>page.evaluate(({k,id})=>JSON.parse(window.otStorage.getItem(k)).orders.find(o=>o.id===id).windowTypes?.[0]?.planned,{k:key,id})).toBe(145);
  await page.reload();
  await expect(page.locator('#ot-order-card')).toBeVisible();
+ if(!await panel.isVisible())await page.locator('[data-oc-section="measure"] .oc-expand').click();
  await expect(panel.locator('summary')).toContainText('1');
 });
 
@@ -649,7 +651,7 @@ test('saved catalog geometry drives cutting for an allocated subproject',async({
   await input.blur();
   await dialog.getByLabel('Глубина, мм',{exact:true}).nth(i).fill('180');
  }
- await dialog.getByRole('button',{name:'Сохранить',exact:true}).click();
+ await dialog.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
  await expect(dialog).toHaveCount(0);
  const saved=await page.evaluate(({key,root})=>JSON.parse(localStorage.getItem(key)).orders.find(o=>o.id===root),{key,root});
  expect(saved.windowTypes[0]).toMatchObject({planned:8,revision:2,geometry:{parts:[
@@ -662,7 +664,7 @@ test('saved catalog geometry drives cutting for an allocated subproject',async({
  const child=page.locator('[data-orders-open="'+floor+'"]');
  if(!await child.isVisible())await page.locator('[data-orders-kids="'+root+'"]').click();
  await child.click();
- await openMeasure();
+ await page.locator('[data-oc-section="cutting"] .oc-expand').click();
  await page.getByRole('button',{name:'Карты листов',exact:true}).click();
  await expect(dialog.getByText(/Размещено: 7 · Не размещено: 0/)).toBeVisible();
  const list=dialog.locator('[data-cutting-parts]');
