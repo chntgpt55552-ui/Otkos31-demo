@@ -2,6 +2,8 @@ name: Phone laboratory release
 on:
   push:
     branches: [release/phone-lab-20261201]
+  pull_request:
+    branches: [qa/chat-lab-acceptance]
   workflow_dispatch:
 permissions:
   contents: read
