@@ -41,6 +41,7 @@ function printCutting(content,{orderName,confirmed}) {
  status.textContent = confirmed ? 'Подтверждённый раскрой' : 'Предварительный раскрой';
  const layout = content.cloneNode(true);
  for (const list of layout.querySelectorAll('details')) list.open = true;
+ for(const section of layout.querySelectorAll('section'))section.hidden=false;
  report.append(style,title,status,layout);
  document.documentElement.dataset.cuttingPrint = '';
  document.body.append(report);
@@ -151,7 +152,7 @@ function mount(host,result,context = {}) {
   const section = document.createElement('section');
   const heading = document.createElement('h3');
   const sheetLabel = 'Лист '+(i+1);
-  heading.textContent = sheetLabel+' · '+s.material+' · '+s.width+' × '+s.height+' мм';
+  heading.textContent = sheetLabel+' · '+(s.material==='white'?'Белый':s.material==='laminated'?'Ламинированный':s.material)+' · '+s.width+' × '+s.height+' мм';
   section.append(heading);
   content.append(section);
 
@@ -225,6 +226,8 @@ function mount(host,result,context = {}) {
   button.onclick = () => printCutting(content,context);
   host.append(button);
  }
+ const sections=[...content.querySelectorAll('section')];
+ if(sections.length>1){const nav=document.createElement('div');nav.style.cssText='display:flex;align-items:center;gap:8px';const prev=document.createElement('button'),next=document.createElement('button'),label=document.createElement('span');prev.textContent='‹';next.textContent='›';prev.type=next.type='button';prev.style.width=next.style.width='48px';label.style.cssText='flex:1;text-align:center';let index=0;const show=()=>{sections.forEach((s,i)=>s.hidden=i!==index);label.textContent='Лист '+(index+1)+' из '+sections.length;prev.disabled=index===0;next.disabled=index===sections.length-1;};prev.onclick=()=>{index--;show()};next.onclick=()=>{index++;show()};nav.append(prev,label,next);host.append(nav);show();}
  host.append(content);
 }
 root.OtCuttingMap={mount};
