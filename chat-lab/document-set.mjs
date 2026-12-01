@@ -11,7 +11,7 @@ export function finalize(state,id){
  const frozen=structuredClone(snap);s.documentSets={...s.documentSets,[id]:[...(s.documentSets?.[id]||[]),frozen]};
  return {state:s,snapshot:structuredClone(frozen)};
 }
-export function printDocumentSet(s){
+export function printDocumentSet(s,only=null){
  const w=window.open("","_blank");if(!w)throw Error("Разрешите всплывающие окна");
  const d=w.document;d.title="ОТКОС31 — "+s.quote.project;
  const add=(parent,tag,t)=>{const n=d.createElement(tag);if(t!==undefined)n.textContent=String(t);parent.append(n);return n;};
@@ -22,5 +22,5 @@ export function printDocumentSet(s){
  p=page("Карта раскроя");for(const [i,sheet] of s.sheets.entries()){const f=add(p,"figure");add(f,"figcaption","Лист "+(i+1)+" — 3000×"+s.format);const ns="http://www.w3.org/2000/svg",svg=d.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 3000 "+s.format);f.append(svg);for(const a of sheet.parts){const rect=d.createElementNS(ns,"rect");for(const [k,v] of Object.entries({x:a.x,y:a.y,width:a.w,height:a.h,fill:"#eee",stroke:"#444","stroke-width":5}))rect.setAttribute(k,v);svg.append(rect);const label=d.createElementNS(ns,"text");label.setAttribute("x",a.x+12);label.setAttribute("y",a.y+65);label.setAttribute("font-size","48");label.textContent=a.id+" "+a.w+"×"+a.h;svg.append(label);}}table(p,[["Деталь","Длина","Ширина"],...s.parts.map(a=>[a.id,a.w,a.h])]);table(p,[["Профиль","Детали","Остаток"],...s.bars.map((a,i)=>[i+1,a.parts.map(x=>x.id+":"+x.length).join(", "),a.remaining])]);
  p=page("Внутренний расчёт");table(p,s.costs.map(a=>[a[2],a[4],a[5],a[6],(Number(a[4])*Number(a[6])).toFixed(2)]));for(const [k,v] of Object.entries(s.finance))add(p,"p",k+": "+v.toFixed(2)+" ₽");
  p=page("Заявка поставщику");table(p,[["Материал","Количество","Ед."],...s.costs.filter(a=>a[3]==="Материалы").map(a=>[a[2],a[4],a[5]])]);
- p=page("Справочник");table(p,[["Название","Ед.","Закупка","Продажа","Тип"],...s.catalog]);w.focus();w.print();
+ p=page("Справочник");table(p,[["Название","Ед.","Закупка","Продажа","Тип"],...s.catalog]);if(only!==null){const sections=[...d.body.querySelectorAll("section")];if(!Number.isInteger(only)||!sections[only]){w.close();throw Error("Unknown document");}for(const [i,section] of sections.entries())if(i!==only)section.remove();}w.focus();w.print();
 }
