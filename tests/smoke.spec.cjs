@@ -1071,3 +1071,30 @@ test('phone order planning saves independent KP, compares sheets and downloads a
  }
  expect(await read()).toEqual(before);
  });
+
+test('constructor returns one level and reopens the same project',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const row=page.locator('[data-orders-open]').first();
+ const id=await row.getAttribute('data-orders-open');
+ await row.click();
+ const entry=page.locator('[data-oc-route="constructor"]');
+ await expect(entry).toBeVisible();
+ await entry.click();
+ const constructor=page.locator('#ot-project-constructor');
+ await expect(constructor).toBeVisible();
+ await constructor.getByRole('button',{name:/Структура проекта/}).click();
+ await expect(page.locator('.ot-section-card:not(#ot-project-constructor)')).toBeVisible();
+ await page.goBack();
+ await expect(constructor).toBeVisible();
+ await constructor.getByRole('button',{name:/Подтвердить изменения/}).click();
+ await expect(constructor).toHaveCount(0);
+ await expect(entry).toBeVisible();
+ await entry.click();
+ await expect(constructor).toBeVisible();
+ await page.goBack();
+ await expect(entry).toBeVisible();
+ await page.goBack();
+ await expect(page.locator('[data-orders-open="'+id+'"]')).toBeVisible();
+ expect(errors).toEqual([]);
+});
