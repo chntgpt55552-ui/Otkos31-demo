@@ -1,0 +1,41 @@
+name: Synchronize PWA snapshot
+on:
+  push:
+    branches: [feature/measurement-spec-3]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: pwa-sync-development
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/feature/measurement-spec-3'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/measurement-spec-3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate and verify exact asset snapshot
+        run: |
+          node scripts/sync-pwa.cjs
+          node scripts/sync-pwa.cjs --check
+          git config user.name 'otkos31-build-bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add sw.js
+          if ! git diff --cached --quiet; then
+            git commit -m "Synchronize PWA release snapshot"
+            git push origin HEAD:feature/measurement-spec-3
+            echo "PWA_CHANGED=true" >> "$GITHUB_ENV"
+          fi
+      - name: Run existing checks on synchronized commit
+        if: env.PWA_CHANGED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run browser-smoke.yml --ref feature/measurement-spec-3
+          gh workflow run purchase-group.yml --ref feature/measurement-spec-3
