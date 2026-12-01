@@ -2360,6 +2360,31 @@ $('az-back').onclick=()=>otNavigation.back('finance');
 $('az-reset').onclick=()=>{state.mode='tree';state.open=['Доходы','Расходы','Работы','Откосы','Оплата заказчика','Зарплата','Выплата зарплаты','Склад','Списание со склада','Основные материалы','Расходники','Дополнительные расходы'];orderCategoryExpansion[activeOrder]=[...state.open];rememberTreeUI();render()};
 document.getElementById('orders-screen').addEventListener('click',e=>{const b=e.target.closest('[data-finance-mode]');if(!b)return;financeMode=b.dataset.financeMode;renderOrders()});
 // Import private chat backups locally, without posting financial transactions.
+function otMergeChatOrders(batch,automatic=false){
+  const normalize=n=>n.trim().toLocaleLowerCase('ru').replace(/\s*—\s*\d+\s*окна?$/iu,'').replace(/\s+/g,'');
+  const additions=[],updates=new Map();
+  for(const o of batch.orders){
+   const key=normalize(o.name);const matches=database.orders.filter(p=>normalize(p.name)===key);if(matches.length>1)throw Error('Несколько совпадающих заказов: '+o.name);const existing=matches[0];if(existing&&(existing.archived||existing.windowTypes?.length||existing.quoteVersionsV1?.length||existing.importedCostsV1?.length||database.journal.some(t=>String(t.orderId)===String(existing.id))))continue;
+   if(o.paid!==0)throw Error('Импорт оплаченных заказов требует сверки платежей');
+   const id=existing?.id||crypto.randomUUID();
+   const windowTypes=o.windows.map(([h,w,depth,count],i)=>{
+    const wid=crypto.randomUUID();
+    return {id:wid,name:'Тип '+(i+1),count,mode:'simple',geometry:'rectangle',width:w,height:h,depth,
+     parts:window.OtMeasurementModel.simpleParts(w,h,depth).map((p,j)=>({...p,id:wid+':'+j,enabled:true}))};
+   });
+   otWindowSpec(windowTypes);
+   const draft={mode:o.mode,simple:o.simple,extended:o.extended,vat:o.vat};
+   const snapshot=window.OtOrderPlanning.quote(draft[o.mode],{project:o.name,version:1,mode:o.mode,vat:o.vat});
+   const patch={windowTypes,quoteDraftsV1:draft,quoteVersionsV1:[snapshot],importedCostsV1:o.cost,importedCatalogV1:batch.catalog,importedTermsV1:{fee:o.fee,vat:o.vat,format:o.format}};if(existing)updates.set(id,{...existing,...patch});else additions.push({id,name:o.name,parent:null,status:'Просчёт',...patch});
+  }
+  if(!additions.length&&!updates.size)return null;
+  if(!automatic&&!confirm('Новых: '+additions.length+'; заполнить пустых: '+updates.size+'. Без финансовых операций. Продолжить?'))return null;
+  const next={...database,orders:[...database.orders.map(o=>updates.get(o.id)||o),...additions]};
+  commitDatabase(next);database=next;renderOrders();return additions[0]?.id||updates.keys().next().value;
+
+}
+const otReleaseOrders3129={"version":1,"data":[{"name":"Объект — 23 окна","w":[[1420,1200,210,13],[1420,2200,210,1],[1450,2200,450,1],[1420,1210,450,8]],"cost":[["Расчётная себестоимость","усл.",1,53150.4]],"simple":[["Откосы","п.м.",95.06,""]],"extended":[["Сэндвич","лист",6,3550],["Пена","шт.",12,540],["Cosmofen","шт.",8,490],["Лента","шт.",4,185],["Мешки","шт.",23,17],["Очиститель","шт.",1,535],["F-профиль","шт.",40,140],["Монтаж","п.м.",96.3,800],["Доставка","усл.",1,2000]],"mode":"Расширенное","fee":16,"vat":0,"paid":0,"format":1500},{"name":"Драмтеатр — 43 окна","w":[[1420,1000,380,43]],"cost":[["Сэндвич 2000×3000","лист",12,2200],["Пена","шт.",9,500],["Cosmofen","шт.",9,441],["F-профиль","шт.",65,102],["Лента","шт.",7,166.5],["Мешки","шт.",43,15.3],["Монтаж","п.м.",165.12,300]],"simple":[["Белые откосы с материалами","п.м.",165.12,1000]],"extended":[["Сэндвич","лист",12,3550],["Пена","шт.",9,540],["Cosmofen","шт.",9,550],["F-профиль","шт.",65,140],["Лента","шт.",7,185],["Мешки","шт.",43,17],["Монтаж","п.м.",165.12,800]],"mode":"Простое","fee":16,"vat":0,"paid":0,"format":2000}],"cat":[["Сэндвич 1500×3000","лист",1548,1720],["Сэндвич 2000×3000","лист",2200,3550],["Пена SOUDAL","шт.",500,540],["Cosmofen Plus","шт.",441,550],["F-профиль 3000 мм","шт.",102,140],["Лента","шт.",166.5,185],["Мешок","шт.",15.3,17],["Очиститель SILA PRO","шт.",481.5,535],["Монтаж","п.м.",300,800]]};
+window.addEventListener('load',()=>{try{if(localStorage.getItem('ot_seed_3129_done'))return;otMergeChatOrders(window.OtOrderPlanning.previewChatOrders(otReleaseOrders3129),true);localStorage.setItem('ot_seed_3129_done','1');}catch(e){console.error('Импорт 31.29:',e);alert('Заказы 31.29 не загружены: '+e.message);}});
 const chatImportButton=document.createElement('button');
 chatImportButton.type='button';chatImportButton.textContent='Импорт заказов из чата';
 document.getElementById('ot-create-measure').after(chatImportButton);
@@ -2381,26 +2406,7 @@ chatImportButton.onclick=()=>{
  }catch(e){msg.textContent=e.message;}};
  apply.onclick=()=>{try{
   if(!batch)return;
-  const normalize=n=>n.trim().toLocaleLowerCase('ru').replace(/\s+/g,'');
-  const additions=[],updates=new Map();
-  for(const o of batch.orders){
-   const key=normalize(o.name);const matches=database.orders.filter(p=>normalize(p.name)===key);if(matches.length>1)throw Error('Несколько совпадающих заказов: '+o.name);const existing=matches[0];if(existing&&(existing.archived||existing.windowTypes?.length||existing.quoteVersionsV1?.length||existing.importedCostsV1?.length||database.journal.some(t=>String(t.orderId)===String(existing.id))))continue;
-   if(o.paid!==0)throw Error('Импорт оплаченных заказов требует сверки платежей');
-   const id=existing?.id||crypto.randomUUID();
-   const windowTypes=o.windows.map(([h,w,depth,count],i)=>{
-    const wid=crypto.randomUUID();
-    return {id:wid,name:'Тип '+(i+1),count,mode:'simple',geometry:'rectangle',width:w,height:h,depth,
-     parts:window.OtMeasurementModel.simpleParts(w,h,depth).map((p,j)=>({...p,id:wid+':'+j,enabled:true}))};
-   });
-   otWindowSpec(windowTypes);
-   const draft={mode:o.mode,simple:o.simple,extended:o.extended,vat:o.vat};
-   const snapshot=window.OtOrderPlanning.quote(draft[o.mode],{project:o.name,version:1,mode:o.mode,vat:o.vat});
-   const patch={windowTypes,quoteDraftsV1:draft,quoteVersionsV1:[snapshot],importedCostsV1:o.cost,importedCatalogV1:batch.catalog,importedTermsV1:{fee:o.fee,vat:o.vat,format:o.format}};if(existing)updates.set(id,{...existing,...patch});else additions.push({id,name:o.name,parent:null,status:'Просчёт',...patch});
-  }
-  if(!additions.length&&!updates.size){msg.textContent='Все заказы уже существуют или содержат данные';return;}
-  if(!confirm('Новых: '+additions.length+'; заполнить пустых: '+updates.size+'. Без финансовых операций. Продолжить?'))return;
-  const next={...database,orders:[...database.orders,...additions]};
-  commitDatabase(next);database=next;renderOrders();d.close();openOrderCard(additions[0]?.id||updates.keys().next().value);
+  const id=otMergeChatOrders(batch,false);if(id){d.close();openOrderCard(id);}else msg.textContent='Нет новых или пустых заказов для заполнения';
  }catch(e){msg.textContent=e.message;}};
  d.onclose=()=>d.remove();document.body.append(d);d.showModal();
 };
