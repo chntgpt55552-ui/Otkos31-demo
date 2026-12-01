@@ -57,8 +57,8 @@ async function run(){
   await page.waitForFunction(v=>window.otVersion===v,currentVersion);
   assert.deepEqual(await db(),saved);
   await page.locator('[data-orders-open="safe-fixture"]').click();
-  await page.locator('[data-oc-section=measure] > summary').click();
-  await page.getByRole('button',{name:'Листы и себестоимость',exact:true}).click();
+  await page.locator('[data-oc-section=cutting] .oc-expand').click();
+  await page.getByRole('button',{name:'Сравнение форматов',exact:true}).click();
   assert.ok(await page.locator('dialog[data-order-planning][open]').isVisible());
   assert.ok(messages.some(x=>x.includes('Применить обновление')));
   console.log(oldVersion+' → '+currentVersion+' '+scope+': резервная копия, исходный журнал, офлайн и новые экраны проверены.');
