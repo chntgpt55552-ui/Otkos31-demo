@@ -20,6 +20,7 @@ export function validate(data) {
  for(const x of Object.values(s.taxes))if(!numeric(x)||Number(x)>100)fail("Invalid tax");
  for(const x of Object.values(s.days))if(x!==""&&!numeric(x,true))fail("Invalid days");
  if(s.active!=null&&!ids.has(s.active))fail("Invalid active project");
+ for(const key of ["cashEntries","recognitions"]){if(s[key]===undefined)continue;if(!Array.isArray(s[key]))fail("Invalid "+key);const seen=new Set();for(const a of s[key]){if(!a||!Number.isSafeInteger(a.id)||a.id<=0||seen.has(a.id)||!ids.has(a.project)||typeof a.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(a.date))fail("Invalid financial entry");seen.add(a.id);if(key==="cashEntries"){if(!["receipt","payment"].includes(a.kind)||!Number.isSafeInteger(a.cents)||a.cents<=0||typeof a.note!=="string"||!a.note.trim())fail("Invalid payment");}else if(![a.revenue,a.cost,a.fee,a.tax].every(x=>Number.isSafeInteger(x)&&x>=0))fail("Invalid recognition");}}
  return data;
 }
 function numeric(x,positive=false){return (typeof x==="number"||typeof x==="string"&&x.trim()!=="")&&Number.isFinite(Number(x))&&(positive?Number(x)>0:Number(x)>=0);}
