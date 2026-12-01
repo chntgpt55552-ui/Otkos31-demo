@@ -1,3 +1,4 @@
+import {lineCents, quoteRowAmount} from "./money.mjs";
 // Standalone raster PDF writer: browser fonts render Cyrillic without external dependencies.
 export function pdfBytes(images){
  const chunks=[];let pos=0;const offsets=[0];const enc=new TextEncoder();const put=x=>{const a=typeof x==="string"?enc.encode(x):x;chunks.push(a);pos+=a.length;};const obj=(n,body)=>{offsets[n]=pos;put(n+" 0 obj\n");body();put("\nendobj\n");};
@@ -5,15 +6,23 @@ export function pdfBytes(images){
  images.forEach((a,i)=>{const n=3+i*3;obj(n,()=>put("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 "+(n+1)+" 0 R >> >> /Contents "+(n+2)+" 0 R >>"));obj(n+1,()=>{put("<< /Type /XObject /Subtype /Image /Width "+a.width+" /Height "+a.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+a.bytes.length+" >>\nstream\n");put(a.bytes);put("\nendstream");});const stream="q 595 0 0 842 0 0 cm /Im0 Do Q";obj(n+2,()=>put("<< /Length "+stream.length+" >>\nstream\n"+stream+"\nendstream"));});
  const start=pos;put("xref\n0 "+offsets.length+"\n0000000000 65535 f \n");for(const x of offsets.slice(1))put(String(x).padStart(10,"0")+" 00000 n \n");put("trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+start+"\n%%EOF\n");return new Blob(chunks,{type:"application/pdf"});
 }
-export function downloadDocument(s,i){
- const titles=["Коммерческое предложение","Карта раскроя","Внутренний расчёт","Заявка поставщику","Справочник"];if(!titles[i])throw Error("Unknown document");
+const titles=["Коммерческое предложение","Карта раскроя","Внутренний расчёт","Заявка поставщику","Справочник"];
+export function renderDocumentPdf(s,i){
+ if(!titles[i])throw Error("Unknown document");
  const images=[];let canvas,ctx,y;function flush(){if(!canvas)return;const data=atob(canvas.toDataURL("image/jpeg",.92).split(",")[1]);images.push({width:canvas.width,height:canvas.height,bytes:Uint8Array.from(data,c=>c.charCodeAt(0))});}
  function page(){flush();canvas=document.createElement("canvas");canvas.width=1190;canvas.height=1684;ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,1190,1684);ctx.fillStyle="#111";ctx.font="bold 34px Arial";ctx.fillText(titles[i],60,75);ctx.font="24px Arial";ctx.fillText(s.quote.project+" · версия "+s.quote.version,60,120,1070);y=170;}
  function line(t){for(const paragraph of String(t).split("\n")){let rest=paragraph;do{if(y>1590)page();let n=rest.length;while(n>1&&ctx.measureText(rest.slice(0,n)).width>1070)n--;ctx.fillText(rest.slice(0,n),60,y);y+=36;rest=rest.slice(n);}while(rest.length);}}
  page();const rows=a=>a.forEach(r=>line(r.join(" | ")));
- if(i===0){rows([["Наименование","Ед.","Количество","Цена","Сумма"],...s.quote.rows.map(a=>[...a,(Number(a[2])*Number(a[3])).toFixed(2)])]);line("Итого: "+s.quote.total.toFixed(2)+" ₽");if(s.quote.vat)line("Включая НДС "+s.quote.vat+"%");}
+ if(i===0){rows([["Наименование","Ед.","Количество","Цена","Сумма"],...s.quote.rows.map(a=>[...a,quoteRowAmount(a)])]);line("Итого: "+s.quote.total.toFixed(2)+" ₽");if(s.quote.vat)line("Включая НДС "+s.quote.vat+"%");}
  if(i===1){for(const [j,sheet] of s.sheets.entries()){if(y>850)page();line("Лист "+(j+1)+" — 3000×"+s.format);const scale=.35;ctx.strokeRect(60,y,3000*scale,Number(s.format)*scale);for(const a of sheet.parts){ctx.fillStyle="#ddd";ctx.fillRect(60+a.x*scale,y+a.y*scale,a.w*scale,a.h*scale);ctx.strokeRect(60+a.x*scale,y+a.y*scale,a.w*scale,a.h*scale);ctx.fillStyle="#111";ctx.font="16px Arial";ctx.fillText(a.id+" "+a.w+"×"+a.h,64+a.x*scale,y+a.y*scale+20,Math.max(1,a.w*scale-8));}ctx.font="24px Arial";y+=Number(s.format)*scale+45;}rows(s.parts.map(a=>[a.id,a.w,a.h]));rows(s.bars.map((a,j)=>[j+1,a.parts.map(x=>x.id+":"+x.length).join(", "),a.remaining]));}
- if(i===2){rows(s.costs.map(a=>[a[2],a[4],a[5],a[6],(Number(a[4])*Number(a[6])).toFixed(2)]));for(const [k,v] of Object.entries(s.finance))line(k+": "+Number(v).toFixed(2));}
- if(i===3)rows(s.costs.filter(a=>a[3]==="Материалы").map(a=>[a[2],a[4],a[5]]));if(i===4)rows(s.catalog);
- flush();const url=URL.createObjectURL(pdfBytes(images));const a=document.createElement("a");a.href=url;a.download=titles[i]+" — "+s.quote.project.replace(/[\\/:*?"<>|]/g,"_")+" v"+s.quote.version+".pdf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ if(i===2){
+   rows([["Затраты","Количество","Ед.","Цена","Сумма"],...s.costs.map(a=>[a[2],a[4],a[5],a[6],(lineCents(a[4],a[6])/100).toFixed(2)])]);
+   for(const [key,label] of [["revenue","Выручка"],["cost","Расходы плана"],["fee","Комиссия"],["vat","НДС"],["profit","Прогноз прибыли"]])line(label+": "+s.finance[key].toFixed(2)+" ₽");
+ }
+ if(i===3)rows([["Материал","Количество","Ед."],...s.costs.filter(a=>a[3]==="Материалы").map(a=>[a[2],a[4],a[5]])]);
+ if(i===4)rows([["Название","Ед.","Закупка / ставка","Продажа","Тип"],...s.catalog]);
+ flush();return pdfBytes(images);
+}
+export function downloadDocument(s,i,blob=renderDocumentPdf(s,i)){
+ const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=titles[i]+" — "+s.quote.project.replace(/[\\/:*?"<>|]/g,"_")+" v"+s.quote.version+".pdf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }

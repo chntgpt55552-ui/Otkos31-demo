@@ -15,8 +15,15 @@ export function calculateCosts(state,id,format,norms={foam:5,glue:5,tape:7,profi
  let row=s.journal.find(a=>a[0]===ownership[key]&&a[1]===id&&a[3]===category);
  if(ownership[key]!==undefined&&!row)throw Error("Missing automatic row");
  if(!row){if(s.journal.some(a=>a[1]===id&&a[2]===name&&a[3]===category))throw Error("Existing row requires adoption: "+name);row=[Math.max(0,...s.journal.map(a=>a[0]))+1,id,name,category,"1",item[1],item[2]];s.journal.push(row);}
- row.splice(2,5,name,category,String(Math.round(qty*1e6)/1e6),item[1],item[2]);ownership[key]=row[0];
+ const quantity = Math.round(qty * 1e6) / 1e6;
+ const paid = (s.cashEntries || []).some(a => a.kind === "payment" && a.obligation === row[0]);
+ if (paid && (row[2] !== name || Number(row[4]) !== quantity || row[5] !== item[1])) {
+   throw Error("Есть оплата, изменение количества невозможно: " + name);
+ }
+ if (!paid) row.splice(2, 5, name, category, String(quantity), item[1], item[2]);
+ ownership[key] = row[0];
  }
  s.automaticCosts={...s.automaticCosts,[id]:ownership};
+ s.calculatedWindows = {...s.calculatedWindows, [id]: structuredClone(s.windows[id])};
  return {...result,state:decode(encode(s)),bars,norms:{...norms}};
 }

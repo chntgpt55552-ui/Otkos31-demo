@@ -2,16 +2,35 @@ name: Chat laboratory tests
 on:
   push:
     branches: [feature/measurement-spec-3]
-    paths: ['chat-lab/**', '.github/workflows/chat-lab-tests.yml']
+    paths: ['chat-lab/**', 'scripts/build-chat-lab.cjs', 'tests/chat-lab.spec.cjs', '.github/workflows/chat-lab-tests.yml']
   pull_request:
-    paths: ['chat-lab/**', '.github/workflows/chat-lab-tests.yml']
+    paths: ['chat-lab/**', 'scripts/build-chat-lab.cjs', 'tests/chat-lab.spec.cjs', '.github/workflows/chat-lab-tests.yml']
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  backup:
+  acceptance:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node chat-lab/backup.test.mjs && node chat-lab/backup-store.test.mjs && node chat-lab/cut.test.mjs && node chat-lab/order-cut.test.mjs && node chat-lab/order-costs.test.mjs && node chat-lab/measurement-import.test.mjs && node chat-lab/recognition.test.mjs && node chat-lab/obligations.test.mjs
+      - run: node --test chat-lab/*.test.mjs
+      - run: npm install --no-save @playwright/test@1.51.1 esbuild@0.28.2
+      - run: npx playwright install --with-deps chromium
+      - name: Test the order workflow and build a standalone HTML
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/chat-lab/ >/dev/null && break; sleep 1; done
+          npx playwright test tests/chat-lab.spec.cjs --workers=1
+          export ESBUILD="$PWD/node_modules/.bin/esbuild"
+          build="$PWD/preview/OTKOS31_CHAT_LAB_$(git rev-parse --short=12 HEAD).html"
+          node scripts/build-chat-lab.cjs "$build"
+          OTKOS_LAB_URL="file://$build" npx playwright test tests/chat-lab.spec.cjs --workers=1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OTKOS31-chat-lab-acceptance
+          path: preview/OTKOS31_CHAT_LAB_*.html

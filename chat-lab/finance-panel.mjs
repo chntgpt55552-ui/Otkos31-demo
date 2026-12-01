@@ -1,22 +1,178 @@
-export function totals(s,id){
- const rows=s.journal.filter(a=>a[1]===id),sum=(a,q,p)=>a.reduce((n,x)=>n+Number(x[q])*Number(x[p]),0);
- const revenue=s.modes[id]==="Расширенное"?sum(s.extended[id]||[],2,3):sum(rows.filter(a=>a[3]==="Доход"),4,6);
- const cost=sum(rows.filter(a=>a[3]!=="Доход"),4,6),fee=revenue*Number(s.fees[id]||0)/100,vat=revenue*Number(s.taxes[id]||0)/(100+Number(s.taxes[id]||0));
- return {revenue,cost,fee,vat,profit:revenue-cost-fee-vat};
+import {lineCents} from "./money.mjs";
+
+export function draftQuoteRows(s, id) {
+  return s.modes[id] === "Расширенное"
+    ? s.extended[id] || []
+    : s.journal.filter(a => a[1] === id && a[3] === "Доход").map(a => [a[2], a[5], a[4], a[6]]);
 }
-export function mountFinance(root,s,id){
- const el=(tag,t)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=t;return n;};
- const btn=(t,fn)=>{const n=el("button",t);n.onclick=fn;return n;};
- const out=el("p");const refresh=()=>{const t=totals(s,id);out.textContent="Выручка "+t.revenue.toFixed(2)+" ₽ | Затраты "+t.cost.toFixed(2)+" ₽ | Прибыль "+t.profit.toFixed(2)+" ₽";};
- const field=(v,fn,number=false)=>{const n=el("input");n.value=v;if(number){n.type="number";n.min="0";n.step="any";}n.oninput=()=>{fn(n.value);refresh();};return n;};
- const table=(title,rows,cols,add,remove)=>{const box=el("section");box.append(el("h3",title));rows.forEach(a=>{const line=el("div");for(const [i,label,num] of cols){const x=field(a[i],v=>a[i]=v,num);x.placeholder=label;x.setAttribute("aria-label",label);line.append(x);}if(remove)line.append(btn("Удалить",()=>{remove(a);render();}));box.append(line);});box.append(btn("Добавить",()=>{add();render();}));root.append(box);};
- const nextId=()=>Math.max(0,...s.journal.map(a=>a[0]))+1;
- function render(){root.replaceChildren();table("Справочник",s.catalog,[[0,"Название"],[1,"Единица"],[2,"Закупка / монтаж",true],[3,"Заказчику",true],[4,"Материал или Работа"]],()=>s.catalog.push(["Новый материал","шт.","0","0","Материал"]),a=>s.catalog.splice(s.catalog.indexOf(a),1));
- const owned=new Set([s.automaticPanels?.[id],...Object.values(s.automaticCosts?.[id]||{})]);
- table("Ручные затраты",s.journal.filter(a=>a[1]===id&&a[3]!=="Доход"&&!owned.has(a[0])),[[2,"Название"],[3,"Категория"],[4,"Количество",true],[5,"Единица"],[6,"Цена",true]],()=>s.journal.push([nextId(),id,"Новый расход","Материалы","1","шт.","0"]),a=>s.journal.splice(s.journal.indexOf(a),1));
- root.append(btn("Простое КП",()=>{s.modes[id]="Простое";render();}),btn("Расширенное КП",()=>{s.modes[id]="Расширенное";render();}));
- if(s.modes[id]==="Расширенное"){const rows=s.extended[id]??=[];table("Расширенное КП",rows,[[0,"Название"],[1,"Единица"],[2,"Количество",true],[3,"Цена",true]],()=>rows.push(["Новая позиция","шт.","1","0"]),a=>rows.splice(rows.indexOf(a),1));}
- else table("Простое КП",s.journal.filter(a=>a[1]===id&&a[3]==="Доход"),[[2,"Работа / материал"],[4,"Количество",true],[5,"Единица"],[6,"Цена",true]],()=>s.journal.push([nextId(),id,"Новая позиция","Доход","1","п.м.","0"]),a=>s.journal.splice(s.journal.indexOf(a),1));
- root.append(el("label","Комиссия %"),field(s.fees[id]||"0",v=>s.fees[id]=v,true),el("label","НДС %"),field(s.taxes[id]||"0",v=>s.taxes[id]=v,true),out);refresh();}
- render();
+
+export function totals(s, id, quote) {
+  const costCents = s.journal.filter(a => a[1] === id && a[3] !== "Доход")
+    .reduce((n, a) => n + lineCents(a[4], a[6]), 0);
+  const revenueCents = quote
+    ? lineCents(1, quote.total)
+    : draftQuoteRows(s, id).reduce((n, a) => n + lineCents(a[2], a[3]), 0);
+  const feeCents = Math.round(revenueCents * Number(s.fees[id] || 0) / 100);
+  const rate = Number(s.taxes[id] || 0);
+  const vatCents = Math.round(revenueCents * rate / (100 + rate));
+  return {
+    revenue: revenueCents / 100,
+    cost: costCents / 100,
+    fee: feeCents / 100,
+    vat: vatCents / 100,
+    profit: (revenueCents - costCents - feeCents - vatCents) / 100
+  };
+}
+export function mountFinance(root, s, id, onChange = () => {}, openFolders = new Set()) {
+  const element = (tag, text) => {
+    const n = document.createElement(tag);
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const button = (label, run) => {
+    const n = element("button", label);
+    n.type = "button";
+    n.onclick = run;
+    return n;
+  };
+  s.quoteVat ??= {};
+  s.quoteVat[id] ??= s.taxes[id] || "0";
+
+  const summary = element("p");
+  const refresh = () => {
+    try {
+      const t = totals(s,id);
+      const margin = t.revenue > 0 ? (t.profit / t.revenue * 100).toFixed(2) + "%" : "—";
+      summary.textContent = "Выручка " + t.revenue.toFixed(2) + " ₽ · Расходы плана " + t.cost.toFixed(2) +
+        " ₽ · Комиссия " + t.fee.toFixed(2) + " ₽ · НДС " + t.vat.toFixed(2) +
+        " ₽ · Прогноз прибыли " + t.profit.toFixed(2) + " ₽ · Маржа от выручки " + margin;
+    } catch (error) {
+      summary.textContent = error.message;
+    }
+  };
+  const field = (label, value, update, number = false) => {
+    const n = element("input");
+    n.setAttribute("aria-label", label);
+    n.placeholder = label;
+    if (number) {
+      n.type = "number";
+      n.min = "0";
+      n.step = "any";
+    }
+    n.value = value;
+    n.oninput = () => { update(n.value); refresh(); onChange(); };
+    return n;
+  };
+  const nextId = () => Math.max(0, ...s.journal.map(a=>a[0])) + 1;
+  const journalRows = () => s.journal.filter(a=>a[1]===id);
+  const dropJournal = a => s.journal.splice(s.journal.indexOf(a),1);
+  const dropCatalog = a => s.catalog.splice(s.catalog.indexOf(a),1);
+
+  function folder(label) {
+    const f = element("details");
+    f.append(element("summary", label));
+    f.open = openFolders.has(label);
+    f.ontoggle = () => {
+      if (!f.isConnected) return;
+      if (f.open) openFolders.add(label);
+      else openFolders.delete(label);
+    };
+    root.append(f);
+    return f;
+  }
+
+  function table(parent, title, rows, columns, add, remove) {
+    const box = element("section");
+    box.setAttribute("aria-label", title);
+    box.append(element("h3", title));
+    for (const row of rows) {
+      const line = element("div");
+      line.className = "editable-row";
+      for (const [i,label,numeric] of columns) {
+        if (label === "Категория") {
+          const category = element("select");
+          category.setAttribute("aria-label", label);
+          for (const name of ["Материалы","Зарплата","Прочие расходы"]) category.add(new Option(name,name));
+          category.value = row[i];
+          category.onchange = () => { row[i] = category.value; onChange(); };
+          line.append(category);
+        } else {
+          line.append(field(label,row[i],v=>row[i]=v,numeric));
+        }
+      }
+      line.append(button("Удалить", () => { remove(row); render(); onChange(); }));
+      box.append(line);
+    }
+    box.append(button("Добавить", () => { add(); render(); onChange(); }));
+    parent.append(box);
+  }
+
+  function addFromCatalog(parent, label, append) {
+    const select = element("select");
+    select.setAttribute("aria-label", label);
+    select.add(new Option("Выбрать из справочника",""));
+    s.catalog.forEach((a,i)=>select.add(new Option(a[0],String(i))));
+    const add = button(label, () => {
+      if (select.value === "") return;
+      append(s.catalog[Number(select.value)]);
+      render();
+      onChange();
+    });
+    parent.append(select, add);
+  }
+
+  function render() {
+    root.replaceChildren();
+    const costs = folder("Справочник");
+    table(costs,"Материалы",s.catalog.filter(a=>a[4]==="Материал"),
+      [[0,"Название"],[1,"Единица"],[2,"Закупка",true],[3,"Заказчику",true]],
+      ()=>s.catalog.push(["Новый материал","шт.","0","0","Материал"]),dropCatalog);
+    table(costs,"Виды работ",s.catalog.filter(a=>a[4]==="Работа"),
+      [[0,"Название"],[1,"Единица"],[2,"Ставка монтажника",true],[3,"Заказчику",true]],
+      ()=>s.catalog.push(["Новая работа","п.м.","0","0","Работа"]),dropCatalog);
+
+    const costsFolder = folder("Затраты заказа");
+    const owned = new Set([s.automaticPanels?.[id],...Object.values(s.automaticCosts?.[id] || {})]);
+    const paid = new Set((s.cashEntries || []).filter(a=>a.kind==="payment").map(a=>a.obligation));
+    const expenses = journalRows().filter(a=>a[3]!=="Доход");
+    for (const a of expenses.filter(a=>owned.has(a[0]) || paid.has(a[0]))) {
+      costsFolder.append(element("p",a[2]+" · "+a[4]+" "+a[5]+" × "+a[6]+" ₽"+(paid.has(a[0])?" · есть оплата":" · расчёт")));
+    }
+    table(costsFolder,"Ручные затраты",expenses.filter(a=>!owned.has(a[0]) && !paid.has(a[0])),
+      [[2,"Название"],[3,"Категория"],[4,"Количество",true],[5,"Единица"],[6,"Цена",true]],
+      ()=>s.journal.push([nextId(),id,"Новый расход","Прочие расходы","1","шт.","0"]),dropJournal);
+    addFromCatalog(costsFolder,"В затраты из справочника", a =>
+      s.journal.push([nextId(),id,a[0],a[4]==="Работа"?"Зарплата":"Материалы","1",a[1],a[2]]));
+
+    const offer = folder("Черновики КП");
+    const mode = s.modes[id] || "Простое";
+    for (const name of ["Простое","Расширенное"]) {
+      const choice = button(name + " КП", () => { s.modes[id] = name; render(); onChange(); });
+      choice.setAttribute("aria-pressed",String(name===mode));
+      offer.append(choice);
+    }
+    if (mode === "Расширенное") {
+      const rows = s.extended[id] ??= [];
+      table(offer,"Расширенное КП",rows,[[0,"Название"],[1,"Единица"],[2,"Количество",true],[3,"Цена",true]],
+        ()=>rows.push(["Новая позиция","шт.","1","0"]),a=>rows.splice(rows.indexOf(a),1));
+      addFromCatalog(offer,"В КП из справочника",a=>rows.push([a[0],a[1],"1",a[3]]));
+    } else {
+      table(offer,"Простое КП",journalRows().filter(a=>a[3]==="Доход"),
+        [[2,"Работа / материал"],[4,"Количество",true],[5,"Единица"],[6,"Цена",true]],
+        ()=>s.journal.push([nextId(),id,"Новая позиция","Доход","1","п.м.","0"]),dropJournal);
+      addFromCatalog(offer,"В КП из справочника",a=>s.journal.push([nextId(),id,a[0],"Доход","1",a[1],a[3]]));
+    }
+    const vat = element("label","НДС в КП % ");
+    vat.append(field("НДС в КП %",s.quoteVat[id],v=>s.quoteVat[id]=v,true));
+    offer.append(vat);
+
+    for (const [label, key] of [["Комиссия %","fees"],["НДС в расчёте %","taxes"]]) {
+      const wrapper = element("label",label+" ");
+      wrapper.append(field(label,s[key][id] || "0",v=>s[key][id]=v,true));
+      root.append(wrapper);
+    }
+    root.append(summary);
+    refresh();
+  }
+  render();
 }
