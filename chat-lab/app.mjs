@@ -145,7 +145,11 @@ function renderProjects() {
       left.setAttribute("aria-expanded", expanded("children"));
       left.disabled = !kids.has(project.id);
 
-      const title = act(project.name, () => { selectProject(project.id); render(); });
+      const title = act(project.name, () => {
+        selectProject(project.id);
+        render();
+        order.scrollIntoView({block:"start"});
+      });
       title.className = "name";
       title.append(el("span", project.status || "Новый замер"));
       title.setAttribute("aria-current", state.active === project.id);
@@ -299,16 +303,30 @@ function renderCutting(root, id) {
   root.append(el("p", "Листов: " + cut.sheets.length + " · деталей: " + cut.parts.length + " · " +
     cut.meters.toFixed(2) + " п.м. · " + cut.area.toFixed(4) + " м²"));
   root.append(el("p", "Зелёные зоны — свободная площадь листа. Пригодность остатков оценивается на объекте."));
+  const partsById = new Map(cut.parts.map(part => [part.id, part]));
   for (const [index, sheet] of cut.sheets.entries()) {
     const figure = el("figure");
     const map = svg("svg", {viewBox:"0 0 3000 " + format, role:"img", "aria-label":"Раскрой листа " + (index + 1)});
     for (const a of sheet.parts) {
       map.append(svg("rect", {x:a.x,y:a.y,width:a.w,height:a.h,fill:"#eee",stroke:"#444","stroke-width":5}));
-      const label = svg("text", {x:a.x+12,y:a.y+46,"font-size":36,fill:"#111"});
-      label.textContent = a.id + " " + a.w + "×" + a.h;
+      const label = svg("text", {x:a.x+12,y:a.y+52,"font-size":48,fill:"#111"});
+      const tooltip = svg("title", {});
+      const original = partsById.get(a.id);
+      tooltip.textContent = a.id + " · " + original.w + "×" + original.h + " мм";
+      label.textContent = a.id;
+      label.append(tooltip);
       map.append(label);
     }
-    figure.append(el("figcaption", "Лист " + (index + 1) + " · 3000×" + format), map);
+    const details = el("details");
+    const list = el("ul");
+    for (const a of sheet.parts) {
+      const part = partsById.get(a.id);
+      const side = {"Л":"левая","П":"правая","В":"верх"};
+      const [window, key] = a.id.split("-");
+      list.append(el("li", "Окно " + window + " · " + side[key] + " · " + part.w + "×" + part.h + " мм"));
+    }
+    details.append(el("summary", "Детали листа " + (index + 1)), list);
+    figure.append(el("figcaption", "Лист " + (index + 1) + " · 3000×" + format), map, details);
     diagram.append(figure);
   }
   root.append(diagram);
@@ -362,7 +380,9 @@ function renderOrder() {
   const kpis = el("div");
   kpis.className = "kpis";
   const header = el("h2", project.name);
-  order.append(header, kpis);
+  const back = act("‹ Проекты", () => projects.scrollIntoView({block:"start"}));
+  back.className = "back-to-projects";
+  order.append(back, header, kpis);
   function refreshKpis() {
     try {
       const cash = cashSummary(state, id);

@@ -47,6 +47,8 @@ test('mobile order completes from measurements to PDF, payments and restored his
   await button('Рассчитать 1500×3000').click();
   await expect(page.getByText(/Листов: 8/)).toContainText('деталей: 69 · 95.06 п.м. · 28.9626 м²');
   await expect(page.getByRole('img',{name:/Раскрой листа/})).toHaveCount(8);
+  await section('Детали листа 1').click();
+  await expect(page.locator('.diagram-grid figure').first().getByRole('listitem').first()).toHaveText(/Окно \d+ · .+ · \d+×\d+ мм/);
   await assertWidth();
 
   await section('Справочник, затраты и КП').click();
@@ -63,6 +65,7 @@ test('mobile order completes from measurements to PDF, payments and restored his
     await offer.getByRole('button',{name:'Добавить',exact:true}).click();
     const row = offer.locator('.editable-row').last();
     await row.getByLabel('Название',{exact:true}).fill(name);
+    if (name==='Монтаж') await row.getByLabel('Единица',{exact:true}).fill('п.м.');
     await row.getByLabel('Количество',{exact:true}).fill(quantity);
     await row.getByLabel('Цена',{exact:true}).fill(price);
   }
@@ -121,6 +124,12 @@ test('mobile order completes from measurements to PDF, payments and restored his
   await expect(page.getByText('Фактическая прибыль: 45974.64 ₽')).toBeVisible();
 
   await page.getByLabel('НДС в расчёте %',{exact:true}).fill('0');
+  await button('Простое КП').click();
+  await page.getByLabel('В КП из справочника',{exact:true}).selectOption({label:'Монтаж откосов'});
+  await button('В КП из справочника').click();
+  await expect(page.getByText(/Выручка 800.00 ₽ · Расходы плана/)).toBeVisible();
+  await expect(page.getByText('Мне должны по КП №1: 98006.00 ₽')).toBeVisible();
+  await button('Расширенное КП').click();
   await offer.locator('.editable-row').last().getByLabel('Цена',{exact:true}).fill('3000');
   await expect(page.getByText('Мне должны по КП №1: 98006.00 ₽')).toBeVisible();
   await expect(page.getByText(/Выручка 119006.00/)).toBeVisible();

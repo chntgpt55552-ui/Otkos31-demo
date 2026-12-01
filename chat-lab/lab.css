@@ -52,3 +52,8 @@ details > :last-child { margin-bottom: 10px; }
 .diagram-grid svg { display: block; width: 100%; background: #365545; }
 figcaption { font-size: .85rem; }
 details > input, details > select, details > button { max-width: calc(100% - 24px); }
+
+#order { scroll-margin-block-start: 10px; }
+.back-to-projects { background: transparent; padding-left: 4px; border-color: transparent; }
+.diagram-grid ul { padding-inline-start: 20px; font-size: .9rem; }
+.diagram-grid li { padding-block: 4px; overflow-wrap: anywhere; }

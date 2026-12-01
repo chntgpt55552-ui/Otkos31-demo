@@ -12,8 +12,67 @@ export function renderDocumentPdf(s,i){
  const images=[];let canvas,ctx,y;function flush(){if(!canvas)return;const data=atob(canvas.toDataURL("image/jpeg",.92).split(",")[1]);images.push({width:canvas.width,height:canvas.height,bytes:Uint8Array.from(data,c=>c.charCodeAt(0))});}
  function page(){flush();canvas=document.createElement("canvas");canvas.width=1190;canvas.height=1684;ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,1190,1684);ctx.fillStyle="#111";ctx.font="bold 34px Arial";ctx.fillText(titles[i],60,75);ctx.font="24px Arial";ctx.fillText(s.quote.project+" · версия "+s.quote.version,60,120,1070);y=170;}
  function line(t){for(const paragraph of String(t).split("\n")){let rest=paragraph;do{if(y>1590)page();let n=rest.length;while(n>1&&ctx.measureText(rest.slice(0,n)).width>1070)n--;ctx.fillText(rest.slice(0,n),60,y);y+=36;rest=rest.slice(n);}while(rest.length);}}
+ function quoteTable() {
+   const widths = [435,100,150,185,200];
+   const header = ["Наименование","Ед.","Количество","Цена, ₽","Сумма, ₽"];
+   const cellLines = (value, limit) => {
+     const chunks = [];
+     let remaining = String(value).trim();
+     while (remaining.length) {
+       let end = Math.min(remaining.length, 100);
+       while (end > 1 && ctx.measureText(remaining.slice(0,end)).width > limit) end--;
+       const space = remaining.lastIndexOf(" ",end);
+       if (end < remaining.length && space > 0) end = space;
+       chunks.push(remaining.slice(0,end));
+       remaining = remaining.slice(end).trimStart();
+     }
+     return chunks;
+   };
+   function row(cells, heading = false) {
+     ctx.font = heading ? "bold 22px Arial" : "22px Arial";
+     const split = cells.map((v,j) => cellLines(v,widths[j]-20));
+     const lines = Math.max(1,...split.map(a=>a.length));
+     for (let first=0; first<lines;) {
+       const available = Math.floor((1595-y-18)/30);
+       if (available < 1) {
+         page();
+         row(header,true);
+         ctx.font = "22px Arial";
+         continue;
+       }
+       const count = Math.min(lines-first,available);
+       const height = 18+count*30;
+       if (heading) {
+         ctx.fillStyle = "#eceff2";
+         ctx.fillRect(60,y,1070,height);
+       }
+       ctx.fillStyle = "#111";
+       ctx.strokeStyle = "#a9b0b7";
+       let x = 60;
+       for (const [j,width] of widths.entries()) {
+         ctx.strokeRect(x,y,width,height);
+         ctx.textAlign = j>=2 ? "right" : "left";
+         for (let k=0; k<count; k++) {
+           const t = split[j][first+k];
+           if (t !== undefined) ctx.fillText(t,j>=2?x+width-10:x+10,y+30+k*30);
+         }
+         x += width;
+       }
+       ctx.textAlign = "left";
+       y += height;
+       first += count;
+     }
+   }
+   row(header,true);
+   for (const a of s.quote.rows) row([...a,quoteRowAmount(a)]);
+   y += 38;
+   ctx.font = "bold 28px Arial";
+   line("Итого: " + s.quote.total.toFixed(2) + " ₽");
+   ctx.font = "24px Arial";
+   if (s.quote.vat) line("Включая НДС " + s.quote.vat + "%");
+ }
  page();const rows=a=>a.forEach(r=>line(r.join(" | ")));
- if(i===0){rows([["Наименование","Ед.","Количество","Цена","Сумма"],...s.quote.rows.map(a=>[...a,quoteRowAmount(a)])]);line("Итого: "+s.quote.total.toFixed(2)+" ₽");if(s.quote.vat)line("Включая НДС "+s.quote.vat+"%");}
+ if(i===0)quoteTable();
  if(i===1){for(const [j,sheet] of s.sheets.entries()){if(y>850)page();line("Лист "+(j+1)+" — 3000×"+s.format);const scale=.35;ctx.strokeRect(60,y,3000*scale,Number(s.format)*scale);for(const a of sheet.parts){ctx.fillStyle="#ddd";ctx.fillRect(60+a.x*scale,y+a.y*scale,a.w*scale,a.h*scale);ctx.strokeRect(60+a.x*scale,y+a.y*scale,a.w*scale,a.h*scale);ctx.fillStyle="#111";ctx.font="16px Arial";ctx.fillText(a.id+" "+a.w+"×"+a.h,64+a.x*scale,y+a.y*scale+20,Math.max(1,a.w*scale-8));}ctx.font="24px Arial";y+=Number(s.format)*scale+45;}rows(s.parts.map(a=>[a.id,a.w,a.h]));rows(s.bars.map((a,j)=>[j+1,a.parts.map(x=>x.id+":"+x.length).join(", "),a.remaining]));}
  if(i===2){
    rows([["Затраты","Количество","Ед.","Цена","Сумма"],...s.costs.map(a=>[a[2],a[4],a[5],a[6],(lineCents(a[4],a[6])/100).toFixed(2)])]);
