@@ -1005,7 +1005,7 @@ function showOrderCard({id}, captureScroll = true){
  let importedForecast=null;
  try{importedForecast=window.OtOrderPlanning?.importedOrderFinance(o)}catch(e){console.warn('Прогноз импортированного заказа:',e.message)}
  $('oc-address').textContent=o.address||'Адрес не указан';
- const blocks=[['contract',children.length?'Стоимость проекта':'Стоимость заказа',accrued,'Получено',received,'#eee'],['profit','Текущая прибыль',summary.currentProfit,'Прогноз прибыли',finalMargin,summary.currentProfit==null?'#aaa':summary.currentProfit>=0?'#65d59a':'#ed7777'],['receivable','Мне должны',receivable,'',null,'#e6ad55'],['obligations','Я должен',summary.obligations,'',null,'#ed7777']];
+ const blocks=[['contract',children.length?'Стоимость проекта':'Стоимость заказа',accrued,'',null,'#eee'],['contract','Получено',received,'',null,'#65d59a'],['receivable','Мне должны',receivable,'',null,'#e6ad55'],['obligations','Я должен',summary.obligations,'',null,'#ed7777']];
  $('oc-summary').innerHTML=blocks.map(([key,label,n,sub,m,color])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b>'+(sub?'<small>'+sub+'</small><b>'+fmt(m)+'</b>':'')+'</button>').join('');
  $('oc-drill').hidden=true;
  const attention=[summary.obligations>0?['obligations','Обязательства: '+fmt(summary.obligations)]:null,summary.currentProfit===null?['profit','Прибыль требует уточнения затрат']:null].filter(Boolean);
