@@ -63,9 +63,10 @@ function open(ctx,initial){
  };
  button('Закрыть',()=>d.close(),d);
  function committedPlan(){
-  const o=current(),saved=o.calculationV1;
-  if(!saved)throw Error('Сохраните выбранный вариант в разделе «Листы и затраты»');
+  const o=current();let saved=o.calculationV1;
   const spec=ctx.measure();
+  if(!saved&&o.importedTermsV1){const terms=model.terms(o.importedTermsV1);const plan=model.compare(spec,terms);const chosen=plan.variants.findIndex(v=>v.sheets&&v.format.width===o.importedTermsV1.format);if(chosen<0)throw Error('Исходный формат раскроя недоступен');saved={terms,chosen,measurements:JSON.stringify(spec)};}
+  if(!saved)throw Error('Сохраните выбранный вариант в разделе «Листы и затраты»');
   if(JSON.stringify(spec)!==saved.measurements)throw Error('Замеры изменились. Сравните форматы и сохраните новый вариант');
   const key=JSON.stringify(spec)+JSON.stringify(saved.terms);
   if(estimates?.key!==key)estimates={key,result:model.compare(spec,saved.terms)};
@@ -190,7 +191,7 @@ function open(ctx,initial){
     },row);
    }
   }
-  if(estimates&&estimates.key===JSON.stringify(ctx.measure())+JSON.stringify(cfg))show(estimates.result);
+  if(estimates&&estimates.key===JSON.stringify(ctx.measure())+JSON.stringify(cfg))show(estimates.result);else if(current().importedTermsV1){try{run();}catch(e){fail(e);}}
   const persisted=current().calculationV1;
   if(persisted){
    const f=persisted.terms.formats[persisted.chosen];
