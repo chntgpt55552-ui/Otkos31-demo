@@ -556,8 +556,8 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  },{key,orderId});
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
- await page.locator('[data-oc-section="measure"] > summary').click();
- const openCut = () => page.getByRole('button',{name:'Раскрой',exact:true}).click();
+ await page.locator('[data-oc-section="cutting"] > summary').click();
+ const openCut = () => page.getByRole('button',{name:'Карты листов',exact:true}).click();
  const dialog = page.locator('dialog[open]');
  const map = dialog.getByRole('img',{name:'Карта раскроя · лист 1'});
  const outline = map.locator('rect[data-cutting-remnant]');
@@ -640,7 +640,7 @@ test('saved catalog geometry drives cutting for an allocated subproject',async({
  const openMeasure = () => page.locator('[data-oc-section="measure"] > summary').click();
  await page.locator('[data-orders-open="'+root+'"]').click();
  await openMeasure();
- await page.getByRole('button',{name:'Окна и размеры',exact:true}).click();
+ await page.getByRole('button',{name:'Типы окон и размеры',exact:true}).click();
  const dialog=page.locator('dialog[open]');
  await dialog.locator('summary').filter({hasText:'Тип А · типовое окно'}).click();
  for(const [i,length] of [700,700,900].entries()){
@@ -663,7 +663,7 @@ test('saved catalog geometry drives cutting for an allocated subproject',async({
  if(!await child.isVisible())await page.locator('[data-orders-kids="'+root+'"]').click();
  await child.click();
  await openMeasure();
- await page.getByRole('button',{name:'Раскрой',exact:true}).click();
+ await page.getByRole('button',{name:'Карты листов',exact:true}).click();
  await expect(dialog.getByText(/Размещено: 7 · Не размещено: 0/)).toBeVisible();
  const list=dialog.locator('[data-cutting-parts]');
  await list.getByText('Список деталей · 7 шт.').click();
@@ -691,8 +691,8 @@ test('cutting part list counts copies, finishes, segments and unplaced parts',as
  },orderId);
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
- await page.locator('[data-oc-section="measure"] > summary').click();
- await page.getByRole('button',{name:'Раскрой',exact:true}).click();
+ await page.locator('[data-oc-section="cutting"] > summary').click();
+ await page.getByRole('button',{name:'Карты листов',exact:true}).click();
  const dialog = page.locator('dialog[open]');
  await expect(dialog.getByText(/Размещено: 10 · Не размещено: 3/)).toBeVisible();
  const list = dialog.locator('[data-cutting-parts]');
@@ -756,9 +756,9 @@ test('estimate uses allocated measurements and saves one planned lamination expe
  if(!await child.isVisible())await page.locator('[data-orders-kids="'+root+'"]').click();
  await child.click();
  const openEstimate=async()=>{
-  const fold=page.locator('[data-oc-section="measure"]');
+  const fold=page.locator('[data-oc-section="analysis"]');
   if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
-  await page.getByRole('button',{name:'Просчёт',exact:true}).click();
+  await page.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
  };
  const dialog=page.locator('dialog[open]');
  const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
@@ -820,9 +820,9 @@ test('slope price list fills a new estimate and preserves a saved negotiated amo
  await nav.locator('[data-module="orders"]').click();
  await page.locator('[data-orders-open="'+orderId+'"]').click();
  const openEstimate=async()=>{
-  const fold=page.locator('[data-oc-section="measure"]');
+  const fold=page.locator('[data-oc-section="analysis"]');
   if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
-  await page.getByRole('button',{name:'Просчёт',exact:true}).click();
+  await page.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
  };
  const dialog=page.locator('dialog[open]');
  const revenue=dialog.getByLabel('Стоимость работ и материалов',{exact:true});
@@ -859,9 +859,9 @@ test('estimate compares a target price with fixed and percentage fees',async({pa
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
  const openEstimate=async()=>{
-  const fold=page.locator('[data-oc-section="measure"]');
+  const fold=page.locator('[data-oc-section="analysis"]');
   if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
-  await page.getByRole('button',{name:'Просчёт',exact:true}).click();
+  await page.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
  };
  const dialog=page.locator('dialog[open]');
  const target=dialog.getByLabel('Целевая маржа, %',{exact:true});
@@ -921,12 +921,12 @@ test('confirmed commercial offer keeps the chosen estimate and exposes only cust
  const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
  const order=db=>db.orders.find(o=>o.id===orderId);
  const savePrice=async(price)=>{
-  await open('measure','Просчёт');
+  await open('analysis','Просчёт и прибыль');
   await dialog.getByLabel('Стоимость работ и материалов',{exact:true}).fill(price);
   await dialog.getByRole('button',{name:'Сохранить просчёт',exact:true}).click();
   await expect(dialog).toHaveCount(0);
  };
- const openOffer=()=>open('docs','Коммерческое предложение');
+ const openOffer=()=>open('commercial','Редактор КП');
  const transfer=dialog.getByRole('button',{name:'Перенести из просчёта',exact:true});
  const offer=dialog.locator('[data-commercial-offer]');
  await savePrice('7900');
