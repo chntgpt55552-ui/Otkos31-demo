@@ -1,3 +1,4 @@
+import {recognize,actualProfit} from "./recognition.mjs";
 import {totals} from "./finance-panel.mjs";
 export function cashSummary(s,id){
  const rows=(s.cashEntries||[]).filter(a=>a.project===id);
@@ -18,6 +19,6 @@ export function mountCash(root,s,id){
  const date=el("input");date.type="date";date.value=new Date().toISOString().slice(0,10);
  const note=el("input");note.placeholder="Назначение платежа";
  const add=el("button","Записать оплату");add.onclick=()=>{try{addCash(s,id,{kind:kind.value,cents:Math.round(Number(amount.value)*100),date:date.value,note:note.value});render();}catch(e){alert(e.message);}};
- root.append(kind,amount,date,note,add);for(const x of (s.cashEntries||[]).filter(a=>a.project===id))root.append(el("p",x.date+" · "+x.note+" · "+(x.kind==="receipt"?"+":"−")+(x.cents/100).toFixed(2)+" ₽"));
+ root.append(kind,amount,date,note,add);const fact=actualProfit(s,id);root.append(el("h3","Признанная прибыль"),el("p","Фактическая прибыль: "+fact.profit.toFixed(2)+" ₽"),el("p","Отклонение от прогноза: "+(fact.profit-a.planProfit).toFixed(2)+" ₽"));const fields=["Выручка","Себестоимость","Комиссия","Налог"].map(t=>{const x=el("input");x.type="number";x.min="0";x.step=".01";x.placeholder=t;x.setAttribute("aria-label",t);return x;});const accept=el("button","Признать выполненные работы");accept.onclick=()=>{try{if(fields.some(x=>x.value.trim()===""))throw Error("Заполните все суммы");if(!confirm("Подтвердить признание выручки и затрат?"))return;const [revenue,cost,fee,tax]=fields.map(x=>Math.round(Number(x.value)*100));recognize(s,id,{revenue,cost,fee,tax,date:date.value});render();}catch(e){alert(e.message);}};root.append(...fields,accept);for(const x of (s.cashEntries||[]).filter(a=>a.project===id))root.append(el("p",x.date+" · "+x.note+" · "+(x.kind==="receipt"?"+":"−")+(x.cents/100).toFixed(2)+" ₽"));
  }render();
 }
