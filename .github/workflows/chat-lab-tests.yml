@@ -12,4 +12,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node chat-lab/backup.test.mjs && node chat-lab/backup-store.test.mjs && node chat-lab/cut.test.mjs
+      - run: node chat-lab/backup.test.mjs && node chat-lab/backup-store.test.mjs && node chat-lab/cut.test.mjs && node chat-lab/order-cut.test.mjs
