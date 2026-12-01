@@ -18,6 +18,7 @@ export function calculateOrder(state,id,format){
  let row=old===undefined?undefined:next.journal.find(a=>a[0]===old&&a[1]===id&&a[3]==="Материалы");
  if(old!==undefined&&!row)throw Error("Automatic row missing");
  if(!row){if(next.journal.some(a=>a[1]===id&&a[3]==="Материалы"&&a[2].startsWith("Сэндвич ")))throw Error("Existing panel row requires explicit adoption");row=[Math.max(0,...next.journal.map(a=>a[0]))+1,id,name,"Материалы","1",item[1],item[2]];next.journal.push(row);}
+ if(row[2]!==name&&(next.cashEntries||[]).some(a=>a.kind==="payment"&&a.obligation===row[0]))throw Error("Нельзя менять материал оплаченной закупки");
  row.splice(2,5,name,"Материалы",String(sheets.length),item[1],item[2]);
  next.automaticPanels={...next.automaticPanels,[id]:row[0]};
  next.formats[id]=format;
