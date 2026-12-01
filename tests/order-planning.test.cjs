@@ -77,3 +77,13 @@ test('chat backup preview preserves historical costs and independent commercial 
  assert.throws(()=>previewChatOrders({...raw,data:[{...order,mode:'Простое'}]}));
  assert.throws(()=>previewChatOrders({...raw,version:2}));
 });
+
+test('imported forecast uses confirmed quote, not advances or inactive drafts',()=>{
+ const {importedOrderFinance}=context.OtOrderPlanning;
+ for(const [revenue,cost,profit] of [[118006,53150.4,45974.64],[165120,92858.4,45842.4]]){
+  const order={quoteVersionsV1:[quote([['Работы','усл.',1,revenue]],{project:'Контроль',version:1,mode:'simple',vat:0})],importedCostsV1:[['Затраты','усл.',1,cost]],importedTermsV1:{fee:16,vat:0},quoteDraftsV1:{simple:[['Работы','усл.',1,1]]}};
+  assert.equal(importedOrderFinance(order).profit,profit);
+  assert.equal(importedOrderFinance({...order,paid:revenue/2}).profit,profit);
+  assert.equal(importedOrderFinance({...order,quoteVersionsV1:[]}),null);
+ }
+});
