@@ -100,5 +100,31 @@ function finance(revenue,cost,config,shared=root.OtOrderShared){
  const profit=(net-cost-fee-vat)/100;
  return {revenue,cost:cost/100,fee:fee/100,vat:vat/100,profit,margin:net?profit/net*10000:null,perDay:config.days?profit/config.days:null};
 }
-root.OtOrderPlanning={terms,compare,quote,finance};
+
+function previewChatOrders(raw){
+ const data=typeof raw==='string'?JSON.parse(raw):raw;
+ if(!data||data.version!==1||!Array.isArray(data.data)||!data.data.length||data.data.length>300)throw Error('Ожидается база заказов версии 1');
+ const numeric=(v,label,positive=false)=>{if((typeof v!=='number'&&typeof v!=='string')||String(v).trim()==='')throw Error('Проверьте '+label);return number(Number(v),label,positive);};
+ const rows=(list,label,allowBlank=false)=>{
+  if(!Array.isArray(list)||list.length>300)throw Error('Проверьте '+label);
+  return list.map(a=>{
+   if(!Array.isArray(a)||a.length!==4||typeof a[0]!=='string'||!a[0].trim()||typeof a[1]!=='string'||!a[1].trim())throw Error('Некорректная строка '+label);
+   return [a[0],a[1],numeric(a[2],label,true),allowBlank&&a[3]===''?null:numeric(a[3],label)];
+  });
+ };
+ const orders=data.data.map(o=>{
+  if(typeof o.name!=='string'||!o.name.trim()||!['Простое','Расширенное'].includes(o.mode))throw Error('Проверьте заказ');
+  if(!Array.isArray(o.w)||!o.w.length||o.w.length>300)throw Error('Нет замеров');
+  const windows=o.w.map(a=>{if(!Array.isArray(a)||a.length!==4)throw Error('Некорректный замер');const v=a.map(n=>numeric(n,'замер',true));if(v[0]>3000||v[1]>3000||!Number.isInteger(v[3])||v[3]>1000)throw Error('Недопустимый размер или количество');return v;});
+  const mode=o.mode==='Простое'?'simple':'extended',simple=rows(o.simple,'простое КП',true),extended=rows(o.extended,'расширенное КП',true),cost=rows(o.cost,'себестоимость');
+  if(!(mode==='simple'?simple:extended).length||(mode==='simple'?simple:extended).some(a=>a[3]===null))throw Error('Заполните активное КП');
+  const fee=numeric(o.fee,'комиссия'),vat=numeric(o.vat,'НДС'),paid=numeric(o.paid,'оплата'),format=numeric(o.format,'формат',true);
+  if(fee>100||vat>100)throw Error('Недопустимая ставка');
+  return {name:o.name.trim(),windows,cost,simple,extended,mode,fee,vat,paid,format};
+ });
+ if(new Set(orders.map(o=>o.name)).size!==orders.length)throw Error('Повторяющиеся названия заказов');
+ const catalog=(data.cat||[]).map(a=>{if(!Array.isArray(a)||a.length!==4||typeof a[0]!=='string'||typeof a[1]!=='string'||!a[0].trim()||!a[1].trim())throw Error('Некорректный справочник');return [a[0],a[1],numeric(a[2],'закупка'),numeric(a[3],'продажа')];});
+ return {orders,catalog};
+}
+root.OtOrderPlanning={terms,compare,quote,finance,previewChatOrders};
 })(globalThis);
