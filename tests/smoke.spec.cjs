@@ -1002,7 +1002,7 @@ test('phone order planning saves independent KP, compares sheets and downloads a
  const key='otkos31_orders_alzex_one_journal_v1';
  // The site writes test fixtures once before this scenario, independently from quote planning.
  const before=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).journal,key);
- await open('measure','Окна и размеры');
+ await open('measure','Типы окон и размеры');
  await button('Импорт замеров JSON').click();
  const dialog=page.locator('dialog[data-order-planning][open]');
  await dialog.getByLabel('JSON замеров',{exact:true}).fill(JSON.stringify({schemaVersion:1,units:'mm',windows:[
@@ -1011,7 +1011,7 @@ test('phone order planning saves independent KP, compares sheets and downloads a
  await button('Проверить JSON').click();
  await expect(dialog.getByText('43 окон · 165.12 п.м. · 62.7456 м²',{exact:true})).toBeVisible();
  await button('Добавить замеры в заказ').click();
- await open('measure','Листы и себестоимость');
+ await open('cutting','Сравнение форматов');
  await button('Сравнить форматы и себестоимость').click();
  await expect(dialog.locator('summary').getByText(/1500×3000 · 17 лист/)).toBeVisible();
  await expect(dialog.locator('summary').getByText(/2000×3000 · 12 лист/)).toBeVisible();
@@ -1045,8 +1045,29 @@ test('phone order planning saves independent KP, compares sheets and downloads a
  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).journal,key)).toEqual(before);
  await page.reload();
  await page.locator('#ot-order-card').waitFor();
- await open('docs','Коммерческое предложение');
+ await open('commercial','Редактор КП');
  await button('Простое и расширенное КП').click();
  await expect(dialog.getByText(/Зафиксировано КП №1.*165\s120/)).toBeVisible();
  expect(errors).toEqual([]);
 });
+
+ test('section cards open by name and return to project without changing journal',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="cottage"]').click();
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const read=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).journal,key);
+ const before=await read();
+ for(const section of ['measure','cutting','cost','commercial','finance','analysis','docs']){
+ await page.locator('[data-oc-section="'+section+'"] > summary .oc-section-name').click();
+ await expect(page.locator('.ot-section-card')).toHaveCount(1);
+ await page.locator('.ot-section-card').getByRole('button',{name:'Назад к проекту'}).click();
+ await expect(page.locator('.ot-section-card')).toHaveCount(0);
+ }
+ for(const section of ['object','contacts','workers','schedule','brigades']){
+ await page.locator('[data-pass-group="'+section+'"] > summary .oc-section-name').click();
+ await expect(page.locator('.ot-section-card [data-pass-group="'+section+'"]')).toBeVisible();
+ await page.locator('.ot-section-card').getByRole('button',{name:'Назад к проекту'}).click();
+ await expect(page.locator('#oc-info [data-pass-group="'+section+'"]')).toBeVisible();
+ }
+ expect(await read()).toEqual(before);
+ });
