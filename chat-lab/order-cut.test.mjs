@@ -3,3 +3,5 @@ const s={projects:[{id:1,parent:0,name:"Test"}],journal:[[1,1,"Manual","Мате
 const a=calculateOrder(s,1,"2000");assert.equal(a.parts.length,129);assert.equal(a.window,43);assert.ok(Math.abs(a.meters-165.12)<1e-8);assert.deepEqual(a.state.journal.slice(0,2),s.journal);assert.deepEqual(a.state.extended,s.extended);assert.equal(s.journal.length,2);
 const b=calculateOrder(a.state,1,"1500");assert.equal(b.state.journal.length,3);assert.equal(b.state.journal[2][4],String(b.sheets.length));assert.deepEqual(b.state.extended,s.extended);
 console.log("order integration tests passed");
+
+const paid=structuredClone(a.state);paid.cashEntries=[{id:1,project:1,kind:"payment",cents:100,date:"2026-12-01",note:"Panel",obligation:paid.automaticPanels[1]}];assert.throws(()=>calculateOrder(paid,1,"1500"),/оплаченной/);assert.equal(calculateOrder(paid,1,"2000").state.cashEntries[0].cents,100);
