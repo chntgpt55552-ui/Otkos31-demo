@@ -106,6 +106,26 @@ function open(ctx,initial){
  }
  function renderPlan(){
   el('h3','Раскрой и плановая себестоимость',body);
+  const imported=current().importedCostsV1;
+  if(Array.isArray(imported)){
+   const group=fold(body,'Исходная себестоимость заказа',true);
+   const rows=structuredClone(imported);
+   const total=el('p','',group);
+   const refresh=()=>{total.textContent='Итого: '+rub(rows.reduce((n,a)=>n+shared.lineCents(a[2],a[3]),0)/100);};
+   for(const a of rows){
+    const detail=fold(group,a[0]);
+    for(const [k,label] of ['Название','Единица','Количество','Цена, ₽'].entries()){
+     const f=input(detail,label,a[k],k<2?'text':'number');
+     f.onchange=()=>{try{a[k]=k<2?f.value:number(f,label);refresh();}catch(e){fail(e);}};
+    }
+   }
+   button('Сохранить исходные затраты',()=>{
+    for(const a of rows){if(!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0)throw Error('Проверьте позиции затрат');}
+    ctx.save({importedCostsV1:rows});status.textContent='Исходные затраты сохранены';
+   },group);
+   refresh();
+  }
+
   const form=el('div','',body);
   const formatGroup=fold(form,'Форматы и цены листов',true);
   const fields=[];
