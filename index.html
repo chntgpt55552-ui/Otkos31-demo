@@ -2355,6 +2355,51 @@ $('az-launch').onclick=()=>otNavigation.back('finance');
 $('az-back').onclick=()=>otNavigation.back('finance');
 $('az-reset').onclick=()=>{state.mode='tree';state.open=['Доходы','Расходы','Работы','Откосы','Оплата заказчика','Зарплата','Выплата зарплаты','Склад','Списание со склада','Основные материалы','Расходники','Дополнительные расходы'];orderCategoryExpansion[activeOrder]=[...state.open];rememberTreeUI();render()};
 document.getElementById('orders-screen').addEventListener('click',e=>{const b=e.target.closest('[data-finance-mode]');if(!b)return;financeMode=b.dataset.financeMode;renderOrders()});
+// Import private chat backups locally, without posting financial transactions.
+const chatImportButton=document.createElement('button');
+chatImportButton.type='button';chatImportButton.textContent='Импорт заказов из чата';
+document.getElementById('ot-create-measure').after(chatImportButton);
+chatImportButton.onclick=()=>{
+ const d=document.createElement('dialog');d.className='oc-picker';
+ const add=(tag,label)=>{const e=document.createElement(tag);e.textContent=label;d.append(e);return e;};
+ add('h3','Импорт заказов из чата');
+ const file=add('input','');file.type='file';file.accept='.json,application/json';
+ const msg=add('p','Выберите base.json. Существующие заказы не заменяются.');
+ const apply=add('button','Добавить проверенные заказы');apply.disabled=true;
+ let batch=null;
+ const close=add('button','Закрыть');close.onclick=()=>d.close();
+ file.onchange=async()=>{batch=null;apply.disabled=true;try{
+  const f=file.files[0];if(!f||f.size>2000000)throw Error('Проверьте размер файла');
+  const raw=await f.text();if(file.files[0]!==f)return;
+  batch=window.OtOrderPlanning.previewChatOrders(raw);
+  msg.textContent=batch.orders.map(o=>o.name+' · '+o.windows.reduce((n,a)=>n+a[3],0)+' окон').join('; ');
+  apply.disabled=false;
+ }catch(e){msg.textContent=e.message;}};
+ apply.onclick=()=>{try{
+  if(!batch)return;
+  const names=new Set(database.orders.map(o=>o.name.trim().toLocaleLowerCase('ru')));
+  const additions=[];
+  for(const o of batch.orders){
+   const key=o.name.toLocaleLowerCase('ru');if(names.has(key))continue;names.add(key);
+   if(o.paid!==0)throw Error('Импорт оплаченных заказов требует сверки платежей');
+   const id=crypto.randomUUID();
+   const windowTypes=o.windows.map(([h,w,depth,count],i)=>{
+    const wid=crypto.randomUUID();
+    return {id:wid,name:'Тип '+(i+1),count,mode:'simple',geometry:'rectangle',width:w,height:h,depth,
+     parts:window.OtMeasurementModel.simpleParts(w,h,depth).map((p,j)=>({...p,id:wid+':'+j,enabled:true}))};
+   });
+   otWindowSpec(windowTypes);
+   const draft={mode:o.mode,simple:o.simple,extended:o.extended,vat:o.vat};
+   const snapshot=window.OtOrderPlanning.quote(draft[o.mode],{project:o.name,version:1,mode:o.mode,vat:o.vat});
+   additions.push({id,name:o.name,parent:null,status:'Просчёт',windowTypes,quoteDraftsV1:draft,quoteVersionsV1:[snapshot],importedCostsV1:o.cost,importedCatalogV1:batch.catalog,importedTermsV1:{fee:o.fee,vat:o.vat,format:o.format}});
+  }
+  if(!additions.length){msg.textContent='Все заказы уже существуют';return;}
+  if(!confirm('Добавить '+additions.length+' заказов без создания финансовых операций?'))return;
+  const next={...database,orders:[...database.orders,...additions]};
+  commitDatabase(next);database=next;renderOrders();d.close();openOrderCard(additions[0].id);
+ }catch(e){msg.textContent=e.message;}};
+ d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+};
 document.getElementById('ot-create-measure').addEventListener('click',()=>{
  const name=prompt('Название нового проекта (замер):');if(!name||!name.trim())return;
  const id='measure_'+Date.now().toString(36);
