@@ -109,7 +109,7 @@ function open(ctx,initial){
   el('h3','Раскрой и плановая себестоимость',body);
   const imported=current().importedCostsV1;
   if(Array.isArray(imported)){
-   const group=fold(body,'Исходная себестоимость заказа',true);
+   const group=fold(body,'Исходная себестоимость заказа');
    const rows=structuredClone(imported);
    const total=el('p','',group), list=el('div','',group);
    const refresh=()=>{try{total.textContent='Итого: '+rub(rows.reduce((n,a)=>n+shared.lineCents(a[2],a[3]),0)/100);}catch(e){total.textContent=e.message;}};
@@ -126,8 +126,9 @@ function open(ctx,initial){
     refresh();
    };
    button('+ Позиция затрат',()=>{rows.push(['','шт.',1,0]);draw();},group);
+   const catalog=fold(group,'Добавить из справочника');
    for(const a of current().importedCatalogV1||[]){
-    button('+ '+a[0]+' · '+rub(a[2]),()=>{rows.push([a[0],a[1],1,a[2]]);draw();},group);
+    button('+ '+a[0]+' · '+rub(a[2]),()=>{rows.push([a[0],a[1],1,a[2]]);draw();},catalog);
    }
    button('Сохранить исходные затраты',()=>{
     for(const a of rows){if(!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0)throw Error('Проверьте позиции затрат');}
@@ -137,7 +138,7 @@ function open(ctx,initial){
   }
 
   const form=el('div','',body);
-  const formatGroup=fold(form,'Форматы и цены листов',true);
+  const formatGroup=fold(form,'Форматы и цены листов');
   const fields=[];
   const numericFields=(parent,values,keys)=>Object.fromEntries(keys.map(([k,label])=>[k,input(parent,label,values[k])]));
   function addFormat(value){
@@ -237,7 +238,7 @@ function open(ctx,initial){
   }
   vat.oninput=()=>{draft.vat=vat.value===''?null:Number(vat.value);refresh();};
   for(const [i,row] of lines.entries()){
-   const detail=fold(list,row[0]||'Позиция '+(i+1),true);
+   const detail=fold(list,(row[0]||'Позиция '+(i+1))+' · '+rub(Number(row[2])*Number(row[3])));
    for(const [k,label] of ['Название','Единица','Количество','Цена, ₽'].entries()){
     const f=input(detail,label,row[k],k<2?'text':'number');
     f.oninput=()=>{row[k]=k<2?f.value:f.value===''?null:Number(f.value);refresh();};
