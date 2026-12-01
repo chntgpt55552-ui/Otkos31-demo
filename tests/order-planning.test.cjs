@@ -56,3 +56,24 @@ test('43 windows: both formats, remaining rectangle, allowances, labor and margi
  assert.equal(changed.variants[0].costs[0].price,1393.2);
  assert.equal(finance(165120,a.variants[1].total,cfg).perDay,22921.2);
 });
+
+test('chat backup preview preserves historical costs and independent commercial rows',()=>{
+ const {previewChatOrders}=context.OtOrderPlanning;
+ const order={name:'Контрольный заказ',w:[['1400','1000','380','2']],cost:[['План','усл.','1','5000']],simple:[['Работы','п.м.','7.6','']],extended:[['Материал','шт.','3','2000']],mode:'Расширенное',fee:'16',vat:'0',paid:'0',format:'1500'};
+ const raw={version:1,data:[order],cat:[['Материал','шт.','1000','2000']]};
+ const result=previewChatOrders(JSON.stringify(raw));
+ const o=result.orders[0];
+ assert.equal(o.windows[0][3],2);
+ assert.equal(o.cost[0][3],5000);
+ assert.equal(o.simple[0][3],null);
+ assert.equal(o.extended[0][2],3);
+ assert.equal(o.mode,'extended');
+ assert.equal(o.fee,16);
+ assert.equal(result.catalog[0][2],1000);
+ assert.equal(quote(o.extended,{project:o.name,version:1,mode:o.mode,vat:o.vat}).total,6000);
+ assert.throws(()=>previewChatOrders({...raw,data:[order,order]}),/Повторяющиеся/);
+ assert.throws(()=>previewChatOrders({...raw,data:[{...order,paid:-1}]}));
+ assert.throws(()=>previewChatOrders({...raw,data:[{...order,w:[[1400,1000,380,1.5]]}]}));
+ assert.throws(()=>previewChatOrders({...raw,data:[{...order,mode:'Простое'}]}));
+ assert.throws(()=>previewChatOrders({...raw,version:2}));
+});
