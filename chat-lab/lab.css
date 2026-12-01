@@ -57,3 +57,7 @@ details > input, details > select, details > button { max-width: calc(100% - 24p
 .back-to-projects { background: transparent; padding-left: 4px; border-color: transparent; }
 .diagram-grid ul { padding-inline-start: 20px; font-size: .9rem; }
 .diagram-grid li { padding-block: 4px; overflow-wrap: anywhere; }
+
+.top a { margin-left: 0; }
+.top strong { margin-right: auto; }
+[hidden] { display: none !important; }

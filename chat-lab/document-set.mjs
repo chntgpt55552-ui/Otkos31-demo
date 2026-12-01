@@ -1,10 +1,10 @@
 import {quoteRowAmount} from "./money.mjs";
 import {freezeQuote} from "./quote-versions.mjs";
 import {totals} from "./finance-panel.mjs";
+import {cuttingCurrent} from "./order-options.mjs";
 import {calculateCosts} from "./order-costs.mjs";
 export function finalize(state,id){
- if (!state.calculatedWindows?.[id] ||
-     JSON.stringify(state.calculatedWindows[id]) !== JSON.stringify(state.windows[id])) {
+ if (!cuttingCurrent(state,id)) {
    throw Error("Замеры изменились: пересчитайте раскрой и затраты");
  }
  const calc=calculateCosts(state,id,state.formats[id]||"2000");
@@ -12,7 +12,7 @@ export function finalize(state,id){
  if(owned.length!==7||owned.some(x=>x==null))throw Error("Сначала рассчитайте затраты");
  for(const key of owned){const a=state.journal.find(x=>x[0]===key),c=calc.state.journal.find(x=>x[0]===key);if(!a||!c||JSON.stringify(a)!==JSON.stringify(c))throw Error("Расчёт устарел: пересчитайте затраты");}
  const {state:s,quote}=freezeQuote(state,id);
- const snap={quote,finance:totals(s,id),costs:s.journal.filter(a=>a[1]===id&&a[3]!=="Доход"),catalog:s.catalog,sheets:calc.sheets,parts:calc.parts,bars:calc.bars,meters:calc.meters,area:calc.area,format:s.formats[id]};
+ const snap={quote,finance:totals(s,id),costs:s.journal.filter(a=>a[1]===id&&a[3]!=="Доход"),catalog:s.catalog,sheets:calc.sheets,parts:calc.parts,bars:calc.bars,meters:calc.meters,area:calc.area,width:calc.width,length:calc.length,format:s.formats[id]};
  const frozen=structuredClone(snap);s.documentSets={...s.documentSets,[id]:[...(s.documentSets?.[id]||[]),frozen]};
  return {state:s,snapshot:structuredClone(frozen)};
 }

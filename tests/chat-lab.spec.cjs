@@ -191,3 +191,85 @@ test('project names open cards, with mutually exclusive branches at each level',
   await expect(page.locator('#order h2')).toHaveText('Этаж');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+
+test('43 windows: purchase, stock issue and six customer/production documents', async ({page}, testInfo) => {
+  const errors=[];
+  page.on('pageerror', e=>errors.push(e.message));
+  page.on('dialog', d=>d.accept());
+  await page.goto(url);
+  const btn = name=>page.getByRole('button',{name,exact:true});
+  const section = name=>page.locator('summary').getByText(name,{exact:true});
+  const field = name=>page.getByLabel(name,{exact:true});
+  await page.getByPlaceholder('Название проекта').fill('Контроль 43 окна');
+  await btn('Новый проект').click();
+  await field('JSON замеров из чата').fill('1420×1000×380×43');
+  await btn('Проверить и импортировать замеры').click();
+  await section('Раскрой и варианты закупки').click();
+  await btn('Сравнить форматы листов').click();
+  await expect(page.getByText(/1500×3000 · 17 лист/)).toContainText('26316.00');
+  await expect(page.getByText(/2000×3000 · 12 лист/)).toContainText('26400.00');
+  await btn('Рассчитать 2000×3000').click();
+  await expect(page.getByText(/Листов: 12/)).toContainText('деталей: 129 · 165.12 п.м. · 62.7456 м²');
+
+  await section('Справочник, затраты и КП').click();
+  await section('Черновики КП').click();
+  await field('В КП из справочника').selectOption({label:'Монтаж откосов'});
+  await btn('В КП из справочника').click();
+  const offer = page.getByRole('region',{name:'Простое КП'});
+  await offer.getByLabel('Количество',{exact:true}).fill('165.12');
+  await offer.getByLabel('Цена',{exact:true}).fill('1000');
+  await field('Комиссия %').fill('16');
+  await expect(page.getByText(/Выручка 165120.00 ₽/)).toContainText('Прогноз прибыли 45842.40 ₽');
+  await section('Документы').click();
+  await btn('Зафиксировать расчёт и создать PDF').click();
+  await expect(page.locator('#latest-documents')).toBeVisible();
+  await btn('Согласовать КП №1').click();
+  await section('Заявки по дефициту').click();
+  await field('Поставщик для заявки').fill('Контрольный поставщик');
+  await btn('Создать заявку на дефицит').click();
+  await expect(page.locator('#order')).toContainText('№1 · Контрольный поставщик · Ожидается');
+
+  await page.getByRole('link',{name:'Склад',exact:true}).click();
+  await field('Материал склада').selectOption({label:'Сэндвич 2000×3000 · лист'});
+  await field('Связанная заявка').selectOption('1');
+  await field('Количество склада').fill('12');
+  await field('Номер документа / движения').fill('Счёт 01');
+  await btn('Провести складскую операцию').click();
+  await expect(page.locator('#stock')).toContainText('12 лист · 2200.00 ₽');
+  await field('Тип складской операции').selectOption('issue');
+  await field('Материал склада').selectOption({label:'Сэндвич 2000×3000 · лист'});
+  await field('Количество склада').fill('12');
+  await field('Номер документа / движения').fill('Списание 01');
+  await btn('Провести складскую операцию').click();
+  await expect(page.locator('#stock')).toContainText('0 лист');
+
+  await section('Оплаты, задолженность и прибыль').click();
+  await field('Сумма оплаты').fill('20000');
+  await page.getByPlaceholder('Назначение платежа').fill('Аванс #01');
+  await btn('Записать оплату').click();
+  await expect(page.getByText('Мне должны по КП №1: 145120.00 ₽')).toBeVisible();
+  await field('Выручка').fill('165120');
+  await field('Себестоимость').fill('66458.40');
+  await field('Комиссия').fill('26419.20');
+  await field('Налог').fill('0');
+  await page.getByRole('checkbox',{name:/Включить непризнанные списания/}).check();
+  await btn('Признать выполненные работы').click();
+  await expect(page.getByText('Фактическая прибыль: 45842.40 ₽')).toBeVisible();
+
+  await page.locator('summary').getByText(/Выполненные работы/).click();
+  await field('Выполнено по позиции 1').fill('100');
+  await btn('Сохранить выполненные объёмы').click();
+  const labels=['КП №1','Раскрой №1','Внутренний расчёт №1','Заявка поставщику №1','Справочник №1','Отчёт заказчику'];
+  for(const [index,label] of labels.entries()){
+    const download=page.waitForEvent('download');
+    await btn(label+' / PDF').click();
+    const file=await download;
+    const dest=testInfo.outputPath('43-'+index+'.pdf');
+    await fs.mkdir(path.dirname(dest),{recursive:true});
+    await file.saveAs(dest);
+    const buffer=await fs.readFile(dest);
+    expect(buffer.subarray(0,8).toString()).toBe('%PDF-1.4');
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(errors).toEqual([]);
+});

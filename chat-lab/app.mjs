@@ -1,3 +1,8 @@
+import {createRequest,applyReceipt} from "./requests.mjs";
+import {stockReport,postStock} from "./stock.mjs";
+import {orderNorms,cuttingCurrent,catalogPurchase} from "./order-options.mjs";
+import {statuses,descendants,updateProject,archiveProject,copyProject} from "./project-records.mjs";
+import {customerReport,recordCompletion} from "./customer-report.mjs";
 import {previewMeasurements, importMeasurements} from "./measurement-import.mjs";
 import {downloadDocument, renderDocumentPdf} from "./pdf-download.mjs";
 import {finalize} from "./document-set.mjs";
@@ -16,6 +21,7 @@ const cashText = amount => amount.toFixed(2) + " ₽";
 const projects = document.querySelector("#projects");
 const order = document.querySelector("#order");
 const backup = document.querySelector("#backup");
+const stock = document.querySelector("#stock");
 const notice = document.querySelector("#autosave");
 const build = document.querySelector("#build");
 if (document.documentElement.dataset.build) build.textContent = document.documentElement.dataset.build;
@@ -41,6 +47,7 @@ let timer;
 const branches = new Map();
 let comparison;
 let lastPdfs;
+let showArchived=false;
 let activeSections = new Set(["measure"]);
 const financeSections = new Set();
 
@@ -106,7 +113,7 @@ function renderProjects() {
   const parent = el("select");
   parent.setAttribute("aria-label", "Родительский проект");
   parent.add(new Option("Корневой проект", "0"));
-  for (const project of state.projects) parent.add(new Option(project.name, String(project.id)));
+  for (const project of state.projects.filter(p=>!p.archived)) parent.add(new Option(project.name, String(project.id)));
   const add = act("Новый проект", () => {
     const title = name.value.trim();
     if (!title) throw Error("Введите название проекта");
@@ -124,9 +131,17 @@ function renderProjects() {
     render();
   });
   projects.replaceChildren(el("h1", "Проекты"), name, parent, add);
+  if(state.projects.some(p=>p.archived))projects.append(act(showArchived?"Скрыть архив":"Архив проектов",()=>{
+    showArchived=!showArchived;renderProjects();
+  }));
+  if(showArchived)for(const p of state.projects.filter(p=>p.archived)){
+    const row=el("p",p.name+" ");
+    row.append(act("Восстановить "+p.name,()=>{commit(archiveProject(state,p.id,false));render();}));
+    projects.append(row);
+  }
 
   const kids = new Map();
-  for (const project of state.projects) {
+  for (const project of state.projects.filter(p=>!p.archived)) {
     if (!kids.has(project.parent)) kids.set(project.parent, []);
     kids.get(project.parent).push(project);
   }
@@ -175,8 +190,10 @@ function renderProjects() {
 function renderJournal(root, id) {
   const entries = state.journal.filter(a => a[1] === id && a[3] !== "Доход");
   const cash = (state.cashEntries || []).filter(a => a.project === id);
-  if (!entries.length && !cash.length) root.append(el("p", "Операций пока нет"));
+  const issues=(state.stock||[]).filter(a=>a.kind==="issue"&&a.project===id);
+  if (!entries.length && !cash.length && !issues.length) root.append(el("p", "Операций пока нет"));
   for (const a of entries) root.append(el("p", a[2] + " · " + a[4] + " " + a[5] + " × " + cashText(Number(a[6])) + " · план"));
+  for(const a of issues)root.append(el("p",a.date+" · Списание · "+a.name+" · "+a.quantity+" "+a.unit+" · "+cashText(a.cents/100)));
   for (const a of cash) {
     const direction = a.kind === "receipt" ? "+" : "−";
     root.append(el("p", a.date + " · " + a.note + " · " + direction + cashText(a.cents / 100)));
@@ -197,17 +214,31 @@ function section(key, title, parent = order) {
   return content;
 }
 
-function cuttingCurrent(id) {
-  return !!state.calculatedWindows?.[id] &&
-    JSON.stringify(state.calculatedWindows[id]) === JSON.stringify(state.windows[id]);
-}
-
 function renderMeasurements(root, id, updateCutting) {
   const rows = state.windows[id] ??= [["", "", "", "1"]];
   const stale = el("p");
+  const rules = el("details");
+  rules.append(el("summary","Припуски и нормы расхода"));
+  for (const [key,label] of [["length","Припуск детали по длине, мм"],["depth","Припуск детали по глубине, мм"],
+    ["foam","Окон на баллон пены"],["glue","Окон на Cosmofen"],["tape","Окон на моток ленты"],
+    ["profile","Длина F-профиля, мм"],["allowance","Припуск F-профиля, мм"]]) {
+    const field=el("input");
+    const row=el("label",label+" ");
+    field.type="number";field.step="any";field.min="0";field.value=orderNorms(state,id)[key];
+    field.onchange=()=>{
+      const v=Number(field.value);
+      if(!field.value||!Number.isFinite(v)||v<0||(!["length","depth","allowance"].includes(key)&&v<=0)){
+        field.value=orderNorms(state,id)[key];return;
+      }
+      state.norms={...state.norms,[id]:{...orderNorms(state,id),[key]:v}};
+      comparison=undefined;
+      update();
+    };
+    row.append(field); const line=el("p");line.append(row);rules.append(line);
+  }
   const update = () => {
     updateCutting();
-    stale.textContent = cuttingCurrent(id)
+    stale.textContent = cuttingCurrent(state,id)
       ? "Замеры для раскроя сохранены"
       : "Для этих замеров требуется расчёт раскроя";
     changed();
@@ -257,8 +288,24 @@ function renderMeasurements(root, id, updateCutting) {
     comparison = undefined;
     render();
   });
-  stale.textContent = cuttingCurrent(id) ? "Замеры для раскроя сохранены" : "Для этих замеров требуется расчёт раскроя";
-  root.append(add, raw, imp, stale);
+  stale.textContent = cuttingCurrent(state,id) ? "Замеры для раскроя сохранены" : "Для этих замеров требуется расчёт раскроя";
+  const hint = el("p","Вставьте JSON, подготовленный в чате по фото, Excel, PDF или голосу, либо строки В×Ш×Г×количество в мм.");
+  hint.className="muted";
+  const file=el("input");
+  file.type="file";file.accept=".json,.txt,application/json,text/plain";file.setAttribute("aria-label","Файл замеров JSON или TXT");
+  file.onchange=async()=>{
+    try {
+      const current=file.files[0];
+      if(!current)return;
+      if(current.size>2000000)throw Error("Файл замеров слишком большой");
+      const content=await current.text();
+      if(file.files[0]!==current||!file.isConnected)return;
+      const p=previewMeasurements(content);
+      raw.value=content;
+      stale.textContent="Подготовлено к импорту: "+p.count+" окон · "+p.meters.toFixed(2)+" п.м.";
+    }catch(error){stale.textContent=error.message;}
+  };
+  root.append(add, hint, raw, file, imp, rules, stale);
 }
 
 function svg(tag, attributes) {
@@ -283,7 +330,26 @@ function renderCutting(root, id) {
       render();
     }));
   }
-  const resultCost = a => lineCents(a.result.sheets.length, a.result.item[2]) / 100;
+  const custom=el("details");
+  custom.append(el("summary","Свой формат листа"));
+  const material=el("select");
+  material.setAttribute("aria-label","Материал для своего формата");
+  for(const a of state.catalog.filter(a=>a[4]==="Материал"))material.add(new Option(a[0],a[0]));
+  const dimension=(label,value)=>{
+    const x=el("input");
+    x.type="number";x.step="any";x.min="1";x.value=value;x.setAttribute("aria-label",label);x.placeholder=label;
+    return x;
+  };
+  const last=state.formats[id];
+  const length=dimension("Длина листа, мм",last?.length??3000);
+  const width=dimension("Ширина листа, мм",last?.width??1500);
+  if(last?.material)material.value=last.material;
+  custom.append(material,length,width,act("Рассчитать свой формат",()=>{
+    commit(calculateCosts(state,id,{length:Number(length.value),width:Number(width.value),material:material.value}).state);
+    render();
+  }));
+  root.append(custom);
+  const resultCost = a => lineCents(a.result.sheets.length, catalogPurchase(state,a.result.item)) / 100;
   const available = (comparison || []).filter(a => a.result).sort((a,b) => resultCost(a) - resultCost(b));
   if (available.length) output.append(el("p", "Минимальная закупка панелей по расчёту: " +
     available[0].format + "×3000 · " + cashText(resultCost(available[0]))));
@@ -293,7 +359,7 @@ function renderCutting(root, id) {
     output.append(el("p", a.format + "×3000 · " + suffix));
   }
   root.append(output);
-  if (!cuttingCurrent(id)) return;
+  if (!cuttingCurrent(state,id)) return;
   const format = state.formats[id];
   const diagram = el("div");
   diagram.className = "diagram-grid";
@@ -306,7 +372,7 @@ function renderCutting(root, id) {
   const partsById = new Map(cut.parts.map(part => [part.id, part]));
   for (const [index, sheet] of cut.sheets.entries()) {
     const figure = el("figure");
-    const map = svg("svg", {viewBox:"0 0 3000 " + format, role:"img", "aria-label":"Раскрой листа " + (index + 1)});
+    const map = svg("svg", {viewBox:"0 0 " + cut.length + " " + cut.width, role:"img", "aria-label":"Раскрой листа " + (index + 1)});
     for (const a of sheet.parts) {
       map.append(svg("rect", {x:a.x,y:a.y,width:a.w,height:a.h,fill:"#eee",stroke:"#444","stroke-width":5}));
       const label = svg("text", {x:a.x+12,y:a.y+52,"font-size":48,fill:"#111"});
@@ -326,7 +392,7 @@ function renderCutting(root, id) {
       list.append(el("li", "Окно " + window + " · " + side[key] + " · " + part.w + "×" + part.h + " мм"));
     }
     details.append(el("summary", "Детали листа " + (index + 1)), list);
-    figure.append(el("figcaption", "Лист " + (index + 1) + " · 3000×" + format), map, details);
+    figure.append(el("figcaption", "Лист " + (index + 1) + " · " + cut.length + "×" + cut.width), map, details);
     diagram.append(figure);
   }
   root.append(diagram);
@@ -350,8 +416,41 @@ function renderDocuments(root, id) {
   });
   create.className = "primary";
   root.append(saveQuote, create);
+  const vendor=el("input");vendor.placeholder="Поставщик для заявки";vendor.setAttribute("aria-label",vendor.placeholder);
+  const procurement=el("details");procurement.append(el("summary","Заявки по дефициту"),vendor,
+    act("Создать заявку на дефицит",()=>{
+      if(!cuttingCurrent(state,id))throw Error("Обновите раскрой и план затрат");
+      commit(createRequest(state,id,vendor.value,new Date().toLocaleDateString("sv-SE")));
+      render();
+    }));
+  for(const a of (state.requests||[]).filter(a=>a.project===id)){
+    const row=el("p","№"+a.id+" · "+a.supplier+" · "+(a.status==="received"?"Получено":"Ожидается")+" · "+a.items.map(x=>x.name+" "+x.received+"/"+x.qty+" "+x.unit).join(", "));
+    row.append(act("Заявка на дефицит №"+a.id+" / PDF",()=>downloadDocument({quote:{project:state.projects.find(p=>p.id===id).name,version:a.id},
+      costs:a.items.map(x=>[null,id,x.name,"Материалы",x.qty,x.unit]),supplier:a.supplier},3)));
+    procurement.append(row);
+  }
+  root.append(procurement);
   const sets = state.documentSets?.[id] || [];
   const agreed = agreedQuote(state, id);
+  if(agreed){
+    const summary=customerReport(state,id,new Date().toLocaleDateString("sv-SE"));
+    const form=el("details");form.append(el("summary","Выполненные работы · "+cashText(summary.completed/100)));
+    const fields=summary.lines.map((line,i)=>{
+      const item=el("p");
+      const label=el("label",line.name+" · всего "+line.quantity+" "+line.unit+" ");
+      const input=el("input");
+      input.type="number";input.step="any";input.min="0";input.max=line.quantity;input.value=line.performed;
+      input.setAttribute("aria-label","Выполнено по позиции "+(i+1));
+      label.append(input);item.append(label);form.append(item);
+      return input;
+    });
+    form.append(act("Сохранить выполненные объёмы",()=>{
+      if(fields.some(x=>x.value===""))throw Error("Заполните все объёмы");
+      commit(recordCompletion(state,id,fields.map(x=>Number(x.value))));
+      render();
+    }));
+    root.append(form,act("Отчёт заказчику / PDF",()=>downloadDocument(summary,5)));
+  }
   for (const q of [...(state.quoteVersions?.[id] || [])].reverse()) {
     const box = el("div");
     const snapshot = sets.find(item => item.quote.version === q.version);
@@ -400,6 +499,28 @@ function renderOrder() {
       kpis.replaceChildren(el("p", error.message));
     }
   }
+  const edit = section("project","Карточка проекта");
+  const titleField=el("input");titleField.value=project.name;titleField.setAttribute("aria-label","Название в карточке");
+  const counterparty=el("input");counterparty.value=project.counterparty||"";
+  counterparty.placeholder="Контрагент";counterparty.setAttribute("aria-label","Контрагент");
+  const status=el("select");status.setAttribute("aria-label","Статус заказа");
+  for(const item of statuses)status.add(new Option(item,item));
+  status.value=project.status||statuses[0];
+  const parent=el("select");parent.setAttribute("aria-label","Переместить в проект");
+  parent.add(new Option("Корневой проект","0"));
+  const subtree=descendants(state.projects,id);
+  for(const p of state.projects.filter(p=>!p.archived&&!subtree.has(p.id)))parent.add(new Option(p.name,String(p.id)));
+  parent.value=project.parent;
+  const names=el("datalist");names.id="partner-names";
+  for(const name of new Set(state.projects.map(p=>p.counterparty).filter(Boolean)))names.append(new Option(name,name));
+  counterparty.setAttribute("list",names.id);
+  edit.append(titleField,counterparty,names,status,parent,act("Сохранить карточку",()=>{
+    commit(updateProject(state,id,{name:titleField.value.trim(),counterparty:counterparty.value.trim(),status:status.value,parent:Number(parent.value)}));
+    render();
+  }),act("Копировать заказ",()=>{commit(copyProject(state,id));render();}),act("Архивировать",()=>{
+    if(!confirm("Архивировать проект и подпроекты?"))return;
+    commit(archiveProject(state,id,true));render();
+  }));
   const measures = section("measure","Замеры");
   const cutting = section("cut","Раскрой и варианты закупки");
   function updateCutting() {
@@ -432,12 +553,73 @@ function renderOrder() {
   renderDocuments(section("documents","Документы"), id);
 }
 
+function renderStock() {
+ const ledger=el("div");
+ for(const a of stockReport(state))ledger.append(el("p",a.name+" · "+a.quantity+" "+a.unit+" · "+cashText(a.average)+" / "+a.unit));
+ const kind=el("select");kind.setAttribute("aria-label","Тип складской операции");
+ kind.add(new Option("Приход закупки","purchase"));kind.add(new Option("Списание на заказ","issue"));
+ const material=el("select");material.setAttribute("aria-label","Материал склада");
+ const entries=state.catalog.filter(a=>a[4]==="Материал");
+ const historical=stockReport(state).filter(a=>!entries.some(b=>a.name===b[0]&&a.unit===b[1]));
+ entries.push(...historical.map(a=>[a.name,a.unit,"0","0","Материал"]));
+ entries.forEach((a,i)=>material.add(new Option(a[0]+" · "+a[1],String(i))));
+ const field=(label,type="text")=>{
+   const x=el("input");x.type=type;if(type==="number")x.step="any";x.placeholder=label;x.setAttribute("aria-label",label);return x;
+ };
+ const qty=field("Количество склада","number");
+ const gross=field("Закупочная цена за единицу, ₽","number");
+ const discount=field("Скидка закупки %","number");
+ const date=field("Дата складской операции","date");date.value=new Date().toLocaleDateString("sv-SE");
+ const ref=field("Номер документа / движения");
+ const supplier=field("Поставщик");
+ const request=el("select");request.setAttribute("aria-label","Связанная заявка");
+ request.add(new Option("Без заявки",""));
+ for(const a of (state.requests||[]).filter(a=>a.status==="pending"))
+   request.add(new Option("№"+a.id+" · "+a.supplier,String(a.id)));
+ request.onchange=()=>{
+   const selected=state.requests?.find(a=>a.id===Number(request.value));
+   if(selected)supplier.value=selected.supplier;
+ };
+ const project=el("select");project.setAttribute("aria-label","Заказ списания");
+ project.add(new Option("Выбрать заказ",""));
+ for(const p of state.projects.filter(a=>!a.archived))project.add(new Option(p.name,String(p.id)));
+ project.value=state.active===null?"":String(state.active);
+ function update(){
+   const item=entries[Number(material.value)];
+   gross.value=item?.[2]??"";
+   discount.value=state.supplierDiscounts?.find(row=>row[0]===item?.[0])?.[1]??"0";
+   const purchase=kind.value==="purchase";
+   gross.hidden=discount.hidden=supplier.hidden=request.hidden=!purchase;
+   project.hidden=purchase;
+ }
+ material.onchange=kind.onchange=update;
+ const post=act("Провести складскую операцию",()=>{
+   const a=entries[Number(material.value)];
+   if(!a)throw Error("Выберите материал");
+   const q=Number(qty.value), price=Number(gross.value), rate=Number(discount.value);
+   const purchase=kind.value==="purchase";
+   if(purchase&&(gross.value===""||!Number.isFinite(price)||price<0||!Number.isFinite(rate)||rate<0||rate>100))throw Error("Проверьте цену и скидку");
+   const next=postStock(state,{kind:kind.value,name:a[0],unit:a[1],quantity:q,
+     cents:purchase?lineCents(q,price*(100-rate)/100):0,date:date.value,ref:ref.value.trim(),
+     supplier:purchase?supplier.value.trim():"",project:purchase?null:Number(project.value),request:purchase?Number(request.value):0});
+   commit(applyReceipt(next,next.stock.at(-1)));
+   render();
+ });
+ const history=el("details");history.append(el("summary","Складской журнал"));
+ for(const a of [...(state.stock||[])].reverse())history.append(el("p",a.date+" · "+a.ref+" · "+a.name+" · "+
+   (a.kind==="purchase"?"+":"−")+a.quantity+" "+a.unit+" · "+cashText(a.cents/100)));
+ stock.replaceChildren(el("summary","Склад"),ledger,kind,material,qty,gross,discount,date,ref,supplier,request,project,post,history);
+ update();
+}
+
 function render() {
+  renderStock();
   renderProjects();
   renderOrder();
 }
 
-document.querySelector(".top a").onclick = () => { backup.open = true; };
+document.querySelector("a[href='#backup']").onclick = () => { backup.open = true; };
+document.querySelector("a[href='#stock']").onclick = () => { stock.open = true; };
 window.addEventListener("pagehide", () => { if (timer !== undefined) flush(); });
 try {
   panel = mountBackupPanel(backup, {

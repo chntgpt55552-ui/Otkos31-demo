@@ -1,3 +1,5 @@
+import {draftPrices} from "./pricing.mjs";
+import {catalogPurchase} from "./order-options.mjs";
 import {lineCents} from "./money.mjs";
 
 export function draftQuoteRows(s, id) {
@@ -43,9 +45,11 @@ export function mountFinance(root, s, id, onChange = () => {}, openFolders = new
     try {
       const t = totals(s,id);
       const margin = t.revenue > 0 ? (t.profit / t.revenue * 100).toFixed(2) + "%" : "—";
+      const days=Number(s.days[id]||0);
       summary.textContent = "Выручка " + t.revenue.toFixed(2) + " ₽ · Расходы плана " + t.cost.toFixed(2) +
         " ₽ · Комиссия " + t.fee.toFixed(2) + " ₽ · НДС " + t.vat.toFixed(2) +
-        " ₽ · Прогноз прибыли " + t.profit.toFixed(2) + " ₽ · Маржа от выручки " + margin;
+        " ₽ · Прогноз прибыли " + t.profit.toFixed(2) + " ₽ · Маржа от выручки " + margin +
+        (days>0?" · Прибыль за рабочий день "+(t.profit/days).toFixed(2)+" ₽":"");
     } catch (error) {
       summary.textContent = error.message;
     }
@@ -127,6 +131,15 @@ export function mountFinance(root, s, id, onChange = () => {}, openFolders = new
     table(costs,"Материалы",s.catalog.filter(a=>a[4]==="Материал"),
       [[0,"Название"],[1,"Единица"],[2,"Закупка",true],[3,"Заказчику",true]],
       ()=>s.catalog.push(["Новый материал","шт.","0","0","Материал"]),dropCatalog);
+    const suppliers=element("details");suppliers.append(element("summary","Скидки поставщика"));
+    for(const a of s.catalog.filter(item=>item[4]==="Материал")){
+      const label=element("label",a[0]+" % ");
+      label.append(field("Скидка "+a[0],s.supplierDiscounts?.find(row=>row[0]===a[0])?.[1]??"0",v=>{
+        s.supplierDiscounts=[...(s.supplierDiscounts||[]).filter(row=>row[0]!==a[0]),[a[0],v]];
+      },true));
+      const row=element("p");row.append(label);suppliers.append(row);
+    }
+    costs.append(suppliers);
     table(costs,"Виды работ",s.catalog.filter(a=>a[4]==="Работа"),
       [[0,"Название"],[1,"Единица"],[2,"Ставка монтажника",true],[3,"Заказчику",true]],
       ()=>s.catalog.push(["Новая работа","п.м.","0","0","Работа"]),dropCatalog);
@@ -142,7 +155,7 @@ export function mountFinance(root, s, id, onChange = () => {}, openFolders = new
       [[2,"Название"],[3,"Категория"],[4,"Количество",true],[5,"Единица"],[6,"Цена",true]],
       ()=>s.journal.push([nextId(),id,"Новый расход","Прочие расходы","1","шт.","0"]),dropJournal);
     addFromCatalog(costsFolder,"В затраты из справочника", a =>
-      s.journal.push([nextId(),id,a[0],a[4]==="Работа"?"Зарплата":"Материалы","1",a[1],a[2]]));
+      s.journal.push([nextId(),id,a[0],a[4]==="Работа"?"Зарплата":"Материалы","1",a[1],String(catalogPurchase(s,a))]));
 
     const offer = folder("Черновики КП");
     const mode = s.modes[id] || "Простое";
@@ -162,11 +175,29 @@ export function mountFinance(root, s, id, onChange = () => {}, openFolders = new
         ()=>s.journal.push([nextId(),id,"Новая позиция","Доход","1","п.м.","0"]),dropJournal);
       addFromCatalog(offer,"В КП из справочника",a=>s.journal.push([nextId(),id,a[0],"Доход","1",a[1],a[3]]));
     }
+    const priceMode=element("select");
+    priceMode.setAttribute("aria-label","Режим ценообразования");
+    for(const [key,name] of [["list","По прайсу"],["margin","Целевая маржинальность"],["manual","Договорная цена"]])priceMode.add(new Option(name,key));
+    const input=field("Маржа % или цена заказа, ₽","",()=>{},true);
+    input.hidden=true;
+    priceMode.onchange=()=>{input.hidden=priceMode.value==="list";};
+    const priceStatus=element("p");
+    const apply=button("Применить к черновику",()=>{
+      try{
+        const t=totals(s,id);
+        const prices=draftPrices(draftQuoteRows(s,id),s.catalog,priceMode.value,
+          {amount:Number(input.value),cost:t.cost,fee:Number(s.fees[id]||0),vat:Number(s.taxes[id]||0)});
+        if(mode==="Расширенное")s.extended[id].forEach((a,i)=>{a[3]=prices[i];});
+        else journalRows().filter(a=>a[3]==="Доход").forEach((a,i)=>{a[6]=prices[i];});
+        render();onChange();
+      }catch(error){priceStatus.textContent=error.message;}
+    });
+    offer.append(priceMode,input,apply,priceStatus);
     const vat = element("label","НДС в КП % ");
     vat.append(field("НДС в КП %",s.quoteVat[id],v=>s.quoteVat[id]=v,true));
     offer.append(vat);
 
-    for (const [label, key] of [["Комиссия %","fees"],["НДС в расчёте %","taxes"]]) {
+    for (const [label, key] of [["Комиссия %","fees"],["НДС в расчёте %","taxes"],["Рабочие дни","days"]]) {
       const wrapper = element("label",label+" ");
       wrapper.append(field(label,s[key][id] || "0",v=>s[key][id]=v,true));
       root.append(wrapper);

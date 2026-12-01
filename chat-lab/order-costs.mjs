@@ -1,10 +1,13 @@
 import {calculateOrder} from "./order-cut.mjs";
 import {encode,decode} from "./backup.mjs";
-export function calculateCosts(state,id,format,norms={foam:5,glue:5,tape:7,profile:3000,allowance:50}){
- const result=calculateOrder(state,id,format),s=result.state;
+import {orderNorms,standardNorms,catalogPurchase} from "./order-options.mjs";
+import {measuredOrder} from "./measurements.mjs";
+export function calculateCosts(state,id,format,norms=orderNorms(state,id)){
+ norms={...standardNorms,...norms};
+ const result=calculateOrder(state,id,format,norms),s=result.state;
  for(const k of ["foam","glue","tape","profile"])if(!Number.isFinite(norms[k])||norms[k]<=0)throw Error("Invalid norm "+k);
  if(!Number.isFinite(norms.allowance)||norms.allowance<0)throw Error("Invalid allowance");
- const lengths=result.parts.map(p=>({id:p.id,length:p.w+norms.allowance})).sort((a,b)=>b.length-a.length);
+ const lengths=measuredOrder(s.windows[id]).parts.map(p=>({id:p.id,length:p.w+norms.allowance})).sort((a,b)=>b.length-a.length);
  const bars=[];
  for(const p of lengths){if(p.length>norms.profile)throw Error("Profile piece exceeds stock");let bar=bars.find(b=>b.remaining>=p.length);if(!bar){bar={remaining:norms.profile,parts:[]};bars.push(bar);}bar.parts.push(p);bar.remaining-=p.length;}
  const items=[["foam","Пена SOUDAL",Math.ceil(result.window/norms.foam),"Материалы"],["glue","Cosmofen Plus",Math.ceil(result.window/norms.glue),"Материалы"],["tape","Малярная лента",Math.ceil(result.window/norms.tape),"Материалы"],["bags","Мешки",result.window,"Материалы"],["profile","F-профиль",bars.length,"Материалы"],["labor","Монтаж откосов",result.meters,"Зарплата"]];
@@ -20,10 +23,11 @@ export function calculateCosts(state,id,format,norms={foam:5,glue:5,tape:7,profi
  if (paid && (row[2] !== name || Number(row[4]) !== quantity || row[5] !== item[1])) {
    throw Error("Есть оплата, изменение количества невозможно: " + name);
  }
- if (!paid) row.splice(2, 5, name, category, String(quantity), item[1], item[2]);
+ if (!paid) row.splice(2, 5, name, category, String(quantity), item[1], String(category==="Материалы"?catalogPurchase(s,item):item[2]));
  ownership[key] = row[0];
  }
  s.automaticCosts={...s.automaticCosts,[id]:ownership};
+ s.calculatedNorms={...s.calculatedNorms,[id]:{...norms}};
  s.calculatedWindows = {...s.calculatedWindows, [id]: structuredClone(s.windows[id])};
  return {...result,state:decode(encode(s)),bars,norms:{...norms}};
 }

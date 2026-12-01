@@ -1,4 +1,6 @@
+import {stockReport} from "./stock.mjs";
 import {validateCut} from "./cut.mjs";
+import {sheetFormat,standardNorms} from "./order-options.mjs";
 import {lineCents} from "./money.mjs";
 
 // Independent chat laboratory backup codec; no storage or network side effects.
@@ -32,6 +34,14 @@ export function validate(data) {
  if (!Object.values(s.windows).every(measurements)) fail("Invalid measurements");
  if (!Object.values(s.extended).every(quoteRows)) fail("Invalid quote");
  projectMap("calculatedWindows", measurements);
+ const norms = value => value && typeof value==="object" && !Array.isArray(value) &&
+   Object.entries(value).every(([key,v]) => Object.hasOwn(standardNorms,key) &&
+     typeof v==="number" && numeric(v,["foam","glue","tape","profile"].includes(key)));
+ projectMap("norms", norms);
+ projectMap("calculatedNorms", norms);
+ if(s.supplierDiscounts!==undefined && (!Array.isArray(s.supplierDiscounts) ||
+     !s.supplierDiscounts.every(a=>Array.isArray(a)&&a.length===2&&typeof a[0]==="string"&&numeric(a[1])&&Number(a[1])<=100) ||
+     new Set(s.supplierDiscounts.map(a=>a[0])).size!==s.supplierDiscounts.length))fail("Invalid supplier discounts");
  projectMap("quoteVat", value => numeric(value) && Number(value)<=100);
  projectMap("automaticPanels", (value,id) =>
    s.journal.some(a=>a[0]===value && a[1]===id && a[3]==="Материалы"));
@@ -49,17 +59,23 @@ export function validate(data) {
    quoteRows(q.rows) && q.rows.length>0;
  projectMap("quoteVersions", versions => Array.isArray(versions) && versions.every(quote));
  projectMap("agreedQuotes", (v,id) => Number.isSafeInteger(v) && s.quoteVersions?.[id]?.some(q=>q.version===v));
+ projectMap("completion",(versions,id)=>versions&&typeof versions==="object"&&!Array.isArray(versions)&&Object.entries(versions).every(([key,qty])=>{
+   const offer=s.quoteVersions?.[id]?.find(q=>String(q.version)===key);
+   return offer&&Array.isArray(qty)&&qty.length===offer.rows.length&&qty.every((n,i)=>
+     typeof n==="number"&&numeric(n)&&n<=Number(offer.rows[i][2]));
+ }));
  projectMap("documentSets", (sets,id) => Array.isArray(sets) && sets.every(x => {
    if (!x || !s.quoteVersions?.[id]?.some(q=>q.version===x.quote?.version &&
        JSON.stringify(q)===JSON.stringify(x.quote))) return false;
-   if (!["1500","2000"].includes(x.format) || !Array.isArray(x.parts) || !x.parts.length ||
+   if (!Array.isArray(x.parts) || !x.parts.length ||
        !Array.isArray(x.sheets) || !Array.isArray(x.bars) || !Array.isArray(x.costs) ||
        !Array.isArray(x.catalog) || !x.finance ||
        !["revenue","cost","fee","vat","profit"].every(k=>Number.isFinite(x.finance[k]))) return false;
-   return validateCut(x.parts,x.sheets,3000,Number(x.format));
+   const {length,width}=sheetFormat(x.format);
+   return validateCut(x.parts,x.sheets,length,width);
  }));
  for(const x of Object.values(s.modes))if(!["Простое","Расширенное"].includes(x))fail("Invalid quote mode");
- for(const x of Object.values(s.formats))if(!["1500","2000"].includes(x))fail("Invalid sheet format");
+ for(const x of Object.values(s.formats))sheetFormat(x);
  for(const x of Object.values(s.fees))if(!numeric(x)||Number(x)>100)fail("Invalid fee");
  for(const x of Object.values(s.taxes))if(!numeric(x)||Number(x)>100)fail("Invalid tax");
  for(const x of Object.values(s.days))if(x!==""&&!numeric(x,true))fail("Invalid days");
@@ -67,6 +83,38 @@ export function validate(data) {
  for(const key of ["cashEntries","recognitions"]){if(s[key]===undefined)continue;if(!Array.isArray(s[key]))fail("Invalid "+key);const seen=new Set();for(const a of s[key]){if(!a||!Number.isSafeInteger(a.id)||a.id<=0||seen.has(a.id)||!ids.has(a.project)||typeof a.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(a.date))fail("Invalid financial entry");seen.add(a.id);if(key==="cashEntries"){if(!["receipt","payment"].includes(a.kind)||!Number.isSafeInteger(a.cents)||a.cents<=0||typeof a.note!=="string"||!a.note.trim())fail("Invalid payment");}else if(![a.revenue,a.cost,a.fee,a.tax].every(x=>Number.isSafeInteger(x)&&x>=0))fail("Invalid recognition");}}
  const allocations=new Map();
  for(const a of s.cashEntries||[]){if(a.obligation==null)continue;const row=s.journal.find(x=>x[0]===a.obligation);if(a.kind!=="payment"||!row||row[1]!==a.project||row[3]==="Доход")fail("Invalid payment allocation");const paid=(allocations.get(row[0])||0)+a.cents;if(paid>lineCents(row[4],row[6]))fail("Paid obligation cannot be reduced below payments");allocations.set(row[0],paid);}
+ if(s.stock!==undefined&&!Array.isArray(s.stock))fail("Invalid stock journal");
+ stockReport(s);
+ if(s.requests!==undefined){
+   if(!Array.isArray(s.requests))fail("Invalid purchase requests");
+   const seen=new Set();
+   for(const a of s.requests){
+     if(!a||!Number.isSafeInteger(a.id)||a.id<=0||seen.has(a.id)||!ids.has(a.project)||
+       typeof a.supplier!=="string"||!a.supplier.trim()||typeof a.date!=="string"||
+       !Array.isArray(a.items)||!a.items.length||!["pending","received"].includes(a.status)||
+       !a.items.every(x=>x&&typeof x.name==="string"&&x.name.trim()&&typeof x.unit==="string"&&x.unit.trim()&&
+         typeof x.qty==="number"&&numeric(x.qty,true)&&typeof x.received==="number"&&numeric(x.received)&&x.received<=x.qty)||
+       (a.status==="received")!==a.items.every(x=>x.received===x.qty))fail("Invalid purchase request");
+     seen.add(a.id);
+   }
+   for(const a of s.stock||[])if(a.request){
+     const linked=s.requests.find(x=>x.id===a.request);
+     if(a.kind!=="purchase"||!linked||linked.supplier!==a.supplier||
+       !linked.items.some(x=>x.name===a.name&&x.unit===a.unit))fail("Invalid purchase request receipt");
+   }
+   for(const a of s.requests)for(const x of a.items){
+     const received=(s.stock||[]).filter(op=>op.request===a.id&&op.name===x.name&&op.unit===x.unit).reduce((n,op)=>n+op.quantity,0);
+     if(Math.round(received*1e6)/1e6!==x.received)fail("Invalid received quantity");
+   }
+ }
+ const consumption=new Map();
+ for(const a of s.recognitions||[]){
+   const value=a.stockCost??0;
+   if(!Number.isSafeInteger(value)||value<0||value>a.cost)fail("Invalid stock cost allocation");
+   consumption.set(a.project,(consumption.get(a.project)||0)+value);
+ }
+ for(const [id,value] of consumption)
+   if(value>(s.stock||[]).filter(a=>a.project===id&&a.kind==="issue").reduce((n,a)=>n+a.cents,0))fail("Invalid stock cost allocation");
  return data;
 }
 function numeric(x,positive=false){return (typeof x==="number"||typeof x==="string"&&x.trim()!=="")&&Number.isFinite(Number(x))&&(positive?Number(x)>0:Number(x)>=0);}

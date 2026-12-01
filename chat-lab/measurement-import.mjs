@@ -1,9 +1,23 @@
 import {encode,decode} from "./backup.mjs";
 import {measuredOrder} from "./measurements.mjs";
 
+function parseInput(raw) {
+  const text=raw.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
+  if(text.startsWith("{"))return JSON.parse(text);
+  const number="([0-9]+(?:[.,][0-9]+)?)";
+  const single=new RegExp("^"+number+"\\s*[×xх]\\s*"+number+"\\s*[×xх]\\s*"+number+"(?:\\s*[×xх]\\s*"+number+")?$","i");
+  const windows=text.split(/\r?\n/).filter(line=>line.trim()).map(line=>{
+    const numbers=line.trim().match(single);
+    if(!numbers)throw Error("Укажите строку В×Ш×Г×количество в мм или вставьте подтверждённый JSON");
+    const [height,width,depth,count=1]=numbers.slice(1).map(n=>n===undefined?undefined:Number(n.replace(",",".")));
+    return {height,width,depth,count};
+  });
+  return {schemaVersion:1,units:"mm",windows};
+}
+
 export function previewMeasurements(raw) {
   if (typeof raw !== "string" || raw.length > 2000000) throw Error("Недопустимый размер файла");
-  const x = JSON.parse(raw);
+  const x = parseInput(raw);
   if (x?.schemaVersion !== 1 || x.units !== "mm" || !Array.isArray(x.windows) || !x.windows.length) {
     throw Error("Ожидается JSON замеров версии 1, единицы mm");
   }
