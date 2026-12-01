@@ -181,6 +181,9 @@ function open(ctx,initial){
     el('p','Панели '+rub(v.panel/100)+' · остаток на последнем листе '+Math.round(v.largest.w)+'×'+Math.round(v.largest.h)+' мм',row);
     el('p',Object.entries(modes).map(([key,title])=>title+' · '+(v.modes[key]?.sheets??'—')).join(' / '),row);
     for(const a of v.costs)el('p',a.name+' · '+a.qty+' '+a.unit+' · '+rub(a.amount/100),row);
+    const maps=fold(row,'Карты листов и маркировка деталей');
+    maps.addEventListener('toggle',()=>{if(!maps.open||maps.dataset.ready)return;maps.dataset.ready='1';try{const pages=shared.renderDocumentPages({quote:{project:current().name,version:'просчёт'},format:v.format,parts:plan.items.map(x=>({...x,id:x.id+' '+x.label})),sheets:v.sheets,bars:plan.bars},1);for(const [i,page] of pages.entries()){const image=el('img','',maps);image.alt='Карта раскроя, страница '+(i+1);image.style.cssText='display:block;width:100%;height:auto';const reader=new FileReader();reader.onload=()=>{image.src=reader.result;};reader.readAsDataURL(new Blob([page.bytes],{type:'image/jpeg'}));}}catch(e){el('p',e.message,maps);}});
+
     button('Сохранить вариант '+v.title,()=>{
      const latest=ctx.measure();
      if(JSON.stringify(latest)+JSON.stringify(get())!==estimates.key)throw Error('Данные изменились. Повторите сравнение.');
