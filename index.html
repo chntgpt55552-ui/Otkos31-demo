@@ -936,7 +936,7 @@ window.addEventListener('load',()=>{
   for(const o of sampleOrders)if(selected.has(o.parent))selected.add(o.id);
   const additions=sampleOrders.filter(o=>selected.has(o.id)).map(o=>({...o,id:'dev-test-v1-'+o.id,parent:o.parent==null?null:'dev-test-v1-'+o.parent}));
   if(additions.some(o=>existing.has(o.id)))throw Error('Конфликт ID тестового проекта');
-  const next={...database,orders:[...database.orders.map(o=>updates.get(o.id)||o),...additions],devProjectsV1:true};
+  const next={...database,orders:[...database.orders,...additions],devProjectsV1:true};
   commitDatabase(next);database=next;renderOrders();
  }catch(e){console.warn('Тестовые проекты не добавлены:',e);}
 });
