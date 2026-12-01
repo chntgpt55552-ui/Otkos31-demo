@@ -41,7 +41,7 @@ function open(ctx,initial){
  }
  const read=(map)=>Object.fromEntries(Object.entries(map).map(([k,f])=>[k,number(f,f.getAttribute('aria-label'))]));
  const current=ctx.load;
- let cfg=model.terms(current().calculationV1?.terms), estimates=null;
+ let cfg=model.terms(current().calculationV1?.terms||current().importedTermsV1), estimates=null;
  let draft=structuredClone(current().quoteDraftsV1||{mode:'simple',simple:[],extended:[],vat:0});
  let previewUrl=null;
  let tab=initial;
@@ -212,6 +212,13 @@ function open(ctx,initial){
      ['Плановая прибыль',rub(f.profit)],['Маржа от выручки',percent(f.margin)],['За рабочий день',rub(f.perDay)]];
     for(const [label,value] of metrics)el('p',label+' · '+value,summary);
    }catch(e){el('p',e.message,summary);}
+   const historical=current().importedCostsV1;
+   if(Array.isArray(historical)){
+    const cents=historical.reduce((sum,a)=>sum+shared.lineCents(a[2],a[3]),0);
+    const f=model.finance(offer.total,cents,{...cfg,vat:draft.vat});
+    const group=fold(summary,'Аналитика по исходной себестоимости',true);
+    for(const [label,value] of [['Затраты',rub(f.cost)],['Комиссия',rub(f.fee)],['НДС',rub(f.vat)],['Прогноз прибыли',rub(f.profit)],['Маржинальность',percent(f.margin)]])el('p',label+' · '+value,group);
+   }
    const actual=ctx.profit();
    el('p','По подтверждённым работам · '+rub(actual.current)+' · маржа '+percent(actual.current===null||!actual.earned?null:actual.current/actual.earned*100),summary);
   }
