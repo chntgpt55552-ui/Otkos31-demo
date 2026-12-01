@@ -210,6 +210,7 @@ test('43 windows: purchase, stock issue and six customer/production documents', 
   await expect(page.getByText(/2000×3000 · 12 лист/)).toContainText('26400.00');
   await btn('Рассчитать 2000×3000').click();
   await expect(page.getByText(/Листов: 12/)).toContainText('деталей: 129 · 165.12 п.м. · 62.7456 м²');
+  await expect(page.getByText(/Горизонтальный — .*Вертикальный — .*Смешанный — 12 лист/).last()).toBeVisible();
 
   await section('Справочник, затраты и КП').click();
   await section('Черновики КП').click();

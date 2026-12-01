@@ -53,7 +53,7 @@ function pack(parts, blank, mode, policy) {
   return sheets.sort((a,b) => b.area-a.area);
 }
 
-export function cut(parts, W, H) {
+export function compareCuts(parts, W, H) {
   if (![W,H].every(n=>Number.isFinite(n) && n>0) || !Array.isArray(parts) || parts.length>10000) {
     throw Error("Недопустимый формат листа или число деталей");
   }
@@ -68,7 +68,7 @@ export function cut(parts, W, H) {
       throw Error("Деталь не помещается на лист: "+p.id);
     }
   }
-  if (!parts.length) return [];
+  if (!parts.length) return {sheets:[],modes:{}};
 
   const modes = ["mixed","horizontal","vertical"].filter(mode =>
     parts.every(p=>orientations(p,mode).some(([w,h])=>fits(w,h,blank))));
@@ -81,6 +81,7 @@ export function cut(parts, W, H) {
   ];
   let best;
   let bestScore;
+  const perMode={};
   for (const sort of sorts) {
     const ordered = [...parts].sort(sort);
     for (const mode of modes) {
@@ -90,6 +91,9 @@ export function cut(parts, W, H) {
         const largest = last.free.reduce((max,f) => Math.max(max,area(f)),0);
         const score = [sheets.length,Math.round(last.area*1e4),-Math.round(largest*1e4),
           sheets.reduce((fragments,sheet) => fragments+sheet.free.length,0)];
+        if(!perMode[mode]||compareTuple(score,perMode[mode].score)<0){
+          perMode[mode]={score,sheets:sheets.length,largest:Math.round(largest)};
+        }
         if (!best || compareTuple(score,bestScore)<0) {
           best = sheets;
           bestScore = score;
@@ -99,7 +103,11 @@ export function cut(parts, W, H) {
   }
   const result = best.map(({parts,free}) => ({parts,free}));
   validateCut(parts,result,W,H);
-  return result;
+  return {sheets:result,modes:Object.fromEntries(Object.entries(perMode).map(([name,{sheets,largest}])=>[name,{sheets,largest}]))};
+}
+
+export function cut(parts,W,H) {
+  return compareCuts(parts,W,H).sheets;
 }
 
 export function validateCut(parts, sheets, W, H) {

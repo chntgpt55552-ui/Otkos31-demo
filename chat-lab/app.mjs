@@ -314,6 +314,11 @@ function svg(tag, attributes) {
   return result;
 }
 
+function directionSummary(result) {
+  return [["horizontal","Горизонтальный"],["vertical","Вертикальный"],["mixed","Смешанный"]].map(([key,label])=>
+    label+" — "+(result.modes[key]?result.modes[key].sheets+" лист.":"не помещается")).join(" · ");
+}
+
 function renderCutting(root, id) {
   const output = el("div");
   const compare = act("Сравнить форматы листов", () => {
@@ -357,6 +362,7 @@ function renderCutting(root, id) {
     const suffix = a.error || a.result.sheets.length + " лист. · " + cashText(resultCost(a)) +
        " · свободный прямоугольник " + Math.round(a.result.largest.w) + "×" + Math.round(a.result.largest.h) + " мм";
     output.append(el("p", a.format + "×3000 · " + suffix));
+    if(a.result)output.append(el("p",directionSummary(a.result)));
   }
   root.append(output);
   if (!cuttingCurrent(state,id)) return;
@@ -368,6 +374,7 @@ function renderCutting(root, id) {
   catch (error) { root.append(el("p", error.message)); return; }
   root.append(el("p", "Листов: " + cut.sheets.length + " · деталей: " + cut.parts.length + " · " +
     cut.meters.toFixed(2) + " п.м. · " + cut.area.toFixed(4) + " м²"));
+  root.append(el("p",directionSummary(cut)));
   root.append(el("p", "Зелёные зоны — свободная площадь листа. Пригодность остатков оценивается на объекте."));
   const partsById = new Map(cut.parts.map(part => [part.id, part]));
   for (const [index, sheet] of cut.sheets.entries()) {

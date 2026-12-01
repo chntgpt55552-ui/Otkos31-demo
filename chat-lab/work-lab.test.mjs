@@ -30,6 +30,9 @@ test("43-window order runs through quotation, payment, recognition and backup re
  let s=importMeasurements(fixtures(),1,"1420×1000×380×43",true);
  const small=previewOrder(s,1,"1500"), large=calculateCosts(s,1,"2000");
  assert.equal(small.sheets.length,17);
+ assert.equal(small.modes.mixed.sheets,17);
+ assert.ok(small.modes.horizontal.sheets>=17);
+ assert.equal(small.modes.vertical.sheets,19);
  assert.equal(large.sheets.length,12);
  assert.equal(large.parts.length,129);
  assert.equal(large.meters,165.12);

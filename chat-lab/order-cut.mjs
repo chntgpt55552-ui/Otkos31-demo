@@ -1,5 +1,5 @@
 import {measuredOrder} from "./measurements.mjs";
-import {cut} from "./cut.mjs";
+import {compareCuts} from "./cut.mjs";
 import {encode,decode} from "./backup.mjs";
 import {orderNorms,sheetFormat,catalogPurchase} from "./order-options.mjs";
 export function previewOrder(state, id, format, norms=orderNorms(state,id)) {
@@ -8,9 +8,9 @@ export function previewOrder(state, id, format, norms=orderNorms(state,id)) {
  const item = state.catalog.find(a => a[0] === name && a[4] === "Материал");
  if (!item) throw Error("Нет панели в справочнике: " + name);
  const parts=result.parts.map(p=>({...p,w:p.w+norms.length,h:p.h+norms.depth}));
- const sheets = cut(parts,length,width);
+ const {sheets,modes} = compareCuts(parts,length,width);
  const largest = sheets.at(-1).free.reduce((best, rect) => rect.w*rect.h > best.w*best.h ? rect : best, {w:0,h:0});
- return {...result, parts,sheets,item,name,largest,length,width,window:result.count};
+ return {...result, parts,sheets,modes,item,name,largest,length,width,window:result.count};
 }
 
 export function calculateOrder(state,id,format,norms=orderNorms(state,id)){
