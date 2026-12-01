@@ -1002,6 +1002,8 @@ function showOrderCard({id}, captureScroll = true){
  const {accrued,performed,received,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=financialSummary(tx);
  const fmt=n=>n==null?'—':money(n);
  const summary=financialSummary(tx);
+ let importedForecast=null;
+ try{importedForecast=window.OtOrderPlanning?.importedOrderFinance(o)}catch(e){console.warn('Прогноз импортированного заказа:',e.message)}
  $('oc-address').textContent=o.address||'Адрес не указан';
  const blocks=[['contract',children.length?'Стоимость проекта':'Стоимость заказа',accrued,'Получено',received,'#eee'],['profit','Текущая прибыль',summary.currentProfit,'Прогноз прибыли',finalMargin,summary.currentProfit==null?'#aaa':summary.currentProfit>=0?'#65d59a':'#ed7777'],['receivable','Мне должны',receivable,'',null,'#e6ad55'],['obligations','Я должен',summary.obligations,'',null,'#ed7777']];
  $('oc-summary').innerHTML=blocks.map(([key,label,n,sub,m,color])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b>'+(sub?'<small>'+sub+'</small><b>'+fmt(m)+'</b>':'')+'</button>').join('');
@@ -1010,7 +1012,7 @@ function showOrderCard({id}, captureScroll = true){
  $('oc-attention').hidden=!attention.length;$('oc-attention').innerHTML=attention.length?'<details><summary>Требует внимания · '+attention.length+'</summary>'+attention.map(([key,label])=>'<button class="oc-tree-all" data-oc-route="filter:'+key+'">'+safe(label)+' ›</button>').join('')+'</details>':'';
 
  const progress=accrued>0?Math.max(0,Math.min(100,Math.round(performed/accrued*100))):null;
- $('oc-profit').innerHTML='<div class="oc-metric">Текущая прибыль <b>'+fmt(summary.currentProfit)+'</b></div><div class="oc-metric">Прогноз чистой прибыли <b>'+fmt(finalMargin)+'</b></div><div class="oc-metric">Исполнение по стоимости <b>'+(progress===null?'—':progress+'%')+'</b></div>';
+ $('oc-profit').innerHTML='<div class="oc-metric">Текущая прибыль <b>'+fmt(summary.currentProfit)+'</b></div><div class="oc-metric">Прогноз чистой прибыли <b>'+fmt(finalMargin)+'</b></div>'+(importedForecast?'<div class="oc-metric">По сохранённому КП · план <b>'+fmt(importedForecast.profit)+'</b></div><div class="oc-metric">Стоимость КП <b>'+fmt(importedForecast.revenue)+'</b></div>':'')+'<div class="oc-metric">Исполнение по стоимости <b>'+(progress===null?'—':progress+'%')+'</b></div>';
  $('oc-full').innerHTML='<div class="oc-muted">Финансовая детализация</div><div class="oc-metric">Зарплата начислена <b>'+fmt(salaryAccrued)+'</b></div><div class="oc-metric">Зарплата выплачена <b>'+fmt(salaryPaid)+'</b></div><div class="oc-metric">Прочие обязательства <b>'+fmt(summary.unpaidOther)+'</b></div><div class="oc-metric">Оплаченные расходы <b>'+fmt(expensesPaid)+'</b></div>';
  const statHtml=([label,n,color])=>'<div class="oc-stat"><small>'+label+'</small><b style="color:'+color+'">'+fmt(n)+'</b></div>';
  $('oc-stats').innerHTML=[['Приходы',received,'#65d59a'],['Расходы',expensesPaid,'#ed7777'],['Из них закупки на склад',warehousePurchasesPaid,'#ed7777'],['Денежный остаток',actualMargin,actualMargin>=0?'#65d59a':'#ed7777']].map(statHtml).join('');
@@ -1778,7 +1780,7 @@ function renderOrders(){
  const readFilter=id=>($('ot-orders-'+id)?.value||'').trim().toLocaleLowerCase('ru');const pay=readFilter('payment')||'all',party=readFilter('party'),worker=readFilter('worker'),category=readFilter('category');const contains=(v,q)=>!q||String(v||'').toLocaleLowerCase('ru').includes(q);$('ot-filter-caption').textContent='Фильтры и поиск '+[execution==='all'?'':execution==='done'?'Исполнено':execution==='pending'?'Не исполнено':'Требует внимания',pay==='all'?'':pay==='paid'?'Оплачено':'Есть долг',party,worker,category,query].filter(Boolean).join(' · '); const matches=o=>{const tx=database.journal.filter(t=>String(t.orderId)===String(o.id));const actionable=tx.filter(t=>CASH_KINDS.has(t.kind)||t.kind==='accrual');const hasDone=actionable.some(txSettled),hasPending=actionable.some(t=>!txSettled(t)),hasPayment=tx.some(t=>t.kind==='payment'&&txSettled(t));const f=financialSummary(tx);return (pay==='all'||(pay==='paid'?f.accrued>0&&f.receivable<=0:f.receivable>0))&&otOrderPartyMatches(otEffective(o),party,otReadDirectories(),contains)&&contains((o.installers||[o.installer]).join(' '),worker)&&contains(o.category,category)&&otStatusMatches(o.status,status)&&(!query||[o.name,o.category,o.counterparty,o.installer,o.address,o.customer].some(x=>String(x||'').toLocaleLowerCase('ru').includes(query)))&&(execution==='all'||(execution==='attention'?(()=>{const f=financialSummary(tx);return f.receivable>0||f.obligations>0||hasPending||tx.some(t=>t.kind==='stockOut'&&!txSettled(t))})():execution==='done'?hasDone:hasPending))&&(!month||String(o.date||o.created||'').startsWith(month)||tx.some(t=>String(t.date||'').startsWith(month)))};
  const direct=database.orders.filter(o=>matches(o)&&(!window.otOrderInPeriod||window.otOrderInPeriod(o,database.journal)));const archiveMode=document.getElementById('ot-archive-filter')?.value||'active';const shown=direct.filter(o=>archiveMode==='all'||(archiveMode==='archived'?!!o.archived:!o.archived));const visible=new Set(shown.map(o=>o.id));
  // v62: top summary is scoped to directly matched orders, not navigation ancestors.
- const scopedIds=new Set(direct.map(o=>String(o.id)));
+ const scopedIds=new Set(shown.map(o=>String(o.id)));
  const scopedTx=database.journal.filter(t=>t.orderId!=null&&scopedIds.has(String(t.orderId)));
  const scopedSum=(kind,settledOnly=false)=>scopedTx.filter(t=>(t.kind===kind||(kind==='stockOut'&&t.kind==='stockReturn'))&&(!settledOnly||txSettled(t))).reduce((n,t)=>n+sum(t),0);
  const scopedSummary=financialSummary(scopedTx);
@@ -1793,11 +1795,13 @@ function renderOrders(){
  const grossContract=scopedSummary.accrued;
  // Forecast uses the full contract value, not cash advances. Future unmeasured
  // materials, taxes and other unentered costs are not silently treated as zero.
- const forecast=grossContract-salariesPlanned-materialsUsed-otherCosts;
+ const importedForecasts=shown.filter(o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)&&!scopedTx.some(t=>String(t.orderId)===String(o.id))).map(o=>{try{return window.OtOrderPlanning?.importedOrderFinance(o)}catch(e){return null}}).filter(Boolean);
+ const importedProfit=importedForecasts.reduce((n,f)=>n+f.profit,0);
+ const forecast=grossContract-salariesPlanned-materialsUsed-otherCosts+importedProfit;
  const incomplete=scopedTx.some(t=>t.kind==='stockOut'&&!txSettled(t))||direct.length>0;
  const positive=n=>n>=0?'az-green':'az-red';
  const summaryBox=(label,value,klass,wide=false,note='')=>`<div class="ot-v62-box ${wide?'wide':''}"><small>${label}</small><strong class="${klass}">${money(value)}</strong>${note?`<div class="ot-v62-note">${note}</div>`:''}</div>`;
- $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green')+summaryBox('Я должен',myDebt,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,positive(forecast),true,incomplete?'Неполный расчёт · не учтены неподтверждённые будущие материалы, расходы и налоги':'');
+ $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green')+summaryBox('Я должен',myDebt,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,positive(forecast),true,(importedForecasts.length?'Включён план '+importedForecasts.length+' импортированных заказов без операций. ':'')+(incomplete?'Неполный расчёт по журналу':''));
 
  for(const o of shown){let parent=o.parent,guard=0;while(parent&&guard++<100&&!visible.has(parent)){visible.add(parent);parent=database.orders.find(x=>String(x.id)===String(parent))?.parent}}
  const stats=database.orders;const count=st=>stats.filter(o=>o.status===st).length;
