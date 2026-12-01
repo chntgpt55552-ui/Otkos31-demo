@@ -101,6 +101,15 @@ function finance(revenue,cost,config,shared=root.OtOrderShared){
  return {revenue,cost:cost/100,fee:fee/100,vat:vat/100,profit,margin:net?profit/net*10000:null,perDay:config.days?profit/config.days:null};
 }
 
+function importedOrderFinance(order,shared=root.OtOrderShared){
+ const offer=order.quoteVersionsV1?.at(-1);
+ if(!offer||!Array.isArray(order.importedCostsV1))return null;
+ const config=terms({...order.importedTermsV1,vat:offer.vat});
+ number(config.fee,'комиссия',false,100);
+ number(config.vat,'НДС',false,100);
+ const cost=sumCents(order.importedCostsV1.map(a=>({amount:shared.lineCents(a[2],a[3])})));
+ return finance(offer.total,cost,config,shared);
+}
 function previewChatOrders(raw){
  const data=typeof raw==='string'?JSON.parse(raw):raw;
  if(!data||data.version!==1||!Array.isArray(data.data)||!data.data.length||data.data.length>300)throw Error('Ожидается база заказов версии 1');
@@ -126,5 +135,5 @@ function previewChatOrders(raw){
  const catalog=(data.cat||[]).map(a=>{if(!Array.isArray(a)||a.length!==4||typeof a[0]!=='string'||typeof a[1]!=='string'||!a[0].trim()||!a[1].trim())throw Error('Некорректный справочник');return [a[0],a[1],numeric(a[2],'закупка'),numeric(a[3],'продажа')];});
  return {orders,catalog};
 }
-root.OtOrderPlanning={terms,compare,quote,finance,previewChatOrders};
+root.OtOrderPlanning={terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
