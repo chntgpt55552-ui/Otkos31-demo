@@ -948,7 +948,7 @@ function otGuardDeletion(before, after) {
  const refKeys=/^(?:.*(?:Id|Of|Source|Ref|Ids)|parent)$/i;
  function references(obj,id){return Object.entries(obj).some(([k,v])=>k!=='id'&&(v&&typeof v==='object'?references(v,id):refKeys.test(k)&&v!=null&&String(v)===id));}
  for(const t of removed){const id=String(t.id);if(t.done||t.paid||otSettled(t)||t.origin==='Автоматически'||before.journal.some(x=>x!==t&&references(x,id)))throw Error('Удаление защищённой операции запрещено: '+id);}
- for(const o of before.orders.filter(x=>!nextOrders.has(String(x.id)))){const id=String(o.id);if(before.orders.some(x=>String(x.parent)===id)||before.journal.some(x=>String(x.orderId)===id||references(x,id)))throw Error('Удаление проекта с историей или подпроектами запрещено: '+id);}
+ for(const o of before.orders.filter(x=>!nextOrders.has(String(x.id)))){const id=String(o.id);if(before.orders.some(x=>String(x.parent)===id)|| (before.projectTrash||[]).some(x=>String(x.order?.parent)===id)||before.journal.some(x=>String(x.orderId)===id||references(x,id)))throw Error('Удаление проекта с историей или подпроектами запрещено: '+id);}
 }
 
 function otArchivePlan(db,id,restore,reason,stamp=new Date().toISOString()){
