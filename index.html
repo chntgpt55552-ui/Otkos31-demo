@@ -746,6 +746,9 @@ function otReparentProjects(db,ids,parentId){
  for(const id of keys){const o=byId.get(id);if(!o||o.archived)throw Error('Недоступный проект');}
  const next={...db,orders:db.orders.map(o=>keys.has(String(o.id))?{...o,parent:parent?parent.id:null}:o)};
  const errors=otJournalIntegrity(next);if(errors.length)throw Error(errors.join('; '));
+ // Reparenting must not silently change inherited contract identity for existing operations.
+ function contract(rows,id){const map=new Map(rows.map(o=>[String(o.id),o]));const chain=[];let o=map.get(String(id));while(o){chain.push(o);o=o.parent==null?null:map.get(String(o.parent));}let group,party,counterparty;for(const x of chain.reverse()){if(x.customerGroupId!==undefined){group=x.customerGroupId;if(x.contractPartyId===undefined)party=null;}if(x.contractPartyId!==undefined)party=x.contractPartyId;counterparty=x.counterparty||x.party||counterparty;}return JSON.stringify([group??null,party??null,counterparty??null]);}
+ const linked=new Set(db.journal.filter(t=>t.orderId!=null).map(t=>String(t.orderId)));for(const id of linked){if(contract(db.orders,id)!==contract(next.orders,id))throw Error('Перемещение изменяет договорные связи проекта с операциями: '+id);}
  return next;
 }
 function otNormalizeOrderParents(db) {
