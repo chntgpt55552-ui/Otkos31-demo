@@ -891,13 +891,18 @@ function otUndoProjectAction(){
  const last=(database.projectActions||[]).at(-1);if(!last||last.action!=='Удаление в корзину')throw Error('Нет доступного удаления для отмены');
  otRestoreTrash(last.orderId);
 }
+function otPendingProjectRedo(db){
+ const rows=db.projectActions||[], consumed=new Set();
+ for(let i=rows.length-1;i>=0;i--){const a=rows[i];if(a.action==='Редактирование'){if(a.redoOf)consumed.add(a.redoOf);else break;}else if(a.action==='Отмена редактирования'){if(!consumed.has(a.id))return a;}else break;}
+ return null;
+}
 function otRedoProjectAction(){
- const edit=(database.projectActions||[]).at(-1);
+ const edit=otPendingProjectRedo(database);
  if(edit?.action==='Отмена редактирования'){
  const current=database.orders.find(o=>String(o.id)===String(edit.orderId));
  if(JSON.stringify(current)!==JSON.stringify(edit.before))throw Error('Проект изменился; повтор недоступен');
  if(edit.before.parent!==edit.after.parent){otReparentProjects(database,[edit.orderId],edit.after.parent??null);if(database.journal.some(t=>String(t.orderId)===String(edit.orderId))||database.orders.some(o=>String(o.parent)===String(edit.orderId)))throw Error('Перемещение с зависимостями требует отдельной проверки');}
- const next={...database,orders:database.orders.map(o=>String(o.id)===String(edit.orderId)?edit.after:o),projectActions:[...database.projectActions,{...edit,id:crypto.randomUUID(),date:new Date().toISOString(),action:'Редактирование'}]};
+ const next={...database,orders:database.orders.map(o=>String(o.id)===String(edit.orderId)?edit.after:o),projectActions:[...database.projectActions,{...edit,id:crypto.randomUUID(),date:new Date().toISOString(),action:'Редактирование',redoOf:edit.id}]};
  commitDatabase(next);database=next;renderOrders();return;
  }
 
