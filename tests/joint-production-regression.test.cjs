@@ -20,3 +20,24 @@ test('production counts unique project dates and separate brigade dates',()=>{
  assert.equal(productionKpi(entries.slice(0,3),()=>({current:10000,earned:20000})).profitPerDay,null);
  assert.throws(()=>productionKpi([...entries,entries[2]],()=>({current:10000,earned:20000})));
 });
+
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const realShared=vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../order-planning-shared.js'),'utf8')+'\nOtOrderShared;');
+require('../cutting-stock.js');
+test('real cutting engine: 23 and 43 windows, both sheet formats',()=>{
+ const rows=[{count:23},{count:43}];
+ const parts=rows.flatMap((r,i)=>['left','right','top'].map(side=>({orderId:String(i),windowId:String(i),side,length:side==='top'?1000:1600,depth:380,count:r.count,finish:'white'})));
+ const plan=model.compare({rows,parts},model.terms(),realShared);
+ assert.equal(plan.count,66);assert.equal(plan.items.length,198);assert.equal(plan.meters,277.2);
+ for(const v of plan.variants){assert.ok(!v.error,v.error);const ids=new Set();
+ for(const sheet of v.sheets){for(const p of sheet.parts){assert.ok(!ids.has(p.id));ids.add(p.id);assert.ok(['0','1'].includes(p.orderId));assert.ok(p.x>=0&&p.y>=0&&p.x+p.w<=sheet.width&&p.y+p.h<=sheet.height);
+ for(const q of sheet.parts){if(p===q)continue;assert.ok(p.x+p.w<=q.x||q.x+q.w<=p.x||p.y+p.h<=q.y||q.y+q.h<=p.y,'overlap');}}}
+ assert.equal(ids.size,198);assert.equal(v.total,v.costs.reduce((n,c)=>n+c.amount,0));}
+});
+test('consumable split conserves quantity and cents and rejects deficit',()=>{
+ const input={required:7,weights:[{orderId:'a',weight:23},{orderId:'b',weight:43}],average:500,factor:1,available:7};
+ const shares=globalThis.OtCutStock.splitConsumable(input);
+ assert.equal(Math.round(shares.reduce((n,p)=>n+p.qty,0)*1e6),7000000);
+ assert.equal(shares.reduce((n,p)=>n+Math.round(p.amount*100),0),350000);
+ assert.throws(()=>globalThis.OtCutStock.splitConsumable({...input,available:6}));
+});
