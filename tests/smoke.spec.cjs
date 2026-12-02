@@ -1030,3 +1030,13 @@ test('constructor returns one level and reopens the same project',async({page})=
  await page.goBack();
  await expect(page.locator('[data-oc-route="constructor"]')).toBeVisible();
  });
+
+ test('seasonal project button follows all local calendar seasons',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const fab=page.locator('#ot-project-fab');
+ for(const [month,season] of [[0,'winter'],[3,'spring'],[6,'summer'],[9,'autumn'],[11,'winter']]){
+ await page.evaluate(m=>{const original=Date.prototype.getMonth;try{Date.prototype.getMonth=()=>m;window.dispatchEvent(new Event('focus'));}finally{Date.prototype.getMonth=original;}},month);
+ await expect(fab).toHaveAttribute('data-season',season);
+ await expect(fab).toHaveAccessibleName('Новый проект');
+ }
+ });
