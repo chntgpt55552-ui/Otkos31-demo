@@ -162,5 +162,17 @@ function allocateCommonCosts(costs,projects){
  }
  return result;
 }
-root.OtOrderPlanning={allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+function allocateOverhead(amount,projects,mode='meters',manual={}){
+ if(!Number.isSafeInteger(amount)||amount<0||!Array.isArray(projects)||!projects.length||new Set(projects.map(p=>String(p.id))).size!==projects.length)throw Error('Некорректные расходы или проекты');
+ if(!['meters','revenue','cost','equal','manual'].includes(mode))throw Error('Неизвестный метод распределения');
+ const rows=projects.map(p=>({id:p.id,weight:mode==='equal'?1:mode==='manual'?manual[String(p.id)]:p[mode]}));
+ for(const r of rows)number(r.weight,'база распределения',false,1e12);
+ if(mode==='manual'){if(rows.some(r=>!Number.isSafeInteger(r.weight))||rows.reduce((n,r)=>n+r.weight,0)!==amount)throw Error('Ручные суммы должны совпадать с общими расходами');return rows.map(r=>({id:r.id,amount:r.weight}));}
+ const total=rows.reduce((n,r)=>n+r.weight,0);if(!total&&amount)throw Error('Нет базы распределения');
+ const shares=rows.map((r,i)=>({id:r.id,i,raw:total?amount*(r.weight/total):0}));
+ let rest=amount-shares.reduce((n,r)=>n+Math.floor(r.raw),0);
+ shares.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);
+ return shares.map(r=>({id:r.id,amount:Math.floor(r.raw)+(rest-->0?1:0)}));
+}
+root.OtOrderPlanning={allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
