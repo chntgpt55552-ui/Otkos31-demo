@@ -60,5 +60,12 @@ function purchaseGroup({journal,needs,requestId,supplier,lines,baseQuantity}){
  });
  return [...journal,...additions];
 }
-root.OtCutStock={resolve,shortage,allocate,pendingSheets,purchaseGroup};
+function allocateDemand({available,incoming=0,demands}){
+ const scale=1000000;
+ const units=n=>{if(typeof n!=='number'||!Number.isFinite(n)||n<0||!Number.isSafeInteger(Math.round(n*scale)))throw Error('Некорректное количество материала');return Math.round(n*scale);};
+ if(!Array.isArray(demands))throw Error('Некорректный список потребностей');
+ const seen=new Set();let stock=units(available),pending=units(incoming);
+ return demands.map(d=>{if(d.orderId==null||seen.has(String(d.orderId)))throw Error('Повторяющийся заказ');seen.add(String(d.orderId));const required=units(d.required),onHand=Math.min(stock,required);stock-=onHand;const expected=Math.min(pending,required-onHand);pending-=expected;return {...d,required:required/scale,onHand:onHand/scale,expected:expected/scale,toPurchase:(required-onHand-expected)/scale};});
+}
+root.OtCutStock={allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
 })(globalThis);
