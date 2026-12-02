@@ -66,7 +66,7 @@ function compare(input,saved,shared=root.OtOrderShared){
  const counts={foam:demand('foam'),glue:demand('glue'),tape:demand('tape'),bags:spec.count,profile:bars.length};
  const row=(name,unit,qty,price,category,sale=0)=>({name,unit,qty,price,category,sale,amount:shared.lineCents(qty,price)});
  const common=consumables.map(([k,name,unit,sale])=>row(name,unit,counts[k],prices[k],'Материалы',sale));
- common.push(row('Монтаж','п/м',spec.meters,prices.labor,'Зарплата'));
+ const laborGroups=new Map();for(const p of input.parts){const rate=number(p.planningLabor??prices.labor,'ставка монтажа');const key=JSON.stringify([p.orderId??null,rate]);const g=laborGroups.get(key)||{orderId:p.orderId,rate,meters:0};g.meters+=p.length*p.count/1000;laborGroups.set(key,g);}for(const g of laborGroups.values())common.push({...row('Монтаж','п/м',round(g.meters),g.rate,'Зарплата'),orderId:g.orderId});
  if(prices.delivery)common.push(row('Доставка','услуга',1,prices.delivery,'Прочие расходы'));
  if(config.extras)common.push(row('Дополнительные расходы','услуга',1,config.extras,'Прочие расходы'));
  const variants=config.formats.map((f,index)=>{
@@ -154,6 +154,7 @@ function allocateCommonCosts(costs,projects){
  if(c.category!=='Зарплата'&&c.category!=='Материалы')continue;
  if(c.unit==='лист')continue;
  if(!Number.isSafeInteger(c.amount)||c.amount<0)throw Error('Некорректная сумма');
+ if(c.category==='Зарплата'&&c.orderId!=null){const x=result.find(p=>String(p.id)===String(c.orderId));if(!x)throw Error('Неизвестный заказ зарплаты');x.rows.push({name:c.name,amount:c.amount});x.total+=c.amount;continue;}
  const key=c.category==='Зарплата'||c.name==='F-профиль'?'meters':'windows';
  const total=projects.reduce((n,p)=>n+p[key],0);if(!total){if(c.amount)throw Error('Нет базы распределения');continue;}
  const shares=projects.map((p,i)=>({i,raw:c.amount*p[key]/total}));let rest=c.amount-shares.reduce((n,x)=>n+Math.floor(x.raw),0);
