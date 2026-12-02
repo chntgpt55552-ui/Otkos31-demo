@@ -1085,9 +1085,9 @@ test('project trash persists across reload and restores original identity',async
  expect(db.journal).toEqual([]);
  if(await page.locator('.ot-create-menu').getAttribute('open')===null)await page.locator('.ot-create-menu summary').click();
  page.once('dialog',d=>d.accept());
- await page.getByRole('button',{name:'Повторить удаление проекта',exact:true}).click();
+ await page.getByRole('button',{name:'Повторить действие',exact:true}).click();
  await expect(row).toHaveCount(0);
- await page.getByRole('button',{name:'Отменить удаление проекта',exact:true}).click();
+ await page.getByRole('button',{name:'Отменить действие',exact:true}).click();
  await expect(row).toBeVisible();
  const restored=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
  expect(restored.orders.filter(o=>o.id==='trash-test')).toHaveLength(1);
