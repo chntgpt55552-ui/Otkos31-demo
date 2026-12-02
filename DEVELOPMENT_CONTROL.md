@@ -215,3 +215,8 @@ After release candidate acceptance, create and retain a version-matched Russian 
 ### 127-preview31.33.0 — historical analytics verification
 - Isolated execution of the actual joint analytics regression passed with the real `fee` field: revenue 100000 RUB, cost 50000 RUB, saved fee 16%, baseline 34000 RUB; live fee changed to 70% without changing baseline. Invalid snapshot returns null.
 - Native CI, PWA snapshot publication, browser acceptance and migration remain release gates. Main unchanged.
+
+### 127-preview31.33.0 — combined regression checkpoint
+- All 15 joint-production tests reviewed and executed through isolated JS harness: 14 passed, zero failures, one skipped (native Node crypto/Response required).
+- Actual stock journal regression: 30 kg / 15000 RUB purchased, 7 kg / 3500 RUB issued, 23 kg / 11500 RUB retained; excess issue rejected.
+- Native CI and SHA-256 snapshot, browser acceptance, migration and test deployment remain mandatory. No production release. Main unchanged.
