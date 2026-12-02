@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.32.7.2-f4a11cd6e2675bac';
+const CACHE='otkos31-demo-v127-preview31.32.7.2-f7c71cf34e82a5ae';
 const ASSETS=[
  [
   "./",
@@ -122,7 +122,7 @@ const ASSETS=[
  ],
  [
   "work-analytics.js",
-  "sha256-lBI4XwMPphNFEDBubVhaJopQCbTmpTe0Su8t+8LgPBw="
+  "sha256-qS92T3cPP8giRnfVph/5h0wMrdvwADdB062taC7FD5k="
  ],
  [
   "estimate-pricing.js",
