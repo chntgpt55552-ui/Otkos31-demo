@@ -67,3 +67,16 @@ test('posting rejects previously confirmed participant even under a different pa
  assert.throws(()=>globalThis.OtCutPosting.commit({...args,result:{sheets:[{parts:[{}]}]}}),/Деталь без исходного заказа/);
  assert.equal(JSON.stringify(ledger),before);
 });
+
+test('actual order profit formula excludes cash settlements and unconfirmed work',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ const start=html.indexOf('function orderProfitFor('),end=html.indexOf('window.otWorkAnalytics',start);
+ assert.ok(start>=0&&end>start);
+ const context={txSettled:t=>t.done===true,otLineCents:t=>Math.round(t.amount*100),otTotalCents:ts=>ts.reduce((n,t)=>n+Math.round(t.amount*100),0)};
+ const profit=vm.runInNewContext(html.slice(start,end)+'\norderProfitFor;',context);
+ const journal=[{id:'w',kind:'accrual',qty:100,amount:100000,done:false},{id:'s1',kind:'salaryPlan',stageId:'1',workId:'w',qty:60,amount:18000,done:true},{id:'s2',kind:'salaryPlan',stageId:'2',workId:'w',qty:20,amount:6000,done:false},{id:'m',kind:'stockOut',amount:10000,stockCost:10000,done:true}];
+ const p=profit(journal);assert.equal(p.earned,60000);assert.equal(p.current,32000);assert.equal(p.forecast,66000);
+ const cash=['payment','salaryPay','purchase','transfer'].map(kind=>({kind,amount:50000,done:true,paid:true}));
+ assert.equal(profit([...journal,...cash]).current,p.current);assert.equal(profit([...journal,...cash]).forecast,p.forecast);
+ assert.equal(profit(journal.map(t=>t.id==='m'?{...t,stockCost:null}:t)).current,null);
+});
