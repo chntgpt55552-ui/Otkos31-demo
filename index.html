@@ -364,7 +364,7 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
   <div class="ot-finance-mode" hidden><button type="button" data-finance-mode="fact" class="active">Факт</button><button type="button" data-finance-mode="plan">Факт + план</button></div>
 </div>
 
-<details class="ot-create-menu"><summary>＋ Создать / выбрать проект</summary><div class="ot-native-orders-actions"><button type="button" id="ot-create-measure">＋ Создать проект в замерах</button><button type="button" id="ot-choose-directory">▤ Выбрать из справочника</button></div></details>
+<style>#ot-project-fab{position:fixed;right:18px;bottom:calc(86px + env(safe-area-inset-bottom,0px));width:56px;height:56px;border-radius:50%;background:#e9b35c;color:#161616;font-size:34px;line-height:1;box-shadow:0 4px 16px #0008;z-index:90;cursor:pointer}#ot-project-fab:focus-visible{outline:2px solid white;outline-offset:3px}</style><button type="button" id="ot-project-fab" aria-label="Новый проект" title="Новый проект">+</button><details class="ot-create-menu"><summary>＋ Создать / выбрать проект</summary><div class="ot-native-orders-actions"><button type="button" id="ot-create-measure">＋ Создать проект в замерах</button><button type="button" id="ot-choose-directory">▤ Выбрать из справочника</button></div></details>
 <div class="ot-independent-date"><div class="ot-datebar" data-ot-datebar><button type="button" class="ot-date-nav" data-date-shift="-1">‹</button><button type="button" class="ot-date-title" data-date-open>Все даты ▾</button><button type="button" class="ot-date-nav" data-date-shift="1">›</button><div class="ot-date-pop" hidden></div></div></div><details class="ot-independent-status"><summary id="ot-status-summary">Статус · Все</summary><div class="ot-status-filter"><label>Статус<select id="ot-orders-status"><option value="measure">Замеры · все этапы</option><option value="orders">Заказы · все этапы</option><option value="В работе" selected>В работе</option><option value="all">Все статусы</option><option value="Просчёт">Просчёт</option><option value="Новый замер">Новый замер</option><option value="Согласование">Согласование</option><option value="Исполнено">Исполнено</option><option value="Закрыто">Закрыто</option><option value="Отказ">Отказ</option></select></label><div id="ot-status-chips"></div></div></details><details class="ot-unified-filters"><summary id="ot-filter-caption">Фильтры и поиск</summary><div class="ot-orders-dashboard ot-filter-panel">
 <div class="ot-extra-filters"><div class="ot-orders-filters"><label>Вид дерева<select id="ot-orders-view"><option value="projects">Проекты</option><option value="categories">Категории</option><option value="counterparties">Контрагенты</option><option value="installers">Монтажники</option><option value="date">Дата</option><option value="status">Статус</option></select></label><label class="ot-advanced-filter">Исполнение<select id="ot-orders-execution"><option value="all">Все</option><option value="done">Исполнено</option><option value="pending">Не исполнено</option><option value="attention">Требует внимания</option></select></label><label class="ot-advanced-filter">Месяц<input type="month" id="ot-orders-month"></label></div><div class="ot-orders-filters"><label>Оплата<select id="ot-orders-payment"><option value="all">Все</option><option value="paid">Оплачено полностью</option><option value="unpaid">Есть долг</option></select></label><label>Контрагент<input id="ot-orders-party" placeholder="Все"></label><label>Монтажник<input id="ot-orders-worker" placeholder="Все"></label><label>Категория<input id="ot-orders-category" placeholder="Все"></label></div></div><div class="ot-orders-search"><span>⌕</span><input id="ot-orders-query" placeholder="Поиск по названию, адресу, заказчику" autocomplete="off" /></div></div></details><p class="az-hint">Левая стрелка — подпроекты; название — карточка; правая — транзакции по типам.</p><div id="orders-tree"></div><p class="az-hint">Все операции сохраняются в едином журнале браузера.</p></div></div><section id="ot-order-card" aria-label="Карточка заказа">
 <div class="oc-top"><button class="oc-back" id="oc-back" aria-label="К заказам">‹</button><div><div class="oc-muted" id="oc-code">ОТКОС31 · ЗАКАЗ</div><strong id="oc-title">Карточка заказа</strong></div></div>
@@ -384,7 +384,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.32.4';
+window.otVersion = '127-preview31.32.5';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2475,6 +2475,7 @@ chatImportButton.onclick=()=>{
  }catch(e){msg.textContent=e.message;}};
  d.onclose=()=>d.remove();document.body.append(d);d.showModal();
 };
+document.getElementById('ot-project-fab').addEventListener('click',()=>document.getElementById('ot-create-measure').click());
 document.getElementById('ot-create-measure').addEventListener('click',()=>{
  const name=prompt('Название нового проекта (замер):');if(!name||!name.trim())return;
  const id='measure_'+Date.now().toString(36);
