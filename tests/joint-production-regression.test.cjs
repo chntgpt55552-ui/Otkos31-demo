@@ -29,6 +29,10 @@ test('real cutting engine: 23 and 43 windows, both sheet formats',()=>{
  const parts=rows.flatMap((r,i)=>['left','right','top'].map(side=>({orderId:String(i),windowId:String(i),side,length:side==='top'?1000:1600,depth:380,count:r.count,finish:'white'})));
  const plan=model.compare({rows,parts},model.terms(),realShared);
  assert.equal(plan.count,66);assert.equal(plan.items.length,198);assert.equal(plan.meters,277.2);
+ const narrow=plan.variants.find(v=>v.title==='1500×3000'),wide=plan.variants.find(v=>v.title==='2000×3000');
+ // 1600 mm sides cannot rotate into 1500 mm; all cross the sheet midpoint.
+ assert.equal(narrow.sheets.length,Math.ceil(132/Math.floor(1500/380)));
+ assert.ok(wide.sheets.length<=20,'Wide format must not regress beyond verified packing');
  for(const v of plan.variants){assert.ok(!v.error,v.error);const ids=new Set();
  for(const sheet of v.sheets){for(const p of sheet.parts){assert.ok(!ids.has(p.id));ids.add(p.id);assert.ok(['0','1'].includes(p.orderId));assert.ok(p.x>=0&&p.y>=0&&p.x+p.w<=sheet.width&&p.y+p.h<=sheet.height);
  for(const q of sheet.parts){if(p===q)continue;assert.ok(p.x+p.w<=q.x||q.x+q.w<=p.x||p.y+p.h<=q.y||q.y+q.h<=p.y,'overlap');}}}
