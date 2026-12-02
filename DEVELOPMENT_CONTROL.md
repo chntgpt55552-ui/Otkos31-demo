@@ -186,3 +186,7 @@ Generated launcher PNGs and synchronized PWA in 8911ce4; 50 unit tests passed. C
 
 ## Утверждённое сезонное оформление FAB
 В 31.32.7 предусмотреть плавающую кнопку создания проекта 56×56 CSS px без круглой подложки, рамки и плюса. Реалистичные миниатюры на прозрачном фоне: декабрь–февраль ледяная снежинка, март–май зелёный кленовый лист с прожилками, июнь–август сияющее солнце, сентябрь–ноябрь оранжевый кленовый лист с прожилками. Сезон по локальному календарю устройства. Сохранить расположение, доступное имя и действие создания ровно одного проекта. Проверить четыре сезона, мобильную навигацию и PWA. Утверждение дизайна, не отметка реализации.
+
+
+## 2026-12-02 — Context actions and reversible changes
+Owner requests long press on project/order name for contextual deletion and global undo. Preserve normal tap and tree arrows. Implement safe trash/restore for empty projects, persistent action journal, undo/redo with dependency checks; posted financial and stock operations require explicit compensating transactions, never silent snapshot rollback. Test persistence, subtree dependencies, cancellation, and navigation before publication. Context menu and global history are not yet implemented.
