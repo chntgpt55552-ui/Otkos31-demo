@@ -2712,7 +2712,7 @@ window.otCommitJointCutting=(posting,entries,expected,orderIds)=>{
  const cut=posting.ledger?.cuts?.at(-1);if(!cut||!Array.isArray(cut.participantIds)||cut.participantIds.length!==ids.size||new Set(cut.participantIds.map(String)).size!==ids.size||cut.participantIds.some(id=>!ids.has(String(id))))throw Error('Состав сохранённого раскроя не совпадает');
  const root=database.orders.find(o=>String(o.id)===String(cut.orderId));const plan=root?.jointEstimateV1;
  if(!plan||plan.status!=='confirmed'||plan.postedAt||plan.orderIds.length!==ids.size||plan.orderIds.some(id=>!ids.has(String(id))))throw Error('Нет действующего подтверждённого плана');
- if(!Array.isArray(plan.snapshot)||plan.snapshot.some(p=>JSON.stringify(p.spec)!==JSON.stringify(otProjectSpec(p.id))))throw Error('Замеры изменились после подтверждения');
+ const snapshots=typeof plan.snapshot==='string'?JSON.parse(plan.snapshot):plan.snapshot;if(!Array.isArray(snapshots)||snapshots.length!==ids.size||new Set(snapshots.map(p=>String(p.id))).size!==ids.size||snapshots.some(p=>!ids.has(String(p.id))||JSON.stringify(p.spec)!==JSON.stringify(otProjectSpec(p.id))))throw Error('Замеры изменились после подтверждения');
  const linked=entries.map(t=>({...t,jointEstimateId:plan.id}));
  return window.otCommitCutting(posting,linked,expected,{rootId:root.id,planId:plan.id,cutId:cut.id});
 };
