@@ -1040,3 +1040,13 @@ test('constructor returns one level and reopens the same project',async({page})=
  await expect(fab).toHaveAccessibleName('Новый проект');
  }
  });
+
+ test('seasonal project button follows all local calendar seasons',async({page})=>{
+ for(const [month,season] of [[0,'winter'],[3,'spring'],[6,'summer'],[9,'autumn']]){
+ await page.clock.setFixedTime(new Date(2026,month,15,12));
+ await page.goto('http://127.0.0.1:8080/');
+ const fab=page.getByRole('button',{name:'Новый проект',exact:true});
+ await expect(fab).toHaveAttribute('data-season',season);
+ await expect(fab).toBeVisible();
+ }
+ });
