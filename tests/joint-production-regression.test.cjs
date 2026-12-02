@@ -41,3 +41,18 @@ test('consumable split conserves quantity and cents and rejects deficit',()=>{
  assert.equal(shares.reduce((n,p)=>n+Math.round(p.amount*100),0),350000);
  assert.throws(()=>globalThis.OtCutStock.splitConsumable({...input,available:6}));
 });
+
+test('joint purchase subtracts stock and pending receipts, groups supplier and prevents duplicates',()=>{
+ const stock=globalThis.OtCutStock;
+ const lines=[{materialId:'panel',supplier:'A',location:'main',required:12,available:4,incoming:3,price:1548},{materialId:'foam',supplier:'A',location:'main',required:7,available:2,incoming:0,price:500},{materialId:'tape',supplier:'B',location:'main',required:3,available:3,incoming:0,price:160}];
+ const groups=stock.jointPurchaseDraft({planId:'p1',lines});
+ assert.equal(groups.length,1);assert.equal(groups[0].lines.length,2);assert.equal(groups[0].total,1024000);
+ const journal=[{id:'existing'}];
+ const makeLine=(l,g)=>({id:'purchase:'+l.materialId,kind:'purchase',done:false,paid:false,orderId:null,materialId:l.materialId,counterparty:g.supplier,location:l.location,qty:l.qty,amount:l.amount/100});
+ const next=stock.appendJointPurchases({journal,planId:'p1',groups,makeLine});
+ assert.equal(journal.length,1);assert.equal(next.length,3);assert.ok(next.slice(1).every(t=>!t.done&&!t.paid&&t.jointEstimateId==='p1'));
+ assert.throws(()=>stock.appendJointPurchases({journal:next,planId:'p1',groups,makeLine}));
+ assert.throws(()=>stock.appendJointPurchases({journal,planId:'p1',groups,makeLine:(l,g)=>({...makeLine(l,g),done:true})}));
+ assert.throws(()=>stock.appendJointPurchases({journal,planId:'p1',groups,makeLine:(l,g)=>({...makeLine(l,g),id:'existing'})}));
+ assert.equal(journal.length,1);
+});
