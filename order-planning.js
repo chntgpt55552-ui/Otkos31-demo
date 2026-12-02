@@ -174,5 +174,24 @@ function allocateOverhead(amount,projects,mode='meters',manual={}){
  shares.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);
  return shares.map(r=>({id:r.id,amount:Math.floor(r.raw)+(rest-->0?1:0)}));
 }
-root.OtOrderPlanning={allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+function allocateOverheads(costs,projects,mode='meters',individual=[]){
+ if(!Array.isArray(projects)||!projects.length||new Set(projects.map(p=>String(p.id))).size!==projects.length)throw Error('Некорректный состав проектов');
+ if(!['meters','windows','equal','revenue','cost','manual'].includes(mode))throw Error('Неизвестный метод распределения');
+ const result=projects.map(p=>({id:p.id,rows:[],total:0}));
+ const weights=projects.map(p=>number(mode==='equal'?1:mode==='manual'?p.weight:p[mode],'база распределения'));
+ const total=weights.reduce((a,b)=>a+b,0);
+ const add=(i,name,amount)=>{if(!Number.isSafeInteger(amount)||amount<0||!Number.isSafeInteger(result[i].total+amount))throw Error('Некорректная сумма расходов');result[i].rows.push({name,amount});result[i].total+=amount;};
+ for(const c of costs.filter(c=>c.category==='Прочие расходы')){
+ if(!Number.isSafeInteger(c.amount)||c.amount<0)throw Error('Некорректная сумма расходов');
+ if(!c.amount)continue;
+ if(!total||!Number.isFinite(total))throw Error('Нет базы распределения расходов');
+ const shares=weights.map((w,i)=>({i,raw:c.amount*(w/total)}));let rest=c.amount-shares.reduce((n,x)=>n+Math.floor(x.raw),0);
+ if(rest<0||rest>shares.length)throw Error('Ошибка точности распределения');
+ shares.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);
+ for(const x of shares)add(x.i,c.name,Math.floor(x.raw)+(rest-->0?1:0));
+ }
+ for(const c of individual){const i=projects.findIndex(p=>String(p.id)===String(c.orderId));if(i<0)throw Error('Расход относится к другому проекту');add(i,c.name,c.amount);}
+ return result;
+}
+root.OtOrderPlanning={allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
