@@ -736,6 +736,16 @@ function otValidateWageData(t) {
  }
 }
 
+function otReparentProjects(db,ids,parentId){
+ const keys=new Set(ids.map(String)), byId=new Map(db.orders.map(o=>[String(o.id),o]));
+ if(!keys.size)throw Error('Выберите проекты');
+ const parent=parentId==null?null:byId.get(String(parentId));
+ if(parentId!=null&&(!parent||parent.archived))throw Error('Недоступный родительский проект');
+ for(const id of keys){const o=byId.get(id);if(!o||o.archived)throw Error('Недоступный проект');}
+ const next={...db,orders:db.orders.map(o=>keys.has(String(o.id))?{...o,parent:parent?parent.id:null}:o)};
+ const errors=otJournalIntegrity(next);if(errors.length)throw Error(errors.join('; '));
+ return next;
+}
 function otNormalizeOrderParents(db) {
  const ids = new Map(db.orders.map(o => [String(o.id), o.id]));
  for (const order of db.orders) {
