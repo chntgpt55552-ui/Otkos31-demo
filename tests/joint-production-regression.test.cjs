@@ -131,3 +131,18 @@ test('joint posting conserves stock area and cost across participants',()=>{
  assert.throws(()=>globalThis.OtCutPosting.commit({...args,ledger:p.ledger},{stock:{white:1}}));
  assert.throws(()=>globalThis.OtCutPosting.commit(args,{stock:{white:0}}));
 });
+
+test('PWA restore refuses missing primary database without changing storage',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../pwa-update.js'),'utf8');
+ const start=source.indexOf(' function recover()'),end=source.indexOf(' window.otRestoreUpdateBackup',start);
+ assert.ok(start>=0&&end>start);
+ const primary='otkos31_orders_alzex_one_journal_v1',backupKey='otkos31-update-backup-v1';
+ const data={[primary]:'original',otRemnantsV1:'old'};
+ const storage=Object.assign(data,{getItem:k=>data[k]??null});
+ const owns=k=>/^(?:otkos31|otAssistant|otRemnants|ot_|ot-)/i.test(k)&&k!==backupKey;
+ const recover=vm.runInNewContext(source.slice(start,end)+'\nrecover;',{primary,backupKey,owns,storageKeys:s=>Object.keys(s).filter(owns),window:{localStorage:storage,otValidUpdateDatabase:v=>v==='valid'},otWriteStorage:changes=>{for(const [s,k,v] of changes){if(v===null)delete s[k];else s[k]=v;}}});
+ data[backupKey]=JSON.stringify({format:2,entries:[['otRemnantsV1','new']]});
+ assert.throws(recover,/отсутствует основная база/);assert.equal(data[primary],'original');assert.equal(data.otRemnantsV1,'old');
+ data[backupKey]=JSON.stringify({format:2,entries:[[primary,'valid'],['otRemnantsV1','new']]});
+ recover();assert.equal(data[primary],'valid');assert.equal(data.otRemnantsV1,'new');
+});
