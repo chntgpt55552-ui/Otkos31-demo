@@ -67,5 +67,19 @@ function allocateDemand({available,incoming=0,demands}){
  const seen=new Set();let stock=units(available),pending=units(incoming);
  return demands.map(d=>{if(d.orderId==null||seen.has(String(d.orderId)))throw Error('Повторяющийся заказ');seen.add(String(d.orderId));const required=units(d.required),onHand=Math.min(stock,required);stock-=onHand;const expected=Math.min(pending,required-onHand);pending-=expected;return {...d,required:required/scale,onHand:onHand/scale,expected:expected/scale,toPurchase:(required-onHand-expected)/scale};});
 }
-root.OtCutStock={allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
+function jointPurchaseDraft({planId,lines}){
+ if(typeof planId!=='string'||!planId.trim()||!Array.isArray(lines)||!lines.length)throw Error('Некорректный план закупки');
+ const seen=new Set(),groups=new Map();
+ for(const l of lines){
+ if(l.materialId==null||!String(l.materialId).trim()||typeof l.supplier!=='string'||!l.supplier.trim()||typeof l.location!=='string'||!l.location.trim()||l.location.startsWith('prepared:'))throw Error('Укажите материал, поставщика и склад');
+ const key=String(l.materialId);if(seen.has(key))throw Error('Материал повторяется');seen.add(key);
+ for(const k of ['required','available','incoming','price'])if(typeof l[k]!=='number'||!Number.isFinite(l[k])||l[k]<0)throw Error('Некорректная потребность или цена');
+ const qty=Math.max(0,Math.round((l.required-l.available-l.incoming)*1e6)/1e6);if(!qty)continue;
+ const amount=Math.round(qty*l.price*100);if(!Number.isSafeInteger(amount))throw Error('Сумма превышает точность');
+ const supplier=l.supplier.trim(),group=groups.get(supplier)||{supplier,requestId:JSON.stringify(['joint',planId,supplier]),lines:[],total:0};
+ group.lines.push({...l,qty,amount});group.total+=amount;if(!Number.isSafeInteger(group.total))throw Error('Сумма превышает точность');groups.set(supplier,group);
+ }
+ return [...groups.values()];
+}
+root.OtCutStock={jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
 })(globalThis);
