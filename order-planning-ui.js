@@ -41,7 +41,9 @@ function open(ctx,initial){
  }
  const read=(map)=>Object.fromEntries(Object.entries(map).map(([k,f])=>[k,number(f,f.getAttribute('aria-label'))]));
  const current=ctx.load;
- let cfg=model.terms(current().calculationV1?.terms||current().importedTermsV1), estimates=null;
+ const ownTerms=current().calculationV1?.terms||current().importedTermsV1;
+ const inheritedNorms=ctx.inheritedNorms?.();
+ let cfg=model.terms(ownTerms|| (inheritedNorms?{norms:inheritedNorms}:undefined)), estimates=null;
  let draft=structuredClone(current().quoteDraftsV1||{mode:'simple',simple:[],extended:[],vat:0});
  let previewUrl=null;
  let tab=initial;
