@@ -1037,6 +1037,7 @@ test('constructor returns one level and reopens the same project',async({page})=
  for(const [month,season] of [[0,'winter'],[1,'winter'],[2,'spring'],[4,'spring'],[5,'summer'],[7,'summer'],[8,'autumn'],[10,'autumn'],[11,'winter']]){
  await page.evaluate(m=>{const original=Date.prototype.getMonth;try{Date.prototype.getMonth=()=>m;window.dispatchEvent(new Event('focus'));}finally{Date.prototype.getMonth=original;}},month);
  await expect(fab).toHaveAttribute('data-season',season);
+ await expect.poll(()=>fab.locator('img').evaluate(img=>img.complete&&img.naturalWidth>0)).toBe(true);
  await expect(fab).toHaveAccessibleName('Новый проект');
  await expect(fab).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
  await expect(fab).toBeVisible();
