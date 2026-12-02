@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.32.7.2-a7a57330a34873b8';
+const CACHE='otkos31-demo-v127-preview31.32.7.2-bf3a2b69b00b97e4';
 const ASSETS=[
  [
   "./",
@@ -46,7 +46,7 @@ const ASSETS=[
  ],
  [
   "cutting-posting.js",
-  "sha256-N3mLJIA3/PiYUrqvc/vDzHjLWGt412bb6d46VxTVO+g="
+  "sha256-KMi9F/XtS24XeqNXJpOFDiB/wok+b85NEZKs8FEmoyI="
  ],
  [
   "prepared-stock.js",
