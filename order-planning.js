@@ -163,7 +163,7 @@ function allocateCommonCosts(costs,projects){
  const total=projects.reduce((n,p)=>n+weight(p),0);if(!total){if(c.amount)throw Error('Нет базы распределения');continue;}
  const shares=projects.map((p,i)=>({i,raw:c.amount*weight(p)/total}));let rest=c.amount-shares.reduce((n,x)=>n+Math.floor(x.raw),0);
  shares.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);
- for(const x of shares){const amount=Math.floor(x.raw)+(rest-->0?1:0);result[x.i].rows.push({name:c.name,amount});result[x.i].total+=amount;}
+ for(const x of shares){const amount=Math.floor(x.raw)+(rest-->0?1:0);result[x.i].rows.push({name:c.name,amount,...(c.category==='Материалы'?{demandWeight:weight(projects[x.i])}:{})});result[x.i].total+=amount;}
  }
  return result;
 }
