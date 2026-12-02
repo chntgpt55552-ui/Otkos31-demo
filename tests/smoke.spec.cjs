@@ -1106,3 +1106,15 @@ test('project edit history supports consecutive undo and redo',async({page})=>{
  });
  expect(result).toEqual(['a',null,'v','u',null]);
 });
+
+test('empty project history disables undo and redo',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('.ot-create-menu summary').click();
+ await page.getByRole('button',{name:'Журнал действий с проектами',exact:true}).click();
+ const dialog=page.locator('dialog.ot-project-context[open]');
+ await expect(dialog).toContainText('История пока пуста');
+ await expect(dialog.getByRole('button',{name:'↶ Отменить',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'↷ Повторить',exact:true})).toBeDisabled();
+ await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+});
