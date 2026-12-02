@@ -912,6 +912,14 @@ function otRedoProjectAction(){
 }
 function otOpenProjectActions(){
  const d=document.createElement('dialog');d.className='ot-project-context';const h=document.createElement('h3');h.textContent='Журнал действий с проектами';d.append(h);
+ const last=(database.projectActions||[]).at(-1);
+ const undo=otPendingProjectEdit(database)||(last?.action==='Удаление в корзину'?last:null);
+ const redo=otPendingProjectRedo(database)||(last?.action==='Восстановление'?last:null);
+ for(const [label,entry,action] of [['↶ Отменить',undo,otUndoProjectAction],['↷ Повторить',redo,otRedoProjectAction]]){
+ const b=document.createElement('button');b.textContent=label+(entry?' · '+entry.name:'');b.disabled=!entry;b.style.opacity=entry?'1':'.4';b.onclick=()=>{try{action();d.close();otOpenProjectActions()}catch(e){alert(e.message)}};d.append(b);
+ }
+ if(!last){const p=document.createElement('p');p.textContent='История пока пуста';d.append(p);}
+
  for(const a of (database.projectActions||[]).slice().reverse()){const p=document.createElement('p');p.textContent=new Date(a.date).toLocaleString('ru-RU')+' · '+a.action+' · '+a.name;d.append(p)}
  const b=document.createElement('button');b.textContent='Закрыть';b.onclick=()=>d.close();d.append(b);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
 }
