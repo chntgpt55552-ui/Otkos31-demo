@@ -80,3 +80,18 @@ test('actual order profit formula excludes cash settlements and unconfirmed work
  assert.equal(profit([...journal,...cash]).current,p.current);assert.equal(profit([...journal,...cash]).forecast,p.forecast);
  assert.equal(profit(journal.map(t=>t.id==='m'?{...t,stockCost:null}:t)).current,null);
 });
+
+test('migration storage writes preserve original bytes and roll back on quota failure',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ const start=html.indexOf('function otWriteStorage('),end=html.indexOf('function otValidateWageData(',start);
+ assert.ok(start>=0&&end>start);
+ const write=vm.runInNewContext(html.slice(start,end)+'\notWriteStorage;');
+ const original=JSON.stringify({orders:[{id:'a',jointEstimateV1:{id:'p'}}],journal:[{id:'t',kind:'payment',done:true}]});
+ const data=new Map([['primary',original],['remnants','original-remnants']]);
+ let fail=false;
+ const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>{if(fail&&k==='primary')throw Error('quota');data.set(k,v)},removeItem:k=>data.delete(k)};
+ const migrated=JSON.parse(original);migrated.schemaVersion=1;migrated.journal[0].paid=true;
+ const changes=[[storage,'backup',original],[storage,'primary',JSON.stringify(migrated)]];
+ fail=true;assert.throws(()=>write(changes,true),/quota/);assert.equal(data.get('primary'),original);assert.equal(data.has('backup'),false);assert.equal(data.get('remnants'),'original-remnants');
+ fail=false;write(changes,true);assert.equal(data.get('backup'),original);assert.equal(data.get('primary'),JSON.stringify(migrated));assert.equal(data.get('remnants'),'original-remnants');
+});
