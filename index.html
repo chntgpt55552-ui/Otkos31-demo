@@ -741,6 +741,8 @@ function otReparentProjects(db,ids,parentId){
  if(!keys.size)throw Error('Выберите проекты');
  const parent=parentId==null?null:byId.get(String(parentId));
  if(parentId!=null&&(!parent||parent.archived))throw Error('Недоступный родительский проект');
+ // A destination must be active throughout its ancestor chain.
+ const ancestors=new Set();for(let p=parent;p;){const k=String(p.id);if(ancestors.has(k)||keys.has(k))throw Error('Цикл проектов');ancestors.add(k);if(p.archived)throw Error('Родительская ветка в архиве');if(p.parent==null||p.parent==='')break;p=byId.get(String(p.parent));if(!p)throw Error('Отсутствует родитель проекта');}
  for(const id of keys){const o=byId.get(id);if(!o||o.archived)throw Error('Недоступный проект');}
  const next={...db,orders:db.orders.map(o=>keys.has(String(o.id))?{...o,parent:parent?parent.id:null}:o)};
  const errors=otJournalIntegrity(next);if(errors.length)throw Error(errors.join('; '));
