@@ -1060,3 +1060,27 @@ test('constructor measurement editor fills viewport and returns to same construc
  await expect(editor).toHaveCount(0);
  await expect(constructor).toBeVisible();
 });
+
+test('project trash persists across reload and restores original identity',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ await page.addInitScript(key=>{if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,journal:[],orders:[{id:'trash-test',name:'Проект для корзины',status:'В работе',parent:null}]}));},key);
+ await page.goto('http://127.0.0.1:8080/');
+ const row=page.locator('[data-orders-open="trash-test"]');
+ await row.click({button:'right'});
+ const menu=page.locator('dialog.ot-project-context[open]');
+ await expect(menu).toBeVisible();
+ page.once('dialog',d=>d.accept());
+ await menu.getByRole('button',{name:'Удалить',exact:true}).click();
+ await expect(row).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'ОТМЕНИТЬ',exact:true})).toBeVisible();
+ await page.reload();
+ await page.locator('.ot-create-menu summary').click();
+ await page.getByRole('button',{name:'Корзина проектов',exact:true}).click();
+ await menu.getByRole('button',{name:'Восстановить: Проект для корзины',exact:true}).click();
+ await expect(row).toBeVisible();
+ const db=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+ expect(db.orders.filter(o=>o.id==='trash-test')).toHaveLength(1);
+ expect(db.projectTrash).toEqual([]);
+ expect(db.projectActions.map(a=>a.action)).toEqual(['Удаление в корзину','Восстановление']);
+ expect(db.journal).toEqual([]);
+});
