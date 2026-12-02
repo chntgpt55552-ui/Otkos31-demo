@@ -205,3 +205,5 @@ Owner requests long press on project/order name for contextual deletion and glob
 - Isolated checks: 198 parts for 66 windows, no overlap, 44 narrow / 20 wide sheets; profit 32000 current / 66000 forecast; purchase deficit 10240 RUB; joint posting area and retained value conserved; storage rollback and incomplete backup rejection verified with simulated storage.
 - Fixes: b7208ac (stockDelta), 421710e (backup primary protection); regression checkpoint d8bbc96.
 - Release gate: GitHub Actions query for d8bbc96 returned no runs. Full CI, browser integration, actual migration and PWA integrity regeneration remain mandatory. Do not publish yet.
+
+- Independent JS regression harness against branch sources at 9936ad7: 11 passed, 0 failed, 1 skipped (Node crypto/Response unavailable). Harness uses simulated Node modules and storage; not a substitute for native CI or browser acceptance. Release remains gated.
