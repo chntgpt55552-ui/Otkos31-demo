@@ -35,6 +35,7 @@
    if (key === primary && !window.otValidUpdateDatabase(value)) throw Error('Некорректная база в копии');
    entries.set(key,value);
   }
+  if (!entries.has(primary) && storage.getItem(primary) !== null) throw Error('В копии отсутствует основная база; восстановление отменено');
   if (data.format === 2) {
    for (const key of storageKeys(storage)) if (!entries.has(key)) entries.set(key,null);
   }
