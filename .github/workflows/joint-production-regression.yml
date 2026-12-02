@@ -18,4 +18,12 @@ jobs:
       - run: node --test tests/joint-production-regression.test.cjs
       - run: node --check cutting-posting.js
       - run: node --check pwa-update.js
+      - name: Generate candidate PWA snapshot
+        run: node scripts/sync-pwa.cjs
       - run: node scripts/sync-pwa.cjs --check
+      - name: Preserve generated snapshot for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: joint-production-pwa-snapshot
+          path: sw.js
+          if-no-files-found: error
