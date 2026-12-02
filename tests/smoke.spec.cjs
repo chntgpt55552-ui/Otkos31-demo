@@ -1034,29 +1034,11 @@ test('constructor returns one level and reopens the same project',async({page})=
  test('seasonal project button follows all local calendar seasons',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  const fab=page.locator('#ot-project-fab');
- for(const [month,season] of [[0,'winter'],[3,'spring'],[6,'summer'],[9,'autumn'],[11,'winter']]){
+ for(const [month,season] of [[0,'winter'],[1,'winter'],[2,'spring'],[4,'spring'],[5,'summer'],[7,'summer'],[8,'autumn'],[10,'autumn'],[11,'winter']]){
  await page.evaluate(m=>{const original=Date.prototype.getMonth;try{Date.prototype.getMonth=()=>m;window.dispatchEvent(new Event('focus'));}finally{Date.prototype.getMonth=original;}},month);
  await expect(fab).toHaveAttribute('data-season',season);
  await expect(fab).toHaveAccessibleName('Новый проект');
- }
- });
-
- test('seasonal project button follows all local calendar seasons',async({page})=>{
- for(const [month,season] of [[0,'winter'],[3,'spring'],[6,'summer'],[9,'autumn']]){
- await page.clock.setFixedTime(new Date(2026,month,15,12));
- await page.goto('http://127.0.0.1:8080/');
- const fab=page.getByRole('button',{name:'Новый проект',exact:true});
- await expect(fab).toHaveAttribute('data-season',season);
- await expect(fab).toBeVisible();
- }
- });
-
- test('seasonal project FAB follows local calendar without circular background',async({page})=>{
- for(const [month,season] of [[0,'winter'],[3,'spring'],[6,'summer'],[9,'autumn']]){
- await page.clock.setFixedTime(new Date(2026,month,15,12));
- await page.goto('http://127.0.0.1:8080/');
- const fab=page.getByRole('button',{name:'Новый проект',exact:true});
- await expect(fab).toHaveAttribute('data-season',season);
  await expect(fab).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+ await expect(fab).toBeVisible();
  }
  });
