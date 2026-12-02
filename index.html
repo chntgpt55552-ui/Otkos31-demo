@@ -877,6 +877,7 @@ function otUndoProjectAction(){
  if(edit?.action==='Редактирование'){
  const current=database.orders.find(o=>String(o.id)===String(edit.orderId));
  if(JSON.stringify(current)!==JSON.stringify(edit.after))throw Error('Проект изменился; отмена недоступна');
+ if(edit.before.parent!==edit.after.parent){otReparentProjects(database,[edit.orderId],edit.before.parent??null);if(database.journal.some(t=>String(t.orderId)===String(edit.orderId))||database.orders.some(o=>String(o.parent)===String(edit.orderId)))throw Error('Перемещение с зависимостями требует отдельной проверки');}
  const next={...database,orders:database.orders.map(o=>String(o.id)===String(edit.orderId)?edit.before:o),projectActions:[...database.projectActions,{...edit,id:crypto.randomUUID(),date:new Date().toISOString(),action:'Отмена редактирования'}]};
  commitDatabase(next);database=next;renderOrders();return;
  }
@@ -889,6 +890,7 @@ function otRedoProjectAction(){
  if(edit?.action==='Отмена редактирования'){
  const current=database.orders.find(o=>String(o.id)===String(edit.orderId));
  if(JSON.stringify(current)!==JSON.stringify(edit.before))throw Error('Проект изменился; повтор недоступен');
+ if(edit.before.parent!==edit.after.parent){otReparentProjects(database,[edit.orderId],edit.after.parent??null);if(database.journal.some(t=>String(t.orderId)===String(edit.orderId))||database.orders.some(o=>String(o.parent)===String(edit.orderId)))throw Error('Перемещение с зависимостями требует отдельной проверки');}
  const next={...database,orders:database.orders.map(o=>String(o.id)===String(edit.orderId)?edit.after:o),projectActions:[...database.projectActions,{...edit,id:crypto.randomUUID(),date:new Date().toISOString(),action:'Редактирование'}]};
  commitDatabase(next);database=next;renderOrders();return;
  }
@@ -1232,7 +1234,7 @@ function otPreEstimate(v){
  return {revenue:f.revenue/100,cost:f.cost/100,profit:f.profit/100,margin:f.margin};
 }
 function otSavePassport(patch,extra=[],journal=database.journal){if(['customerGroupId','contractPartyId','parent','counterparty','party'].some(k=>Object.prototype.hasOwnProperty.call(patch,k))){const ids=new Set([String(activeOrder)]);for(let i=0;i<database.orders.length;i++)for(const o of database.orders)if(ids.has(String(o.parent)))ids.add(String(o.id));const linked=database.orders.filter(o=>ids.has(String(o.id))&&database.journal.some(t=>String(t.orderId)===String(o.id)));for(const o of linked){const e=otEffective(o);if(e.contractPartyId||e.customerGroupId){const initial=String(o.id)===String(activeOrder)&&!e.contractPartyId&&patch.contractPartyId&&Object.keys(patch).every(k=>['contractPartyId','counterparty'].includes(k))&&otArchiveKey(e.counterparty)===otArchiveKey(patch.counterparty);if(!initial)throw Error('Изменение связи запрещено: в проекте или подпроектах есть операции. Требуется отдельная корректировка договора.')}}}const next={...database,journal,orders:[...database.orders.map(o=>String(o.id)===String(activeOrder)?{...o,...patch}:o),...extra]};const before=database.orders.find(o=>String(o.id)===String(activeOrder));const after=next.orders.find(o=>String(o.id)===String(activeOrder));
- if(before&&after&&extra.length===0&&journal===database.journal&&Object.keys(patch).every(k=>['name','address','comment'].includes(k))&&JSON.stringify(before)!==JSON.stringify(after)){
+ if(before&&after&&extra.length===0&&journal===database.journal&&Object.keys(patch).every(k=>['name','address','comment','parent'].includes(k))&&JSON.stringify(before)!==JSON.stringify(after)){
  next.projectActions=[...(database.projectActions||[]),{id:crypto.randomUUID(),date:new Date().toISOString(),action:'Редактирование',orderId:before.id,name:after.name,before:structuredClone(before),after:structuredClone(after)}];
  }
  commitDatabase(next);database=next;const y=window.scrollY;showOrderCard({id:activeOrder},false);window.scrollTo(0,y);}
