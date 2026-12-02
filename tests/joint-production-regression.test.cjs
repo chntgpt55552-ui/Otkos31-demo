@@ -146,3 +146,18 @@ test('PWA restore refuses missing primary database without changing storage',()=
  data[backupKey]=JSON.stringify({format:2,entries:[[primary,'valid'],['otRemnantsV1','new']]});
  recover();assert.equal(data[primary],'valid');assert.equal(data.otRemnantsV1,'new');
 });
+
+test('joint analytics retains saved terms and refuses damaged historical snapshot',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ const start=html.indexOf('function otJointAnalytics('),end=html.indexOf('window.otJointAnalytics=',start);
+ assert.ok(start>=0&&end>start);
+ const database={orders:[{id:'r',jointEstimateV1:{orderIds:['a'],snapshot:JSON.stringify([{id:'a',terms:{commission:16}}]),allocation:[{id:'a',total:5000000}],terms:{commission:16},total:5000000},jointQuoteVersionsV1:[{total:100000,sources:[{id:'a',quote:{total:100000,vat:0}}]}]},{id:'a',parent:'r',calculationV1:{terms:{commission:40}}}],journal:[]};
+ const context={database,window:{OtOrderPlanning:{terms:model.terms,finance:(r,c,t)=>model.finance(r,c,t,realShared)}},financialSummary:()=>({accrued:0}),otTotalCents:()=>0,otScaled:(n,x)=>Math.round(x*10**n),orderProfitFor:()=>({workCount:0,stockUsed:0,earned:0,current:null}),productionKpi:()=>({}),txSettled:()=>true};
+ const analytics=vm.runInNewContext(html.slice(start,end)+'\notJointAnalytics;',context);
+ const before=analytics('r').baselineProfit;
+ assert.equal(before,50000);
+ database.orders[1].calculationV1.terms.commission=70;
+ assert.equal(analytics('r').baselineProfit,before);
+ database.orders[0].jointEstimateV1.snapshot='invalid';
+ assert.equal(analytics('r').baselineProfit,null);
+});
