@@ -207,3 +207,7 @@ Owner requests long press on project/order name for contextual deletion and glob
 - Release gate: GitHub Actions query for d8bbc96 returned no runs. Full CI, browser integration, actual migration and PWA integrity regeneration remain mandatory. Do not publish yet.
 
 - Independent JS regression harness against branch sources at 9936ad7: 11 passed, 0 failed, 1 skipped (Node crypto/Response unavailable). Harness uses simulated Node modules and storage; not a substitute for native CI or browser acceptance. Release remains gated.
+
+
+### Mandatory user documentation (requested 2026-12-02)
+After release candidate acceptance, create and retain a version-matched Russian user manual and system description in the repository. Cover architecture, all modules, order lifecycle, measurements, cutting, quotations, joint projects, inventory, purchasing, finance, crews, KPI, chat import, PWA installation/update, backup/recovery, troubleshooting and known limitations. Include screenshots of the verified interface and practical examples. Provide downloadable PDF and DOCX and plan an in-app Help section. Update documentation with releases; distinguish implemented features from planned ones. Documentation is an explicit completion criterion, not a substitute for release testing.
