@@ -1013,3 +1013,16 @@ test('constructor returns one level and reopens the same project',async({page})=
  await expect(page.locator('[data-orders-open="'+id+'"]')).toBeVisible();
  expect(errors).toEqual([]);
 });
+
+ test('floating project button creates exactly one project and opens constructor',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const before=await page.evaluate(()=>window.otHomeData().orders.length);
+ const fab=page.getByRole('button',{name:'Новый проект',exact:true});
+ await expect(fab).toBeVisible();
+ page.once('dialog',d=>d.accept('FAB smoke project'));
+ await fab.click();
+ await expect(page.locator('#ot-project-constructor')).toBeVisible();
+ expect(await page.evaluate(()=>window.otHomeData().orders.length)).toBe(before+1);
+ await page.goBack();
+ await expect(page.locator('[data-oc-route="constructor"]')).toBeVisible();
+ });
