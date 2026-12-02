@@ -190,3 +190,11 @@ Generated launcher PNGs and synchronized PWA in 8911ce4; 50 unit tests passed. C
 
 ## 2026-12-02 — Context actions and reversible changes
 Owner requests long press on project/order name for contextual deletion and global undo. Preserve normal tap and tree arrows. Implement safe trash/restore for empty projects, persistent action journal, undo/redo with dependency checks; posted financial and stock operations require explicit compensating transactions, never silent snapshot rollback. Test persistence, subtree dependencies, cancellation, and navigation before publication. Context menu and global history are not yet implemented.
+
+
+### Подготовка следующего тестового обновления (02.12.2026)
+- Рабочая ветка feature/measurement-spec-3; main не изменять.
+- Совместный предварительный расчёт: панели, профиль, расходники, индивидуальные припуски и нормы, индивидуальные ставки монтажа, общие и индивидуальные расходы.
+- Контрольная точка da88bb5741eb3cd2eb440205fa86e1926dfd33af. Не считать выпуском.
+- Блокеры выпуска: распределение расходников по индивидуальной потребности; согласование цен материалов; проверка состава и сохранения общего расчёта; защита от повторного списания; тесты 23/43 окна и вложенного проекта; миграция и PWA; CI и тестовая публикация. Не менять номер опубликованной версии до готовности.
+- Сохранить предыдущую рабочую версию и данные телефона; не подменять реальные заказы тестовыми.
