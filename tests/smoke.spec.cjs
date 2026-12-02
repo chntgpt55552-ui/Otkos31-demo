@@ -1093,3 +1093,16 @@ test('project trash persists across reload and restores original identity',async
  expect(restored.orders.filter(o=>o.id==='trash-test')).toHaveLength(1);
  expect(restored.journal).toEqual([]);
 });
+
+test('project edit history supports consecutive undo and redo',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const result=await page.evaluate(()=>{
+ const a={id:'a',action:'Редактирование'},b={id:'b',action:'Редактирование'};
+ const u={id:'u',action:'Отмена редактирования',targetActionId:'b'};
+ const v={id:'v',action:'Отмена редактирования',targetActionId:'a'};
+ const redo={id:'r',action:'Редактирование',redoOf:'v'};
+ const db={projectActions:[a,b,u,v]};
+ return [otPendingProjectEdit({projectActions:[a,b,u]})?.id,otPendingProjectEdit(db)?.id??null,otPendingProjectRedo(db)?.id,otPendingProjectRedo({projectActions:[a,b,u,v,redo]})?.id,otPendingProjectRedo({projectActions:[a,b,u,v,{id:'new',action:'Редактирование'}]})?.id??null];
+ });
+ expect(result).toEqual(['a',null,'v','u',null]);
+});
