@@ -97,5 +97,19 @@ function appendJointPurchases({journal,planId,groups,makeLine}){
  }
  return [...journal,...additions];
 }
-root.OtCutStock={appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
+function splitConsumable({required,weights,average,factor,available}){
+ const scale=1000000;
+ if(![required,average,available].every(n=>Number.isFinite(n)&&n>=0)||!Number.isFinite(factor)||factor<=0||!Array.isArray(weights)||!weights.length)throw Error('Некорректная потребность расходника');
+ const seen=new Set();for(const p of weights){if(p.orderId==null||seen.has(String(p.orderId))||!Number.isFinite(p.weight)||p.weight<0)throw Error('Некорректное распределение');seen.add(String(p.orderId));}
+ const total=weights.reduce((n,p)=>n+p.weight,0),qty=Math.round(required*scale);
+ if(!Number.isSafeInteger(qty)||Math.abs(qty/scale-required)>1e-9||!Number.isFinite(total)||total<=0||required>available*factor+1e-9)throw Error('Недостаточно запаса или нет базы распределения');
+ const shares=weights.map((p,i)=>({...p,i,raw:qty*p.weight/total}));
+ let left=qty-shares.reduce((n,p)=>n+Math.floor(p.raw),0);
+ shares.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);for(const p of shares)p.qty=(Math.floor(p.raw)+(left-->0?1:0))/scale;
+ const cents=Math.round(required/factor*average*100);if(!Number.isSafeInteger(cents))throw Error('Некорректная себестоимость');
+ const positive=shares.filter(p=>p.qty>0).map(p=>({...p,raw:p.qty/required*cents}));left=cents-positive.reduce((n,p)=>n+Math.floor(p.raw),0);
+ positive.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);for(const p of positive)p.amount=(Math.floor(p.raw)+(left-->0?1:0))/100;
+ return positive.sort((a,b)=>a.i-b.i).map(({orderId,qty,amount})=>({orderId,qty,amount}));
+}
+root.OtCutStock={splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
 })(globalThis);
