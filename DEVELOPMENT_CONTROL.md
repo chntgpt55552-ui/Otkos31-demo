@@ -211,3 +211,7 @@ Owner requests long press on project/order name for contextual deletion and glob
 
 ### Mandatory user documentation (requested 2026-12-02)
 After release candidate acceptance, create and retain a version-matched Russian user manual and system description in the repository. Cover architecture, all modules, order lifecycle, measurements, cutting, quotations, joint projects, inventory, purchasing, finance, crews, KPI, chat import, PWA installation/update, backup/recovery, troubleshooting and known limitations. Include screenshots of the verified interface and practical examples. Provide downloadable PDF and DOCX and plan an in-app Help section. Update documentation with releases; distinguish implemented features from planned ones. Documentation is an explicit completion criterion, not a substitute for release testing.
+
+### 127-preview31.33.0 — historical analytics verification
+- Isolated execution of the actual joint analytics regression passed with the real `fee` field: revenue 100000 RUB, cost 50000 RUB, saved fee 16%, baseline 34000 RUB; live fee changed to 70% without changing baseline. Invalid snapshot returns null.
+- Native CI, PWA snapshot publication, browser acceptance and migration remain release gates. Main unchanged.
