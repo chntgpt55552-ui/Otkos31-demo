@@ -81,5 +81,21 @@ function jointPurchaseDraft({planId,lines}){
  }
  return [...groups.values()];
 }
-root.OtCutStock={jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
+function appendJointPurchases({journal,planId,groups,makeLine}){
+ if(!Array.isArray(journal)||!Array.isArray(groups)||!groups.length||typeof makeLine!=='function'||typeof planId!=='string'||!planId.trim())throw Error('Некорректная заявка');
+ if(journal.some(t=>t.jointEstimateId===planId&&t.kind==='purchase'))throw Error('Закупка по этому плану уже создана');
+ const ids=new Set(journal.map(t=>String(t.id))),materials=new Set(),requests=new Set(),additions=[];
+ for(const g of groups){
+ if(g.requestId!==JSON.stringify(['joint',planId,g.supplier])||requests.has(g.requestId)||journal.some(t=>t.purchaseGroupId===g.requestId)||!Array.isArray(g.lines)||!g.lines.length)throw Error('Повторная или некорректная заявка');
+ requests.add(g.requestId);
+ for(const l of g.lines){
+ const key=String(l.materialId);if(materials.has(key)||l.materialId==null||!Number.isFinite(l.qty)||l.qty<=0||!Number.isSafeInteger(l.amount)||l.amount<0)throw Error('Некорректная позиция');
+ const t=makeLine(l,g);
+ if(!t||t.id==null||ids.has(String(t.id))||t.kind!=='purchase'||t.done!==false||t.paid!==false||t.orderId!=null||String(t.materialId)!==key||t.counterparty!==g.supplier||t.location!==l.location||!Number.isFinite(t.amount)||Math.round(t.amount*100)!==l.amount)throw Error('Некорректная транзакция закупки');
+ ids.add(String(t.id));materials.add(key);additions.push({...t,purchaseGroupId:g.requestId,jointEstimateId:planId});
+ }
+ }
+ return [...journal,...additions];
+}
+root.OtCutStock={appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
 })(globalThis);
