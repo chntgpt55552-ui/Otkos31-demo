@@ -161,3 +161,11 @@ test('joint analytics retains saved terms and refuses damaged historical snapsho
  database.orders[0].jointEstimateV1.snapshot='invalid';
  assert.equal(analytics('r').baselineProfit,null);
 });
+
+test('joint consumables convert base package units without losing quantity or cents',()=>{
+ const input={required:7,weights:[{orderId:'23',weight:23},{orderId:'43',weight:43}],average:15000,factor:30,available:1};
+ const shares=globalThis.OtCutStock.splitConsumable(input);
+ assert.equal(Math.round(shares.reduce((n,p)=>n+p.qty,0)*1e6),7000000);
+ assert.equal(shares.reduce((n,p)=>n+Math.round(p.amount*100),0),350000);
+ assert.throws(()=>globalThis.OtCutStock.splitConsumable({...input,available:0.2}));
+});
