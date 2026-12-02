@@ -95,3 +95,16 @@ test('migration storage writes preserve original bytes and roll back on quota fa
  fail=true;assert.throws(()=>write(changes,true),/quota/);assert.equal(data.get('primary'),original);assert.equal(data.has('backup'),false);assert.equal(data.get('remnants'),'original-remnants');
  fail=false;write(changes,true);assert.equal(data.get('backup'),original);assert.equal(data.get('primary'),JSON.stringify(migrated));assert.equal(data.get('remnants'),'original-remnants');
 });
+
+test('PWA rejects corrupted assets and accepts exact release bytes',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../sw.js'),'utf8');
+ const handlers={};
+ const crypto=require('node:crypto');
+ const context={URL,Uint8Array,crypto:crypto.webcrypto,btoa, self:{registration:{scope:'https://example.test/app/'},addEventListener:(name,fn)=>handlers[name]=fn}};
+ const verify=vm.runInNewContext(source+'\nverified;',context);
+ const body='release asset',integrity='sha256-'+crypto.createHash('sha256').update(body).digest('base64');
+ const good=new Response(body);assert.equal(await verify(good,integrity),good);
+ await assert.rejects(verify(new Response('corrupt'),integrity),/Содержимое отличается/);
+ await assert.rejects(verify(new Response('',{status:404}),integrity),/HTTP 404/);
+ assert.ok(handlers.install&&handlers.activate&&handlers.fetch);
+});
