@@ -198,5 +198,12 @@ function allocateOverheads(costs,projects,mode='meters',individual=[]){
  for(const c of individual){const i=projects.findIndex(p=>String(p.id)===String(c.orderId));if(i<0)throw Error('Расход относится к другому проекту');add(i,c.name,c.amount);}
  return result;
 }
-root.OtOrderPlanning={allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+function jointQuote(projects,{project,version,grouped=false},shared=root.OtOrderShared){
+ if(!Array.isArray(projects)||!projects.length||new Set(projects.map(p=>String(p.id))).size!==projects.length)throw Error('Некорректный состав КП');
+ const sources=[],rows=[],groups=new Map();let vat=null,expected=0;
+ for(const p of projects){const offer=p.quoteVersionsV1?.at(-1);if(!offer)throw Error('Нет сохранённого КП: '+p.name);const q=quote(offer.rows,{project:p.name,version:offer.version,mode:offer.mode,vat:offer.vat},shared);if(vat!==null&&vat!==q.vat)throw Error('Разные ставки НДС: '+p.name);vat=q.vat;const cents=shared.lineCents(1,q.total);if(cents!==shared.lineCents(1,offer.total))throw Error('Итог КП изменился: '+p.name);expected+=cents;sources.push({id:p.id,name:p.name,version:offer.version,quote:structuredClone(offer)});for(const row of q.rows){if(!grouped){rows.push([p.name+' / '+row[0],...row.slice(1)]);continue;}const key=JSON.stringify([row[0],row[1],row[3]]);const g=groups.get(key)||{row:[...row],cents:0,qty:0};g.qty+=row[2];g.cents+=shared.lineCents(row[2],row[3]);groups.set(key,g);}}
+ if(grouped)for(const g of groups.values()){g.row[2]=round(g.qty);if(shared.lineCents(g.row[2],g.row[3])!==g.cents)throw Error('Объединение меняет округление. Используйте разбивку по заказам.');rows.push(g.row);}
+ const result=quote(rows,{project,version,mode:'extended',vat},shared);if(shared.lineCents(1,result.total)!==expected)throw Error('Итог объединённого КП не совпадает');return {...result,sources,grouped};
+}
+root.OtOrderPlanning={jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
