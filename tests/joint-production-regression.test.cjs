@@ -169,3 +169,24 @@ test('joint consumables convert base package units without losing quantity or ce
  assert.equal(shares.reduce((n,p)=>n+Math.round(p.amount*100),0),350000);
  assert.throws(()=>globalThis.OtCutStock.splitConsumable({...input,available:0.2}));
 });
+
+test('joint stock journal freezes actual costs and preserves warehouse balance',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ const start=html.indexOf('function otPostedStock('),end=html.indexOf('window.otFreezeStockCosts = otFreezeStockCosts;',start);
+ assert.ok(start>=0&&end>start);
+ const context={window:{},otWarehouseKinds:new Set(['purchase','stockOut','stockMove','stockReturn']),otSupplierKinds:new Set(),otSettled:t=>t.done===true,otScaled:(n,...v)=>Math.round(v.reduce((a,b)=>a*b,1)*10**n),otLineCents:t=>Math.round(t.amount*100),otExactCents:x=>Math.round(x*100),otDateValid:x=>/^\d{4}-\d{2}-\d{2}$/.test(x),otText:x=>typeof x==='string'&&!!x.trim(),otHasId:x=>x!=null,otSameData:(a,b)=>JSON.stringify(a)===JSON.stringify(b),otLedgerAccounts:['cash']};
+ const stock=vm.runInNewContext(html.slice(start,end)+'\n({otFreezeStockCosts,otStockReport});',context);
+ const materials=[{id:'m',name:'Material',unit:'pack'}],prior=[{id:'p',kind:'purchase',materialId:'m',qty:1,unit:'pack',materialBaseUnit:'pack',materialFactor:1,amount:15000,location:'main',date:'2026-12-01',done:true}];
+ const entries=[2.439394,4.560606].map((qty,i)=>({id:'s'+i,kind:'stockOut',orderId:'o'+i,materialId:'m',qty,unit:'kg',materialBaseUnit:'pack',materialFactor:30,location:'main',date:'2026-12-02',done:true}));
+ const journal=[...prior,...entries];
+ stock.otFreezeStockCosts(journal,prior,materials);
+ const report=stock.otStockReport(journal,materials);
+ assert.equal(entries[0].stockCost,1219.70);
+ assert.equal(entries[1].stockCost,2280.30);
+ assert.equal(report.rows[0].value,11500);
+ assert.equal(Math.round(report.rows[0].qty*30*1e6),23000000);
+ assert.equal(report.issues.length,0);
+ const excess={...entries[0],id:'excess',qty:24};
+ assert.throws(()=>stock.otFreezeStockCosts([...journal,excess],journal,materials));
+ assert.equal(stock.otStockReport(journal,materials).rows[0].value,11500);
+});
