@@ -198,3 +198,10 @@ Owner requests long press on project/order name for contextual deletion and glob
 - Контрольная точка da88bb5741eb3cd2eb440205fa86e1926dfd33af. Не считать выпуском.
 - Блокеры выпуска: распределение расходников по индивидуальной потребности; согласование цен материалов; проверка состава и сохранения общего расчёта; защита от повторного списания; тесты 23/43 окна и вложенного проекта; миграция и PWA; CI и тестовая публикация. Не менять номер опубликованной версии до готовности.
 - Сохранить предыдущую рабочую версию и данные телефона; не подменять реальные заказы тестовыми.
+
+
+### Joint production checkpoint — 2026-12-02
+- Branch: feature/measurement-spec-3; main unchanged.
+- Isolated checks: 198 parts for 66 windows, no overlap, 44 narrow / 20 wide sheets; profit 32000 current / 66000 forecast; purchase deficit 10240 RUB; joint posting area and retained value conserved; storage rollback and incomplete backup rejection verified with simulated storage.
+- Fixes: b7208ac (stockDelta), 421710e (backup primary protection); regression checkpoint d8bbc96.
+- Release gate: GitHub Actions query for d8bbc96 returned no runs. Full CI, browser integration, actual migration and PWA integrity regeneration remain mandatory. Do not publish yet.
