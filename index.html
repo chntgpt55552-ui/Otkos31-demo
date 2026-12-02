@@ -863,6 +863,10 @@ function otProjectAction(db,action,order){
  return [...(db.projectActions||[]),{id:crypto.randomUUID(),date:new Date().toISOString(),action,orderId:order.id,name:order.name}];
 }
 function otRepeatProjectDeletion(id){
+ const last=(database.projectActions||[]).at(-1);
+ const current=database.orders.find(o=>String(o.id)===String(id));
+ if(last?.restoredSnapshot&&JSON.stringify(current)!==JSON.stringify(last.restoredSnapshot))throw Error('Проект изменился после восстановления. Повтор отменён; используйте обычное удаление.');
+
  const order=database.orders.find(o=>String(o.id)===String(id));if(!order)throw Error('Проект не найден');
  if(order.archived||!['Просчёт','Новый замер','Согласование','В работе'].includes(order.status)||order.statusHistory?.length||order.quoteVersionsV1?.length)throw Error('Проект защищён');
  const next={...database,orders:database.orders.filter(o=>String(o.id)!==String(id)),projectTrash:[...(database.projectTrash||[]),{order:structuredClone(order),date:new Date().toISOString()}],projectActions:otProjectAction(database,'Удаление в корзину',order)};
@@ -886,7 +890,7 @@ function otRestoreTrash(id){
  const item=(database.projectTrash||[]).find(x=>String(x.order.id)===String(id));if(!item)throw Error('Запись не найдена в корзине');
  if(database.orders.some(o=>String(o.id)===String(id)))throw Error('ID уже используется');
  if(item.order.parent!=null&&!database.orders.some(o=>String(o.id)===String(item.order.parent)&&!o.archived))throw Error('Сначала восстановите родительский проект');
- const next={...database,orders:[...database.orders,item.order],projectTrash:database.projectTrash.filter(x=>x!==item),projectActions:otProjectAction(database,'Восстановление',item.order)};
+ const next={...database,orders:[...database.orders,item.order],projectTrash:database.projectTrash.filter(x=>x!==item),projectActions:otProjectAction(database,'Восстановление',item.order).map((a,i,all)=>i===all.length-1?{...a,restoredSnapshot:structuredClone(item.order)}:a)};
  commitDatabase(next);database=next;renderOrders();
 }
 function otTrashNotice(id){
