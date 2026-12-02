@@ -121,6 +121,12 @@ test('joint posting conserves stock area and cost across participants',()=>{
  assert.equal(p.movements.reduce((n,m)=>n+m.amount,0),500);
  assert.ok(Math.abs(p.movements.reduce((n,m)=>n+m.stockDelta,0)+1)<1e-9);
  assert.ok(p.movements.every(m=>m.stockDelta===-m.area));
+ const retained=globalThis.OtCutPosting.commit(args,{stock:{white:1},limits:{minLength:100,minDepth:100}});
+ assert.equal(retained.stock.white,0);
+ assert.equal(retained.movements.reduce((n,m)=>n+m.amount,0),400);
+ assert.ok(Math.abs(retained.movements.reduce((n,m)=>n+m.stockDelta,0)+0.8)<1e-9);
+ assert.equal(retained.ledger.items.reduce((n,r)=>n+r.area,0),200000);
+ assert.equal(retained.movements.reduce((n,m)=>n+m.amount,0)+retained.ledger.items.reduce((n,r)=>n+r.area/1e6*args.costs[r.material],0),500);
  assert.deepEqual(args.ledger,{items:[]});
  assert.throws(()=>globalThis.OtCutPosting.commit({...args,ledger:p.ledger},{stock:{white:1}}));
  assert.throws(()=>globalThis.OtCutPosting.commit(args,{stock:{white:0}}));
