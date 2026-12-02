@@ -1042,3 +1042,20 @@ test('constructor returns one level and reopens the same project',async({page})=
  await expect(fab).toBeVisible();
  }
  });
+
+test('constructor measurement editor fills viewport and returns to same constructor',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open]').first().click();
+ await page.locator('[data-oc-route="constructor"]').click();
+ const constructor=page.locator('#ot-project-constructor');
+ await constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
+ const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
+ await expect(editor).toBeVisible();
+ const bounds=await editor.boundingBox();
+ const viewport=page.viewportSize();
+ expect(Math.abs(bounds.width-viewport.width)).toBeLessThan(3);
+ expect(Math.abs(bounds.height-viewport.height)).toBeLessThan(3);
+ await page.goBack();
+ await expect(editor).toHaveCount(0);
+ await expect(constructor).toBeVisible();
+});
