@@ -32,12 +32,12 @@ function specification(rows,parts,norms){
  let meters=0,area=0;
  for(const [i,p] of parts.entries()){
   if(!Number.isSafeInteger(p.count)||p.count<1||items.length+p.count>10000)throw Error('Проверьте количество деталей');
-  const w=number(p.length,'длина детали',true),h=number(p.depth,'глубина детали',true);
+  const w=number(p.length,'длина детали',true),h=number(p.depth,'глубина детали',true);const local=p.planningNorms||norms;for(const k of ['length','depth','allowance'])number(local[k],k);
   meters+=w*p.count/1000;area+=w*h*p.count/1e6;
   for(let n=0;n<p.count;n++) items.push({
    id:(i+1)+'-'+(n+1),label:p.windowId+' · '+p.side+(p.segment?' · '+p.segment:''),
    finish:p.finish,rotate:!['arch','halfarch'].includes(p.geometry)&&p.fixed!==true,
-   w:round(w+norms.length),h:round(h+norms.depth),profileLength:round(w+norms.allowance),
+   w:round(w+local.length),h:round(h+local.depth),profileLength:round(w+local.allowance),orderId:p.orderId,
   });
  }
  return {items,meters:round(meters),area:round(area),count:rows.reduce((n,r)=>n+Number(r.count),0)};
@@ -62,8 +62,8 @@ function compare(input,saved,shared=root.OtOrderShared){
  const spec=specification(input.rows,input.parts,norms);
  number(spec.count,'число окон',true,10000);
  const bars=profileBars(spec.items,norms);
- const counts={foam:Math.ceil(spec.count/norms.foam),glue:Math.ceil(spec.count/norms.glue),
-  tape:Math.ceil(spec.count/norms.tape),bags:spec.count,profile:bars.length};
+ const demand=k=>Math.ceil(input.rows.reduce((n,r)=>n+Number(r.count)/number(r.planningNorms?.[k]??norms[k],k,true),0)-1e-10);
+ const counts={foam:demand('foam'),glue:demand('glue'),tape:demand('tape'),bags:spec.count,profile:bars.length};
  const row=(name,unit,qty,price,category,sale=0)=>({name,unit,qty,price,category,sale,amount:shared.lineCents(qty,price)});
  const common=consumables.map(([k,name,unit,sale])=>row(name,unit,counts[k],prices[k],'Материалы',sale));
  common.push(row('Монтаж','п/м',spec.meters,prices.labor,'Зарплата'));
