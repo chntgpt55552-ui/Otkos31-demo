@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.32.7.2-bf3a2b69b00b97e4';
+const CACHE='otkos31-demo-v127-preview31.32.7.2-1ccccd8364fb9ed8';
 const ASSETS=[
  [
   "./",
@@ -142,7 +142,7 @@ const ASSETS=[
  ],
  [
   "pwa-update.js",
-  "sha256-efWRWRRRuuaFc/sMALBU7ARKllanxiStYPQwc6UqprE="
+  "sha256-GNAU5CuyYut+w2LQ/a83AP3nQNJb0nE673DZt3EFDy0="
  ]
 ];
 const ROOT=new URL('./',self.registration.scope).href;
