@@ -998,6 +998,10 @@ test('constructor returns one level and reopens the same project',async({page})=
  await entry.click();
  const constructor=page.locator('#ot-project-constructor');
  await expect(constructor).toBeVisible();
+ await expect(constructor.locator('.constructor-summary > div')).toHaveCount(4);
+ await expect(constructor.locator('.constructor-group')).toHaveCount(3);
+ await expect(constructor.locator('.constructor-row')).toHaveCount(8);
+ await expect(constructor.locator('.constructor-summary')).toContainText('Погонные метры');
  await constructor.getByRole('button',{name:/Структура проекта/}).click();
  await expect(page.locator('.ot-section-card:not(#ot-project-constructor)')).toBeVisible();
  await page.goBack();
