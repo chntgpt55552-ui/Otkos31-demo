@@ -155,9 +155,11 @@ function allocateCommonCosts(costs,projects){
  if(c.unit==='лист')continue;
  if(!Number.isSafeInteger(c.amount)||c.amount<0)throw Error('Некорректная сумма');
  if(c.category==='Зарплата'&&c.orderId!=null){const x=result.find(p=>String(p.id)===String(c.orderId));if(!x)throw Error('Неизвестный заказ зарплаты');x.rows.push({name:c.name,amount:c.amount});x.total+=c.amount;continue;}
+ const normKey={'Пена SOUDAL':'foam','Cosmofen Plus':'glue','Малярная лента':'tape'}[c.name];
  const key=c.category==='Зарплата'||c.name==='F-профиль'?'meters':'windows';
- const total=projects.reduce((n,p)=>n+p[key],0);if(!total){if(c.amount)throw Error('Нет базы распределения');continue;}
- const shares=projects.map((p,i)=>({i,raw:c.amount*p[key]/total}));let rest=c.amount-shares.reduce((n,x)=>n+Math.floor(x.raw),0);
+ const weight=p=>normKey&&p.demand?.[normKey]!=null?number(p.demand[normKey],'потребность'):p[key];
+ const total=projects.reduce((n,p)=>n+weight(p),0);if(!total){if(c.amount)throw Error('Нет базы распределения');continue;}
+ const shares=projects.map((p,i)=>({i,raw:c.amount*weight(p)/total}));let rest=c.amount-shares.reduce((n,x)=>n+Math.floor(x.raw),0);
  shares.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);
  for(const x of shares){const amount=Math.floor(x.raw)+(rest-->0?1:0);result[x.i].rows.push({name:c.name,amount});result[x.i].total+=amount;}
  }
