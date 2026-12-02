@@ -1,6 +1,9 @@
 (function(root){
 'use strict';
 function commit(args,{stock,limits={},bindings={},location=null}={}){
+ const participants=args.joint===true?[...new Set(args.result.sheets.flatMap(s=>s.parts.map(p=>{if(p.orderId==null||String(p.orderId).trim()==='')throw Error('Деталь без исходного заказа');return String(p.orderId);})))]:[String(args.orderId)];
+ if(!participants.length)throw Error('Нет участников раскроя');
+ if((args.ledger.cuts||[]).some(c=>(c.participantIds||[c.orderId]).some(id=>participants.includes(String(id)))))throw Error('Участник уже имеет подтверждённый раскрой');
  const check=root.OtCutConfirmation.prepare(args), classified=root.OtCuttingRemnants.classify(args.result,limits);
  const ledger={...args.ledger,items:args.ledger.items.map(r=>({...r})),events:[...(args.ledger.events||[])]};
  const movements=[],active=r=>['available','reserved'].includes(r.status),allocate=()=>{let n=1;while(ledger.items.some(r=>active(r)&&r.number===n))n++;return n};
@@ -20,7 +23,7 @@ function commit(args,{stock,limits={},bindings={},location=null}={}){
  }else movements.push(...v.movements.map((m,j)=>({...m,material:s.material,id:JSON.stringify([args.cutId,i,j])})));return {...s,free};
  });
  ledger.confirmed=[...(ledger.confirmed||[]),args.cutId];const remainingStock={...stock};for(const [m,t] of Object.entries(check.totals))remainingStock[m]-=t.newSheets;
- const result={...classified,sheets};ledger.cuts=[...(ledger.cuts||[]),{id:args.cutId,orderId:args.orderId,date:new Date().toISOString(),location,bindings:{...bindings},costs:{...args.costs},result:JSON.parse(JSON.stringify(result)),movements:JSON.parse(JSON.stringify(movements))}];return {ledger,stock:remainingStock,movements,result};
+ const result={...classified,sheets};ledger.cuts=[...(ledger.cuts||[]),{id:args.cutId,orderId:args.orderId,participantIds:participants,date:new Date().toISOString(),location,bindings:{...bindings},costs:{...args.costs},result:JSON.parse(JSON.stringify(result)),movements:JSON.parse(JSON.stringify(movements))}];return {ledger,stock:remainingStock,movements,result};
 }
 root.OtCutPosting={commit};
 })(globalThis);
