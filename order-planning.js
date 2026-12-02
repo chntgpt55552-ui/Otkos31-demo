@@ -146,5 +146,21 @@ function consolidateProjects(orders,ids,parentId){
  const cutCandidates=next.filter(o=>selected.has(key(o.id))&&['Просчёт','Новый замер','Согласование','Замеры'].includes(o.status)).map(o=>o.id);
  return {orders:next,cutCandidates};
 }
-root.OtOrderPlanning={consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+function allocateCommonCosts(costs,projects){
+ if(!Array.isArray(projects)||!projects.length||new Set(projects.map(p=>String(p.id))).size!==projects.length)throw Error('Некорректный состав проектов');
+ for(const p of projects){number(p.windows,'окна');number(p.meters,'погонные метры');}
+ const result=projects.map(p=>({id:p.id,rows:[],total:0}));
+ for(const c of costs){
+ if(c.category!=='Зарплата'&&c.category!=='Материалы')continue;
+ if(c.unit==='лист')continue;
+ if(!Number.isSafeInteger(c.amount)||c.amount<0)throw Error('Некорректная сумма');
+ const key=c.category==='Зарплата'||c.name==='F-профиль'?'meters':'windows';
+ const total=projects.reduce((n,p)=>n+p[key],0);if(!total){if(c.amount)throw Error('Нет базы распределения');continue;}
+ const shares=projects.map((p,i)=>({i,raw:c.amount*p[key]/total}));let rest=c.amount-shares.reduce((n,x)=>n+Math.floor(x.raw),0);
+ shares.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);
+ for(const x of shares){const amount=Math.floor(x.raw)+(rest-->0?1:0);result[x.i].rows.push({name:c.name,amount});result[x.i].total+=amount;}
+ }
+ return result;
+}
+root.OtOrderPlanning={allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
