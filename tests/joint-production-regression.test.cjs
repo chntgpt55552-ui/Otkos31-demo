@@ -112,3 +112,16 @@ test('PWA rejects corrupted assets and accepts exact release bytes',async()=>{
  await assert.rejects(verify(new Response('',{status:404}),integrity),/HTTP 404/);
  assert.ok(handlers.install&&handlers.activate&&handlers.fetch);
 });
+
+test('joint posting conserves stock area and cost across participants',()=>{
+ for(const file of ['cutting-confirmation.js','cutting-material-cost.js','cutting-remnant-shape.js','cutting-remnants.js'])vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../'+file),'utf8'));
+ const args={joint:true,orderId:'root',cutId:'c',ledger:{items:[]},costs:{white:500},result:{sheets:[{width:1000,height:1000,material:'white',parts:[{orderId:'a',x:0,y:0,w:400,h:1000},{orderId:'b',x:400,y:0,w:400,h:1000}],free:[{x:800,y:0,w:200,h:1000}]}]}};
+ const p=globalThis.OtCutPosting.commit(args,{stock:{white:1}});
+ assert.equal(p.stock.white,0);
+ assert.equal(p.movements.reduce((n,m)=>n+m.amount,0),500);
+ assert.ok(Math.abs(p.movements.reduce((n,m)=>n+m.stockDelta,0)+1)<1e-9);
+ assert.ok(p.movements.every(m=>m.stockDelta===-m.area));
+ assert.deepEqual(args.ledger,{items:[]});
+ assert.throws(()=>globalThis.OtCutPosting.commit({...args,ledger:p.ledger},{stock:{white:1}}));
+ assert.throws(()=>globalThis.OtCutPosting.commit(args,{stock:{white:0}}));
+});
