@@ -872,13 +872,19 @@ function otRepeatProjectDeletion(id){
  const next={...database,orders:database.orders.filter(o=>String(o.id)!==String(id)),projectTrash:[...(database.projectTrash||[]),{order:structuredClone(order),date:new Date().toISOString()}],projectActions:otProjectAction(database,'Удаление в корзину',order)};
  otGuardDeletion(database,next);commitDatabase(next);database=next;renderOrders();otTrashNotice(id);
 }
+function otPendingProjectEdit(db){
+ const undone=new Set((db.projectActions||[]).filter(a=>a.action==='Отмена редактирования'&&a.targetActionId).map(a=>a.targetActionId));
+ const rows=db.projectActions||[];
+ for(let i=rows.length-1;i>=0;i--){const a=rows[i];if(a.action==='Редактирование'&&!undone.has(a.id))return a;if(!['Редактирование','Отмена редактирования'].includes(a.action))break;}
+ return null;
+}
 function otUndoProjectAction(){
- const edit=(database.projectActions||[]).at(-1);
+ const edit=otPendingProjectEdit(database);
  if(edit?.action==='Редактирование'){
  const current=database.orders.find(o=>String(o.id)===String(edit.orderId));
  if(JSON.stringify(current)!==JSON.stringify(edit.after))throw Error('Проект изменился; отмена недоступна');
  if(edit.before.parent!==edit.after.parent){otReparentProjects(database,[edit.orderId],edit.before.parent??null);if(database.journal.some(t=>String(t.orderId)===String(edit.orderId))||database.orders.some(o=>String(o.parent)===String(edit.orderId)))throw Error('Перемещение с зависимостями требует отдельной проверки');}
- const next={...database,orders:database.orders.map(o=>String(o.id)===String(edit.orderId)?edit.before:o),projectActions:[...database.projectActions,{...edit,id:crypto.randomUUID(),date:new Date().toISOString(),action:'Отмена редактирования'}]};
+ const next={...database,orders:database.orders.map(o=>String(o.id)===String(edit.orderId)?edit.before:o),projectActions:[...database.projectActions,{...edit,id:crypto.randomUUID(),date:new Date().toISOString(),action:'Отмена редактирования',targetActionId:edit.id}]};
  commitDatabase(next);database=next;renderOrders();return;
  }
 
