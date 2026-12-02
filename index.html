@@ -384,7 +384,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.32.7.1';
+window.otVersion = '127-preview31.32.7.2';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2528,6 +2528,32 @@ document.getElementById('ot-choose-directory').addEventListener('click',()=>{
 });
 const archiveLabel=document.createElement('label');archiveLabel.textContent='Архив';archiveLabel.innerHTML+=' <select id="ot-archive-filter"><option value="active">Активные</option><option value="archived">Архивные</option><option value="all">Все</option></select>';document.querySelector('.ot-orders-filters').append(archiveLabel);
 document.getElementById('ot-archive-filter').addEventListener('change',renderOrders);
+(function(){
+ const root=document.getElementById('orders-screen');let timer=null,start=null,suppressUntil=0;
+ function cancel(){clearTimeout(timer);timer=null;start=null}
+ function menu(id){
+  const o=database.orders.find(x=>String(x.id)===String(id));if(!o)return;
+  const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Действия проекта');
+  const h=document.createElement('h3');h.textContent=o.name;h.style.color='#e9b35c';d.append(h);
+  const add=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{d.close();fn()};d.append(b);return b};
+  add('Открыть карточку',()=>openOrderCard(o.id));
+  add(o.archived?'Восстановить':'Архивировать',()=>{const reason=prompt('Причина:');if(!reason?.trim())return;try{const next=otArchivePlan(database,o.id,!!o.archived,reason);commitDatabase(next);database=next;renderOrders()}catch(e){alert(e.message)}});
+  add('Удалить',()=>{const latest=database.orders.find(x=>String(x.id)===String(id));if(!latest)return;try{
+   const next={...database,orders:database.orders.filter(x=>String(x.id)!==String(id))};
+   otGuardDeletion(database,next);
+   if(latest.archived||!['Просчёт','Новый замер','Согласование'].includes(latest.status)||latest.statusHistory?.length||latest.quoteVersionsV1?.length)throw Error('Проект защищён. Используйте архивирование.');
+   if(!confirm('Удалить проект «'+latest.name+'» без возможности восстановления?'))return;
+   commitDatabase(next);database=next;renderOrders();
+  }catch(e){alert(e.message)}});
+  add('Отмена',()=>{});d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+ }
+ root.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-orders-open]');if(!b||e.button!==0)return;cancel();start={x:e.clientX,y:e.clientY};timer=setTimeout(()=>{cancel();suppressUntil=Date.now()+1000;menu(b.dataset.ordersOpen)},550)});
+ root.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>10)cancel()});
+ for(const type of ['pointerup','pointercancel','pointerleave','scroll'])root.addEventListener(type,cancel,true);
+ root.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-orders-open]');if(!b)return;e.preventDefault();cancel();if(Date.now()<suppressUntil)return;suppressUntil=Date.now()+1000;menu(b.dataset.ordersOpen)});
+ root.addEventListener('click',e=>{if(Date.now()<suppressUntil&&e.target.closest('[data-orders-open]')){e.preventDefault();e.stopImmediatePropagation()}},true);
+})();
+
 document.getElementById('orders-screen').addEventListener('click',e=>{const b=e.target.closest('[data-archive-order]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();const o=database.orders.find(x=>String(x.id)===b.dataset.archiveOrder);if(!o)return;const reason=prompt((o.archived?'Восстановить':'Архивировать')+' проект и подпроекты. Причина:');if(!reason?.trim())return;try{const next=otArchivePlan(database,o.id,!!o.archived,reason);commitDatabase(next);database=next;renderOrders();}catch(err){alert(err.message);}},true);
 ['ot-orders-view','ot-orders-status','ot-orders-execution','ot-orders-month','ot-orders-payment','ot-orders-party','ot-orders-worker','ot-orders-category'].forEach(id=>document.getElementById(id).addEventListener('change',renderOrders));document.getElementById('ot-orders-query').addEventListener('input',renderOrders);state.tx=database.journal.filter(t=>String(t.orderId)===String(activeOrder));window.otToolCondition=(id,index,kind)=>{const p=database.journal.find(x=>String(x.id)===String(id)&&x.kind==='toolPurchase'&&otSettled(x));if(!p||!Number.isInteger(index)||index<1||index>p.qty)throw Error('Не найден инструмент');const last=window.otToolHistory(id,index).at(-1)?.kind;const allowed=last==='toolRepair'?['toolReady','toolRetire']:['toolIssue','toolRetire'].includes(last)?[]:['toolRepair','toolRetire'];if(!allowed.includes(kind))throw Error('Недопустимый переход статуса');const t={id:crypto.randomUUID(),kind,toolPurchaseId:p.id,toolIndex:index,name:p.name,location:p.location,date:new Date().toLocaleDateString('sv-SE'),amount:0,done:true};const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;};window.otToolHistory=(id,index)=>database.journal.filter(x=>['toolIssue','toolReturn','toolRepair','toolReady','toolRetire'].includes(x.kind)&&String(x.toolPurchaseId)===String(id)&&x.toolIndex===index);window.otToolMovement=(id,index,action,person)=>{const p=database.journal.find(x=>String(x.id)===String(id)&&x.kind==='toolPurchase'&&otSettled(x));if(!p||!Number.isInteger(index)||index<1||index>p.qty)throw Error('Не найден инструмент');const h=window.otToolHistory(id,index);if(['toolRepair','toolRetire'].includes(h.at(-1)?.kind))throw Error('Инструмент недоступен');const issued=h.at(-1)?.kind==='toolIssue';if(action!==(issued?'toolReturn':'toolIssue'))throw Error('Статус инструмента изменился');if(!issued&&(!otText(person)||!otDirectoryValues('person').includes(person)||otRefArchived(otReadDirectories(),'person',person)))throw Error('Выберите действующего монтажника');const t={id:crypto.randomUUID(),kind:issued?'toolReturn':'toolIssue',toolPurchaseId:p.id,toolIndex:index,name:p.name,person:issued?h.at(-1).person:person,location:p.location,date:new Date().toLocaleDateString('sv-SE'),amount:0,done:true};const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;};window.otAddToolPurchase=t=>{if(t.kind!=='toolPurchase'||t.orderId!=null||!window.otAccountRegistry.options().some(r=>r.id===t.account)||!otDateValid(t.date)||!Number.isInteger(t.qty)||t.qty<=0||!otText(t.location)||!otText(t.counterparty)||!(otReadDirectories().toolTypes||[]).some(x=>x.id===t.toolTypeId))throw Error('Некорректная закупка инструмента');otPurchaseCents(t);if(t.qty>1000)throw Error('Максимум 1000 инструментов в закупке');const type=otReadDirectories().toolTypes.find(x=>x.id===t.toolTypeId);t={...t,individual:!!type.individual};const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;window.otRenderFinance();renderOrders();};window.otRepairPendingMaterial=(id,materialId)=>{
  const t=database.journal.find(x=>String(x.id)===String(id));
