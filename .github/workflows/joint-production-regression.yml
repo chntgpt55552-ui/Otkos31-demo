@@ -16,3 +16,6 @@ jobs:
       - run: node --check order-planning.js
       - run: node --check work-analytics.js
       - run: node --test tests/joint-production-regression.test.cjs
+      - run: node --check cutting-posting.js
+      - run: node --check pwa-update.js
+      - run: node scripts/sync-pwa.cjs --check
