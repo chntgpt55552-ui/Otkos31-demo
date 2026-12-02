@@ -56,3 +56,14 @@ test('joint purchase subtracts stock and pending receipts, groups supplier and p
  assert.throws(()=>stock.appendJointPurchases({journal,planId:'p1',groups,makeLine:(l,g)=>({...makeLine(l,g),id:'existing'})}));
  assert.equal(journal.length,1);
 });
+
+require('../cutting-posting.js');
+test('posting rejects previously confirmed participant even under a different parent or cut ID',()=>{
+ const ledger={items:[],cuts:[{id:'old',orderId:'old-root',participantIds:['a','b']}]};
+ const before=JSON.stringify(ledger);
+ const args={joint:true,orderId:'new-root',cutId:'new',ledger,result:{sheets:[{parts:[{orderId:'b'},{orderId:'c'}]}]}};
+ assert.throws(()=>globalThis.OtCutPosting.commit(args),/Участник уже имеет подтверждённый раскрой/);
+ assert.throws(()=>globalThis.OtCutPosting.commit({...args,joint:false,orderId:'a'}),/Участник уже имеет подтверждённый раскрой/);
+ assert.throws(()=>globalThis.OtCutPosting.commit({...args,result:{sheets:[{parts:[{}]}]}}),/Деталь без исходного заказа/);
+ assert.equal(JSON.stringify(ledger),before);
+});
