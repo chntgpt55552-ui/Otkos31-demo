@@ -80,7 +80,9 @@ function compare(input,saved,shared=root.OtOrderShared){
   const last=result.sheets.at(-1), largest=last.free.reduce((a,b)=>b.w*b.h>a.w*a.h?b:a,{w:0,h:0});
   const panel=row(format.material,'лист',result.sheets.length,price,'Материалы',f.sale);
   const costs=[panel,...common];
-  return {index,format,title,sheets:result.sheets,modes:result.modes,largest,panel:panel.amount,costs,total:sumCents(costs)};
+  const source=new Map(spec.items.map(p=>[p.id,p]));
+  const sheets=result.sheets.map(sheet=>({...sheet,width:f.length,height:f.width,parts:sheet.parts.map(p=>{const original=source.get(p.id);if(!original)throw Error('Не найдена исходная деталь');return {...p,orderId:original.orderId,label:original.label,finish:original.finish};})}));
+  return {index,format,title,sheets,modes:result.modes,largest,panel:panel.amount,costs,total:sumCents(costs)};
  });
  return {...spec,config,variants,bars};
 }
