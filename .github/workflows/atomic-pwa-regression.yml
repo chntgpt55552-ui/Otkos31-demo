@@ -13,5 +13,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/commit-pwa.test.cjs
+      - run: node --test tests/commit-pwa.test.cjs tests/actual-metres.test.cjs
       - run: node scripts/sync-pwa.cjs --check

@@ -96,13 +96,19 @@ function perMetre(projection,metres){
 function ledgerMetres(entries,performedOnly=false){
  const result={slopes:0,sills:0};
  for(const t of entries){
-  if(t?.kind!=='accrual'||(performedOnly&&t.done!==true))continue;
+  if(t?.kind!=='accrual')continue;
   const key=t.financeCentre;
   if(!['slopes','sills'].includes(key))return {slopes:null,sills:null};
   const q=t.qty;
   if(result[key]===null)continue;
   if(!['п/м','п.м.','п.м'].includes(t.unit)||q==null||q===''||typeof q==='boolean'||!Number.isFinite(Number(q))||Number(q)<0){result[key]=null;continue;}
-  result[key]+=Number(q);
+  let volume=Number(q);
+  if(performedOnly&&t.done!==true){
+   const stages=entries.filter(s=>s?.kind==='salaryPlan'&&s.done===true&&s.stageId&&String(s.workId)===String(t.id)&&String(s.orderId)===String(t.orderId));
+   if(stages.some(s=>s.qty==null||s.qty===''||typeof s.qty==='boolean'||!Number.isFinite(Number(s.qty))||Number(s.qty)<0)){result[key]=null;continue;}
+   volume=Math.min(volume,stages.reduce((n,s)=>n+Number(s.qty),0));
+  }
+  result[key]+=volume;
   if(!Number.isFinite(result[key]))result[key]=null;
  }
  return result;
