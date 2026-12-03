@@ -49,3 +49,9 @@ assert.deepEqual(ledger[0],{id:'a',kind:'accrual',financeCentre:'slopes',cents:1
 assert.throws(()=>project([{id:'dup',kind:'expense'},{id:'dup',kind:'accrual',financeCentre:'slopes'}],()=>100));
 assert.throws(()=>project([{kind:'expense'}],()=>100));
 assert.throws(()=>project([{id:'dup',kind:'orderDiscount'},{id:'dup',kind:'expense'}],()=>100));
+
+// Returns and unvalued actual stock must not produce a misleading complete forecast.
+const stockReview=project([{id:'return',kind:'stockReturn',financeCentre:'slopes'},{id:'missing',kind:'stockOut',financeCentre:'sills',done:true}],()=>100);
+assert.equal(stockReview.complete,false);
+assert.deepEqual(stockReview.unclassified.map(t=>t.id),['return','missing']);
+assert.equal(project([{id:'valued',kind:'stockOut',financeCentre:'sills',done:true,stockCost:100}],()=>100).complete,true);
