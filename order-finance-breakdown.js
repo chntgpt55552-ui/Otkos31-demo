@@ -42,6 +42,17 @@ function previewJournal(entries,lineCents){
  // Resolve discounts only through their original work, never through a guessed centre.
  const work=new Map(rows.filter(r=>r.kind==='revenue').map(r=>[r.id,r]));
  const resolved=new Set();
+ const stockIds=new Set(entries.filter(t=>t?.kind==='stockOut').map(t=>String(t.id)));
+ const stock=new Map(rows.filter(r=>stockIds.has(r.id)).map(r=>[r.id,r]));
+ for(const t of entries){
+  if(!t||t.kind!=='stockReturn')continue;
+  const original=stock.get(String(t.returnOf??''));
+  if(!original||t.done!==true||(t.financeCentre&&t.financeCentre!==original.centre))continue;
+  const amount=lineCents(t);
+  if(!Number.isSafeInteger(amount)||amount>0||-amount>original.amount)throw Error('Некорректная стоимость возврата');
+  original.amount+=amount;
+  resolved.add(String(t.id));
+ }
  for(const t of entries){
   if(!t||t.kind!=='orderDiscount')continue;
   const original=work.get(String(t.workId??''));
