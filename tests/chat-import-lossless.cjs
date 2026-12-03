@@ -4,7 +4,7 @@ require('../order-planning.js');
 const preview=globalThis.OtOrderPlanning.previewChatOrders;
 const make=(count)=>({version:1,data:[{name:'Synthetic '+count,w:[[1420,1000,380,count]],cost:[['Panel','sheet',1,2200]],simple:[['Work','m',count,1000]],extended:[],mode:'Простое',fee:16,vat:0,paid:0,format:2000}],cat:[]});
 for(const count of [23,43]) assert.equal(preview(make(count)).orders[0].windows[0][3],count);
-for(const field of ['rooms','sills','parts','paidWorks','leftDepth']){const p=make(23);p.data[0][field]=[];assert.throws(()=>preview(p),/Неподдерживаемые поля/);}
+for(const field of ['rooms','parts','paidWorks','leftDepth']){const p=make(23);p.data[0][field]=[];assert.throws(()=>preview(p),/Неподдерживаемые поля/);}
 const paid=make(43);paid.data[0].paid=100;assert.throws(()=>preview(paid),/сверки платежей/);
 const extra=make(23);extra.revision=1;assert.throws(()=>preview(extra),/Неподдерживаемые поля/);
 console.log('Chat import loss prevention passed');
@@ -17,3 +17,7 @@ const segmented=make(23);segmented.data[0].windowSegments=[[[[700,180],[720,280]
 assert.deepEqual(preview(segmented).orders[0].windowSegments[0][0],[{length:700,depth:180},{length:720,depth:280}]);
 for(const pieces of [[[700,180]],[[700,0],[720,280]],[]]){const p=make(23);p.data[0].windowSegments=[[pieces,null,null]];assert.throws(()=>preview(p));}
 assert.deepEqual(preview(make(43)).orders[0].windowSegments,[null]);
+const sill=make(23);sill.data[0].sills=[['Кабинет','Danke',1450,350,2]];
+assert.deepEqual(preview(sill).orders[0].sills,[{label:'Кабинет',material:'Danke',length:1450,depth:350,count:2}]);
+assert.deepEqual(preview(make(43)).orders[0].sills,[]);
+for(const row of [['A','',1450,350,2],['A','Danke',0,350,2],['A','Danke',1450,350,1.5]]){const p=make(23);p.data[0].sills=[row];assert.throws(()=>preview(p));}
