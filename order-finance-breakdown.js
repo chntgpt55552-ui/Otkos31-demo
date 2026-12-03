@@ -39,7 +39,20 @@ function previewJournal(entries,lineCents){
   if(!Number.isSafeInteger(amount)||amount<0)throw Error('Некорректная сумма журнала');
   rows.push({id,centre:t.financeCentre,kind:t.kind==='accrual'?'revenue':'cost',amount});
  }
- return {classified:breakdown(rows),unclassified,complete:unclassified.length===0};
+ // Resolve discounts only through their original work, never through a guessed centre.
+ const work=new Map(rows.filter(r=>r.kind==='revenue').map(r=>[r.id,r]));
+ const resolved=new Set();
+ for(const t of entries){
+  if(!t||t.kind!=='orderDiscount')continue;
+  const original=work.get(String(t.workId??''));
+  if(!original||(t.financeCentre&&t.financeCentre!==original.centre))continue;
+  const amount=lineCents(t);
+  if(!Number.isSafeInteger(amount)||amount<0||amount>original.amount)throw Error('Некорректная скидка');
+  original.amount-=amount;
+  resolved.add(String(t.id));
+ }
+ const pending=unclassified.filter(t=>!resolved.has(String(t.id)));
+ return {classified:breakdown(rows),unclassified:pending,complete:pending.length===0};
 }
 root.OtOrderFinanceBreakdown={breakdown,previewJournal};
 })(globalThis);
