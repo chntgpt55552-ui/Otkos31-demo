@@ -123,7 +123,7 @@ function previewChatOrders(raw){
  };
  allowed(source,['version','data','cat'],'пакета');
  if(Array.isArray(source.data))for(const o of source.data){
-  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format','windowLabels'],'заказа');
+  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format','windowLabels','windowSegments'],'заказа');
   if(Number(o.paid)!==0)throw Error('Оплаченный заказ требует отдельной сверки платежей');
  }
  raw=source;
@@ -147,7 +147,26 @@ function previewChatOrders(raw){
   if(fee>100||vat>100)throw Error('Недопустимая ставка');
   const windowLabels=o.windowLabels===undefined?windows.map((_,i)=>'Тип '+(i+1)):o.windowLabels;
   if(!Array.isArray(windowLabels)||windowLabels.length!==windows.length||windowLabels.some(x=>typeof x!=='string'||!x.trim()||x.length>200))throw Error('Проверьте названия типов и помещений');
-  return {name:o.name.trim(),windows,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
+  const windowSegments=o.windowSegments===undefined?windows.map(()=>null):o.windowSegments;
+  if(!Array.isArray(windowSegments)||windowSegments.length!==windows.length)throw Error('Проверьте составные откосы');
+  const segments=windowSegments.map((group,i)=>{
+   if(group===null)return null;
+   if(!Array.isArray(group)||group.length!==3)throw Error('Укажите три стороны составного откоса');
+   const [h,w,left,,right=left,top=left]=windows[i];
+   return group.map((pieces,j)=>{
+    if(pieces===null)return null;
+    if(!Array.isArray(pieces)||!pieces.length||pieces.length>100)throw Error('Некорректные составляющие');
+    const result=pieces.map(p=>{
+     if(!Array.isArray(p)||p.length!==2)throw Error('Укажите длину и глубину составляющей');
+     const length=numeric(p[0],'длина составляющей',true),depth=numeric(p[1],'глубина составляющей',true);
+     if(length>3000||depth>3000)throw Error('Недопустимый размер составляющей');
+     return {length,depth};
+    });
+    if(Math.abs(result.reduce((n,p)=>n+p.length,0)-[h,h,w][j])>1e-6)throw Error('Сумма составляющих не равна длине стороны');
+    return result;
+   });
+  });
+  return {name:o.name.trim(),windows,windowSegments:segments,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
  });
  if(new Set(orders.map(o=>o.name)).size!==orders.length)throw Error('Повторяющиеся названия заказов');
  const catalog=(data.cat||[]).map(a=>{if(!Array.isArray(a)||a.length!==4||typeof a[0]!=='string'||typeof a[1]!=='string'||!a[0].trim()||!a[1].trim())throw Error('Некорректный справочник');return [a[0],a[1],numeric(a[2],'закупка'),numeric(a[3],'продажа')];});
