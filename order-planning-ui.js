@@ -270,13 +270,24 @@ function open(ctx,initial){
   for(const [v,t] of [['percent','Процент'],['fixed','Сумма, ₽'],['unit','Изменение ставки, ₽/ед.']])method.add(new Option(t,v));
   const value=input(adjust,'Величина корректировки',0);
   const reason=input(adjust,'Основание','','text');
-  const targets=fold(adjust,'Выбранные позиции',true);
-  const checks=lines.map((r,i)=>{const label=el('label','',targets),c=el('input','',label);c.type='checkbox';c.checked=true;el('span',r[0]||'Позиция '+(i+1),label);return c;});
+  const scope=el('select','',adjust);scope.setAttribute('aria-label','Область корректировки');
+  for(const [v,t] of [['all','Всё КП'],['work','Работы'],['material','Материалы'],['transport','Транспорт'],['extra','Дополнительные расходы'],['selected','Выбранные позиции']])scope.add(new Option(t,v));
+  const targets=fold(adjust,'Позиции и категории',false);
+  const fields=lines.map((r,i)=>{
+   const item=fold(targets,r[0]||'Позиция '+(i+1));
+   const label=el('label','Включить в выбранные позиции',item),check=el('input','',label);check.type='checkbox';check.checked=true;
+   const category=el('select','',item);category.setAttribute('aria-label','Категория позиции '+(i+1));
+   for(const [v,t] of [['other','Не определена'],['work','Работы'],['material','Материалы'],['transport','Транспорт'],['extra','Дополнительные расходы']])category.add(new Option(t,v));
+   return {check,category};
+  });
+  scope.onchange=()=>{targets.open=scope.value!=='all';result.replaceChildren();};
+  el('p','Для скидки по категории укажите её у нужных строк. Категории не угадываются по названию.',adjust);
   const result=el('div','',adjust);
   function calculateAdjustment(){
    model.quote(lines,{mode:draft.mode,vat:draft.vat});
    const source=lines.map((r,i)=>({id:String(i),domain:'commercial',qty:r[2],unit:r[1],amount:shared.lineCents(r[2],r[3])}));
-   const ids=checks.flatMap((c,i)=>c.checked?[String(i)]:[]);
+   const ids=fields.flatMap((f,i)=>scope.value==='all'||(scope.value==='selected'?f.check.checked:f.category.value===scope.value)?[String(i)]:[]);
+   if(!ids.length)throw Error('Выберите позиции или назначьте категорию');
    const p=model.adjustmentPreview(source,[{id:'preview',domain:'commercial',kind:kind.value,mode:method.value,value:number(value,'корректировка'),scope:{id:ids},base:'original',reason:reason.value}]);
    const next=lines.map((r,i)=>[...r.slice(0,3),p.rows[i].amount/100/r[2]]);
    const q=model.quote(next,{mode:draft.mode,vat:draft.vat});
@@ -288,6 +299,13 @@ function open(ctx,initial){
    const a=calculateAdjustment();
    el('p','Было '+rub(a.p.totals.commercial.before/100)+' → '+rub(a.p.totals.commercial.after/100),result);
    el('p','Внутренняя себестоимость не меняется. Согласованное КП не изменяется.',result);
+   try{
+    const {plan,variant}=committedPlan();
+    const config={...plan.config,vat:draft.vat};
+    const before=model.finance(a.p.totals.commercial.before/100,variant.total,config),after=model.finance(a.p.totals.commercial.after/100,variant.total,config);
+    for(const [label,x,y] of [['Себестоимость',rub(before.cost),rub(after.cost)],['Комиссия',rub(before.fee),rub(after.fee)],['НДС',rub(before.vat),rub(after.vat)],['Прибыль',rub(before.profit),rub(after.profit)],['Маржа',percent(before.margin),percent(after.margin)],['Цена за п.м.',rub(plan.meters?before.revenue/plan.meters:null),rub(plan.meters?after.revenue/plan.meters:null)]])el('p',label+' · '+x+' → '+y,result);
+   }catch(e){el('p','Финансовое сравнение недоступно: '+e.message,result);}
+
    button('Применить к черновику',()=>{
     const b=calculateAdjustment();
     if(a.signature!==b.signature)throw Error('Данные изменились. Повторите сравнение.');
