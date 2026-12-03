@@ -71,3 +71,10 @@ assert.equal(project([returned[0],{...returned[1],done:false}],t=>t.cents).compl
 assert.throws(()=>project([...returned,{...returned[1],id:'ret2',cents:-8000}],t=>t.cents));
 assert.throws(()=>project([returned[0],{...returned[1],cents:2500}],t=>t.cents));
 assert.equal(returned[0].cents,10000);
+
+// The production page must load the projection and reconcile it before displaying totals.
+const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+assert.ok(html.includes('<script src="order-finance-breakdown.js"></script>'));
+assert.ok(html.includes('previewJournal(tx,otLineCents)'));
+assert.ok(html.includes('Math.round(finalMargin*100)!==projection.classified.total.profit'));
+assert.ok(html.includes('if(!projection.complete)'));
