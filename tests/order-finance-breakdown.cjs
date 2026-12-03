@@ -141,7 +141,10 @@ assert.equal(actual(actualRows,()=>({current:1})),null);
 
 // Exercise the real canonical engine extracted from the shipped page.
 const pageActual=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
-const canonicalSource=pageActual.slice(pageActual.indexOf('function orderProfitFor(arr)'),pageActual.indexOf('window.otWorkAnalytics ='));
+const canonicalStart=pageActual.indexOf('function orderProfitFor(');
+const canonicalEnd=pageActual.indexOf('window.otWorkAnalytics =',canonicalStart);
+assert.ok(canonicalStart>=0 && canonicalEnd>canonicalStart,'canonical engine boundaries');
+const canonicalSource=pageActual.slice(canonicalStart,canonicalEnd);
 const canonical=new Function('txSettled','otTotalCents','otLineCents',canonicalSource+';return orderProfitFor;')(t=>t.done===true,rows=>rows.reduce((n,t)=>n+t.cents,0),t=>t.cents);
 const stageRows=[{id:'wa',orderId:'o',kind:'accrual',financeCentre:'slopes',qty:10,cents:10000,done:false},{id:'wb',orderId:'o',kind:'accrual',financeCentre:'sills',qty:2,cents:5000,done:true},{id:'stage',orderId:'o',kind:'salaryPlan',workId:'wa',stageId:'s',qty:4,cents:1200,done:true},{id:'mat',orderId:'o',kind:'stockOut',financeCentre:'slopes',stockCost:800,cents:800,done:true},{id:'advance',orderId:'o',kind:'payment',cents:9000,done:true}];
 assert.equal(canonical(stageRows).earned,90);
