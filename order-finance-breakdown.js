@@ -107,5 +107,43 @@ function ledgerMetres(entries,performedOnly=false){
  }
  return result;
 }
-root.OtOrderFinanceBreakdown={breakdown,previewJournal,perMetre,ledgerMetres};
+// Use the canonical profit engine for each order and centre; do not allocate shared costs.
+function actualJournal(entries,profitFor){
+ const projection=previewJournal(entries,t=>0);
+ if(!projection.complete)return null;
+ const groups=new Map();
+ for(const t of entries){
+  if(t.orderId==null)return null;
+  const id=String(t.orderId);
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(t);
+ }
+ const result={slopes:0,sills:0,total:0};
+ for(const arr of groups.values()){
+  const work=new Map(arr.filter(t=>t.kind==='accrual').map(t=>[String(t.id),t]));
+  const stock=new Map(arr.filter(t=>t.kind==='stockOut').map(t=>[String(t.id),t]));
+  const parts={slopes:[],sills:[]};
+  for(const t of arr){
+   if(!['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount'].includes(t.kind))continue;
+   const parent=t.kind==='stockReturn'?stock.get(String(t.returnOf)):work.get(String(t.workId));
+   const centre=t.financeCentre||parent?.financeCentre;
+   if(!parts[centre]||(parent?.financeCentre&&parent.financeCentre!==centre))return null;
+   // Legacy name-linked wages can become ambiguous when splitting a journal.
+   if(t.kind==='salaryPlan'&&!work.has(String(t.workId)))return null;
+   parts[centre].push(t);
+  }
+  const whole=profitFor(arr).current;
+  if(whole==null)return null;
+  let sum=0;
+  for(const key of ['slopes','sills']){
+   const n=profitFor(parts[key]).current;
+   if(n==null||!Number.isSafeInteger(Math.round(n*100)))return null;
+   const cents=Math.round(n*100);result[key]+=cents;sum+=cents;
+  }
+  if(sum!==Math.round(whole*100))return null;
+  result.total+=sum;
+ }
+ return result;
+}
+root.OtOrderFinanceBreakdown={breakdown,previewJournal,perMetre,ledgerMetres,actualJournal};
 })(globalThis);
