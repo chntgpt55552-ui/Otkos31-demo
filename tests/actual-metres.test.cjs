@@ -7,3 +7,6 @@ test('foreign order excluded',()=>assert.equal(ledgerMetres([work,{...stage,orde
 test('cap at contract',()=>assert.equal(ledgerMetres([work,{...stage,qty:20}],true).slopes,10));
 test('invalid stage unknown',()=>assert.equal(ledgerMetres([work,{...stage,qty:-1}],true).slopes,null));
 test('completed work not counted twice',()=>assert.equal(ledgerMetres([{...work,done:true},stage],true).slopes,10));
+
+test('duplicate stage volume unresolved',()=>assert.equal(ledgerMetres([work,stage,{...stage,id:'duplicate'}],true).slopes,null));
+test('earned metric reconciles with canonical engine',()=>{const api=globalThis.OtOrderFinanceBreakdown;const rows=[{...work,done:true}];const engine=arr=>({current:arr.length*60,earned:arr.length*100});assert.deepEqual(api.actualJournal(rows,engine,'earned'),{slopes:10000,sills:0,total:10000});assert.equal(api.actualJournal(rows,engine).total,6000);});

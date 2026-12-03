@@ -105,6 +105,7 @@ function ledgerMetres(entries,performedOnly=false){
   let volume=Number(q);
   if(performedOnly&&t.done!==true){
    const stages=entries.filter(s=>s?.kind==='salaryPlan'&&s.done===true&&s.stageId&&String(s.workId)===String(t.id)&&String(s.orderId)===String(t.orderId));
+   if(new Set(stages.map(s=>String(s.stageId))).size!==stages.length){result[key]=null;continue;}
    if(stages.some(s=>s.qty==null||s.qty===''||typeof s.qty==='boolean'||!Number.isFinite(Number(s.qty))||Number(s.qty)<0)){result[key]=null;continue;}
    volume=Math.min(volume,stages.reduce((n,s)=>n+Number(s.qty),0));
   }
@@ -114,7 +115,8 @@ function ledgerMetres(entries,performedOnly=false){
  return result;
 }
 // Use the canonical profit engine for each order and centre; do not allocate shared costs.
-function actualJournal(entries,profitFor){
+function actualJournal(entries,profitFor,metric='current'){
+ if(!['current','earned'].includes(metric))return null;
  const projection=previewJournal(entries,t=>0);
  if(!projection.complete)return null;
  const groups=new Map();
@@ -138,11 +140,11 @@ function actualJournal(entries,profitFor){
    if(t.kind==='salaryPlan'&&!work.has(String(t.workId)))return null;
    parts[centre].push(t);
   }
-  const whole=profitFor(arr).current;
+  const whole=profitFor(arr)[metric];
   if(whole==null)return null;
   let sum=0;
   for(const key of ['slopes','sills']){
-   const n=profitFor(parts[key]).current;
+   const n=profitFor(parts[key])[metric];
    if(n==null||!Number.isSafeInteger(Math.round(n*100)))return null;
    const cents=Math.round(n*100);result[key]+=cents;sum+=cents;
   }
