@@ -21,3 +21,7 @@ const sill=make(23);sill.data[0].sills=[['Кабинет','Danke',1450,350,2]];
 assert.deepEqual(preview(sill).orders[0].sills,[{label:'Кабинет',material:'Danke',length:1450,depth:350,count:2}]);
 assert.deepEqual(preview(make(43)).orders[0].sills,[]);
 for(const row of [['A','',1450,350,2],['A','Danke',0,350,2],['A','Danke',1450,350,1.5]]){const p=make(23);p.data[0].sills=[row];assert.throws(()=>preview(p));}
+const validate=globalThis.OtOrderPlanning.validateSills;
+assert.deepEqual(validate([[' A ',' Danke ','1450','350','2']]),preview({...make(23),data:[{...make(23).data[0],sills:[[' A ',' Danke ','1450','350','2']]}]}).orders[0].sills);
+for(const value of [true,'',Infinity,-1])assert.throws(()=>validate([['A','Danke',value,350,2]]));
+assert.throws(()=>validate(Array.from({length:301},()=>['A','Danke',1450,350,2])));
