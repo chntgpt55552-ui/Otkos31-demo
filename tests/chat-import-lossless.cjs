@@ -8,3 +8,5 @@ for(const field of ['rooms','sills','parts','paidWorks','leftDepth']){const p=ma
 const paid=make(43);paid.data[0].paid=100;assert.throws(()=>preview(paid),/сверки платежей/);
 const extra=make(23);extra.revision=1;assert.throws(()=>preview(extra),/Неподдерживаемые поля/);
 console.log('Chat import loss prevention passed');
+const advanced=make(23);advanced.data[0].w=[[1420,1200,180,23,240,220]];assert.deepEqual(preview(advanced).orders[0].windows[0],[1420,1200,180,23,240,220]);
+for(const invalid of [[1420,1200,180,23,240],[1420,1200,180,23,0,220]]){const p=make(23);p.data[0].w=[invalid];assert.throws(()=>preview(p));}
