@@ -800,6 +800,7 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="order-planning-shared.js"></script>
 <script src="order-planning.js"></script>
 <script src="order-planning-ui.js"></script>
+<script src="order-finance-breakdown.js"></script>
 <script>
 (function(){
 const $=id=>document.getElementById(id),KEY='otkos31_orders_alzex_one_journal_v1';
@@ -1115,6 +1116,21 @@ function showOrderCard({id}, captureScroll = true){
  const progress=accrued>0?Math.max(0,Math.min(100,Math.round(performed/accrued*100))):null;
  $('oc-profit').innerHTML='<div class="oc-metric">Текущая прибыль <b>'+fmt(summary.currentProfit)+'</b></div><div class="oc-metric">Прогноз чистой прибыли <b>'+fmt(finalMargin)+'</b></div>'+(importedForecast?'<div class="oc-metric">По сохранённому КП · план <b>'+fmt(importedForecast.profit)+'</b></div><div class="oc-metric">Стоимость КП <b>'+fmt(importedForecast.revenue)+'</b></div>':'')+'<div class="oc-metric">Исполнение по стоимости <b>'+(progress===null?'—':progress+'%')+'</b></div>';
  $('oc-full').innerHTML='<div class="oc-muted">Финансовая детализация</div><div class="oc-metric">Зарплата начислена <b>'+fmt(salaryAccrued)+'</b></div><div class="oc-metric">Зарплата выплачена <b>'+fmt(salaryPaid)+'</b></div><div class="oc-metric">Прочие обязательства <b>'+fmt(summary.unpaidOther)+'</b></div><div class="oc-metric">Оплаченные расходы <b>'+fmt(expensesPaid)+'</b></div>';
+ // Read-only forecast by work centre; never replace the canonical order totals.
+ try{
+  const projection=window.OtOrderFinanceBreakdown?.previewJournal(tx,otLineCents);
+  if(projection&&tx.some(t=>['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount'].includes(t.kind))){
+   const panel=document.createElement('details');panel.className='oc-panel';panel.dataset.financeBreakdown='forecast';
+   const heading=document.createElement('summary');heading.textContent='Прогноз · откосы и подоконники';panel.append(heading);
+   const add=(label,value)=>{const row=document.createElement('div');row.className='oc-metric';row.append(document.createTextNode(label+' '));const b=document.createElement('b');b.textContent=value;row.append(b);panel.append(row);};
+   if(!projection.complete)add('Не распределено операций',String(projection.unclassified.length));
+   else if(finalMargin==null||Math.round(finalMargin*100)!==projection.classified.total.profit)add('Расчёт требует сверки','—');
+   else for(const [key,label] of [['slopes','Откосы'],['sills','Подоконники'],['total','Всего']]){
+    const c=projection.classified[key];add(label+' · выручка',fmt(c.revenue/100));add(label+' · себестоимость',fmt(c.cost/100));add(label+' · прибыль',fmt(c.profit/100));
+   }
+   $('oc-full').append(panel);
+  }
+ }catch(e){const warning=document.createElement('div');warning.className='oc-muted';warning.textContent='Раздельный прогноз требует проверки журнала';$('oc-full').append(warning);}
  const statHtml=([label,n,color])=>'<div class="oc-stat"><small>'+label+'</small><b style="color:'+color+'">'+fmt(n)+'</b></div>';
  $('oc-stats').innerHTML=[['Приходы',received,'#65d59a'],['Расходы',expensesPaid,'#ed7777'],['Из них закупки на склад',warehousePurchasesPaid,'#ed7777'],['Денежный остаток',actualMargin,actualMargin>=0?'#65d59a':'#ed7777']].map(statHtml).join('');
  $('oc-extra-stats').innerHTML=[['После моих выплат',afterPayouts,'#e6ad55'],['Прогноз прибыли',finalMargin,'#e6ad55'],['Выполнено работ',performed,'#ddd'],['Стоимость заказов',accrued,'#e6ad55'],['Долг заказчиков',receivable,'#ddd'],['Зарплата начислена',salaryAccrued,'#ddd'],['Зарплата выплачена',salaryPaid,'#ed7777'],['Остаток зарплаты',salaryOwed,'#e6ad55']].map(statHtml).join('');
