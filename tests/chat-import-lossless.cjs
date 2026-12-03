@@ -10,3 +10,6 @@ const extra=make(23);extra.revision=1;assert.throws(()=>preview(extra),/Непо
 console.log('Chat import loss prevention passed');
 const advanced=make(23);advanced.data[0].w=[[1420,1200,180,23,240,220]];assert.deepEqual(preview(advanced).orders[0].windows[0],[1420,1200,180,23,240,220]);
 for(const invalid of [[1420,1200,180,23,240],[1420,1200,180,23,0,220]]){const p=make(23);p.data[0].w=[invalid];assert.throws(()=>preview(p));}
+const named=make(23);named.data[0].windowLabels=['Кабинет 1 / Тип A'];assert.deepEqual(preview(named).orders[0].windowLabels,['Кабинет 1 / Тип A']);
+assert.deepEqual(preview(make(43)).orders[0].windowLabels,['Тип 1']);
+for(const labels of [[],[' '],['A','B'],[42]]){const p=make(23);p.data[0].windowLabels=labels;assert.throws(()=>preview(p),/названия типов/);}
