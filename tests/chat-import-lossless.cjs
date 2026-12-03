@@ -13,3 +13,7 @@ for(const invalid of [[1420,1200,180,23,240],[1420,1200,180,23,0,220]]){const p=
 const named=make(23);named.data[0].windowLabels=['Кабинет 1 / Тип A'];assert.deepEqual(preview(named).orders[0].windowLabels,['Кабинет 1 / Тип A']);
 assert.deepEqual(preview(make(43)).orders[0].windowLabels,['Тип 1']);
 for(const labels of [[],[' '],['A','B'],[42]]){const p=make(23);p.data[0].windowLabels=labels;assert.throws(()=>preview(p),/названия типов/);}
+const segmented=make(23);segmented.data[0].windowSegments=[[[[700,180],[720,280]],null,null]];
+assert.deepEqual(preview(segmented).orders[0].windowSegments[0][0],[{length:700,depth:180},{length:720,depth:280}]);
+for(const pieces of [[[700,180]],[[700,0],[720,280]],[]]){const p=make(23);p.data[0].windowSegments=[[pieces,null,null]];assert.throws(()=>preview(p));}
+assert.deepEqual(preview(make(43)).orders[0].windowSegments,[null]);
