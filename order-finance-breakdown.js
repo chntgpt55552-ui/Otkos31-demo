@@ -21,5 +21,22 @@ function breakdown(entries){
  if(!Number.isSafeInteger(total.profit))throw Error('Переполнение прибыли');
  return {slopes:centres.slopes,sills:centres.sills,total};
 }
-root.OtOrderFinanceBreakdown={breakdown};
+// Read-only projection. Payment, salary payout and stock purchase are cash flows,
+// not second cost entries. Unknown cost centres remain visibly unresolved.
+function previewJournal(entries,lineCents){
+ if(!Array.isArray(entries)||typeof lineCents!=='function')throw Error('Некорректный журнал');
+ const relevant=new Set(['accrual','salaryPlan','stockOut','expense','tax','orderDiscount']);
+ const rows=[],unclassified=[];
+ for(const t of entries){
+  if(!t||!relevant.has(t.kind))continue;
+  if(t.kind==='orderDiscount'||!['slopes','sills'].includes(t.financeCentre)){
+   unclassified.push({id:t.id,kind:t.kind});continue;
+  }
+  const amount=lineCents(t);
+  if(!Number.isSafeInteger(amount)||amount<0)throw Error('Некорректная сумма журнала');
+  rows.push({id:String(t.id??''),centre:t.financeCentre,kind:t.kind==='accrual'?'revenue':'cost',amount});
+ }
+ return {classified:breakdown(rows),unclassified,complete:unclassified.length===0};
+}
+root.OtOrderFinanceBreakdown={breakdown,previewJournal};
 })(globalThis);
