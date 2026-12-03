@@ -205,5 +205,16 @@ function jointQuote(projects,{project,version,grouped=false},shared=root.OtOrder
  if(grouped)for(const g of groups.values()){g.row[2]=round(g.qty);if(shared.lineCents(g.row[2],g.row[3])!==g.cents)throw Error('Объединение меняет округление. Используйте разбивку по заказам.');rows.push(g.row);}
  const result=quote(rows,{project,version,mode:'extended',vat},shared);if(shared.lineCents(1,result.total)!==expected)throw Error('Итог объединённого КП не совпадает');return {...result,sources,grouped};
 }
-root.OtOrderPlanning={jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+function commercialScenario(rows,{cost,meters,fee,vat,newFee=fee,discount=0,scope='none',categories=[],selected=[],overrides={}},shared=root.OtOrderShared){
+ number(fee,'комиссия',false,100);number(newFee,'новая комиссия',false,100);number(vat,'НДС',false,100);number(discount,'снижение цены',false,100);number(meters,'метраж');
+ if(!Number.isSafeInteger(cost)||cost<0||!['none','all','work','material','selected'].includes(scope)||!Array.isArray(rows)||categories.length!==rows.length)throw Error('Проверьте параметры сравнения');
+ if(categories.some(c=>!['work','material','transport','extra','other'].includes(c)))throw Error('Укажите категории КП');
+ const total=a=>sumCents(a.map(r=>({amount:shared.lineCents(r[2],r[3])})))/100;
+ quote(rows,{mode:'extended',vat},shared);
+ const next=rows.map((r,i)=>{const c=categories[i],apply=scope==='all'||scope===c||scope==='selected'&&selected.includes(i);const price=Object.hasOwn(overrides,i)?number(overrides[i],'новая цена'):r[3]*(apply?1-discount/100:1);return [...r.slice(0,3),Math.round(price*1e6)/1e6];});
+ quote(next,{mode:'extended',vat},shared);
+ const metrics=(a,f)=>{const x=finance(total(a),cost,{fee:f,vat,days:0},shared);return {...x,fullCost:x.cost+x.fee,perMeter:meters?x.revenue/meters:null};};
+ return {rows:next,before:metrics(rows,fee),after:metrics(next,newFee)};
+}
+root.OtOrderPlanning={commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
