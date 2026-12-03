@@ -113,7 +113,20 @@ function importedOrderFinance(order,shared=root.OtOrderShared){
  const cost=sumCents(order.importedCostsV1.map(a=>({amount:shared.lineCents(a[2],a[3])})));
  return finance(offer.total,cost,config,shared);
 }
+// Reject unsupported geometry or accounting fields rather than silently losing real-order data.
 function previewChatOrders(raw){
+ const source=typeof raw==='string'?JSON.parse(raw):raw;
+ const allowed=(obj,keys,label)=>{
+  if(!obj||typeof obj!=='object'||Array.isArray(obj))throw Error('Некорректный '+label);
+  const extra=Object.keys(obj).filter(k=>!keys.includes(k));
+  if(extra.length)throw Error('Неподдерживаемые поля '+label+': '+extra.join(', ')+'. Импорт остановлен без изменений.');
+ };
+ allowed(source,['version','data','cat'],'пакета');
+ if(Array.isArray(source.data))for(const o of source.data){
+  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format'],'заказа');
+  if(Number(o.paid)!==0)throw Error('Оплаченный заказ требует отдельной сверки платежей');
+ }
+ raw=source;
  const data=typeof raw==='string'?JSON.parse(raw):raw;
  if(!data||data.version!==1||!Array.isArray(data.data)||!data.data.length||data.data.length>300)throw Error('Ожидается база заказов версии 1');
  const numeric=(v,label,positive=false)=>{if((typeof v!=='number'&&typeof v!=='string')||String(v).trim()==='')throw Error('Проверьте '+label);return number(Number(v),label,positive);};
