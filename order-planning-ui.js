@@ -134,7 +134,9 @@ function open(ctx,initial){
    }
    const discount=fold(group,'Скидка поставщика');
    el('p','Выберите только закупочные позиции. Зарплата, транспорт и складские остатки не включаются автоматически.',discount);
-   const amount=input(discount,'Скидка, %',0), basis=input(discount,'Основание','','text');
+   const method=el('select','',el('label','Способ расчёта',discount));
+   for(const [v,t] of [['percent','Процент'],['fixed','Сумма, ₽'],['unit','Снижение цены за единицу, ₽']])method.add(new Option(t,v));
+   const amount=input(discount,'Величина скидки',0), basis=input(discount,'Основание','','text');
    const choices=el('div','',discount), preview=el('div','',discount);
    let selected=[],sourceKey='';
    button('Выбрать позиции',()=>{
@@ -146,12 +148,12 @@ function open(ctx,initial){
     const ids=selected.flatMap((c,i)=>c.checked?[String(i)]:[]);
     if(!ids.length)throw Error('Выберите закупочные позиции');
     const value=number(amount,'скидка');
-    if(value<=0||value>100)throw Error('Скидка должна быть больше 0 и не выше 100%');
+    if(value<=0||(method.value==='percent'&&value>100))throw Error('Проверьте величину скидки');
     const source=rows.map((r,i)=>({id:String(i),domain:'purchase',qty:r[2],unit:r[1],amount:shared.lineCents(r[2],r[3])}));
-    const p=model.adjustmentPreview(source,[{id:'supplier-preview',domain:'purchase',kind:'discount',mode:'percent',value,base:'original',reason:basis.value,scope:{id:ids}}]);
+    const p=model.adjustmentPreview(source,[{id:'supplier-preview',domain:'purchase',kind:'discount',mode:method.value,value,base:'original',reason:basis.value,scope:{id:ids}}]);
     const next=rows.map((r,i)=>p.rows[i].amount===source[i].amount?[...r]:[...r.slice(0,3),p.rows[i].amount/100/r[2]]);
     if(next.some((r,i)=>shared.lineCents(r[2],r[3])!==p.rows[i].amount))throw Error('Невозможно сохранить точную сумму позиции');
-    return {p,next,key:JSON.stringify({source,ids,value,reason:basis.value})};
+    return {p,next,key:JSON.stringify({source,ids,value,method:method.value,reason:basis.value})};
    }
    button('Предпросмотр скидки',()=>{
     preview.replaceChildren();const a=supplierPreview();
