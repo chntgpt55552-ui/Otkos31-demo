@@ -123,7 +123,7 @@ function previewChatOrders(raw){
  };
  allowed(source,['version','data','cat'],'пакета');
  if(Array.isArray(source.data))for(const o of source.data){
-  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format'],'заказа');
+  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format','windowLabels'],'заказа');
   if(Number(o.paid)!==0)throw Error('Оплаченный заказ требует отдельной сверки платежей');
  }
  raw=source;
@@ -145,7 +145,9 @@ function previewChatOrders(raw){
   if(!(mode==='simple'?simple:extended).length||(mode==='simple'?simple:extended).some(a=>a[3]===null))throw Error('Заполните активное КП');
   const fee=numeric(o.fee,'комиссия'),vat=numeric(o.vat,'НДС'),paid=numeric(o.paid,'оплата'),format=numeric(o.format,'формат',true);
   if(fee>100||vat>100)throw Error('Недопустимая ставка');
-  return {name:o.name.trim(),windows,cost,simple,extended,mode,fee,vat,paid,format};
+  const windowLabels=o.windowLabels===undefined?windows.map((_,i)=>'Тип '+(i+1)):o.windowLabels;
+  if(!Array.isArray(windowLabels)||windowLabels.length!==windows.length||windowLabels.some(x=>typeof x!=='string'||!x.trim()||x.length>200))throw Error('Проверьте названия типов и помещений');
+  return {name:o.name.trim(),windows,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
  });
  if(new Set(orders.map(o=>o.name)).size!==orders.length)throw Error('Повторяющиеся названия заказов');
  const catalog=(data.cat||[]).map(a=>{if(!Array.isArray(a)||a.length!==4||typeof a[0]!=='string'||typeof a[1]!=='string'||!a[0].trim()||!a[1].trim())throw Error('Некорректный справочник');return [a[0],a[1],numeric(a[2],'закупка'),numeric(a[3],'продажа')];});
