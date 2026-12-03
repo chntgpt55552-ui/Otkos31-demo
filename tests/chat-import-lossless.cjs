@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+require('../order-planning-shared.js');
+require('../order-planning.js');
+const preview=globalThis.OtOrderPlanning.previewChatOrders;
+const make=(count)=>({version:1,data:[{name:'Synthetic '+count,w:[[1420,1000,380,count]],cost:[['Panel','sheet',1,2200]],simple:[['Work','m',count,1000]],extended:[],mode:'Простое',fee:16,vat:0,paid:0,format:2000}],cat:[]});
+for(const count of [23,43]) assert.equal(preview(make(count)).orders[0].windows[0][3],count);
+for(const field of ['rooms','sills','parts','paidWorks','leftDepth']){const p=make(23);p.data[0][field]=[];assert.throws(()=>preview(p),/Неподдерживаемые поля/);}
+const paid=make(43);paid.data[0].paid=100;assert.throws(()=>preview(paid),/сверки платежей/);
+const extra=make(23);extra.revision=1;assert.throws(()=>preview(extra),/Неподдерживаемые поля/);
+console.log('Chat import loss prevention passed');
