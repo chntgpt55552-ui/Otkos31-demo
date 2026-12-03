@@ -1432,7 +1432,38 @@ $('ot-order-card').addEventListener('click',e=>{
  if(route.startsWith('child:')){openOrderCard(route.slice(6));return;}
  if(route==='info'){const d=$('ot-order-card').querySelector('.oc-details');d.open=true;d.scrollIntoView({block:'nearest'});return;}
  if(route.startsWith('quick:')){loadOrder(activeOrder,'card','finance');if(otNavigation.active('finance')){editor={kind:route.slice(6)};openTransaction();}return;}
- if(route==='sills'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,label)=>{const e=document.createElement(tag);e.textContent=label;d.append(e);return e;};add('h3','Подоконники');const rows=o.importedSillsV1||[];if(!rows.length)add('p','Нет импортированных замеров подоконников');for(const s of rows)add('p',s.label+' · '+s.material+' · '+s.length+' × '+s.depth+' мм · '+s.count+' шт.');add('p','Всего: '+(rows.reduce((n,s)=>n+s.length*s.count,0)/1000).toLocaleString('ru-RU',{maximumFractionDigits:3})+' п.м.');add('small','Импортированные замеры. Редактирование и отдельный расчёт пока недоступны.');add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;}
+ if(route==='sills'){
+ const o=currentOrder();if(!o)return;
+ const d=document.createElement('dialog');d.className='oc-picker';
+ const add=(tag,label,parent=d)=>{const e=document.createElement(tag);e.textContent=label;parent.append(e);return e;};
+ add('h3','Подоконники');
+ const original=JSON.stringify(o.importedSillsV1||[]);
+ const editable=x=>!x.archived&&['Просчёт','Новый замер','Замеры'].includes(x.status)&&!database.journal.some(t=>String(t.orderId)===String(x.id))&&!x.commercialOffer&&!x.quoteVersionsV1?.length;
+ const canEdit=editable(o);
+ const rows=JSON.parse(original),list=add('div',''),total=add('p',''),msg=add('p','');
+ const fields=[['label','Помещение','text'],['material','Материал','text'],['length','Длина, мм','number'],['depth','Глубина, мм','number'],['count','Количество','number']];
+ const refresh=()=>{total.textContent='Всего: '+(rows.reduce((n,s)=>n+(Number(s.length)||0)*(Number(s.count)||0),0)/1000).toLocaleString('ru-RU',{maximumFractionDigits:3})+' п.м.';};
+ function render(){
+  list.replaceChildren();
+  if(!rows.length)add('p','Нет замеров подоконников',list);
+  rows.forEach((s,i)=>{
+   const group=add('fieldset','',list);add('legend','Подоконник '+(i+1),group);
+   for(const [key,label,type] of fields){const l=add('label',label,group),input=add('input','',l);input.type=type;input.value=s[key]??'';input.disabled=!canEdit;if(type==='number'){input.min='1';input.step=key==='count'?'1':'any';}else input.maxLength=200;input.oninput=()=>{s[key]=input.value;refresh();};}
+   if(canEdit)add('button','Удалить',group).onclick=()=>{rows.splice(i,1);render();};
+  });refresh();
+ }
+ if(canEdit){
+  add('button','Добавить подоконник').onclick=()=>{if(rows.length>=300)return;rows.push({label:'',material:'',length:'',depth:'',count:1});render();};
+  add('button','Сохранить').onclick=()=>{try{
+   const current=currentOrder();if(!current||String(current.id)!==String(o.id)||!editable(current)||JSON.stringify(current.importedSillsV1||[])!==original)throw Error('Заказ изменился. Откройте редактор заново.');
+   const validated=rows.map(s=>{const label=String(s.label).trim(),material=String(s.material).trim(),length=Number(s.length),depth=Number(s.depth),count=Number(s.count);if(!label||!material||label.length>200||material.length>200||!Number.isFinite(length)||length<=0||!Number.isFinite(depth)||depth<=0||!Number.isInteger(count)||count<1||count>1000)throw Error('Проверьте помещение, материал, размеры и количество');return {label,material,length,depth,count};});
+   const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,importedSillsV1:validated}:x)};
+   commitDatabase(next);database=next;d.close();
+  }catch(e){msg.textContent=e.message;}};
+ }else add('small','Редактирование доступно только в черновике без согласованного КП и транзакций.');
+ add('button',canEdit?'Отмена':'Закрыть').onclick=()=>d.close();
+ render();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;
+}
  if(route==='constructor'){otOpenProjectConstructor();return;}
  if(route==='plan'){try{otOpenOrderPlanning('plan');}catch(error){alert(error.message);}return;}
  if(route==='docs'||route==='kp'){
