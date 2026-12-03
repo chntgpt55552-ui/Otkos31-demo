@@ -101,3 +101,11 @@ for(const orderId of ['foreign',undefined]){
  assert.equal(r.classified.sills.cost,10000);
  assert.deepEqual(r.unclassified.map(t=>t.id),['ret']);
 }
+
+// Detailed costs reconcile after returns; margin is weighted by net revenue.
+const detailView=project([...linked,...returned,{id:'lab',kind:'salaryPlan',financeCentre:'slopes',cents:1000},{id:'extra',kind:'expense',financeCentre:'slopes',cents:200},{id:'tax',kind:'tax',financeCentre:'slopes',cents:300}],t=>t.cents);
+assert.equal(detailView.complete,true);
+assert.deepEqual(detailView.detail.total,{materials:7500,labour:1000,expenses:200,tax:300,marginPercent:-600/8400*100});
+assert.equal(detailView.detail.sills.marginPercent,null);
+assert.equal(detailView.detail.slopes.materials,0);
+assert.equal(detailView.classified.total.cost,9000);
