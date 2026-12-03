@@ -2624,9 +2624,9 @@ function otMergeChatOrders(batch,automatic=false,draftOnly=false){
    if(o.paid!==0)throw Error('Импорт оплаченных заказов требует сверки платежей');
    const id=existing?.id||crypto.randomUUID();
    const windowTypes=o.windows.map(([h,w,depth,count,right=depth,top=depth],i)=>{
-    const wid=crypto.randomUUID(),depths=[depth,right,top];
-    return {id:wid,name:o.windowLabels[i],count,mode:depth===right&&depth===top?'simple':'advanced',geometry:'rectangle',width:w,height:h,depth,
-     parts:window.OtMeasurementModel.simpleParts(w,h,depth).map((p,j)=>({...p,id:wid+':'+j,depth:depths[j],enabled:true}))};
+    const wid=crypto.randomUUID(),depths=[depth,right,top],segments=o.windowSegments[i];
+    return {id:wid,name:o.windowLabels[i],count,mode:segments?.some(Boolean)?'advanced':depth===right&&depth===top?'simple':'advanced',geometry:'rectangle',width:w,height:h,depth,
+     parts:window.OtMeasurementModel.simpleParts(w,h,depth).map((p,j)=>({...p,id:wid+':'+j,depth:depths[j],enabled:true,...(segments?.[j]?{pieces:segments[j]}:{})}))};
    });
    otWindowSpec(windowTypes);
    const draft={mode:o.mode,simple:o.simple,extended:o.extended,vat:o.vat,fee:o.fee};
