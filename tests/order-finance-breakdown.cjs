@@ -78,3 +78,7 @@ assert.ok(html.includes('<script src="order-finance-breakdown.js"></script>'));
 assert.ok(html.includes('previewJournal(tx,otLineCents)'));
 assert.ok(html.includes('Math.round(finalMargin*100)!==projection.classified.total.profit'));
 assert.ok(html.includes('if(!projection.complete)'));
+
+assert.ok(html.includes('id="az-finance-centre"'));
+assert.ok(html.includes('savedTx.financeCentre=financeCentre;else delete savedTx.financeCentre'));
+assert.ok(html.includes('financeCentre:savedTx.financeCentre,workId:savedTx.id'));
