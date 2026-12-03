@@ -44,3 +44,8 @@ assert.deepEqual(view.classified.total,{revenue:17000,cost:5000,profit:12000});
 assert.equal(project(ledger.slice(0,7),t=>t.cents).complete,true);
 assert.throws(()=>project([{id:'bad',kind:'accrual',financeCentre:'slopes',cents:1.5}],t=>t.cents));
 assert.deepEqual(ledger[0],{id:'a',kind:'accrual',financeCentre:'slopes',cents:10000});
+
+// Unclassified economic rows must not hide duplicate or missing IDs.
+assert.throws(()=>project([{id:'dup',kind:'expense'},{id:'dup',kind:'accrual',financeCentre:'slopes'}],()=>100));
+assert.throws(()=>project([{kind:'expense'}],()=>100));
+assert.throws(()=>project([{id:'dup',kind:'orderDiscount'},{id:'dup',kind:'expense'}],()=>100));
