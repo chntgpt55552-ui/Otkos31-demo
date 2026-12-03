@@ -62,3 +62,12 @@ assert.equal(project(linked,t=>t.cents).complete,true);
 assert.equal(project([linked[0],{...linked[1],financeCentre:'sills'}],t=>t.cents).complete,false);
 assert.throws(()=>project([...linked,{...linked[1],id:'disc2',cents:9000}],t=>t.cents));
 assert.equal(linked[0].cents,10000);
+
+const returned=[{id:'out',kind:'stockOut',financeCentre:'sills',done:true,stockCost:100,cents:10000},{id:'ret',kind:'stockReturn',returnOf:'out',done:true,cents:-2500}];
+assert.equal(project(returned,t=>t.cents).classified.sills.cost,7500);
+assert.equal(project(returned,t=>t.cents).complete,true);
+assert.equal(project([returned[0],{...returned[1],financeCentre:'slopes'}],t=>t.cents).complete,false);
+assert.equal(project([returned[0],{...returned[1],done:false}],t=>t.cents).complete,false);
+assert.throws(()=>project([...returned,{...returned[1],id:'ret2',cents:-8000}],t=>t.cents));
+assert.throws(()=>project([returned[0],{...returned[1],cents:2500}],t=>t.cents));
+assert.equal(returned[0].cents,10000);
