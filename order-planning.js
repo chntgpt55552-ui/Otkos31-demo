@@ -104,9 +104,10 @@ function finance(revenue,cost,config,shared=root.OtOrderShared){
 }
 
 function importedOrderFinance(order,shared=root.OtOrderShared){
- const offer=order.quoteVersionsV1?.at(-1);
+ const draft=order.quoteDraftsV1;
+ const offer=order.quoteVersionsV1?.at(-1)||(draft?.[draft.mode]?.length?{...quote(draft[draft.mode],{mode:draft.mode,vat:draft.vat},shared),fee:draft.fee}:null);
  if(!offer||!Array.isArray(order.importedCostsV1))return null;
- const config=terms({...order.importedTermsV1,vat:offer.vat});
+ const config=terms({...order.importedTermsV1,fee:offer.fee??order.importedTermsV1?.fee,vat:offer.vat});
  number(config.fee,'комиссия',false,100);
  number(config.vat,'НДС',false,100);
  const cost=sumCents(order.importedCostsV1.map(a=>({amount:shared.lineCents(a[2],a[3])})));
