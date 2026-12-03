@@ -1,0 +1,7 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const ctx={};vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../order-planning.js'),'utf8'),ctx);const p=ctx.OtOrderPlanning;
+const w={id:"w1",name:"Монтаж",quantity:12,unit:"п.м.",amount:3600.25};
+const base={name:"Test",w:[[1000,1000,200,1]],cost:[],simple:[["Монтаж","п.м.",50,300]],extended:[],mode:"Простое",fee:0,vat:0,paid:0,format:2000};
+const run=o=>p.previewChatOrders({version:1,data:[{...base,...o}],cat:[]}).orders[0];
+const cases=[["legacy",()=>run({}).paidWorks.length===0],["valid",()=>JSON.stringify(run({paidWorks:[w]}).paidWorks)===JSON.stringify([w])],["sills",()=>run({paidWorks:[w],sills:[["A","B",1000,200,2]]}).sills[0].count===2],["string JSON",()=>p.previewChatOrders(JSON.stringify({version:1,data:[{...base,paidWorks:[w]}]})).orders[0].paidWorks.length===1],["duplicate",()=>{try{run({paidWorks:[w,w]});return false}catch{return true}}],["payment guard",()=>{try{run({paid:1,paidWorks:[w]});return false}catch{return true}}],["extra field",()=>{try{run({paidWorks:[{...w,done:true}]});return false}catch{return true}}],["null",()=>{try{run({paidWorks:null});return false}catch{return true}}],["unchanged quote",()=>JSON.stringify(run({paidWorks:[w]}).simple)===JSON.stringify(base.simple)]];
+for(const [name,f] of cases)test('paidWorks '+name,()=>assert.ok(f()));

@@ -124,6 +124,22 @@ function validateSills(rawSills){
   return {label:a[0].trim(),material:a[1].trim(),length,depth,count};
  });
 }
+function validatePaidWorks(raw = []) {
+  if (!Array.isArray(raw) || raw.length > 300) throw Error('Проверьте оплаченные работы');
+  const seen = new Set();
+  return raw.map(w => {
+    const keys = ['id','name','quantity','unit','amount'];
+    if (!w || typeof w !== 'object' || Array.isArray(w) || Object.keys(w).length !== keys.length || keys.some(k => !Object.hasOwn(w,k))) throw Error('Некорректная оплаченная работа');
+    const str = k => { if(typeof w[k] !== 'string' || !w[k].trim() || w[k].length > 200) throw Error('Проверьте '+k); return w[k].trim(); };
+    const id = str('id'), name = str('name'), unit = str('unit');
+    if(seen.has(id)) throw Error('Повтор оплаченной работы');
+    const {quantity,amount} = w;
+    if(typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0 || quantity > 1e9) throw Error('Некорректный объём');
+    if(typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1e9 || Math.abs(amount*100-Math.round(amount*100)) > 1e-5) throw Error('Некорректная сумма');
+    seen.add(id);
+    return {id,name,quantity,unit,amount};
+  });
+}
 function previewChatOrders(raw){
  const source=typeof raw==='string'?JSON.parse(raw):raw;
  const allowed=(obj,keys,label)=>{
@@ -133,7 +149,7 @@ function previewChatOrders(raw){
  };
  allowed(source,['version','data','cat'],'пакета');
  if(Array.isArray(source.data))for(const o of source.data){
-  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format','windowLabels','windowSegments','sills'],'заказа');
+  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format','windowLabels','windowSegments','sills','paidWorks'],'заказа');
   if(Number(o.paid)!==0)throw Error('Оплаченный заказ требует отдельной сверки платежей');
  }
  raw=source;
@@ -177,7 +193,8 @@ function previewChatOrders(raw){
    });
   });
   const sills=validateSills(o.sills===undefined?[]:o.sills);
-  return {name:o.name.trim(),windows,sills,windowSegments:segments,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
+  const paidWorks=validatePaidWorks(o.paidWorks);
+  return {name:o.name.trim(),windows,sills,paidWorks,windowSegments:segments,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
  });
  if(new Set(orders.map(o=>o.name)).size!==orders.length)throw Error('Повторяющиеся названия заказов');
  const catalog=(data.cat||[]).map(a=>{if(!Array.isArray(a)||a.length!==4||typeof a[0]!=='string'||typeof a[1]!=='string'||!a[0].trim()||!a[1].trim())throw Error('Некорректный справочник');return [a[0],a[1],numeric(a[2],'закупка'),numeric(a[3],'продажа')];});
@@ -289,5 +306,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validateSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+root.OtOrderPlanning={validatePaidWorks,validateSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
