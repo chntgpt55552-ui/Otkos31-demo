@@ -1456,7 +1456,7 @@ $('ot-order-card').addEventListener('click',e=>{
   add('button','Добавить подоконник').onclick=()=>{if(rows.length>=300)return;rows.push({label:'',material:'',length:'',depth:'',count:1});render();};
   add('button','Сохранить').onclick=()=>{try{
    const current=currentOrder();if(!current||String(current.id)!==String(o.id)||!editable(current)||JSON.stringify(current.importedSillsV1||[])!==original)throw Error('Заказ изменился. Откройте редактор заново.');
-   const validated=rows.map(s=>{const label=String(s.label).trim(),material=String(s.material).trim(),length=Number(s.length),depth=Number(s.depth),count=Number(s.count);if(!label||!material||label.length>200||material.length>200||!Number.isFinite(length)||length<=0||!Number.isFinite(depth)||depth<=0||!Number.isInteger(count)||count<1||count>1000)throw Error('Проверьте помещение, материал, размеры и количество');return {label,material,length,depth,count};});
+   const validated=window.OtOrderPlanning.validateSills(rows.map(s=>[s.label,s.material,s.length,s.depth,s.count]));
    const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,importedSillsV1:validated}:x)};
    commitDatabase(next);database=next;d.close();
   }catch(e){msg.textContent=e.message;}};
