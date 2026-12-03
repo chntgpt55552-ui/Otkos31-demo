@@ -197,5 +197,15 @@ function actualJournal(entries,profitFor,metric='current'){
  }
  return result;
 }
-root.OtOrderFinanceBreakdown={breakdown,previewJournal,perMetre,workKey,isStageWage,workProgress,ledgerMetres,actualJournal};
+function historicalPaidWorks(rows=[]){
+ if(!Array.isArray(rows))throw Error('Некорректные исторические работы');
+ const ids=new Set();let cents=0;
+ for(const row of rows){
+  if(!row||typeof row.id!=='string'||!row.id.trim()||ids.has(row.id)||typeof row.amount!=='number'||!Number.isFinite(row.amount)||row.amount<=0||Math.abs(row.amount*100-Math.round(row.amount*100))>1e-5)throw Error('Некорректная историческая оплата');
+  ids.add(row.id);cents+=Math.round(row.amount*100);
+  if(!Number.isSafeInteger(cents))throw Error('Переполнение суммы');
+ }
+ return {count:ids.size,cents,requiresReconciliation:ids.size>0};
+}
+root.OtOrderFinanceBreakdown={historicalPaidWorks,breakdown,previewJournal,perMetre,workKey,isStageWage,workProgress,ledgerMetres,actualJournal};
 })(globalThis);
