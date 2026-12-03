@@ -115,14 +115,14 @@ function open(ctx,initial){
    const rows=structuredClone(imported);
    const savedHistory=structuredClone(current().purchaseDraftAdjustmentsV1||[]);
    const history=Array.isArray(savedHistory)?savedHistory:[];
-   const originalKey=JSON.stringify(imported);
-   const historyKey=JSON.stringify(savedHistory);
+   let originalKey=JSON.stringify(imported);
+   let historyKey=JSON.stringify(savedHistory);
    const audit=fold(group,'История скидок поставщиков');
    function showAudit(){
     audit.replaceChildren();el('summary','История скидок поставщиков · '+history.length,audit);
     for(const entry of history.slice().reverse())el('p',entry.reason+' · '+rub(entry.beforeTotal/100)+' → '+rub(entry.afterTotal/100)+(entry.undone?' · отменено':''),audit);
-    const last=history.at(-1);
-    if(last&&!last.undone)button('Отменить последнюю скидку',()=>{
+    const last=history.slice().reverse().find(e=>!e.undone);
+    if(last)button('Отменить последнюю скидку',()=>{
      if(JSON.stringify(rows)!==JSON.stringify(last.afterRows))throw Error('Затраты изменились. Автоматическая отмена недоступна.');
      if(!confirm('Восстановить затраты до скидки?'))return;
      rows.splice(0,rows.length,...structuredClone(last.beforeRows));last.undone=true;last.undoneAt=new Date().toISOString();sourceKey='';choices.replaceChildren();preview.replaceChildren();draw();showAudit();
@@ -165,7 +165,7 @@ function open(ctx,initial){
     if(!ids.length)throw Error('Выберите закупочные позиции');
     const value=number(amount,'скидка');
     const reason=basis.value.trim();if(!reason)throw Error('Укажите уникальное основание: номер счета и редакцию скидки');
-    if(history.some(e=>!e.undone&&e.reason.trim().toLowerCase()===reason.toLowerCase()))throw Error('Скидка с этим основанием уже применена. Сначала отмените её или укажите другое основание.');
+    if(history.some(e=>!e.undone&&String(e.reason??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()===reason.normalize('NFKC').replace(/\s+/g,' ').toLowerCase()))throw Error('Скидка с этим основанием уже применена. Сначала отмените её или укажите другое основание.');
     if(value<=0||(method.value==='percent'&&value>100))throw Error('Проверьте величину скидки');
     const source=rows.map((r,i)=>({id:String(i),domain:'purchase',qty:r[2],unit:r[1],amount:shared.lineCents(r[2],r[3])}));
     const p=model.adjustmentPreview(source,[{id:'supplier-preview',domain:'purchase',kind:'discount',mode:method.value,value,base:'original',reason:basis.value,scope:{id:ids}}]);
@@ -187,7 +187,9 @@ function open(ctx,initial){
    button('Сохранить исходные затраты',()=>{
     for(const a of rows){if(!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0)throw Error('Проверьте позиции затрат');}
     if(JSON.stringify(current().importedCostsV1)!==originalKey||JSON.stringify(current().purchaseDraftAdjustmentsV1||[])!==historyKey)throw Error('Сохраненные затраты изменились. Откройте раздел заново.');
-    ctx.save({importedCostsV1:rows,purchaseDraftAdjustmentsV1:history});status.textContent='Исходные затраты сохранены. Для дальнейших изменений откройте раздел заново.';
+    ctx.save({importedCostsV1:structuredClone(rows),purchaseDraftAdjustmentsV1:structuredClone(history)});
+    originalKey=JSON.stringify(current().importedCostsV1);historyKey=JSON.stringify(current().purchaseDraftAdjustmentsV1||[]);
+    status.textContent='Исходные затраты и история сохранены.';
    },group);
    draw();showAudit();
   }
