@@ -132,6 +132,37 @@ function open(ctx,initial){
    for(const a of current().importedCatalogV1||[]){
     button('+ '+a[0]+' · '+rub(a[2]),()=>{rows.push([a[0],a[1],1,a[2]]);draw();},catalog);
    }
+   const discount=fold(group,'Скидка поставщика');
+   el('p','Выберите только закупочные позиции. Зарплата, транспорт и складские остатки не включаются автоматически.',discount);
+   const amount=input(discount,'Скидка, %',0), basis=input(discount,'Основание','','text');
+   const choices=el('div','',discount), preview=el('div','',discount);
+   let selected=[],sourceKey='';
+   button('Выбрать позиции',()=>{
+    choices.replaceChildren();preview.replaceChildren();sourceKey=JSON.stringify(rows);
+    selected=rows.map((r,i)=>{const label=el('label',r[0]+' · '+rub(shared.lineCents(r[2],r[3])/100),choices),c=el('input','',label);c.type='checkbox';return c;});
+   },discount);
+   function supplierPreview(){
+    if(sourceKey!==JSON.stringify(rows))throw Error('Позиции изменились. Повторите выбор.');
+    const ids=selected.flatMap((c,i)=>c.checked?[String(i)]:[]);
+    if(!ids.length)throw Error('Выберите закупочные позиции');
+    const value=number(amount,'скидка');
+    if(value<=0||value>100)throw Error('Скидка должна быть больше 0 и не выше 100%');
+    const source=rows.map((r,i)=>({id:String(i),domain:'purchase',qty:r[2],unit:r[1],amount:shared.lineCents(r[2],r[3])}));
+    const p=model.adjustmentPreview(source,[{id:'supplier-preview',domain:'purchase',kind:'discount',mode:'percent',value,base:'original',reason:basis.value,scope:{id:ids}}]);
+    const next=rows.map((r,i)=>p.rows[i].amount===source[i].amount?[...r]:[...r.slice(0,3),p.rows[i].amount/100/r[2]]);
+    if(next.some((r,i)=>shared.lineCents(r[2],r[3])!==p.rows[i].amount))throw Error('Невозможно сохранить точную сумму позиции');
+    return {p,next,key:JSON.stringify({source,ids,value,reason:basis.value})};
+   }
+   button('Предпросмотр скидки',()=>{
+    preview.replaceChildren();const a=supplierPreview();
+    el('p','Исходные затраты: '+rub(a.p.totals.purchase.before/100)+' → '+rub(a.p.totals.purchase.after/100),preview);
+    button('Применить к черновику затрат',()=>{
+     const b=supplierPreview();if(a.key!==b.key)throw Error('Повторите предпросмотр');
+     if(!confirm('Применить скидку к выбранным строкам черновика затрат?'))return;
+     rows.splice(0,rows.length,...b.next);sourceKey='';choices.replaceChildren();preview.replaceChildren();draw();
+     status.textContent='Скидка применена к черновику. Для записи сохраните исходные затраты.';
+    },preview);
+   },discount);
    button('Сохранить исходные затраты',()=>{
     for(const a of rows){if(!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0)throw Error('Проверьте позиции затрат');}
     ctx.save({importedCostsV1:rows});status.textContent='Исходные затраты сохранены';
