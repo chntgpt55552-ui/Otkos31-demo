@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.33.0-d6963c165934cf91';
+const CACHE='otkos31-demo-v127-preview31.33.0-37f723d350e4b1ec';
 const ASSETS=[
  [
   "./",
-  "sha256-kwHv3BbC54qA8+UC9jKxvNzgcgID0R/yYVIioIjMP3A="
+  "sha256-AnTaVdY6Hpxci/s6JgnoWL2AVBHB/jhdrTiz3h2SaEs="
  ],
  [
   "icon-512.png",
@@ -142,7 +142,7 @@ const ASSETS=[
  ],
  [
   "order-finance-breakdown.js",
-  "sha256-89avLbT/SOehfhE7FikricA361wn6s6JtAknqDtVM7A="
+  "sha256-iUdzvcdqn9xCaA5jlRkGvN0g4y9OLf+LHTb2X1boAVQ="
  ],
  [
   "pwa-update.js",
