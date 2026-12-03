@@ -2631,7 +2631,7 @@ function otMergeChatOrders(batch,automatic=false,draftOnly=false){
    otWindowSpec(windowTypes);
    const draft={mode:o.mode,simple:o.simple,extended:o.extended,vat:o.vat,fee:o.fee};
    const snapshot=window.OtOrderPlanning.quote(draft[o.mode],{project:o.name,version:1,mode:o.mode,vat:o.vat});
-   const patch={windowTypes,quoteDraftsV1:draft,quoteVersionsV1:draftOnly?[]:[snapshot],importedCostsV1:o.cost,importedCatalogV1:batch.catalog,importedTermsV1:{fee:o.fee,vat:o.vat,format:o.format}};if(existing){const missing=Object.fromEntries(Object.entries(patch).filter(([k,v])=>existing[k]==null||(Array.isArray(existing[k])&&!existing[k].length)||(k==='quoteDraftsV1'&&!existing[k].simple?.length&&!existing[k].extended?.length)));if(Object.keys(missing).length)updates.set(id,{...existing,...missing});}else additions.push({id,name:o.name,parent:null,status:'Просчёт',...patch});
+   const patch={windowTypes,importedSillsV1:o.sills,quoteDraftsV1:draft,quoteVersionsV1:draftOnly?[]:[snapshot],importedCostsV1:o.cost,importedCatalogV1:batch.catalog,importedTermsV1:{fee:o.fee,vat:o.vat,format:o.format}};if(existing){const missing=Object.fromEntries(Object.entries(patch).filter(([k,v])=>existing[k]==null||(Array.isArray(existing[k])&&!existing[k].length)||(k==='quoteDraftsV1'&&!existing[k].simple?.length&&!existing[k].extended?.length)));if(Object.keys(missing).length)updates.set(id,{...existing,...missing});}else additions.push({id,name:o.name,parent:null,status:'Просчёт',...patch});
   }
   if(!additions.length&&!updates.size)return null;
   if(!automatic&&!confirm('Новых: '+additions.length+'; заполнить пустых: '+updates.size+'. Без финансовых операций. Продолжить?'))return null;
