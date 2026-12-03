@@ -56,14 +56,14 @@ assert.equal(stockReview.complete,false);
 assert.deepEqual(stockReview.unclassified.map(t=>t.id),['return','missing']);
 assert.equal(project([{id:'valued',kind:'stockOut',financeCentre:'sills',done:true,stockCost:100}],()=>100).complete,true);
 
-const linked=[{id:'work',kind:'accrual',financeCentre:'slopes',cents:10000},{id:'disc',kind:'orderDiscount',workId:'work',cents:1600}];
+const linked=[{id:'work',kind:'accrual',orderId:'o',financeCentre:'slopes',cents:10000},{id:'disc',kind:'orderDiscount',orderId:'o',workId:'work',cents:1600}];
 assert.deepEqual(project(linked,t=>t.cents).classified.slopes,{revenue:8400,cost:0,profit:8400});
 assert.equal(project(linked,t=>t.cents).complete,true);
 assert.equal(project([linked[0],{...linked[1],financeCentre:'sills'}],t=>t.cents).complete,false);
 assert.throws(()=>project([...linked,{...linked[1],id:'disc2',cents:9000}],t=>t.cents));
 assert.equal(linked[0].cents,10000);
 
-const returned=[{id:'out',kind:'stockOut',financeCentre:'sills',done:true,stockCost:100,cents:10000},{id:'ret',kind:'stockReturn',returnOf:'out',done:true,cents:-2500}];
+const returned=[{id:'out',kind:'stockOut',orderId:'o',financeCentre:'sills',done:true,stockCost:100,cents:10000},{id:'ret',kind:'stockReturn',orderId:'o',returnOf:'out',done:true,cents:-2500}];
 assert.equal(project(returned,t=>t.cents).classified.sills.cost,7500);
 assert.equal(project(returned,t=>t.cents).complete,true);
 assert.equal(project([returned[0],{...returned[1],financeCentre:'slopes'}],t=>t.cents).complete,false);
@@ -89,3 +89,15 @@ assert.equal(project(inherited,t=>t.cents).complete,true);
 assert.equal(project([inherited[0],{...inherited[1],orderId:'foreign'}],t=>t.cents).complete,false);
 assert.equal(project([inherited[0],{...inherited[1],financeCentre:'sills'}],t=>t.cents).complete,false);
 assert.equal(inherited[1].financeCentre,undefined);
+
+// Cross-order and legacy links must remain unresolved without changing totals.
+for(const orderId of ['foreign',undefined]){
+ const d=project([linked[0],{...linked[1],orderId}],t=>t.cents);
+ assert.equal(d.complete,false);
+ assert.equal(d.classified.slopes.revenue,10000);
+ assert.deepEqual(d.unclassified.map(t=>t.id),['disc']);
+ const r=project([returned[0],{...returned[1],orderId}],t=>t.cents);
+ assert.equal(r.complete,false);
+ assert.equal(r.classified.sills.cost,10000);
+ assert.deepEqual(r.unclassified.map(t=>t.id),['ret']);
+}
