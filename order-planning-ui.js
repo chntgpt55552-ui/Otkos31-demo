@@ -263,6 +263,21 @@ function open(ctx,initial){
    lines.push(...variant.costs.filter(a=>a.category==='Материалы').map(a=>[a.name,a.unit,a.qty,a.sale]));
    render();
   },list);
+  const history=Array.isArray(draft.adjustments)?draft.adjustments:[];
+  const log=fold(body,'История корректировок · '+history.length);
+  for(const entry of history.slice().reverse()){
+   el('p',entry.date+' · '+entry.reason+' · '+rub(entry.beforeTotal/100)+' → '+rub(entry.afterTotal/100)+(entry.undone?' · отменено':''),log);
+  }
+  const last=history.at(-1);
+  if(last&&!last.undone&&last.mode===draft.mode){
+   button('Отменить последнюю корректировку',()=>{
+    if(JSON.stringify(lines)!==JSON.stringify(last.afterRows)||(draft.fee??cfg.fee)!==last.afterFee)throw Error('Черновик изменился. Автоматическая отмена недоступна.');
+    if(!confirm('Восстановить предыдущие цены и комиссию в черновике?'))return;
+    draft[draft.mode]=structuredClone(last.beforeRows);draft.fee=last.beforeFee;
+    draft.adjustments=history.map((e,i)=>i===history.length-1?{...e,undone:true,undoneAt:new Date().toISOString()}:e);
+    render();
+   },log);
+  }
   const adjust=fold(body,'Корректировка коммерческой стоимости');
   const fee=input(adjust,'Комиссия от выручки, %',draft.fee??cfg.fee);
   el('p','Комиссия независима от цены КП и НДС. Для отключения укажите 0%.',adjust);
@@ -314,6 +329,8 @@ function open(ctx,initial){
     const b=calculateAdjustment();
     if(a.signature!==b.signature)throw Error('Данные изменились. Повторите сравнение.');
     if(!confirm('Применить корректировку только к черновику КП?'))return;
+    if(JSON.stringify(lines)===JSON.stringify(b.next)&&(draft.fee??cfg.fee)===b.newFee)throw Error('Нет изменений');
+    draft.adjustments=[...history,{date:new Date().toISOString(),mode:draft.mode,reason:reason.value.trim()||'Изменение комиссии',beforeRows:structuredClone(lines),afterRows:structuredClone(b.next),beforeFee:draft.fee??cfg.fee,afterFee:b.newFee,beforeTotal:b.p.totals.commercial.before,afterTotal:b.p.totals.commercial.after,details:b.p.history}];
     draft[draft.mode]=b.next;draft.fee=b.newFee;render();
    },result);
   },adjust);
