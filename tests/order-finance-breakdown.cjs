@@ -129,3 +129,12 @@ for(const qty of [-1,undefined,null,'',Infinity])assert.equal(lm([{...metreRows[
 assert.equal(lm([{...metreRows[0],unit:'шт'}]).slopes,null);
 assert.equal(pm(split,{slopes:2,sills:-1}).total,null);
 assert.equal(pm(split,null),null);
+
+const actual=globalThis.OtOrderFinanceBreakdown.actualJournal;
+const actualRows=[{id:'a',orderId:'o',kind:'accrual',financeCentre:'slopes',cents:10000},{id:'b',orderId:'o',kind:'accrual',financeCentre:'sills',cents:5000},{id:'w',orderId:'o',kind:'salaryPlan',workId:'a',cents:1000}];
+// Adapter contract: canonical engine supplies actual profit, not forecast.
+const engine=rows=>({current:rows.reduce((n,t)=>n+(t.kind==='accrual'?t.cents/2:-t.cents),0)/100});
+assert.deepEqual(actual(actualRows,engine),{slopes:4000,sills:2500,total:6500});
+assert.equal(actual([...actualRows,{id:'x',orderId:'o',kind:'expense'}],engine),null);
+assert.equal(actual(actualRows,()=>({current:null})),null);
+assert.equal(actual(actualRows,()=>({current:1})),null);
