@@ -220,3 +220,8 @@ After release candidate acceptance, create and retain a version-matched Russian 
 - All 15 joint-production tests reviewed and executed through isolated JS harness: 14 passed, zero failures, one skipped (native Node crypto/Response required).
 - Actual stock journal regression: 30 kg / 15000 RUB purchased, 7 kg / 3500 RUB issued, 23 kg / 11500 RUB retained; excess issue rejected.
 - Native CI and SHA-256 snapshot, browser acceptance, migration and test deployment remain mandatory. No production release. Main unchanged.
+
+### 31.33.0 test publication confirmed
+- Candidate 6a1b7d0b7018add7cf736ba842d3da6c1f97db2a; test repository publication commit 62be795eecd0d995781a6a79f959dbc775e3b6a0.
+- Owner screenshot confirms Publish verified PWA #30 success, 33 seconds. Existing pipeline checks sync-pwa, native test suite and package before Pages deployment.
+- Next: Android acceptance and database preservation check; then version-matched user manual PDF/Word, system description and in-app help. Stable main unchanged.
