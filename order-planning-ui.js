@@ -263,6 +263,38 @@ function open(ctx,initial){
    lines.push(...variant.costs.filter(a=>a.category==='Материалы').map(a=>[a.name,a.unit,a.qty,a.sale]));
    render();
   },list);
+  const adjust=fold(body,'Корректировка коммерческой стоимости');
+  const kind=el('select','',adjust);
+  kind.add(new Option('Скидка','discount'));kind.add(new Option('Надбавка','increase'));
+  const method=el('select','',adjust);
+  for(const [v,t] of [['percent','Процент'],['fixed','Сумма, ₽'],['unit','Изменение ставки, ₽/ед.']])method.add(new Option(t,v));
+  const value=input(adjust,'Величина корректировки',0);
+  const reason=input(adjust,'Основание','','text');
+  const targets=fold(adjust,'Выбранные позиции',true);
+  const checks=lines.map((r,i)=>{const label=el('label','',targets),c=el('input','',label);c.type='checkbox';c.checked=true;el('span',r[0]||'Позиция '+(i+1),label);return c;});
+  const result=el('div','',adjust);
+  function calculateAdjustment(){
+   model.quote(lines,{mode:draft.mode,vat:draft.vat});
+   const source=lines.map((r,i)=>({id:String(i),domain:'commercial',qty:r[2],unit:r[1],amount:shared.lineCents(r[2],r[3])}));
+   const ids=checks.flatMap((c,i)=>c.checked?[String(i)]:[]);
+   const p=model.adjustmentPreview(source,[{id:'preview',domain:'commercial',kind:kind.value,mode:method.value,value:number(value,'корректировка'),scope:{id:ids},base:'original',reason:reason.value}]);
+   const next=lines.map((r,i)=>[...r.slice(0,3),p.rows[i].amount/100/r[2]]);
+   const q=model.quote(next,{mode:draft.mode,vat:draft.vat});
+   if(Math.round(q.total*100)!==p.totals.commercial.after)throw Error('Цена единицы не сохраняет итог до копейки');
+   return {next,p,signature:JSON.stringify({lines,ids,kind:kind.value,mode:method.value,value:value.value,reason:reason.value,vat:draft.vat})};
+  }
+  button('Сравнить стоимость',()=>{
+   result.replaceChildren();
+   const a=calculateAdjustment();
+   el('p','Было '+rub(a.p.totals.commercial.before/100)+' → '+rub(a.p.totals.commercial.after/100),result);
+   el('p','Внутренняя себестоимость не меняется. Согласованное КП не изменяется.',result);
+   button('Применить к черновику',()=>{
+    const b=calculateAdjustment();
+    if(a.signature!==b.signature)throw Error('Данные изменились. Повторите сравнение.');
+    if(!confirm('Применить корректировку только к черновику КП?'))return;
+    draft[draft.mode]=b.next;render();
+   },result);
+  },adjust);
   button('Сохранить черновик',()=>{
    model.quote(lines,{project:current().name,version:'черновик',mode:draft.mode,vat:draft.vat});
    ctx.save({quoteDraftsV1:draft});status.textContent='Черновик сохранён';
