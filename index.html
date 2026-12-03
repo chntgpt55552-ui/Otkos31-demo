@@ -2653,16 +2653,32 @@ chatImportButton.onclick=()=>{
  const add=(tag,label)=>{const e=document.createElement(tag);e.textContent=label;d.append(e);return e;};
  add('h3','Импорт заказов из чата');
  const file=add('input','');file.type='file';file.accept='.json,application/json';
- const msg=add('p','Выберите base.json. Существующие заказы не заменяются.');
+ const rawInput=add('textarea','');rawInput.rows=6;rawInput.placeholder='Вставьте JSON расчёта из ChatGPT';rawInput.setAttribute('aria-label','JSON расчёта заказа');
+ const msg=add('p','Вставьте JSON или выберите файл. Существующие данные не заменяются.');
  const apply=add('button','Добавить проверенные заказы');apply.disabled=true;
  let batch=null;
  const close=add('button','Закрыть');close.onclick=()=>d.close();
+ function check(){
+  batch=null;apply.disabled=true;
+  try{
+   const raw=rawInput.value.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');
+   if(raw.length>2000000)throw Error('Пакет слишком большой');
+   const candidate=window.OtOrderPlanning.previewChatOrders(raw);
+   const lines=candidate.orders.map(o=>{
+    const offer=window.OtOrderPlanning.quote(o[o.mode],{mode:o.mode,vat:o.vat});
+    const cost=o.cost.reduce((n,r)=>n+window.OtOrderShared.lineCents(r[2],r[3]),0);
+    const f=window.OtOrderPlanning.finance(offer.total,cost,{fee:o.fee,vat:o.vat,days:0});
+    return o.name+' · '+o.windows.reduce((n,a)=>n+a[3],0)+' окон · КП '+f.revenue.toFixed(2)+' ₽ · затраты '+f.cost.toFixed(2)+' ₽ · комиссия '+f.fee.toFixed(2)+' ₽ · прибыль '+f.profit.toFixed(2)+' ₽';
+   });
+   batch=candidate;msg.textContent=lines.join('\n');msg.style.whiteSpace='pre-wrap';apply.disabled=false;
+  }catch(e){msg.textContent=e.message;}
+ }
+ rawInput.oninput=()=>{batch=null;apply.disabled=true;msg.textContent='Проверьте изменённый пакет';};
+ const verify=add('button','Проверить расчёт');verify.onclick=check;
  file.onchange=async()=>{batch=null;apply.disabled=true;try{
   const f=file.files[0];if(!f||f.size>2000000)throw Error('Проверьте размер файла');
   const raw=await f.text();if(file.files[0]!==f)return;
-  batch=window.OtOrderPlanning.previewChatOrders(raw);
-  msg.textContent=batch.orders.map(o=>o.name+' · '+o.windows.reduce((n,a)=>n+a[3],0)+' окон').join('; ');
-  apply.disabled=false;
+  rawInput.value=raw;check();
  }catch(e){msg.textContent=e.message;}};
  apply.onclick=()=>{try{
   if(!batch)return;
