@@ -216,5 +216,32 @@ function commercialScenario(rows,{cost,meters,fee,vat,newFee=fee,discount=0,scop
  const metrics=(a,f)=>{const x=finance(total(a),cost,{fee:f,vat,days:0},shared);return {...x,fullCost:x.cost+x.fee,perMeter:meters?x.revenue/meters:null};};
  return {rows:next,before:metrics(rows,fee),after:metrics(next,newFee)};
 }
-root.OtOrderPlanning={commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+// Pure preview: each domain is independent; all amounts are integer kopecks.
+function adjustmentPreview(lines,rules){
+ const domains=['commercial','purchase','wage'];
+ if(!Array.isArray(lines)||!Array.isArray(rules)||new Set(lines.map(x=>x.id)).size!==lines.length||new Set(rules.map(x=>x.id)).size!==rules.length)throw Error('Повтор идентификатора');
+ const rows=lines.map(x=>{if(typeof x.id!=='string'||!x.id||!domains.includes(x.domain)||!Number.isSafeInteger(x.amount)||x.amount<0)throw Error('Некорректная позиция');number(x.qty,'количество',true);return {...x,original:x.amount};});
+ const history=[];
+ for(const rule of rules){
+  if(typeof rule.id!=='string'||!rule.id||!domains.includes(rule.domain)||!['discount','increase'].includes(rule.kind)||!['percent','fixed','unit'].includes(rule.mode)||!['original','current'].includes(rule.base)||!String(rule.reason||'').trim())throw Error('Некорректная корректировка');
+  if(rule.domain==='purchase'&&rule.kind!=='discount'||rule.domain==='wage'&&rule.kind!=='increase')throw Error('Недопустимый вид корректировки');
+  number(rule.value,'величина',false,rule.mode==='percent'&&rule.kind==='discount'?100:1e9);
+  const scope=rule.scope||{};const keys=['id','category','workType','roomId','projectId','workerId','brigadeId','invoiceId'];
+  if(Object.keys(scope).some(k=>!keys.includes(k)||!Array.isArray(scope[k])||!scope[k].length))throw Error('Некорректная область');
+  const targets=rows.filter(x=>x.domain===rule.domain&&Object.entries(scope).every(([k,v])=>v.includes(x[k])));
+  if(!targets.length)throw Error('Нет подходящих позиций');
+  if(rule.mode==='unit'&&new Set(targets.map(x=>x.unit)).size!==1)throw Error('Разные единицы работы');
+  const bases=targets.map(x=>rule.base==='original'?x.original:x.amount),base=bases.reduce((a,b)=>a+b,0);
+  let amounts;
+  if(rule.mode==='fixed'){
+   const cents=Math.round(rule.value*100);if(!base&&cents)throw Error('Нет базы распределения');
+   const shares=bases.map((b,i)=>({i,raw:base?cents*b/base:0}));let rest=cents-shares.reduce((n,x)=>n+Math.floor(x.raw),0);
+   shares.sort((a,b)=>b.raw%1-a.raw%1||a.i-b.i);amounts=[];for(const x of shares)amounts[x.i]=Math.floor(x.raw)+(rest-->0?1:0);
+  }else amounts=targets.map((x,i)=>Math.round(rule.mode==='percent'?bases[i]*rule.value/100:x.qty*rule.value*100));
+  const changes=targets.map((x,i)=>{const before=x.amount,delta=amounts[i]*(rule.kind==='discount'?-1:1),after=before+delta;if(!Number.isSafeInteger(after)||after<0)throw Error('Корректировка превышает сумму позиции');x.amount=after;return {id:x.id,base:bases[i],before,delta,after};});
+  history.push({rule:JSON.parse(JSON.stringify(rule)),changes});
+ }
+ return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
+}
+root.OtOrderPlanning={adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
