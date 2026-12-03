@@ -114,6 +114,16 @@ function importedOrderFinance(order,shared=root.OtOrderShared){
  return finance(offer.total,cost,config,shared);
 }
 // Reject unsupported geometry or accounting fields rather than silently losing real-order data.
+function validateSills(rawSills){
+ if(!Array.isArray(rawSills)||rawSills.length>300)throw Error('Проверьте подоконники');
+ const positive=(v,label)=>{if((typeof v!=='number'&&typeof v!=='string')||!String(v).trim())throw Error('Проверьте '+label);return number(Number(v),label,true);};
+ return rawSills.map(a=>{
+  if(!Array.isArray(a)||a.length!==5||typeof a[0]!=='string'||!a[0].trim()||typeof a[1]!=='string'||!a[1].trim()||a[0].length>200||a[1].length>200)throw Error('Некорректный подоконник');
+  const length=positive(a[2],'длина подоконника'),depth=positive(a[3],'глубина подоконника'),count=positive(a[4],'количество подоконников');
+  if(!Number.isInteger(count)||count>1000)throw Error('Некорректное количество подоконников');
+  return {label:a[0].trim(),material:a[1].trim(),length,depth,count};
+ });
+}
 function previewChatOrders(raw){
  const source=typeof raw==='string'?JSON.parse(raw):raw;
  const allowed=(obj,keys,label)=>{
@@ -166,14 +176,7 @@ function previewChatOrders(raw){
     return result;
    });
   });
-  const rawSills=o.sills===undefined?[]:o.sills;
-  if(!Array.isArray(rawSills)||rawSills.length>300)throw Error('Проверьте подоконники');
-  const sills=rawSills.map(a=>{
-   if(!Array.isArray(a)||a.length!==5||typeof a[0]!=='string'||!a[0].trim()||typeof a[1]!=='string'||!a[1].trim()||a[0].length>200||a[1].length>200)throw Error('Некорректный подоконник');
-   const length=numeric(a[2],'длина подоконника',true),depth=numeric(a[3],'глубина подоконника',true),count=numeric(a[4],'количество подоконников',true);
-   if(!Number.isInteger(count)||count>1000)throw Error('Некорректное количество подоконников');
-   return {label:a[0].trim(),material:a[1].trim(),length,depth,count};
-  });
+  const sills=validateSills(o.sills===undefined?[]:o.sills);
   return {name:o.name.trim(),windows,sills,windowSegments:segments,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
  });
  if(new Set(orders.map(o=>o.name)).size!==orders.length)throw Error('Повторяющиеся названия заказов');
@@ -286,5 +289,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+root.OtOrderPlanning={validateSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
