@@ -140,7 +140,7 @@ function previewChatOrders(raw){
  const orders=data.data.map(o=>{
   if(typeof o.name!=='string'||!o.name.trim()||!['Простое','Расширенное'].includes(o.mode))throw Error('Проверьте заказ');
   if(!Array.isArray(o.w)||!o.w.length||o.w.length>300)throw Error('Нет замеров');
-  const windows=o.w.map(a=>{if(!Array.isArray(a)||a.length!==4)throw Error('Некорректный замер');const v=a.map(n=>numeric(n,'замер',true));if(v[0]>3000||v[1]>3000||!Number.isInteger(v[3])||v[3]>1000)throw Error('Недопустимый размер или количество');return v;});
+  const windows=o.w.map(a=>{if(!Array.isArray(a)||![4,6].includes(a.length))throw Error('Некорректный замер: ожидается 4 или 6 значений');const v=a.map(n=>numeric(n,'замер',true));if(v[0]>3000||v[1]>3000||!Number.isInteger(v[3])||v[3]>1000)throw Error('Недопустимый размер или количество');return v;});
   const mode=o.mode==='Простое'?'simple':'extended',simple=rows(o.simple,'простое КП',true),extended=rows(o.extended,'расширенное КП',true),cost=rows(o.cost,'себестоимость');
   if(!(mode==='simple'?simple:extended).length||(mode==='simple'?simple:extended).some(a=>a[3]===null))throw Error('Заполните активное КП');
   const fee=numeric(o.fee,'комиссия'),vat=numeric(o.vat,'НДС'),paid=numeric(o.paid,'оплата'),format=numeric(o.format,'формат',true);
