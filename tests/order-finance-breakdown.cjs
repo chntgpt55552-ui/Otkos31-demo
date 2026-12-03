@@ -82,3 +82,10 @@ assert.ok(html.includes('if(!projection.complete)'));
 assert.ok(html.includes('id="az-finance-centre"'));
 assert.ok(html.includes('savedTx.financeCentre=financeCentre;else delete savedTx.financeCentre'));
 assert.ok(html.includes('financeCentre:savedTx.financeCentre,workId:savedTx.id'));
+
+const inherited=[{id:'w',kind:'accrual',orderId:'o',financeCentre:'slopes',cents:10000},{id:'wage',kind:'salaryPlan',orderId:'o',workId:'w',cents:3000},{id:'mat',kind:'stockOut',orderId:'o',workId:'w',cents:2000}];
+assert.deepEqual(project(inherited,t=>t.cents).classified.slopes,{revenue:10000,cost:5000,profit:5000});
+assert.equal(project(inherited,t=>t.cents).complete,true);
+assert.equal(project([inherited[0],{...inherited[1],orderId:'foreign'}],t=>t.cents).complete,false);
+assert.equal(project([inherited[0],{...inherited[1],financeCentre:'sills'}],t=>t.cents).complete,false);
+assert.equal(inherited[1].financeCentre,undefined);
