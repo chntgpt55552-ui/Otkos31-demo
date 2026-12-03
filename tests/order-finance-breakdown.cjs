@@ -105,7 +105,18 @@ for(const orderId of ['foreign',undefined]){
 // Detailed costs reconcile after returns; margin is weighted by net revenue.
 const detailView=project([...linked,...returned,{id:'lab',kind:'salaryPlan',financeCentre:'slopes',cents:1000},{id:'extra',kind:'expense',financeCentre:'slopes',cents:200},{id:'tax',kind:'tax',financeCentre:'slopes',cents:300}],t=>t.cents);
 assert.equal(detailView.complete,true);
-assert.deepEqual(detailView.detail.total,{materials:7500,labour:1000,expenses:200,tax:300,marginPercent:-600/8400*100});
+assert.deepEqual(detailView.detail.total,{materials:7500,labour:1000,expenses:200,tax:300,transport:0,commission:0,marginPercent:-600/8400*100});
 assert.equal(detailView.detail.sills.marginPercent,null);
 assert.equal(detailView.detail.slopes.materials,0);
 assert.equal(detailView.classified.total.cost,9000);
+
+const split=project([{id:'r',kind:'accrual',financeCentre:'slopes',cents:10000},{id:'t',kind:'expense',article:'Транспорт',financeCentre:'slopes',cents:1000},{id:'c',kind:'expense',costType:'commission',financeCentre:'slopes',cents:1600}],t=>t.cents);
+assert.equal(split.detail.slopes.transport,1000);
+assert.equal(split.detail.slopes.commission,1600);
+assert.equal(split.detail.slopes.expenses,0);
+assert.equal(split.classified.total.cost,2600);
+const pm=globalThis.OtOrderFinanceBreakdown.perMetre;
+assert.deepEqual(pm(split,{slopes:2,sills:0}).slopes,{metres:2,revenue:5000,cost:1300,profit:3700,costWithoutCommission:500});
+assert.equal(pm(split,{slopes:2,sills:0}).sills,null);
+assert.equal(pm(split,{slopes:2}).total,null);
+assert.equal(pm({...split,complete:false},{slopes:2,sills:0}),null);
