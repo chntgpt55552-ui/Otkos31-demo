@@ -2616,11 +2616,11 @@ $('az-back').onclick=()=>otNavigation.back('finance');
 $('az-reset').onclick=()=>{state.mode='tree';state.open=['Доходы','Расходы','Работы','Откосы','Оплата заказчика','Зарплата','Выплата зарплаты','Склад','Списание со склада','Основные материалы','Расходники','Дополнительные расходы'];orderCategoryExpansion[activeOrder]=[...state.open];rememberTreeUI();render()};
 document.getElementById('orders-screen').addEventListener('click',e=>{const b=e.target.closest('[data-finance-mode]');if(!b)return;financeMode=b.dataset.financeMode;renderOrders()});
 // Import private chat backups locally, without posting financial transactions.
-function otMergeChatOrders(batch,automatic=false){
+function otMergeChatOrders(batch,automatic=false,draftOnly=false){
   const normalize=n=>n.trim().toLocaleLowerCase('ru').replace(/\s*—\s*\d+\s*окна?$/iu,'').replace(/\s+/g,'');
-  const additions=[],updates=new Map();
+  const additions=[],updates=new Map(),seen=new Set();
   for(const o of batch.orders){
-   const key=normalize(o.name);const matches=database.orders.filter(p=>normalize(p.name)===key);if(matches.length>1)throw Error('Несколько совпадающих заказов: '+o.name);const existing=matches[0];if(existing&&(existing.archived||database.journal.some(t=>String(t.orderId)===String(existing.id))))continue;
+   const key=normalize(o.name);if(seen.has(key))throw Error('Повтор заказа в пакете: '+o.name);seen.add(key);const matches=database.orders.filter(p=>normalize(p.name)===key);if(matches.length>1)throw Error('Несколько совпадающих заказов: '+o.name);const existing=matches[0];if(draftOnly&&existing)throw Error('Заказ уже существует: '+o.name+'. Используйте отдельное обновление заказа.');if(existing&&(existing.archived||database.journal.some(t=>String(t.orderId)===String(existing.id))))continue;
    if(o.paid!==0)throw Error('Импорт оплаченных заказов требует сверки платежей');
    const id=existing?.id||crypto.randomUUID();
    const windowTypes=o.windows.map(([h,w,depth,count],i)=>{
@@ -2629,9 +2629,9 @@ function otMergeChatOrders(batch,automatic=false){
      parts:window.OtMeasurementModel.simpleParts(w,h,depth).map((p,j)=>({...p,id:wid+':'+j,enabled:true}))};
    });
    otWindowSpec(windowTypes);
-   const draft={mode:o.mode,simple:o.simple,extended:o.extended,vat:o.vat};
+   const draft={mode:o.mode,simple:o.simple,extended:o.extended,vat:o.vat,fee:o.fee};
    const snapshot=window.OtOrderPlanning.quote(draft[o.mode],{project:o.name,version:1,mode:o.mode,vat:o.vat});
-   const patch={windowTypes,quoteDraftsV1:draft,quoteVersionsV1:[snapshot],importedCostsV1:o.cost,importedCatalogV1:batch.catalog,importedTermsV1:{fee:o.fee,vat:o.vat,format:o.format}};if(existing){const missing=Object.fromEntries(Object.entries(patch).filter(([k,v])=>existing[k]==null||(Array.isArray(existing[k])&&!existing[k].length)||(k==='quoteDraftsV1'&&!existing[k].simple?.length&&!existing[k].extended?.length)));if(Object.keys(missing).length)updates.set(id,{...existing,...missing});}else additions.push({id,name:o.name,parent:null,status:'Просчёт',...patch});
+   const patch={windowTypes,quoteDraftsV1:draft,quoteVersionsV1:draftOnly?[]:[snapshot],importedCostsV1:o.cost,importedCatalogV1:batch.catalog,importedTermsV1:{fee:o.fee,vat:o.vat,format:o.format}};if(existing){const missing=Object.fromEntries(Object.entries(patch).filter(([k,v])=>existing[k]==null||(Array.isArray(existing[k])&&!existing[k].length)||(k==='quoteDraftsV1'&&!existing[k].simple?.length&&!existing[k].extended?.length)));if(Object.keys(missing).length)updates.set(id,{...existing,...missing});}else additions.push({id,name:o.name,parent:null,status:'Просчёт',...patch});
   }
   if(!additions.length&&!updates.size)return null;
   if(!automatic&&!confirm('Новых: '+additions.length+'; заполнить пустых: '+updates.size+'. Без финансовых операций. Продолжить?'))return null;
@@ -2654,7 +2654,7 @@ chatImportButton.onclick=()=>{
  add('h3','Импорт заказов из чата');
  const file=add('input','');file.type='file';file.accept='.json,application/json';
  const rawInput=add('textarea','');rawInput.rows=6;rawInput.placeholder='Вставьте JSON расчёта из ChatGPT';rawInput.setAttribute('aria-label','JSON расчёта заказа');
- const msg=add('p','Вставьте JSON или выберите файл. Существующие данные не заменяются.');
+ const msg=add('p','Вставьте JSON или выберите файл. Создаётся новый черновик без согласования КП. Существующие заказы не изменяются.');
  const apply=add('button','Добавить проверенные заказы');apply.disabled=true;
  let batch=null;
  const close=add('button','Закрыть');close.onclick=()=>d.close();
@@ -2682,7 +2682,7 @@ chatImportButton.onclick=()=>{
  }catch(e){msg.textContent=e.message;}};
  apply.onclick=()=>{try{
   if(!batch)return;
-  const id=otMergeChatOrders(batch,false);if(id){d.close();openOrderCard(id);}else msg.textContent='Нет новых или пустых заказов для заполнения';
+  const id=otMergeChatOrders(batch,false,true);if(id){d.close();openOrderCard(id);}else msg.textContent='Нет новых или пустых заказов для заполнения';
  }catch(e){msg.textContent=e.message;}};
  d.onclose=()=>d.remove();document.body.append(d);d.showModal();
 };
