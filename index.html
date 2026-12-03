@@ -1127,7 +1127,7 @@ function showOrderCard({id}, captureScroll = true){
    else if(finalMargin==null||Math.round(finalMargin*100)!==projection.classified.total.profit)add('Расчёт требует сверки','—');
    else for(const [key,label] of [['slopes','Откосы'],['sills','Подоконники'],['total','Всего']]){
     const c=projection.classified[key];add(label+' · выручка',fmt(c.revenue/100));add(label+' · себестоимость',fmt(c.cost/100));add(label+' · прибыль',fmt(c.profit/100));
-    const d=projection.detail[key];add(label+' · материалы',fmt(d.materials/100));add(label+' · зарплата',fmt(d.labour/100));add(label+' · прочие расходы',fmt(d.expenses/100));add(label+' · налоги',fmt(d.tax/100));add(label+' · маржинальность',d.marginPercent===null?'—':d.marginPercent.toLocaleString('ru-RU',{maximumFractionDigits:2})+'%');
+    const d=projection.detail[key];add(label+' · материалы',fmt(d.materials/100));add(label+' · зарплата',fmt(d.labour/100));add(label+' · прочие расходы',fmt(d.expenses/100));add(label+' · транспорт',fmt(d.transport/100));add(label+' · комиссия',fmt(d.commission/100));add(label+' · себестоимость без комиссии',fmt((c.cost-d.commission)/100));add(label+' · налоги',fmt(d.tax/100));add(label+' · маржинальность',d.marginPercent===null?'—':d.marginPercent.toLocaleString('ru-RU',{maximumFractionDigits:2})+'%');
    }
    $('oc-full').append(panel);
   }
