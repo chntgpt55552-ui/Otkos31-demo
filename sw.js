@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.33.0-0a48166a98cc6c9f';
+const CACHE='otkos31-demo-v127-preview31.33.0-2f4a3adb959c765d';
 const ASSETS=[
  [
   "./",
@@ -134,7 +134,7 @@ const ASSETS=[
  ],
  [
   "order-planning.js",
-  "sha256-IzulXaiPcUmyUqOJENFhqfw4lAdX73dnbbhHx89Ctg4="
+  "sha256-ybFG6pqKDgpQEZu3x3icDg9OdeMxk+y5ApJIpT78NnM="
  ],
  [
   "order-planning-ui.js",
