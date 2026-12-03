@@ -117,14 +117,14 @@ function open(ctx,initial){
    const history=Array.isArray(savedHistory)?savedHistory:[];
    let originalKey=JSON.stringify(imported);
    let historyKey=JSON.stringify(savedHistory);
-   const audit=fold(group,'История скидок поставщиков');
+   const audit=fold(group,'История корректировок затрат');
    function showAudit(){
-    audit.replaceChildren();el('summary','История скидок поставщиков · '+history.length,audit);
+    audit.replaceChildren();el('summary','История корректировок затрат · '+history.length,audit);
     for(const entry of history.slice().reverse())el('p',entry.reason+' · '+rub(entry.beforeTotal/100)+' → '+rub(entry.afterTotal/100)+(entry.undone?' · отменено':''),audit);
     const last=history.slice().reverse().find(e=>!e.undone);
-    if(last)button('Отменить последнюю скидку',()=>{
+    if(last)button('Отменить последнюю корректировку затрат',()=>{
      if(JSON.stringify(rows)!==JSON.stringify(last.afterRows))throw Error('Затраты изменились. Автоматическая отмена недоступна.');
-     if(!confirm('Восстановить затраты до скидки?'))return;
+     if(!confirm('Восстановить затраты до корректировки?'))return;
      rows.splice(0,rows.length,...structuredClone(last.beforeRows));last.undone=true;last.undoneAt=new Date().toISOString();sourceKey='';choices.replaceChildren();preview.replaceChildren();draw();showAudit();
     },audit);
    }
@@ -165,7 +165,7 @@ function open(ctx,initial){
     if(!ids.length)throw Error('Выберите закупочные позиции');
     const value=number(amount,'скидка');
     const reason=basis.value.trim();if(!reason)throw Error('Укажите уникальное основание: номер счета и редакцию скидки');
-    if(history.some(e=>!e.undone&&String(e.reason??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()===reason.normalize('NFKC').replace(/\s+/g,' ').toLowerCase()))throw Error('Скидка с этим основанием уже применена. Сначала отмените её или укажите другое основание.');
+    if(history.some(e=>!e.undone&&e.domain!=='wage'&&String(e.reason??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()===reason.normalize('NFKC').replace(/\s+/g,' ').toLowerCase()))throw Error('Скидка с этим основанием уже применена. Сначала отмените её или укажите другое основание.');
     if(value<=0||(method.value==='percent'&&value>100))throw Error('Проверьте величину скидки');
     const source=rows.map((r,i)=>({id:String(i),domain:'purchase',qty:r[2],unit:r[1],amount:shared.lineCents(r[2],r[3])}));
     const p=model.adjustmentPreview(source,[{id:'supplier-preview',domain:'purchase',kind:'discount',mode:method.value,value,base:'original',reason:basis.value,scope:{id:ids}}]);
@@ -184,6 +184,44 @@ function open(ctx,initial){
      status.textContent='Скидка применена к черновику. Для записи сохраните исходные затраты.';
     },preview);
    },discount);
+   const wage=fold(group,'Дополнительные начисления монтажникам');
+   el('p','Только плановая зарплата. Выберите строки монтажных работ вручную. Выплата не создаётся.',wage);
+   const wageMethod=el('select','',el('label','Способ начисления',wage));
+   for(const [v,t] of [['percent','Процент'],['fixed','Сумма, ₽'],['unit','Надбавка за единицу, ₽']])wageMethod.add(new Option(t,v));
+   const wageValue=input(wage,'Величина начисления',0),wageReason=input(wage,'Основание (премия, сложность, срочность)','','text');
+   const wageChoices=el('div','',wage),wageResult=el('div','',wage);
+   let wageKey='',wageChecks=[];
+   button('Выбрать работы',()=>{
+    wageChoices.replaceChildren();wageResult.replaceChildren();wageKey=JSON.stringify(rows);
+    wageChecks=rows.map(r=>{const label=el('label',r[0]+' · '+rub(shared.lineCents(r[2],r[3])/100),wageChoices),c=el('input','',label);c.type='checkbox';return c;});
+   },wage);
+   function wagePreview(){
+    if(wageKey!==JSON.stringify(rows))throw Error('Затраты изменились. Повторите выбор.');
+    const ids=wageChecks.flatMap((c,i)=>c.checked?[String(i)]:[]);
+    if(!ids.length)throw Error('Выберите строки зарплаты');
+    const value=number(wageValue,'начисление'),reason=wageReason.value.trim();
+    if(value<=0||!reason)throw Error('Укажите положительную величину и основание');
+    const normalized=x=>String(x??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+    if(history.some(e=>!e.undone&&e.domain==='wage'&&normalized(e.reason)===normalized(reason)))throw Error('Начисление с таким основанием уже существует');
+    const source=rows.map((r,i)=>({id:String(i),domain:'wage',qty:r[2],unit:r[1],amount:shared.lineCents(r[2],r[3])})).filter(r=>ids.includes(r.id));
+    const p=model.adjustmentPreview(source,[{id:'wage-preview',domain:'wage',kind:'increase',mode:wageMethod.value,value,base:'original',reason,scope:{id:ids}}]);
+    const amounts=new Map(p.rows.map(r=>[r.id,r.amount]));
+    const next=rows.map((r,i)=>amounts.has(String(i))?[...r.slice(0,3),amounts.get(String(i))/100/r[2]]:[...r]);
+    if(next.some((r,i)=>amounts.has(String(i))&&shared.lineCents(r[2],r[3])!==amounts.get(String(i))))throw Error('Невозможно сохранить точность до копейки');
+    return {next,p,reason,value,key:JSON.stringify({rows,ids,value,reason,method:wageMethod.value})};
+   }
+   button('Предпросмотр начисления',()=>{
+    wageResult.replaceChildren();const a=wagePreview();
+    el('p','Выбранная зарплата: '+rub(a.p.totals.wage.before/100)+' → '+rub(a.p.totals.wage.after/100),wageResult);
+    el('p','Дополнительные затраты: '+rub((a.p.totals.wage.after-a.p.totals.wage.before)/100),wageResult);
+    button('Применить к плановым затратам',()=>{
+     const b=wagePreview();if(a.key!==b.key)throw Error('Повторите предпросмотр');
+     if(!confirm('Подтвердить дополнительные начисления только в плановой себестоимости?'))return;
+     const sum=rs=>rs.reduce((n,r)=>n+shared.lineCents(r[2],r[3]),0);
+     history.push({domain:'wage',reason:b.reason,date:new Date().toISOString(),method:wageMethod.value,value:b.value,beforeRows:structuredClone(rows),afterRows:structuredClone(b.next),beforeTotal:sum(rows),afterTotal:sum(b.next)});
+     rows.splice(0,rows.length,...b.next);wageKey='';wageChoices.replaceChildren();wageResult.replaceChildren();draw();showAudit();
+    },wageResult);
+   },wage);
    button('Сохранить исходные затраты',()=>{
     for(const a of rows){if(!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0)throw Error('Проверьте позиции затрат');}
     if(JSON.stringify(current().importedCostsV1)!==originalKey||JSON.stringify(current().purchaseDraftAdjustmentsV1||[])!==historyKey)throw Error('Сохраненные затраты изменились. Откройте раздел заново.');
