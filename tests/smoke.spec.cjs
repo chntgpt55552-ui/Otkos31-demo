@@ -1119,3 +1119,37 @@ test('empty project history disables undo and redo',async({page})=>{
  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
  await expect(dialog).toHaveCount(0);
 });
+
+test('order card reconciles a partial stage and shows an unresolved duplicate after reload',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const id='stage-finance-test';
+ const stage={id:'wage-a',orderId:id,kind:'salaryPlan',workId:'work-a',stageId:'stage-a',
+  qty:4,amount:80,done:true};
+ const fixture={schemaVersion:1,devProjectsV1:true,
+  orders:[{id,name:'Тест этапов',parent:null,status:'В работе'}],
+  journal:[{id:'work-a',orderId:id,kind:'accrual',name:'Откосы',financeCentre:'slopes',
+   unit:'п.м.',qty:10,amount:1000,done:false},stage]};
+ await page.addInitScript(({key,fixture})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(fixture));
+ },{key,fixture});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+id+'"]').click();
+ const panel=page.locator('#oc-full [data-finance-breakdown]');
+ await expect(panel).toContainText('Откосы · выполнено п.м. 4');
+ await expect(panel).toContainText('Откосы · фактическая выручка за п.м. 100 ₽');
+ await expect(panel).toContainText('Откосы · фактическая себестоимость за п.м. 20 ₽');
+ await expect(panel).toContainText('Откосы · фактическая прибыль за п.м. 80 ₽');
+ const summary=()=>page.evaluate(id=>window.otFinancialSummary(id),id);
+ expect(await summary()).toMatchObject({performed:400,currentProfit:320,finalMargin:920});
+ const duplicate={...stage,id:'retry'};
+ await page.evaluate(({key,duplicate})=>{
+  const db=JSON.parse(localStorage.getItem(key));
+  db.journal.push(duplicate);
+  localStorage.setItem(key,JSON.stringify(db));
+ },{key,duplicate});
+ await page.reload();
+ await expect(panel).toContainText('Расчёт требует сверки');
+ expect(await summary()).toMatchObject({accrued:1000,performed:null,currentProfit:null,finalMargin:null,customerAdvances:null});
+ await expect(page.locator('#oc-profit')).toContainText('Исполнение по стоимости —');
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
+});

@@ -93,22 +93,66 @@ function perMetre(projection,metres){
  }
  return result;
 }
+function quantity(value){
+ if(typeof value!=='number' && !(typeof value==='string' && value.trim()))return null;
+ const n=Number(value);
+ return Number.isFinite(n) && n>=0 ? n : null;
+}
+function workKey(orderId,workId){
+ return JSON.stringify([String(orderId??''),String(workId??'')]);
+}
+// An empty stage ID denotes an ordinary wage entry. Only posted stage wages
+// describe progress; material movements from the same stage carry its ID too.
+function isStageWage(row){
+ return row?.kind==='salaryPlan' && row.stageId!=null && row.stageId!=='';
+}
+function workProgress(entries){
+ const progress=new Map(), linkedWorks=new Map(), seen=new Map();
+ for(const work of entries){
+  if(work?.kind!=='accrual')continue;
+  const item={
+   planned:quantity(work.qty), staged:0, closed:work.done===true, valid:true
+  };
+  progress.set(work,item);
+  if(work.id!=null && work.id!=='')linkedWorks.set(workKey(work.orderId,work.id),item);
+ }
+ for(const row of entries){
+  if(!isStageWage(row) || row.done!==true || row.workId==null || row.workId==='')continue;
+  const item=linkedWorks.get(workKey(row.orderId,row.workId));
+  if(!item)continue;
+  const id=workKey(row.orderId,row.stageId);
+  const previous=seen.get(id);
+  const qty=quantity(row.qty);
+  if(previous)previous.valid=false;
+  seen.set(id,item);
+  if(previous || !validStageId(row.stageId) || qty===null || qty<=0 || !item.planned){
+   item.valid=false;
+   continue;
+  }
+  item.staged+=qty;
+  if(!Number.isFinite(item.staged))item.valid=false;
+ }
+ for(const item of progress.values()){
+  item.performed=item.closed ? item.planned :
+   item.valid && item.planned!==null ? Math.min(item.planned,item.staged) : null;
+  item.fraction=item.closed ? 1 : !item.valid ? null :
+   item.planned ? item.performed/item.planned : 0;
+ }
+ return progress;
+}
+function validStageId(id){
+ return (typeof id==='string' && id.trim()!=='') || Number.isFinite(id);
+}
 function ledgerMetres(entries,performedOnly=false){
  const result={slopes:0,sills:0};
+ const progress=performedOnly ? workProgress(entries) : null;
  for(const t of entries){
   if(t?.kind!=='accrual')continue;
   const key=t.financeCentre;
   if(!['slopes','sills'].includes(key))return {slopes:null,sills:null};
-  const q=t.qty;
   if(result[key]===null)continue;
-  if(!['п/м','п.м.','п.м'].includes(t.unit)||q==null||q===''||typeof q==='boolean'||!Number.isFinite(Number(q))||Number(q)<0){result[key]=null;continue;}
-  let volume=Number(q);
-  if(performedOnly&&t.done!==true){
-   const stages=entries.filter(s=>s?.kind==='salaryPlan'&&s.done===true&&s.stageId&&String(s.workId)===String(t.id)&&String(s.orderId)===String(t.orderId));
-   if(new Set(stages.map(s=>String(s.stageId))).size!==stages.length){result[key]=null;continue;}
-   if(stages.some(s=>s.qty==null||s.qty===''||typeof s.qty==='boolean'||!Number.isFinite(Number(s.qty))||Number(s.qty)<0)){result[key]=null;continue;}
-   volume=Math.min(volume,stages.reduce((n,s)=>n+Number(s.qty),0));
-  }
+  const volume=performedOnly ? progress.get(t).performed : quantity(t.qty);
+  if(!['п/м','п.м.','п.м'].includes(t.unit) || volume===null){result[key]=null;continue;}
   result[key]+=volume;
   if(!Number.isFinite(result[key]))result[key]=null;
  }
@@ -153,5 +197,5 @@ function actualJournal(entries,profitFor,metric='current'){
  }
  return result;
 }
-root.OtOrderFinanceBreakdown={breakdown,previewJournal,perMetre,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={breakdown,previewJournal,perMetre,workKey,isStageWage,workProgress,ledgerMetres,actualJournal};
 })(globalThis);

@@ -1110,10 +1110,10 @@ function showOrderCard({id}, captureScroll = true){
  const blocks=[['contract',children.length?'Стоимость проекта':'Стоимость заказа',accrued,'',null,'#eee'],['contract','Получено',received,'',null,'#65d59a'],['receivable','Мне должны',receivable,'',null,'#e6ad55'],['obligations','Я должен',summary.obligations,'',null,'#ed7777']];
  $('oc-summary').innerHTML=blocks.map(([key,label,n,sub,m,color])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b>'+(sub?'<small>'+sub+'</small><b>'+fmt(m)+'</b>':'')+'</button>').join('');
  $('oc-drill').hidden=true;
- const attention=[summary.obligations>0?['obligations','Обязательства: '+fmt(summary.obligations)]:null,summary.currentProfit===null?['profit','Прибыль требует уточнения затрат']:null].filter(Boolean);
+ const attention=[summary.obligations>0?['obligations','Обязательства: '+fmt(summary.obligations)]:null,summary.currentProfit===null?['profit','Проверьте этапы работ и себестоимость']:null].filter(Boolean);
  $('oc-attention').hidden=!attention.length;$('oc-attention').innerHTML=attention.length?'<details><summary>Требует внимания · '+attention.length+'</summary>'+attention.map(([key,label])=>'<button class="oc-tree-all" data-oc-route="filter:'+key+'">'+safe(label)+' ›</button>').join('')+'</details>':'';
 
- const progress=accrued>0?Math.max(0,Math.min(100,Math.round(performed/accrued*100))):null;
+ const progress=performed!==null && accrued>0?Math.max(0,Math.min(100,Math.round(performed/accrued*100))):null;
  $('oc-profit').innerHTML='<div class="oc-metric">Текущая прибыль <b>'+fmt(summary.currentProfit)+'</b></div><div class="oc-metric">Прогноз чистой прибыли <b>'+fmt(finalMargin)+'</b></div>'+(importedForecast?'<div class="oc-metric">По сохранённому КП · план <b>'+fmt(importedForecast.profit)+'</b></div><div class="oc-metric">Стоимость КП <b>'+fmt(importedForecast.revenue)+'</b></div>':'')+'<div class="oc-metric">Исполнение по стоимости <b>'+(progress===null?'—':progress+'%')+'</b></div>';
  $('oc-full').innerHTML='<div class="oc-muted">Финансовая детализация</div><div class="oc-metric">Зарплата начислена <b>'+fmt(salaryAccrued)+'</b></div><div class="oc-metric">Зарплата выплачена <b>'+fmt(salaryPaid)+'</b></div><div class="oc-metric">Прочие обязательства <b>'+fmt(summary.unpaidOther)+'</b></div><div class="oc-metric">Оплаченные расходы <b>'+fmt(expensesPaid)+'</b></div>';
  // Read-only forecast by work centre; never replace the canonical order totals.
@@ -1940,24 +1940,35 @@ function freezeBrigadePayment(t, journal, confirmed){
 function orderProfitFor(arr){
  const work = arr.filter(t => t.kind === 'accrual');
  const completed = work.filter(txSettled);
- const completedIds = new Set(completed.map(t => String(t.id)));
- const workIds = new Set(work.map(t => String(t.id)));
- const discounts = arr.filter(t => t.kind === 'orderDiscount' && workIds.has(String(t.workId)));
+ const {workProgress,workKey,isStageWage}=globalThis.OtOrderFinanceBreakdown;
+ const progress=workProgress(arr);
+ const keyFor=t=>workKey(t.orderId,t.workId);
+ const linkedWork=new Map(work.map(t=>[workKey(t.orderId,t.id),t]));
+ const discounts=arr.filter(t=>t.kind==='orderDiscount' && linkedWork.has(keyFor(t)));
  const planned = otTotalCents(work) - otTotalCents(discounts);
  const contract = otTotalCents(work) - otTotalCents(discounts.filter(txSettled));
- const fractions=new Map(work.map(w=>{const qty=Number(w.qty);const done=arr.filter(t=>t.kind==='salaryPlan'&&t.done===true&&t.stageId&&String(t.workId)===String(w.id)).reduce((n,t)=>n+Number(t.qty),0);return [String(w.id),txSettled(w)?1:Number.isFinite(qty)&&qty>0&&Number.isFinite(done)?Math.max(0,Math.min(1,done/qty)):0];}));
- const earned = work.reduce((n,t)=>n+Math.round(otLineCents(t)*(fractions.get(String(t.id))||0)),0)-discounts.filter(txSettled).reduce((n,t)=>n+Math.round(otLineCents(t)*(fractions.get(String(t.workId))||0)),0);
+ const unresolvedStageWorkIds=work.filter(w=>!progress.get(w).valid).map(w=>String(w.id));
+ const validStages=unresolvedStageWorkIds.length===0;
+ const knownRevenue=work.every(w=>progress.get(w).fraction!==null);
+ const performedCents=(line,w)=>Math.round(otLineCents(line)*progress.get(w).fraction);
+ const earned=knownRevenue ?
+  work.reduce((n,w)=>n+performedCents(w,w),0) -
+  discounts.filter(txSettled).reduce((n,t)=>n+performedCents(t,linkedWork.get(keyFor(t))),0) : null;
  const salary = arr.filter(t => t.kind === 'salaryPlan');
- const salaryAll = otTotalCents(salary);
- const name = t => String(t.name || '').trim().toLowerCase();
- const completeNames = new Set(completed.map(name));
+ const salaryAll = validStages ? otTotalCents(salary) : null;
+ const nameKey=t=>workKey(t.orderId,String(t.name || '').trim().toLowerCase());
+ const completeNames = new Set(completed.map(nameKey));
  const counts = new Map();
- for (const entry of work) counts.set(name(entry), (counts.get(name(entry)) || 0) + 1);
- const salaryLinked = t => t.workId != null && t.workId !== '' ?
-  completedIds.has(String(t.workId)) : !!name(t) && counts.get(name(t)) === 1 && completeNames.has(name(t));
- const salaryAssigned = t => t.workId != null && t.workId !== '' ?
-  workIds.has(String(t.workId)) : counts.get(name(t)) === 1;
- const salaryMatched = otTotalCents(salary.filter(t=>salaryLinked(t)||(t.done===true&&t.stageId&&workIds.has(String(t.workId)))));
+ for (const entry of work) counts.set(nameKey(entry), (counts.get(nameKey(entry)) || 0) + 1);
+ const hasName=t=>!!String(t.name||'').trim() && counts.get(nameKey(t))===1;
+ const salaryAssigned=t=>t.workId!=null && t.workId!=='' ? linkedWork.has(keyFor(t)) : hasName(t);
+ const salaryLinked=t=>{
+  const w=linkedWork.get(keyFor(t));
+  if(isStageWage(t))return !!w && t.done===true;
+  if(t.workId!=null && t.workId!=='')return !!w && txSettled(w);
+  return hasName(t) && completeNames.has(nameKey(t));
+ };
+ const salaryMatched=validStages ? otTotalCents(salary.filter(salaryLinked)) : null;
  const stock = arr.filter(t => ['stockOut','stockReturn'].includes(t.kind));
  const extras = arr.filter(t => t.kind === 'expense' || (t.kind==='toolPurchase' && t.orderId==null));
  const tax = arr.filter(t => t.kind === 'tax');
@@ -1970,19 +1981,19 @@ function orderProfitFor(arr){
  const allComplete = work.length > 0 && completed.length === work.length;
  const unallocated = !allComplete && completed.length > 0 &&
   (stockUsed !== 0 || extraActual !== 0 || taxActual !== 0 || salary.some(t => !salaryAssigned(t) && otLineCents(t) !== 0));
- const current = allComplete ? earned - salaryAll - stockUsed - extraActual - taxActual :
-  (completed.length||earned!==0||salaryMatched!==0) ? earned - salaryMatched - stockUsed - extraActual - taxActual :
-  -stockUsed - extraActual - taxActual;
- const forecast = planned - salaryAll - stockUsed - stockExpected - extraAll - taxAll;
+ const actualSalary=allComplete && validStages ?
+  otTotalCents(salary.filter(t=>!isStageWage(t) || salaryLinked(t))) : salaryMatched;
+ const current = validStages ? earned - actualSalary - stockUsed - extraActual - taxActual : null;
+ const forecast = validStages ? planned - salaryAll - stockUsed - stockExpected - extraAll - taxAll : null;
  const unresolvedStockCosts = stock.filter(t => t.kind === 'stockOut' && txSettled(t) && t.stockCost == null)
   .map(t => String(t.id));
  return {
-  earned:earned / 100, planned:planned / 100, contract:contract / 100,
+  earned:earned===null ? null : earned / 100, planned:planned / 100, contract:contract / 100,
   current:current === null || unresolvedStockCosts.length ? null : current / 100,
-  forecast:unresolvedStockCosts.length ? null : forecast / 100, allComplete, unallocated, unresolvedStockCosts,
-  stockUsed:stockUsed / 100, stockExpected:stockExpected / 100, salaryAll:salaryAll / 100,
-  salaryMatched:salaryMatched / 100, extraAll:extraAll / 100, taxAll:taxAll / 100,
-  completedCount:completed.length, workCount:work.length,
+  forecast:forecast===null || unresolvedStockCosts.length ? null : forecast / 100, allComplete, unallocated, unresolvedStockCosts,
+  stockUsed:stockUsed / 100, stockExpected:stockExpected / 100, salaryAll:salaryAll===null ? null : salaryAll / 100,
+  salaryMatched:salaryMatched===null ? null : salaryMatched / 100, extraAll:extraAll / 100, taxAll:taxAll / 100,
+  completedCount:completed.length, workCount:work.length, unresolvedStageWorkIds,
  };
 }
 window.otWorkAnalytics = () => workAnalytics(database.journal, orderProfitFor);
@@ -2005,7 +2016,7 @@ function financialSummary(arr) {
   groups.get(key).push(t);
  }
  let receivable = 0, customerAdvances = 0, currentProfit = 0, finalMargin = 0;
- let currentKnown = true, forecastKnown = true, accrued = 0, performed = 0;
+ let currentKnown = true, forecastKnown = true, performedKnown = true, accrued = 0, performed = 0;
  const unresolvedStockCosts = [];
  for (const [order, entries] of groups) {
   const result = orderProfitFor(entries);
@@ -2018,14 +2029,18 @@ function financialSummary(arr) {
   const contract = otScaled(2, result.contract);
   const paid = otTotalCents(entries.filter(t => t.kind === 'payment' && txSettled(t)));
   accrued += contract;
-  performed += otScaled(2, result.earned);
+  if(result.earned===null)performedKnown=false;
+  else {
+   const earnedCents=otScaled(2,result.earned);
+   performed+=earnedCents;
+   customerAdvances+=Math.max(0,paid-earnedCents);
+  }
   receivable += Math.max(0, contract - paid);
-  customerAdvances += Math.max(0, paid - otScaled(2, result.earned));
  }
  const obligations = otScaled(2, salaryOwed) + otScaled(2, unpaidOther);
- return {accrued:accrued / 100, performed:performed / 100, received:cash.customerIncome,
+ return {accrued:accrued / 100, performed:performedKnown ? performed / 100 : null, received:cash.customerIncome,
   supplierRefunds:cash.supplierRefunds, expensesPaid:cash.expenses, warehousePurchasesPaid:cash.purchases,
-  salaryAccrued, salaryPaid, salaryOwed, unpaidOther, receivable:receivable / 100, customerAdvances:customerAdvances / 100,
+  salaryAccrued, salaryPaid, salaryOwed, unpaidOther, receivable:receivable / 100, customerAdvances:performedKnown ? customerAdvances / 100 : null,
   obligations:obligations / 100, actualMargin:cash.balance, afterPayouts:(otScaled(2, cash.balance) - obligations) / 100,
   currentProfit:currentKnown ? currentProfit / 100 : null,
   finalMargin:forecastKnown ? finalMargin / 100 : null, unresolvedStockCosts,
@@ -2066,12 +2081,12 @@ function calcView(){
  const brigadeDetails=brigadeMemberBalances(database.journal.filter(t=>String(t.orderId)===String(activeOrder))).map(g=>`<div class="az-calc-note"><strong>${escape(g.crew)}</strong>${[...g.members.values()].map(m=>`<div>${escape(m.name)}: начислено ${money(m.earned/100)}, выплачено ${money(m.paid/100)}, ${m.earned>=m.paid?'остаток':'аванс'} ${money(Math.abs(m.earned-m.paid)/100)}</div>`).join('')}<div>Без распределения: ${money(g.unallocated/100)}. Общие выплаты: ${money(g.commonPaid/100)}. Остаток без распределения: ${money((g.unallocated-g.unallocatedPaid)/100)}. Общий аванс: ${money(g.commonAdvance/100)}.</div><small>Общие выплаты сначала погашают нераспределённое начисление, затем остатки участников пропорционально.</small></div>`).join('');
  const wageDetails=`Начислено: ${money(p.salaryAll)}. Выплачено: ${money(paidSalary)}. К выплате: ${money(wageDebtFor(calcTx))}. По выполненным видам работ сопоставлено: ${money(p.salaryMatched)}.`;
  const workRows=calcTx.filter(t=>t.kind==='accrual').map(t=>`<div class="az-calc-line"><span>${escape(t.name)}<small style="display:block;color:#999">${txSettled(t)?'✓ Выполнено':'Не выполнено'}</small></span><strong>${money(sum(t))}</strong></div>`).join('')||'<p class="az-calc-note">Виды работ пока не добавлены.</p>';
- return `<div class="az-calc-section"><h3>Финансовый результат · за всё время заказа</h3><div class="az-calc-grid"><div class="az-calc-kpi"><small>Прибыль сейчас</small><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong><p class="az-calc-note">${p.current===null?'Нужно распределить затраты, включая премии, по выполненным работам':p.completedCount+' из '+p.workCount+' видов работ выполнено'}</p></div><div class="az-calc-kpi"><small>Прогноз прибыли</small><strong class="${p.forecast>=0?'az-green':'az-red'}">${money(p.forecast)}</strong><p class="az-calc-note">Предварительно, без неизвестных будущих затрат и налогов</p></div></div></div>
+ return `<div class="az-calc-section"><h3>Финансовый результат · за всё время заказа</h3><div class="az-calc-grid"><div class="az-calc-kpi"><small>Прибыль сейчас</small><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong><p class="az-calc-note">${p.current===null?'Проверьте этапы работ и себестоимость':p.completedCount+' из '+p.workCount+' видов работ выполнено'}</p></div><div class="az-calc-kpi"><small>Прогноз прибыли</small><strong class="${p.forecast>=0?'az-green':'az-red'}">${money(p.forecast)}</strong><p class="az-calc-note">Предварительно, без неизвестных будущих затрат и налогов</p></div></div></div>
  <div class="az-calc-section"><h3>Стоимость работ · ${money(p.planned)}</h3>${workRows}<p class="az-calc-note">Подтверждать выполнение можно галочкой у каждого вида работ в «Дереве» или «Все операции».</p></div>
- <div class="az-calc-section"><h3>Себестоимость · ${money(p.salaryAll+p.stockUsed+p.stockExpected+p.extraAll+p.taxAll)}</h3>${calcDetails('Зарплата монтажникам',p.salaryAll,wageDetails+brigadeDetails)}${calcDetails('Материалы',p.stockUsed+p.stockExpected,stockDetails)}${calcDetails('Дополнительные расходы',p.extraAll,'Плановые и внесённые дополнительные расходы. При частичном выполнении требуется распределение по работам.')}${calcDetails('Учтённые налоги',p.taxAll,'Налоговая модель пока не настроена; ноль не означает отсутствие налоговых обязательств.')}</div>
- <div class="az-calc-section"><h3>Выполнение</h3><div class="az-calc-line"><span>Подтверждено работ</span><strong>${money(p.earned)}</strong></div><div class="az-calc-line"><span>Осталось выполнить</span><strong>${money(p.planned-p.earned)}</strong></div><div class="az-calc-line"><span>Списано материалов</span><strong>${money(p.stockUsed)}</strong></div><p class="az-calc-note">Прибыль считается по выполненным видам работ, а не по полученным авансам. Если затраты не распределены по работам, текущая прибыль не показывается как достоверная.</p></div>`;
+ <div class="az-calc-section"><h3>Себестоимость · ${money(p.salaryAll===null?null:p.salaryAll+p.stockUsed+p.stockExpected+p.extraAll+p.taxAll)}</h3>${calcDetails('Зарплата монтажникам',p.salaryAll,wageDetails+brigadeDetails)}${calcDetails('Материалы',p.stockUsed+p.stockExpected,stockDetails)}${calcDetails('Дополнительные расходы',p.extraAll,'Плановые и внесённые дополнительные расходы. При частичном выполнении требуется распределение по работам.')}${calcDetails('Учтённые налоги',p.taxAll,'Налоговая модель пока не настроена; ноль не означает отсутствие налоговых обязательств.')}</div>
+ <div class="az-calc-section"><h3>Выполнение</h3><div class="az-calc-line"><span>Подтверждено работ</span><strong>${money(p.earned)}</strong></div><div class="az-calc-line"><span>Осталось выполнить</span><strong>${money(p.earned===null?null:p.planned-p.earned)}</strong></div><div class="az-calc-line"><span>Списано материалов</span><strong>${money(p.stockUsed)}</strong></div><p class="az-calc-note">Прибыль считается по выполненным видам работ, а не по полученным авансам. Если затраты не распределены по работам, текущая прибыль не показывается как достоверная.</p></div>`;
 }
-function otOrderRowMetrics(own){const f=financialSummary(own);const p=f.accrued>0?Math.max(0,Math.min(100,Math.round(f.performed/f.accrued*100))):null;return '<span class="ot-row-metrics"><span>Цена '+money(f.accrued)+'</span><span class="az-green">Получено '+money(f.received)+'</span></span>'+(p===null?'':'<span class="ot-row-progress" aria-label="Выполнено '+p+'%"><i style="width:'+p+'%"></i></span><small>Работы: '+p+'%</small>');}
+function otOrderRowMetrics(own){const f=financialSummary(own);const p=f.performed!==null && f.accrued>0?Math.max(0,Math.min(100,Math.round(f.performed/f.accrued*100))):null;return '<span class="ot-row-metrics"><span>Цена '+money(f.accrued)+'</span><span class="az-green">Получено '+money(f.received)+'</span></span>'+(p===null?'':'<span class="ot-row-progress" aria-label="Выполнено '+p+'%"><i style="width:'+p+'%"></i></span><small>Работы: '+p+'%</small>');}
 function ordersBranch(o,depth=0){const children=database.orders.filter(x=>x.parent===o.id);const showKids=!!orderExpansion[o.id],showFinance=!!orderFinanceExpansion[o.id];const own=database.journal.filter(t=>String(t.orderId)===String(o.id));const received=cashTotalsFor(own).income;return `<div class="az-project"><div class="az-project-head" style="padding-left:${8+depth*14}px">${children.length?`<button class="az-side ${showKids?'az-active':''}" data-orders-kids="${o.id}" title="Подпроекты">${showKids?'▾':'▸'}</button>`:'<span class="az-side ot-empty-tree-slot" aria-hidden="true"></span>'}<button class="az-project-title" data-orders-open="${o.id}"><strong>${escape(o.name)}</strong><small><span class="ot-status-mark" data-status="${escape(o.status)}">${otStatusIcon(o.status)}${escape(o.status)}</span> · ${own.length} операций</small>${otOrderRowMetrics(own)}</button><button class="az-side" data-orders-finance="${o.id}" title="Транзакции" aria-label="Открыть транзакции">→</button></div>${showKids?children.map(x=>ordersBranch(x,depth+1)).join(''):''}${showFinance?`<div class="az-branch-contents">${financePreview(o.id)}</div>`:''}</div>`}
 function financePreview(id){
  const previousTx=state.tx,previousOpen=state.open;
@@ -2176,7 +2191,7 @@ document.querySelectorAll('#orders-screen [data-finance-mode]').forEach(b=>b.cla
  const totals=document.createElement('details');totals.className='ot-unified-totals';const heading=document.createElement('summary');heading.textContent='Подробные итоги';totals.append(heading,summary);$('orders-tree').appendChild(totals);
 
 }
-let editor=null;let branchMode={root:'transactions'};const money=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';const sum=t=>Number.isFinite(Number(t.amount))&&t.amount!==null&&t.amount!==undefined?Number(t.amount):(Number(t.qty)||0)*(Number(t.price)||0);const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const save=()=>{const previous=database.journal;try{commitDatabase(database);return true}catch(e){database.journal=previous;console.error('Не удалось сохранить журнал',e);return false}};const items=(kind)=>state.tx.filter(t=>t.kind===kind);const total=(kind)=>items(kind).reduce((a,t)=>a+sum(t),0);const done=(kind)=>items(kind).filter(t=>txSettled(t)).reduce((a,t)=>a+sum(t),0);
+let editor=null;let branchMode={root:'transactions'};const money=n=>n===null?'—':Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';const sum=t=>Number.isFinite(Number(t.amount))&&t.amount!==null&&t.amount!==undefined?Number(t.amount):(Number(t.qty)||0)*(Number(t.price)||0);const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const save=()=>{const previous=database.journal;try{commitDatabase(database);return true}catch(e){database.journal=previous;console.error('Не удалось сохранить журнал',e);return false}};const items=(kind)=>state.tx.filter(t=>t.kind===kind);const total=(kind)=>items(kind).reduce((a,t)=>a+sum(t),0);const done=(kind)=>items(kind).filter(t=>txSettled(t)).reduce((a,t)=>a+sum(t),0);
 function txRow(t){const val=sum(t),cls=['payment'].includes(t.kind)?'az-green':['salaryPay','expense','purchase'].includes(t.kind)?'az-red':'';return `<div class="az-row az-tx">${(CASH_KINDS.has(t.kind)||t.kind==='accrual'||t.kind==='stockOut')?`<input class="az-check" type="checkbox" data-check="${t.id}" ${txSettled(t)?'checked':''} title="${CASH_KINDS.has(t.kind)?'Оплачено':t.kind==='stockOut'?'Списано':'Исполнено'}">`:'<span class="az-check-placeholder"></span>'}<div class="az-grow" data-edit="${t.id}"><strong>${escape(t.name)}</strong><div class="az-muted">${t.qty!=null?escape(t.qty+' '+t.unit+' × '+money(t.price))+' · ':''}${escape(t.person? t.person+' · ':'')}${escape(t.origin||'Вручную')} · ${txStatusText(t)}</div></div><div class="az-amount az-num ${cls}" data-edit="${t.id}">${t.kind==='payment'?'+':cls==='az-red'?'−':''}${money(val)}</div></div>`}
 function node(name,children,level=0){const expanded=state.open.includes(name),value=children.reduce((a,t)=>a+sum(t),0);return `<div class="az-node"><div class="az-nodehead" data-toggle="${escape(name)}" style="padding-left:${8+level*7}px"><span class="az-gold">${expanded?'▾':'▸'}</span><strong class="az-grow">${escape(name)}</strong><span class="az-muted az-num">${money(value)}</span></div>${expanded?`<div class="az-children">${children.map(txRow).join('')}</div>`:''}</div>`}
 function subgroup(label,filter,level=0){return node(label,state.tx.filter(filter),level)}
@@ -3572,8 +3587,8 @@ function drawWorkAnalytics() {
   const card = el('section','',report);
   el('strong',(row.name || 'Работа без названия')+(row.unit ? ' · '+row.unit : ''),card);
   el('p','Стоимость работ: '+money.format(row.planned),card);
-  el('p','Начислено за выполнение: '+money.format(row.earned),card);
-  const result = row.directResult === null
+  el('p','Начислено за выполнение: '+(row.earned===null?'—':money.format(row.earned)),card);
+  const result = row.unresolvedStages ? 'проверьте этапы работ' : row.directResult === null
    ? 'нет себестоимости списания'
    : money.format(row.directResult);
   el('p','Результат по прямым затратам: '+result,card);

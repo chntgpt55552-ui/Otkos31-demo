@@ -10,6 +10,8 @@ function workAnalytics(entries, profitFor) {
   }
   for (const journal of orders.values()) {
     const works = journal.filter(t => t.kind === 'accrual');
+    if(!works.length)continue;
+    const unresolvedStages = new Set(profitFor(journal).unresolvedStageWorkIds);
     const ids = new Set();
     for (const w of works) {
       if (w.id == null || ids.has(String(w.id))) throw Error('Duplicate or missing work id');
@@ -18,14 +20,17 @@ function workAnalytics(entries, profitFor) {
       const row = rows.get(key) || {name:w.name || '',unit:w.unit || '',earned:0,planned:0,directResult:0,workCount:0};
       const linked = journal.filter(t => t !== w && ['salaryPlan','stockOut','stockReturn','orderDiscount','expense','tax'].includes(t.kind) && t.workId != null && String(t.workId) === String(w.id));
       const p = profitFor([w,...linked]);
-      row.earned += Math.round(p.earned*100);
+      const invalid = unresolvedStages.has(String(w.id));
+      if(invalid)row.unresolvedStages=true;
+      row.earned = row.earned===null || p.earned===null || (invalid && w.done!==true)
+        ? null : row.earned + Math.round(p.earned*100);
       row.planned += Math.round(p.planned*100);
-      row.directResult = row.directResult === null || p.current === null ? null : row.directResult + Math.round(p.current*100);
+      row.directResult = invalid || row.directResult === null || p.current === null ? null : row.directResult + Math.round(p.current*100);
       row.workCount++;
       rows.set(key,row);
     }
   }
-  return [...rows.values()].map(r=>({...r,earned:r.earned/100,planned:r.planned/100,directResult:r.directResult===null?null:r.directResult/100}));
+  return [...rows.values()].map(r=>({...r,earned:r.earned===null ? null : r.earned/100,planned:r.planned/100,directResult:r.directResult===null?null:r.directResult/100}));
 }
 function productionKpi(entries,profitFor){
  const days=new Set(),stages=new Set(),brigades=new Map(),orders=new Map(),works=new Map();

@@ -10,3 +10,116 @@ test('completed work not counted twice',()=>assert.equal(ledgerMetres([{...work,
 
 test('duplicate stage volume unresolved',()=>assert.equal(ledgerMetres([work,stage,{...stage,id:'duplicate'}],true).slopes,null));
 test('earned metric reconciles with canonical engine',()=>{const api=globalThis.OtOrderFinanceBreakdown;const rows=[{...work,done:true}];const engine=arr=>({current:arr.length*60,earned:arr.length*100});assert.deepEqual(api.actualJournal(rows,engine,'earned'),{slopes:10000,sills:0,total:10000});assert.equal(api.actualJournal(rows,engine).total,6000);});
+
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const api = globalThis.OtOrderFinanceBreakdown;
+const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+function section(start, end) {
+ const from = html.indexOf(start), to = html.indexOf(end, from);
+ assert.ok(from >= 0 && to > from, start);
+ return html.slice(from, to);
+}
+// Load the shipped settlement, kopeck arithmetic and profit functions together.
+const profitFor = vm.runInNewContext([
+ section('const otCashKinds =', 'function otSameData('),
+ section('function txSettled(', '\n'),
+ section('function orderProfitFor(', 'window.otWorkAnalytics ='),
+ 'orderProfitFor'
+].join('\n'), {OtOrderFinanceBreakdown:api});
+
+const slope = {...work, amount:1000, name:'Откосы'};
+const wage = {...stage, id:'wage', amount:80};
+const sill = {...slope, id:'sill', name:'Подоконники', financeCentre:'sills', qty:2, amount:300, done:true};
+
+test('posted stages reconcile discounted revenue, actual costs and metres for each centre', () => {
+ const rows = [slope, sill, wage,
+  {...wage,id:'wage-2',stageId:'s2',qty:2,amount:40},
+  {...wage,id:'pending',stageId:'s',qty:4,amount:80,done:false},
+  {id:'discount',orderId:'o',kind:'orderDiscount',workId:slope.id,amount:100,done:true},
+  {id:'material',orderId:'o',kind:'stockOut',workId:slope.id,stageId:'s',amount:60,stockCost:60,done:true},
+  {id:'advance',orderId:'o',kind:'payment',amount:500,paid:true}
+ ];
+ const original = JSON.stringify(rows);
+ const profit = profitFor(rows);
+ assert.equal(profit.earned, 840);
+ assert.equal(profit.current, 660);
+ assert.equal(profit.forecast, 940);
+ assert.deepEqual(api.ledgerMetres(rows,true), {slopes:6,sills:2});
+ const revenue = api.actualJournal(rows,profitFor,'earned'), actual = api.actualJournal(rows,profitFor);
+ assert.deepEqual(revenue, {slopes:54000,sills:30000,total:84000});
+ assert.deepEqual(actual, {slopes:36000,sills:30000,total:66000});
+ assert.equal((revenue.slopes-actual.slopes)/6, 3000); // cost per metre, in kopecks
+ assert.equal(JSON.stringify(rows),original);
+});
+
+test('ambiguous stage wages make partial earnings, profit and metres unknown, in either order', () => {
+ for(const patch of [{stageId:'s',qty:1}, ...[-1,0,null,undefined,' ',false,NaN,Infinity].map(qty=>({stageId:'other',qty}))]){
+  const rows = [slope,sill,wage,{...wage,id:'other-wage',...patch}];
+  for(const journal of [rows,[...rows].reverse()]){
+   const p = profitFor(journal);
+   assert.equal(p.earned,null);
+   assert.equal(p.current,null);
+   assert.equal(p.salaryMatched,null);
+   assert.equal(p.forecast,null);
+   assert.equal(p.contract,1300);
+   assert.deepEqual(api.ledgerMetres(journal,true), {slopes:null,sills:2});
+   assert.deepEqual(api.ledgerMetres(journal), {slopes:10,sills:2});
+   assert.equal(api.actualJournal(journal,profitFor,'earned'),null);
+   assert.equal(api.actualJournal(journal,profitFor),null);
+  }
+ }
+});
+
+test('full completion fixes revenue and metres independently of an ambiguous wage', () => {
+ const rows = [{...slope,done:true},wage,{...wage,id:'retry'}];
+ assert.equal(profitFor(rows).earned,1000);
+ assert.equal(profitFor(rows).current,null);
+ assert.equal(api.ledgerMetres(rows,true).slopes,10);
+ assert.equal(api.actualJournal(rows,profitFor),null);
+});
+
+test('the same work and stage IDs in separate orders retain their own quantities and wages', () => {
+ const foreign = {...slope,orderId:'second',amount:500,qty:5};
+ const otherWage = {...wage,orderId:'second',qty:1,amount:30};
+ const rows = [slope,foreign,wage,otherWage];
+ const p = profitFor(rows);
+ assert.equal(p.earned,500);
+ assert.equal(p.current,390);
+ assert.equal(api.ledgerMetres(rows,true).slopes,5);
+ assert.equal(profitFor([slope,otherWage]).earned,0);
+ assert.equal(profitFor([slope,otherWage]).salaryMatched,0);
+});
+
+test('one stage claimed by two works in the same order is unresolved on both', () => {
+ const rows = [slope,{...sill,done:false},wage,{...wage,id:'conflict',workId:sill.id}];
+ assert.deepEqual(api.ledgerMetres(rows,true), {slopes:null,sills:null});
+ assert.equal(profitFor(rows).current,null);
+ const {workAnalytics} = require('../work-analytics.js');
+ for(const item of workAnalytics(rows,profitFor)){
+  assert.equal(item.directResult,null);
+  assert.equal(item.earned,null);
+ }
+});
+
+test('numeric legacy IDs and quantities preserve the contract cap and kopeck rounding', () => {
+ const w = {...slope,id:7,qty:'3',amount:100};
+ const s = {...wage,workId:'7',stageId:1,qty:'1',amount:5};
+ assert.equal(profitFor([w,s]).earned,33.33);
+ assert.equal(profitFor([w,s]).current,28.33);
+ const capped = [w,{...s,qty:4}];
+ assert.equal(api.ledgerMetres(capped,true).slopes,3);
+ assert.equal(profitFor(capped).earned,100);
+});
+
+test('closed work includes its posted stage once and keeps ordinary legacy wages', () => {
+ const rows = [{...slope,done:true},wage,{...wage,id:'pending',done:false},
+  {id:'legacy',orderId:'o',kind:'salaryPlan',name:slope.name,amount:20}];
+ const p = profitFor(rows);
+ assert.equal(p.earned,1000);
+ assert.equal(p.salaryMatched,100);
+ assert.equal(p.current,900);
+ assert.equal(p.forecast,820);
+ assert.equal(api.ledgerMetres(rows,true).slopes,10);
+});
