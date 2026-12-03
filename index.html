@@ -1210,6 +1210,8 @@ function otOpenOrderPlanning(initial){
  };
  window.OtOrderPlanningUI.open({
   load,measure,save,works:workRows,import:importRows,
+  brigades:()=>structuredClone((otReadDirectories().brigadesV1||[]).filter(b=>!b.archived&&(load().brigadeIds||[]).map(String).includes(String(b.id)))),
+
   inheritedNorms:()=>{const map=new Map(database.orders.map(o=>[String(o.id),o])),seen=new Set();let p=map.get(String(load().parent));while(p){const k=String(p.id);if(seen.has(k))throw Error('Цикл проектов');seen.add(k);const n=p.calculationV1?.terms?.norms||p.importedTermsV1?.norms;if(n)return structuredClone(n);p=map.get(String(p.parent));}return null;},
   profit:()=>orderProfitFor(database.journal.filter(t=>String(t.orderId)===String(order.id))),
   legacy:()=>window.OtEstimatePricing.verifyOffer(load().commercialOffer),
