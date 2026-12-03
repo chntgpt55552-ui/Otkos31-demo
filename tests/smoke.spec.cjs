@@ -1000,7 +1000,8 @@ test('constructor returns one level and reopens the same project',async({page})=
  await expect(constructor).toBeVisible();
  await expect(constructor.locator('.constructor-summary > div')).toHaveCount(4);
  await expect(constructor.locator('.constructor-group')).toHaveCount(3);
- await expect(constructor.locator('.constructor-row')).toHaveCount(8);
+ // Includes the dedicated sill editor alongside the original eight routes.
+  await expect(constructor.locator('.constructor-row')).toHaveCount(9);
  await expect(constructor.locator('.constructor-summary')).toContainText('Погонные метры');
  await constructor.getByRole('button',{name:/Структура проекта/}).click();
  await expect(page.locator('.ot-section-card:not(#ot-project-constructor)')).toBeVisible();
