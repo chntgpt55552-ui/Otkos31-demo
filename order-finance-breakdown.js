@@ -27,17 +27,22 @@ function previewJournal(entries,lineCents){
  if(!Array.isArray(entries)||typeof lineCents!=='function')throw Error('Некорректный журнал');
  const relevant=new Set(['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount']);
  const rows=[],unclassified=[],seen=new Set();
+ const sourceWorks=new Map(entries.filter(t=>t?.kind==='accrual').map(t=>[String(t.id),t]));
  for(const t of entries){
   if(!t||!relevant.has(t.kind))continue;
   const id=String(t.id??'');
   if(!id.trim()||seen.has(id))throw Error('Повтор или отсутствие ID транзакции');
   seen.add(id);
-  if(t.kind==='orderDiscount'||t.kind==='stockReturn'||(t.kind==='stockOut'&&t.done===true&&t.stockCost==null)||!['slopes','sills'].includes(t.financeCentre)){
+  const parent=sourceWorks.get(String(t.workId??''));
+  const linked=parent&&t.orderId!=null&&parent.orderId!=null&&String(t.orderId)===String(parent.orderId)&&['salaryPlan','stockOut'].includes(t.kind);
+  const centre=t.financeCentre||(linked?parent.financeCentre:undefined);
+  const conflict=linked&&t.financeCentre&&parent.financeCentre&&t.financeCentre!==parent.financeCentre;
+  if(conflict||t.kind==='orderDiscount'||t.kind==='stockReturn'||(t.kind==='stockOut'&&t.done===true&&t.stockCost==null)||!['slopes','sills'].includes(centre)){
    unclassified.push({id:t.id,kind:t.kind});continue;
   }
   const amount=lineCents(t);
   if(!Number.isSafeInteger(amount)||amount<0)throw Error('Некорректная сумма журнала');
-  rows.push({id,centre:t.financeCentre,kind:t.kind==='accrual'?'revenue':'cost',amount});
+  rows.push({id,centre,kind:t.kind==='accrual'?'revenue':'cost',amount});
  }
  // Resolve discounts only through their original work, never through a guessed centre.
  const work=new Map(rows.filter(r=>r.kind==='revenue').map(r=>[r.id,r]));
