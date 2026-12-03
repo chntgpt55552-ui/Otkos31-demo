@@ -27,6 +27,7 @@ function previewJournal(entries,lineCents){
  if(!Array.isArray(entries)||typeof lineCents!=='function')throw Error('Некорректный журнал');
  const relevant=new Set(['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount']);
  const rows=[],unclassified=[],seen=new Set();
+ const categories={stockOut:'materials',salaryPlan:'labour',expense:'expenses',tax:'tax'};
  const sourceWorks=new Map(entries.filter(t=>t?.kind==='accrual').map(t=>[String(t.id),t]));
  for(const t of entries){
   if(!t||!relevant.has(t.kind))continue;
@@ -42,7 +43,7 @@ function previewJournal(entries,lineCents){
   }
   const amount=lineCents(t);
   if(!Number.isSafeInteger(amount)||amount<0)throw Error('Некорректная сумма журнала');
-  rows.push({id,centre,kind:t.kind==='accrual'?'revenue':'cost',amount});
+  rows.push({id,centre,kind:t.kind==='accrual'?'revenue':'cost',amount,category:categories[t.kind]});
  }
  // Resolve discounts only through their original work, never through a guessed centre.
  const work=new Map(rows.filter(r=>r.kind==='revenue').map(r=>[r.id,r]));
@@ -70,7 +71,15 @@ function previewJournal(entries,lineCents){
   resolved.add(String(t.id));
  }
  const pending=unclassified.filter(t=>!resolved.has(String(t.id)));
- return {classified:breakdown(rows),unclassified:pending,complete:pending.length===0};
+ const classified=breakdown(rows);
+ const detail={};
+ for(const key of ['slopes','sills','total']){
+  const costs={materials:0,labour:0,expenses:0,tax:0};
+  for(const row of rows)if(row.kind==='cost'&&(key==='total'||row.centre===key))costs[row.category]+=row.amount;
+  const c=classified[key];
+  detail[key]={...costs,marginPercent:c.revenue===0?null:c.profit/c.revenue*100};
+ }
+ return {classified,detail,unclassified:pending,complete:pending.length===0};
 }
 root.OtOrderFinanceBreakdown={breakdown,previewJournal};
 })(globalThis);
