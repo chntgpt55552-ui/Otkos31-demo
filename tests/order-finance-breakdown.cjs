@@ -120,3 +120,12 @@ assert.deepEqual(pm(split,{slopes:2,sills:0}).slopes,{metres:2,revenue:5000,cost
 assert.equal(pm(split,{slopes:2,sills:0}).sills,null);
 assert.equal(pm(split,{slopes:2}).total,null);
 assert.equal(pm({...split,complete:false},{slopes:2,sills:0}),null);
+
+const lm=globalThis.OtOrderFinanceBreakdown.ledgerMetres;
+const metreRows=[{kind:'accrual',financeCentre:'slopes',qty:2,unit:'п/м',done:true},{kind:'accrual',financeCentre:'slopes',qty:3,unit:'п.м.',done:false},{kind:'salaryPlan',financeCentre:'slopes',qty:5,unit:'п/м'}];
+assert.deepEqual(lm(metreRows),{slopes:5,sills:0});
+assert.deepEqual(lm(metreRows,true),{slopes:2,sills:0});
+for(const qty of [-1,undefined,null,'',Infinity])assert.equal(lm([{...metreRows[0],qty}]).slopes,null);
+assert.equal(lm([{...metreRows[0],unit:'шт'}]).slopes,null);
+assert.equal(pm(split,{slopes:2,sills:-1}).total,null);
+assert.equal(pm(split,null),null);
