@@ -55,3 +55,10 @@ const stockReview=project([{id:'return',kind:'stockReturn',financeCentre:'slopes
 assert.equal(stockReview.complete,false);
 assert.deepEqual(stockReview.unclassified.map(t=>t.id),['return','missing']);
 assert.equal(project([{id:'valued',kind:'stockOut',financeCentre:'sills',done:true,stockCost:100}],()=>100).complete,true);
+
+const linked=[{id:'work',kind:'accrual',financeCentre:'slopes',cents:10000},{id:'disc',kind:'orderDiscount',workId:'work',cents:1600}];
+assert.deepEqual(project(linked,t=>t.cents).classified.slopes,{revenue:8400,cost:0,profit:8400});
+assert.equal(project(linked,t=>t.cents).complete,true);
+assert.equal(project([linked[0],{...linked[1],financeCentre:'sills'}],t=>t.cents).complete,false);
+assert.throws(()=>project([...linked,{...linked[1],id:'disc2',cents:9000}],t=>t.cents));
+assert.equal(linked[0].cents,10000);
