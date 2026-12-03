@@ -120,7 +120,7 @@ function open(ctx,initial){
    const audit=fold(group,'История корректировок затрат');
    function showAudit(){
     audit.replaceChildren();el('summary','История корректировок затрат · '+history.length,audit);
-    for(const entry of history.slice().reverse())el('p',entry.reason+' · '+rub(entry.beforeTotal/100)+' → '+rub(entry.afterTotal/100)+(entry.undone?' · отменено':''),audit);
+    for(const entry of history.slice().reverse())el('p',entry.reason+(entry.recipient?' · '+(entry.recipient.workerName||entry.recipient.brigadeName||'Без назначения'):'')+' · '+rub(entry.beforeTotal/100)+' → '+rub(entry.afterTotal/100)+(entry.undone?' · отменено':''),audit);
     const last=history.slice().reverse().find(e=>!e.undone);
     if(last)button('Отменить последнюю корректировку затрат',()=>{
      if(JSON.stringify(rows)!==JSON.stringify(last.afterRows))throw Error('Затраты изменились. Автоматическая отмена недоступна.');
@@ -189,6 +189,17 @@ function open(ctx,initial){
    const wageMethod=el('select','',el('label','Способ начисления',wage));
    for(const [v,t] of [['percent','Процент'],['fixed','Сумма, ₽'],['unit','Надбавка за единицу, ₽']])wageMethod.add(new Option(t,v));
    const wageValue=input(wage,'Величина начисления',0),wageReason=input(wage,'Основание (премия, сложность, срочность)','','text');
+   const crew=el('select','',el('label','Получатель начисления',wage));
+   crew.add(new Option('Без назначения (план)',''));
+   for(const b of ctx.brigades?.()||[])crew.add(new Option(b.name,String(b.id)));
+   const member=el('select','',el('label','Монтажник',wage));
+   function fillMembers(){
+    member.replaceChildren();member.add(new Option('Вся бригада',''));
+    const b=(ctx.brigades?.()||[]).find(x=>String(x.id)===crew.value);
+    for(const name of new Set([b?.leader,...(b?.members||[])].filter(x=>typeof x==='string'&&x.trim())))member.add(new Option(name,name));
+    member.disabled=!b;
+   }
+   fillMembers();crew.onchange=()=>{fillMembers();wageResult.replaceChildren();};
    const wageChoices=el('div','',wage),wageResult=el('div','',wage);
    let wageKey='',wageChecks=[];
    button('Выбрать работы',()=>{
@@ -200,6 +211,10 @@ function open(ctx,initial){
     const ids=wageChecks.flatMap((c,i)=>c.checked?[String(i)]:[]);
     if(!ids.length)throw Error('Выберите строки зарплаты');
     const value=number(wageValue,'начисление'),reason=wageReason.value.trim();
+    const brigade=(ctx.brigades?.()||[]).find(b=>String(b.id)===crew.value);
+    if(crew.value&&!brigade)throw Error('Бригада больше не назначена заказу');
+    if(member.value&&(!brigade||![brigade.leader,...(brigade.members||[])].includes(member.value)))throw Error('Монтажник больше не входит в бригаду');
+    const recipient={brigadeId:brigade?String(brigade.id):null,brigadeName:brigade?.name??null,workerName:member.value||null};
     if(value<=0||!reason)throw Error('Укажите положительную величину и основание');
     const normalized=x=>String(x??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
     if(history.some(e=>!e.undone&&e.domain==='wage'&&normalized(e.reason)===normalized(reason)))throw Error('Начисление с таким основанием уже существует');
@@ -208,17 +223,18 @@ function open(ctx,initial){
     const amounts=new Map(p.rows.map(r=>[r.id,r.amount]));
     const next=rows.map((r,i)=>amounts.has(String(i))?[...r.slice(0,3),amounts.get(String(i))/100/r[2]]:[...r]);
     if(next.some((r,i)=>amounts.has(String(i))&&shared.lineCents(r[2],r[3])!==amounts.get(String(i))))throw Error('Невозможно сохранить точность до копейки');
-    return {next,p,reason,value,key:JSON.stringify({rows,ids,value,reason,method:wageMethod.value})};
+    return {next,p,reason,value,recipient,ids,key:JSON.stringify({rows,ids,value,reason,recipient,method:wageMethod.value})};
    }
    button('Предпросмотр начисления',()=>{
     wageResult.replaceChildren();const a=wagePreview();
+    el('p','Получатель: '+(a.recipient.workerName||a.recipient.brigadeName||'Не назначен'),wageResult);
     el('p','Выбранная зарплата: '+rub(a.p.totals.wage.before/100)+' → '+rub(a.p.totals.wage.after/100),wageResult);
     el('p','Дополнительные затраты: '+rub((a.p.totals.wage.after-a.p.totals.wage.before)/100),wageResult);
     button('Применить к плановым затратам',()=>{
      const b=wagePreview();if(a.key!==b.key)throw Error('Повторите предпросмотр');
      if(!confirm('Подтвердить дополнительные начисления только в плановой себестоимости?'))return;
      const sum=rs=>rs.reduce((n,r)=>n+shared.lineCents(r[2],r[3]),0);
-     history.push({domain:'wage',reason:b.reason,date:new Date().toISOString(),method:wageMethod.value,value:b.value,beforeRows:structuredClone(rows),afterRows:structuredClone(b.next),beforeTotal:sum(rows),afterTotal:sum(b.next)});
+     history.push({domain:'wage',recipient:b.recipient,selectedRows:b.ids.map(i=>structuredClone(rows[Number(i)])),reason:b.reason,date:new Date().toISOString(),method:wageMethod.value,value:b.value,beforeRows:structuredClone(rows),afterRows:structuredClone(b.next),beforeTotal:sum(rows),afterTotal:sum(b.next)});
      rows.splice(0,rows.length,...b.next);wageKey='';wageChoices.replaceChildren();wageResult.replaceChildren();draw();showAudit();
     },wageResult);
    },wage);
