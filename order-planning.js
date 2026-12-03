@@ -123,7 +123,7 @@ function previewChatOrders(raw){
  };
  allowed(source,['version','data','cat'],'пакета');
  if(Array.isArray(source.data))for(const o of source.data){
-  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format','windowLabels','windowSegments'],'заказа');
+  allowed(o,['name','w','cost','simple','extended','mode','fee','vat','paid','format','windowLabels','windowSegments','sills'],'заказа');
   if(Number(o.paid)!==0)throw Error('Оплаченный заказ требует отдельной сверки платежей');
  }
  raw=source;
@@ -166,7 +166,15 @@ function previewChatOrders(raw){
     return result;
    });
   });
-  return {name:o.name.trim(),windows,windowSegments:segments,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
+  const rawSills=o.sills===undefined?[]:o.sills;
+  if(!Array.isArray(rawSills)||rawSills.length>300)throw Error('Проверьте подоконники');
+  const sills=rawSills.map(a=>{
+   if(!Array.isArray(a)||a.length!==5||typeof a[0]!=='string'||!a[0].trim()||typeof a[1]!=='string'||!a[1].trim()||a[0].length>200||a[1].length>200)throw Error('Некорректный подоконник');
+   const length=numeric(a[2],'длина подоконника',true),depth=numeric(a[3],'глубина подоконника',true),count=numeric(a[4],'количество подоконников',true);
+   if(!Number.isInteger(count)||count>1000)throw Error('Некорректное количество подоконников');
+   return {label:a[0].trim(),material:a[1].trim(),length,depth,count};
+  });
+  return {name:o.name.trim(),windows,sills,windowSegments:segments,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
  });
  if(new Set(orders.map(o=>o.name)).size!==orders.length)throw Error('Повторяющиеся названия заказов');
  const catalog=(data.cat||[]).map(a=>{if(!Array.isArray(a)||a.length!==4||typeof a[0]!=='string'||typeof a[1]!=='string'||!a[0].trim()||!a[1].trim())throw Error('Некорректный справочник');return [a[0],a[1],numeric(a[2],'закупка'),numeric(a[3],'продажа')];});
