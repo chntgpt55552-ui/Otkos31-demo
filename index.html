@@ -1365,7 +1365,7 @@ function otShowProjectConstructor(){
  const offer=o.quoteVersionsV1?.at(-1);const effective=otEffective(o);
  const stats=add('div','',body);stats.className='constructor-summary';
  for(const [label,value] of [['Окна',measureOK?num(count):'—'],['Погонные метры',measureOK?num(length):'—'],['Стоимость КП',money(offer?.total??forecast?.revenue)],['Прогноз прибыли',money(forecast?.profit)]]){const cell=add('div','',stats);add('small',label,cell);add('b',value,cell);}
- const groups=[['ОБЪЕКТ',[['▤','Структура проекта','passport:object',database.orders.filter(x=>String(x.parent)===String(o.id)&&!x.archived).length+' подпроектов'],['♙','Заказчик и контакты','passport:contacts',effective.counterparty||'Не заполнено']]],['ПОДГОТОВКА И ПРОИЗВОДСТВО',[['↔','Замеры и геометрия','windows',measureOK?count+' окон · '+parts+' деталей':'Проверьте замеры'],['▧','Раскрой','cut','Карты листов'],['▦','Материалы и себестоимость','plan',forecast?money(forecast.cost):'Требуется расчёт']]],['КОММЕРЦИЯ',[['▤','Коммерческое предложение','kp',offer?money(offer.total):'Не сформировано'],['∑','Итоговый расчёт','estimateCalc',forecast?money(forecast.profit):'Требуется расчёт'],['▱','Документы','docs','Документы и PDF']]]];
+ const groups=[['ОБЪЕКТ',[['▤','Структура проекта','passport:object',database.orders.filter(x=>String(x.parent)===String(o.id)&&!x.archived).length+' подпроектов'],['♙','Заказчик и контакты','passport:contacts',effective.counterparty||'Не заполнено']]],['ПОДГОТОВКА И ПРОИЗВОДСТВО',[['↔','Замеры и геометрия','windows',measureOK?count+' окон · '+parts+' деталей':'Проверьте замеры'],['↔','Подоконники','sills',(o.importedSillsV1||[]).reduce((n,s)=>n+s.count,0)+' шт. · '+num((o.importedSillsV1||[]).reduce((n,s)=>n+s.length*s.count,0)/1000)+' п.м.'],['▧','Раскрой','cut','Карты листов'],['▦','Материалы и себестоимость','plan',forecast?money(forecast.cost):'Требуется расчёт']]],['КОММЕРЦИЯ',[['▤','Коммерческое предложение','kp',offer?money(offer.total):'Не сформировано'],['∑','Итоговый расчёт','estimateCalc',forecast?money(forecast.profit):'Требуется расчёт'],['▱','Документы','docs','Документы и PDF']]]];
  for(const [label,routes] of groups){const heading=add('div',label,body);heading.className='constructor-label';const group=add('div','',body);group.className='constructor-group';for(const [symbol,label,route,summary] of routes){const button=add('button','',group);button.type='button';button.className='constructor-row';const icon=add('span',symbol,button);icon.className='constructor-icon';icon.setAttribute('aria-hidden','true');const txt=add('span','',button);txt.className='constructor-text';add('span',label,txt);add('small',summary,txt);const arrow=add('span','›',button);arrow.className='constructor-arrow';arrow.setAttribute('aria-hidden','true');button.onclick=()=>otNavigation.open('constructorEditor',{id:o.id,route});}}
  const done=add('button','Подтвердить изменения',body);done.className='oc-tree-all';done.onclick=back.onclick;
  add('small','Изменения сохраняются в текущем проекте',body);
@@ -1380,7 +1380,7 @@ otNavigation.register('constructor',{
 // Keep editor history separate from the constructor and the order card.
 let otConstructorEditor=null;
 otNavigation.register('constructorEditor',{
- valid:({id,route})=>database.orders.some(o=>String(o.id)===String(id)&&!o.archived)&&['passport:object','passport:contacts','windows','cut','plan','kp','estimateCalc','docs'].includes(route),
+ valid:({id,route})=>database.orders.some(o=>String(o.id)===String(id)&&!o.archived)&&['passport:object','passport:contacts','windows','sills','cut','plan','kp','estimateCalc','docs'].includes(route),
  hash:({id,route})=>'constructor/'+encodeURIComponent(id)+'/'+encodeURIComponent(route),
  show:({id,route})=>{
   const root=$('ot-order-card');const panel=root.querySelector('#ot-project-constructor');if(panel)panel.hidden=true;
@@ -1393,7 +1393,7 @@ otNavigation.register('constructorEditor',{
   otConstructorEditor={dialog,back};
   const leave=()=>{if(otNavigation.active('constructorEditor'))otNavigation.back('constructorEditor');};
   if(dialog){
-   if(['windows','cut','plan','kp','estimateCalc','docs'].includes(route)){
+   if(['windows','sills','cut','plan','kp','estimateCalc','docs'].includes(route)){
     dialog.classList.add('ot-constructor-fullscreen');
     dialog.addEventListener('close',()=>dialog.classList.remove('ot-constructor-fullscreen'),{once:true});
    }
@@ -1432,6 +1432,7 @@ $('ot-order-card').addEventListener('click',e=>{
  if(route.startsWith('child:')){openOrderCard(route.slice(6));return;}
  if(route==='info'){const d=$('ot-order-card').querySelector('.oc-details');d.open=true;d.scrollIntoView({block:'nearest'});return;}
  if(route.startsWith('quick:')){loadOrder(activeOrder,'card','finance');if(otNavigation.active('finance')){editor={kind:route.slice(6)};openTransaction();}return;}
+ if(route==='sills'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,label)=>{const e=document.createElement(tag);e.textContent=label;d.append(e);return e;};add('h3','Подоконники');const rows=o.importedSillsV1||[];if(!rows.length)add('p','Нет импортированных замеров подоконников');for(const s of rows)add('p',s.label+' · '+s.material+' · '+s.length+' × '+s.depth+' мм · '+s.count+' шт.');add('p','Всего: '+(rows.reduce((n,s)=>n+s.length*s.count,0)/1000).toLocaleString('ru-RU',{maximumFractionDigits:3})+' п.м.');add('small','Импортированные замеры. Редактирование и отдельный расчёт пока недоступны.');add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;}
  if(route==='constructor'){otOpenProjectConstructor();return;}
  if(route==='plan'){try{otOpenOrderPlanning('plan');}catch(error){alert(error.message);}return;}
  if(route==='docs'||route==='kp'){
@@ -2668,7 +2669,7 @@ chatImportButton.onclick=()=>{
     const offer=window.OtOrderPlanning.quote(o[o.mode],{mode:o.mode,vat:o.vat});
     const cost=o.cost.reduce((n,r)=>n+window.OtOrderShared.lineCents(r[2],r[3]),0);
     const f=window.OtOrderPlanning.finance(offer.total,cost,{fee:o.fee,vat:o.vat,days:0});
-    return o.name+' · '+o.windows.reduce((n,a)=>n+a[3],0)+' окон · КП '+f.revenue.toFixed(2)+' ₽ · затраты '+f.cost.toFixed(2)+' ₽ · комиссия '+f.fee.toFixed(2)+' ₽ · прибыль '+f.profit.toFixed(2)+' ₽';
+    return o.name+' · '+o.windows.reduce((n,a)=>n+a[3],0)+' окон · '+o.sills.reduce((n,s)=>n+s.count,0)+' подоконников · '+(o.sills.reduce((n,s)=>n+s.length*s.count,0)/1000).toFixed(2)+' п.м. подоконников · КП '+f.revenue.toFixed(2)+' ₽ · затраты '+f.cost.toFixed(2)+' ₽ · комиссия '+f.fee.toFixed(2)+' ₽ · прибыль '+f.profit.toFixed(2)+' ₽';
    });
    batch=candidate;msg.textContent=lines.join('\n');msg.style.whiteSpace='pre-wrap';apply.disabled=false;
   }catch(e){msg.textContent=e.message;}
