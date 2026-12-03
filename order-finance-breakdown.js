@@ -83,14 +83,29 @@ function previewJournal(entries,lineCents){
 }
 // Explicit payable metres only; never infer length from money or window counts.
 function perMetre(projection,metres){
- if(!projection?.complete)return null;
+ if(!projection?.complete||!metres)return null;
+ const valid=n=>Number.isFinite(n)&&n>=0;
  const result={};
  for(const key of ['slopes','sills','total']){
-  const m=key==='total'?(Number.isFinite(metres.slopes)&&Number.isFinite(metres.sills)?metres.slopes+metres.sills:null):metres[key];
+  const m=key==='total'?(valid(metres.slopes)&&valid(metres.sills)?metres.slopes+metres.sills:null):metres[key];
   const c=projection.classified[key];
   result[key]=Number.isFinite(m)&&m>0?{metres:m,revenue:c.revenue/m,cost:c.cost/m,profit:c.profit/m,costWithoutCommission:(c.cost-projection.detail[key].commission)/m}:null;
  }
  return result;
 }
-root.OtOrderFinanceBreakdown={breakdown,previewJournal,perMetre};
+function ledgerMetres(entries,performedOnly=false){
+ const result={slopes:0,sills:0};
+ for(const t of entries){
+  if(t?.kind!=='accrual'||(performedOnly&&t.done!==true))continue;
+  const key=t.financeCentre;
+  if(!['slopes','sills'].includes(key))return {slopes:null,sills:null};
+  const q=t.qty;
+  if(result[key]===null)continue;
+  if(!['п/м','п.м.','п.м'].includes(t.unit)||q==null||q===''||typeof q==='boolean'||!Number.isFinite(Number(q))||Number(q)<0){result[key]=null;continue;}
+  result[key]+=Number(q);
+  if(!Number.isFinite(result[key]))result[key]=null;
+ }
+ return result;
+}
+root.OtOrderFinanceBreakdown={breakdown,previewJournal,perMetre,ledgerMetres};
 })(globalThis);
