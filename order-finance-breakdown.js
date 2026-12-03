@@ -25,14 +25,14 @@ function breakdown(entries){
 // not second cost entries. Unknown cost centres remain visibly unresolved.
 function previewJournal(entries,lineCents){
  if(!Array.isArray(entries)||typeof lineCents!=='function')throw Error('Некорректный журнал');
- const relevant=new Set(['accrual','salaryPlan','stockOut','expense','tax','orderDiscount']);
+ const relevant=new Set(['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount']);
  const rows=[],unclassified=[],seen=new Set();
  for(const t of entries){
   if(!t||!relevant.has(t.kind))continue;
   const id=String(t.id??'');
   if(!id.trim()||seen.has(id))throw Error('Повтор или отсутствие ID транзакции');
   seen.add(id);
-  if(t.kind==='orderDiscount'||!['slopes','sills'].includes(t.financeCentre)){
+  if(t.kind==='orderDiscount'||t.kind==='stockReturn'||(t.kind==='stockOut'&&t.done===true&&t.stockCost==null)||!['slopes','sills'].includes(t.financeCentre)){
    unclassified.push({id:t.id,kind:t.kind});continue;
   }
   const amount=lineCents(t);
