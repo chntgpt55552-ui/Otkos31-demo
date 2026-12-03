@@ -200,6 +200,8 @@ function open(ctx,initial){
     member.disabled=!b;
    }
    fillMembers();crew.onchange=()=>{fillMembers();wageResult.replaceChildren();};
+   const wageRecipient=input(wage,'Монтажник / бригада (плановое назначение)','','text');
+   const wageWork=input(wage,'Вид работ / помещение','','text');
    const wageChoices=el('div','',wage),wageResult=el('div','',wage);
    let wageKey='',wageChecks=[];
    button('Выбрать работы',()=>{
@@ -230,6 +232,7 @@ function open(ctx,initial){
     el('p','Получатель: '+(a.recipient.workerName||a.recipient.brigadeName||'Не назначен'),wageResult);
     el('p','Выбранная зарплата: '+rub(a.p.totals.wage.before/100)+' → '+rub(a.p.totals.wage.after/100),wageResult);
     el('p','Дополнительные затраты: '+rub((a.p.totals.wage.after-a.p.totals.wage.before)/100),wageResult);
+    el('p','Назначение: '+(a.assignment.recipient||'Не распределено')+' · '+(a.assignment.work||'Выбранные работы'),wageResult);
     button('Применить к плановым затратам',()=>{
      const b=wagePreview();if(a.key!==b.key)throw Error('Повторите предпросмотр');
      if(!confirm('Подтвердить дополнительные начисления только в плановой себестоимости?'))return;
