@@ -43,7 +43,7 @@ function previewJournal(entries,lineCents){
   }
   const amount=lineCents(t);
   if(!Number.isSafeInteger(amount)||amount<0)throw Error('Некорректная сумма журнала');
-  rows.push({id,centre,kind:t.kind==='accrual'?'revenue':'cost',amount,category:categories[t.kind]});
+  rows.push({id,centre,kind:t.kind==='accrual'?'revenue':'cost',amount,category:t.kind==='expense'?(t.costType==='commission'?'commission':t.article==='Транспорт'?'transport':'expenses'):categories[t.kind]});
  }
  // Resolve discounts only through their original work, never through a guessed centre.
  const work=new Map(rows.filter(r=>r.kind==='revenue').map(r=>[r.id,r]));
@@ -74,12 +74,23 @@ function previewJournal(entries,lineCents){
  const classified=breakdown(rows);
  const detail={};
  for(const key of ['slopes','sills','total']){
-  const costs={materials:0,labour:0,expenses:0,tax:0};
+  const costs={materials:0,labour:0,expenses:0,tax:0,transport:0,commission:0};
   for(const row of rows)if(row.kind==='cost'&&(key==='total'||row.centre===key))costs[row.category]+=row.amount;
   const c=classified[key];
   detail[key]={...costs,marginPercent:c.revenue===0?null:c.profit/c.revenue*100};
  }
  return {classified,detail,unclassified:pending,complete:pending.length===0};
 }
-root.OtOrderFinanceBreakdown={breakdown,previewJournal};
+// Explicit payable metres only; never infer length from money or window counts.
+function perMetre(projection,metres){
+ if(!projection?.complete)return null;
+ const result={};
+ for(const key of ['slopes','sills','total']){
+  const m=key==='total'?(Number.isFinite(metres.slopes)&&Number.isFinite(metres.sills)?metres.slopes+metres.sills:null):metres[key];
+  const c=projection.classified[key];
+  result[key]=Number.isFinite(m)&&m>0?{metres:m,revenue:c.revenue/m,cost:c.cost/m,profit:c.profit/m,costWithoutCommission:(c.cost-projection.detail[key].commission)/m}:null;
+ }
+ return result;
+}
+root.OtOrderFinanceBreakdown={breakdown,previewJournal,perMetre};
 })(globalThis);
