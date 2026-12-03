@@ -23,3 +23,24 @@ for(const invalid of [
  [{id:'x',centre:'sills',kind:'cost',amount:Number.MAX_SAFE_INTEGER},{id:'y',centre:'sills',kind:'cost',amount:1}]
 ])assert.throws(()=>calc(invalid));
 console.log('Finance breakdown invariants passed');
+
+// Only economic ledger rows are projected; cash settlement must not double-count.
+const project=globalThis.OtOrderFinanceBreakdown.previewJournal;
+const ledger=[
+ {id:'a',kind:'accrual',financeCentre:'slopes',cents:10000},
+ {id:'b',kind:'salaryPlan',financeCentre:'slopes',cents:3000},
+ {id:'c',kind:'accrual',financeCentre:'sills',cents:7000},
+ {id:'d',kind:'stockOut',financeCentre:'sills',cents:2000},
+ {id:'paid',kind:'payment',cents:17000},
+ {id:'wages',kind:'salaryPay',cents:3000},
+ {id:'purchase',kind:'stockIn',cents:2000},
+ {id:'unknown',kind:'expense',cents:500},
+ {id:'discount',kind:'orderDiscount',financeCentre:'slopes',cents:1000}
+];
+const view=project(ledger,t=>t.cents);
+assert.equal(view.complete,false);
+assert.deepEqual(view.unclassified.map(t=>t.id),['unknown','discount']);
+assert.deepEqual(view.classified.total,{revenue:17000,cost:5000,profit:12000});
+assert.equal(project(ledger.slice(0,7),t=>t.cents).complete,true);
+assert.throws(()=>project([{id:'bad',kind:'accrual',financeCentre:'slopes',cents:1.5}],t=>t.cents));
+assert.deepEqual(ledger[0],{id:'a',kind:'accrual',financeCentre:'slopes',cents:10000});
