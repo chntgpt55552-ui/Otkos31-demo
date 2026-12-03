@@ -214,6 +214,12 @@ function open(ctx,initial){
   const vat=input(body,'НДС в КП, %',draft.vat);
   const list=fold(body,'Позиции черновика',true);
   const lines=draft[draft.mode];
+  const categoryOptions=[['other','Не определена'],['work','Работы'],['material','Материалы'],['transport','Транспорт'],['extra','Дополнительные расходы']];
+  draft.categories??={};
+  const categories=draft.categories[draft.mode]??=[];
+  if(categories.length!==lines.length){categories.length=0;categories.push(...lines.map(()=> 'other'));}
+  function addRows(rows,category='other'){for(const row of rows){lines.push(row);categories.push(category);}}
+
   const summary=el('div','',body);
   function refresh(){
    summary.replaceChildren();
@@ -245,24 +251,29 @@ function open(ctx,initial){
     const f=input(detail,label,row[k],k<2?'text':'number');
     f.oninput=()=>{row[k]=k<2?f.value:f.value===''?null:Number(f.value);refresh();};
    }
-   button('Убрать строку',()=>{lines.splice(i,1);render();},detail);
+   const category=el('select','',el('label','Категория',detail));
+   for(const [v,t] of categoryOptions)category.add(new Option(t,v));
+   category.value=categories[i];category.onchange=()=>{categories[i]=category.value;render();};
+   button('Убрать строку',()=>{lines.splice(i,1);categories.splice(i,1);render();},detail);
   }
-  button('+ Строка КП',()=>{lines.push(['','шт.',1,0]);render();},list);
+  button('+ Строка КП',()=>{addRows([['','шт.',1,0]]);render();},list);
   if(current().importedCatalogV1?.length){
    const catalog=fold(list,'Позиции из импортированного справочника');
-   for(const a of current().importedCatalogV1)button('+ '+a[0]+' · '+rub(a[3]),()=>{lines.push([a[0],a[1],1,a[3]]);render();},catalog);
+   for(const a of current().importedCatalogV1)button('+ '+a[0]+' · '+rub(a[3]),()=>{addRows([[a[0],a[1],1,a[3]]]);render();},catalog);
   }
 
   button('Добавить объём работ',()=>{
    const rows=ctx.works();
    if(!rows.length)throw Error('Сначала добавьте оконные замеры');
-   lines.push(...rows);render();
+   addRows(rows,'work');render();
   },list);
   button('Добавить материалы из выбранного раскроя',()=>{
    const {variant}=committedPlan();
-   lines.push(...variant.costs.filter(a=>a.category==='Материалы').map(a=>[a.name,a.unit,a.qty,a.sale]));
+   addRows(variant.costs.filter(a=>a.category==='Материалы').map(a=>[a.name,a.unit,a.qty,a.sale]),'material');
    render();
   },list);
+  button('+ Транспорт',()=>{addRows([['Транспорт','усл.',1,0]],'transport');render();},list);
+  button('+ Дополнительные расходы',()=>{addRows([['Дополнительные расходы','усл.',1,0]],'extra');render();},list);
   const history=Array.isArray(draft.adjustments)?draft.adjustments:[];
   const log=fold(body,'История корректировок · '+history.length);
   for(const entry of history.slice().reverse()){
@@ -296,6 +307,7 @@ function open(ctx,initial){
    const label=el('label','Включить в выбранные позиции',item),check=el('input','',label);check.type='checkbox';check.checked=true;
    const category=el('select','',item);category.setAttribute('aria-label','Категория позиции '+(i+1));
    for(const [v,t] of [['other','Не определена'],['work','Работы'],['material','Материалы'],['transport','Транспорт'],['extra','Дополнительные расходы']])category.add(new Option(t,v));
+   category.value=categories[i];category.onchange=()=>{categories[i]=category.value;result.replaceChildren();};
    return {check,category};
   });
   scope.onchange=()=>{targets.open=scope.value!=='all';result.replaceChildren();};
@@ -308,10 +320,10 @@ function open(ctx,initial){
    const ids=fields.flatMap((f,i)=>scope.value==='all'||(scope.value==='selected'?f.check.checked:f.category.value===scope.value)?[String(i)]:[]);
    if(!ids.length&&number(value,'корректировка')!==0)throw Error('Выберите позиции или назначьте категорию');
    const p=model.adjustmentPreview(source,number(value,'корректировка')===0?[]:[{id:'preview',domain:'commercial',kind:kind.value,mode:method.value,value:number(value,'корректировка'),scope:{id:ids},base:'original',reason:reason.value}]);
-   const next=lines.map((r,i)=>[...r.slice(0,3),p.rows[i].amount/100/r[2]]);
+   const next=lines.map((r,i)=>p.rows[i].amount===source[i].amount?[...r]:[...r.slice(0,3),p.rows[i].amount/100/r[2]]);
    const q=model.quote(next,{mode:draft.mode,vat:draft.vat});
    if(Math.round(q.total*100)!==p.totals.commercial.after)throw Error('Цена единицы не сохраняет итог до копейки');
-   return {next,p,newFee,signature:JSON.stringify({lines,ids,newFee,kind:kind.value,mode:method.value,value:value.value,reason:reason.value,vat:draft.vat})};
+   return {next,p,newFee,signature:JSON.stringify({lines,ids,categories,newFee,kind:kind.value,mode:method.value,value:value.value,reason:reason.value,vat:draft.vat})};
   }
   button('Сравнить стоимость',()=>{
    result.replaceChildren();
