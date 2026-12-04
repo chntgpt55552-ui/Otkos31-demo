@@ -4,6 +4,7 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8080/');
  const draft={version:1,data:[{name:'Прометей UI синтетический',w:[[1700,1200,180,3,200,220]],windowLabels:['Актовый зал'],windowSegments:[[[[800,180],[900,180]],null,null]],sills:[['Актовый зал','Danke',1200,300,3]],paidWorks:[{id:'paid-ui',name:'Ранее оплаченный монтаж',quantity:1,unit:'п.м.',amount:300}],cost:[['Сэндвич','лист',2,2200]],simple:[['Откосы','п.м.',10,1000]],extended:[['Монтаж','п.м.',10,800]],mode:'Расширенное',fee:16,vat:0,paid:0,format:2000}],cat:[]};
+ await page.locator('#ot-module-nav [data-module=orders]').click();
  await page.getByRole('button',{name:'Импорт заказов из чата'}).click();
  const dialog=page.locator('dialog[open]');
  const input=dialog.getByRole('textbox',{name:'JSON расчёта заказа'});
