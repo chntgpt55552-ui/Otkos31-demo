@@ -4,7 +4,8 @@ test('mobile navigation and calendar',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8080/');
  const nav=page.locator('#ot-module-nav');
- await nav.locator('[data-module=home]').click();
+ await nav.locator('[data-ux-more]').click();
+ await page.locator('#ot-ux-more-menu [data-ux-target=home]').click();
  await expect(page.locator('#ot-module-page')).toBeVisible();
  await expect(page.locator('.home-cal-grid button')).toHaveCount(new Date(new Date().getFullYear(),new Date().getMonth()+1,0).getDate());
  await expect(page.locator('#ot-module-page')).not.toContainText('Ошибка главного экрана');
@@ -83,7 +84,8 @@ test('PWA service worker and offline reload',async({page,context})=>{
  try{
  await page.reload();
  expect(await page.evaluate(()=>typeof window.workAnalytics)).toBe('function');
- await page.locator('#ot-module-nav [data-module=home]').click();
+ await page.locator('#ot-module-nav [data-ux-more]').click();
+ await page.locator('#ot-ux-more-menu [data-ux-target=home]').click();
  await expect(page.locator('.home-cal-grid button').first()).toBeVisible();
  await expect(page.locator('#ot-module-page')).not.toContainText('Ошибка главного экрана');
  }finally{await context.setOffline(false)}
@@ -805,7 +807,8 @@ test('slope price list fills a new estimate and preserves a saved negotiated amo
  },{key,directoriesKey,orderId});
  await page.goto('http://127.0.0.1:8080/');
  const nav=page.locator('#ot-module-nav');
- await nav.locator('[data-module="directories"]').click();
+ await nav.locator('[data-ux-more]').click();
+ await page.locator('#ot-ux-more-menu [data-ux-target=directories]').click();
  await page.getByRole('button',{name:'Расценки откосов ›',exact:true}).click();
  for(const [name,price,wage] of [['Белые откосы','1000','300'],['Ламинированные откосы','1300','400']]){
   const card=page.getByRole('heading',{name,exact:true}).locator('..');
