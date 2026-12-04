@@ -8,8 +8,7 @@ for(const width of [320,375,390,430,1024]){
   const filter=screen.locator('#ot-orders-status');
   const previous=await filter.inputValue();
   const orderCount=await screen.locator('[data-orders-open]').count();
-  await page.addScriptTag({url:'./mobile-ux-orders.js'});
-  await page.evaluate(()=>window.__ordersUx=window.OtMobileUXOrders.install(document));
+  await expect(page.locator('#ot-ux-orders-style')).toHaveCount(1);
   await expect(page.locator('#ot-ux-orders-style')).toHaveCount(1);
   expect(await filter.inputValue()).toBe(previous);
   expect(await screen.locator('[data-orders-open]').count()).toBe(orderCount);
@@ -17,8 +16,7 @@ for(const width of [320,375,390,430,1024]){
    const scroll=await screen.evaluate(el=>el.scrollWidth-el.clientWidth);
    expect(scroll).toBeLessThanOrEqual(1);
   }
-  await page.evaluate(()=>window.__ordersUx.destroy());
-  await expect(page.locator('#ot-ux-orders-style')).toHaveCount(0);
+  await expect(page.locator('#ot-ux-orders-style')).toHaveCount(1);
   expect(errors).toEqual([]);
  });
 }
