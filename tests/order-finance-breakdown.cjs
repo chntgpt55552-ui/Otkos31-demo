@@ -186,3 +186,24 @@ assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000}
  assert.throws(()=>planning.validateSills([['Room','PVC',1200,250,1.5]]));
  assert.deepEqual(globalThis.OtOrderFinanceBreakdown.historicalPaidWorks(saved),{count:1,cents:60000,requiresReconciliation:true});
  }
+
+ // Exercise the actual persistence boundary, with an isolated synthetic database.
+ {
+ const page=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+ const start=page.indexOf('function otReconcileImportedPaidWorks('),end=page.indexOf('const otReleaseOrders3129=',start);
+ assert.ok(start>=0&&end>start);
+ const planning=globalThis.OtOrderPlanning;
+ let database={orders:[],journal:[]},writes=0,fail=false,seq=0;
+ // The extracted production functions share a lexical database binding.
+ const factory=new Function('initial','window','crypto','otWindowSpec','otSameData','commitDatabase','renderOrders','confirm','let database=initial;'+page.slice(start,end)+';return {merge:otMergeChatOrders,get:()=>database};');
+ const api=factory(database,{OtOrderPlanning:planning,OtMeasurementModel:{simpleParts:()=>[{},{},{}]}},{randomUUID:()=>String(++seq)},()=>{},(a,b)=>JSON.stringify(a)===JSON.stringify(b),()=>{if(fail)throw Error('storage failure');writes++;},()=>{},()=>true);
+ const paid={id:'historic-1',name:'Монтаж',quantity:2,unit:'п.м.',amount:600};
+ const raw={version:1,data:[{name:'Synthetic persistence',w:[[1000,1000,200,1]],cost:[],simple:[['Работы','п.м.',2,1000]],extended:[],mode:'Простое',fee:0,vat:0,paid:0,format:2000,sills:[['Room','PVC',1200,250,2]],paidWorks:[paid]}],cat:[]};
+ const batch=planning.previewChatOrders(raw);
+ fail=true;assert.throws(()=>api.merge(batch,true,true),/storage failure/);assert.equal(api.get(),database);assert.equal(writes,0);
+ fail=false;assert.ok(api.merge(batch,true,true));assert.equal(writes,1);
+ const saved=api.get();assert.deepEqual(saved.orders[0].importedSillsV1,batch.orders[0].sills);assert.deepEqual(saved.orders[0].importedPaidWorksV1,[paid]);assert.deepEqual(saved.journal,[]);
+ assert.throws(()=>api.merge(batch,true,true));assert.equal(api.merge(batch,true,false),null);assert.equal(writes,1);
+ const changed=planning.previewChatOrders({...raw,data:[{...raw.data[0],paidWorks:[{...paid,amount:601}]}]});
+ assert.throws(()=>api.merge(changed,true,false));assert.equal(api.get(),saved);assert.equal(writes,1);
+ }
