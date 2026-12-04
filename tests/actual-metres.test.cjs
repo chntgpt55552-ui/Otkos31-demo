@@ -133,3 +133,35 @@ test('closed work includes its posted stage once and keeps ordinary legacy wages
  assert.equal(p.forecast,820);
  assert.equal(api.ledgerMetres(rows,true).slopes,10);
 });
+
+test('plan revisions retain performed volume and incurred costs and can add a different work type', () => {
+ const revision={id:'change',kind:'orderAdjustment',orderId:'o',workId:slope.id,remainingWorkQty:4,done:true};
+ const replacement={...sill,id:'new-plan',qty:3,amount:900,done:false};
+ const stock={id:'stock',kind:'stockOut',orderId:'o',workId:slope.id,amount:60,stockCost:60,done:true};
+ const discount={id:'discount',orderId:'o',kind:'orderDiscount',workId:slope.id,amount:100,done:true};
+ const rows=[slope,wage,stock,discount,revision,replacement];
+ assert.deepEqual(api.ledgerMetres(rows),{slopes:4,sills:3});
+ assert.deepEqual(api.ledgerMetres(rows,true),{slopes:4,sills:0});
+ assert.deepEqual(api.actualJournal(rows,profitFor),{slopes:22000,sills:0,total:22000});
+ const profit=profitFor(rows);
+ assert.equal(profit.contract,1260);
+ assert.equal(profit.earned,360);
+ assert.equal(profit.stockUsed,60);
+ assert.equal(profit.forecast,1120);
+});
+
+test('reversing a stage from a completed line changes work fact and leaves actual costs untouched', () => {
+ const closed={...slope,done:true};
+ const last={...wage,id:'last',stageId:'last',qty:6,amount:120};
+ const reversal={kind:'executionReversal',id:'reverse',workId:closed.id,executionId:last.id,
+  orderId:'o',manualQty:0,qty:6,done:true};
+ const rows=[closed,wage,last,reversal];
+ assert.equal(profitFor(rows).contract,1000);
+ assert.equal(profitFor(rows).earned,400);
+ assert.equal(profitFor(rows).current,200);
+ assert.equal(api.ledgerMetres(rows,true).slopes,4);
+ assert.equal(api.workProgress(rows).get(closed).complete,false);
+ const resumed=[...rows,{...last,id:'resumed',stageId:'resumed',amount:0}];
+ assert.equal(profitFor(resumed).earned,1000);
+ assert.equal(api.workProgress(resumed).get(closed).complete,true);
+});

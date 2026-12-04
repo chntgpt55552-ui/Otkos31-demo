@@ -27,6 +27,7 @@ function previewJournal(entries,lineCents){
  if(!Array.isArray(entries)||typeof lineCents!=='function')throw Error('Некорректный журнал');
  const relevant=new Set(['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount']);
  const rows=[],unclassified=[],seen=new Set();
+ const progress=workProgress(entries);
  const categories={stockOut:'materials',salaryPlan:'labour',expense:'expenses',tax:'tax'};
  const sourceWorks=new Map(entries.filter(t=>t?.kind==='accrual').map(t=>[String(t.id),t]));
  for(const t of entries){
@@ -41,7 +42,8 @@ function previewJournal(entries,lineCents){
   if(conflict||t.kind==='orderDiscount'||t.kind==='stockReturn'||(t.kind==='stockOut'&&t.done===true&&t.stockCost==null)||!['slopes','sills'].includes(centre)){
    unclassified.push({id:t.id,kind:t.kind});continue;
   }
-  const amount=lineCents(t);
+  const work=t.kind==='accrual'?t:linked?parent:null;
+  const amount=plannedCents(t,work&&progress.get(work),lineCents);
   if(!Number.isSafeInteger(amount)||amount<0)throw Error('Некорректная сумма журнала');
   rows.push({id,centre,kind:t.kind==='accrual'?'revenue':'cost',amount,category:t.kind==='expense'?(t.costType==='commission'?'commission':t.article==='Транспорт'?'transport':'expenses'):categories[t.kind]});
  }
@@ -65,9 +67,9 @@ function previewJournal(entries,lineCents){
   if(!t||t.kind!=='orderDiscount')continue;
   const original=work.get(String(t.workId??''));
   if(!original||!sameOrder(t,original.id)||(t.financeCentre&&t.financeCentre!==original.centre))continue;
-  const amount=lineCents(t);
-  if(!Number.isSafeInteger(amount)||amount<0||amount>original.amount)throw Error('Некорректная скидка');
-  original.amount-=amount;
+  const amount=plannedCents(t,progress.get(originals.get(original.id)),lineCents);
+  if(!Number.isSafeInteger(amount)||amount<0||(!progress.get(originals.get(original.id))?.adjusted&&amount>original.amount))throw Error('Некорректная скидка');
+  original.amount=Math.max(0,original.amount-amount);
   resolved.add(String(t.id));
  }
  const pending=unclassified.filter(t=>!resolved.has(String(t.id)));
@@ -108,18 +110,37 @@ function isStageWage(row){
 }
 function workProgress(entries){
  const progress=new Map(), linkedWorks=new Map(), seen=new Map();
+ const adjustments=new Map(), reversals=new Map(), affected=new Set();
+ for(const row of entries){
+  if(row?.done!==true)continue;
+  const key=workKey(row.orderId,row.workId);
+  if(row.kind==='orderAdjustment')adjustments.set(key,row.remainingWorkQty);
+  if(row.kind==='executionReversal'){
+   reversals.set(workKey(row.orderId,row.executionId),row);
+   affected.add(key);
+  }
+ }
  for(const work of entries){
   if(work?.kind!=='accrual')continue;
+  const key=workKey(work.orderId,work.id);
+  const original=quantity(work.qty), adjusted=adjustments.has(key);
   const item={
-   planned:quantity(work.qty), staged:0, closed:work.done===true, valid:true
+   original, adjusted, planned:adjusted?adjustments.get(key):original,
+   staged:0, closed:work.done===true&&!affected.has(key), valid:true,
+   reversed:affected.has(key), manual:0
   };
+  if(item.reversed&&work.done===true&&!reversals.has(key)){
+   const first=entries.find(row=>row?.kind==='executionReversal'&&row.done===true&&
+    workKey(row.orderId,row.workId)===key);
+   item.manual=first.manualQty;
+  }
   progress.set(work,item);
   if(work.id!=null && work.id!=='')linkedWorks.set(workKey(work.orderId,work.id),item);
  }
  for(const row of entries){
   if(!isStageWage(row) || row.done!==true || row.workId==null || row.workId==='')continue;
   const item=linkedWorks.get(workKey(row.orderId,row.workId));
-  if(!item)continue;
+  if(!item||reversals.has(workKey(row.orderId,row.id)))continue;
   const id=workKey(row.orderId,row.stageId);
   const previous=seen.get(id);
   const qty=quantity(row.qty);
@@ -134,24 +155,34 @@ function workProgress(entries){
  }
  for(const item of progress.values()){
   item.performed=item.closed ? item.planned :
-   item.valid && item.planned!==null ? Math.min(item.planned,item.staged) : null;
-  item.fraction=item.closed ? 1 : !item.valid ? null :
-   item.planned ? item.performed/item.planned : 0;
+   item.valid && item.planned!==null ? Math.min(item.planned,item.staged+item.manual) : null;
+  item.fraction=item.closed&&!item.adjusted ? 1 : !item.valid ? null :
+   item.original ? item.performed/item.original : 0;
+  item.complete=item.closed||((item.adjusted||item.reversed)&&item.valid&&
+   item.planned!==null&&item.performed>=item.planned-1e-8);
  }
  return progress;
+}
+// A plan reduction scales only the original line and its explicitly linked
+// estimates. Settled costs and wages for recorded stages remain historical facts.
+function plannedCents(line,item,lineCents){
+ const cents=lineCents(line);
+ if(!item?.adjusted || (line.kind!=='accrual'&&line.kind!=='orderDiscount'&&
+    (line.done===true||isStageWage(line))))return cents;
+ return item.original?Math.round(cents*(item.planned/item.original)):0;
 }
 function validStageId(id){
  return (typeof id==='string' && id.trim()!=='') || Number.isFinite(id);
 }
 function ledgerMetres(entries,performedOnly=false){
  const result={slopes:0,sills:0};
- const progress=performedOnly ? workProgress(entries) : null;
+ const progress=workProgress(entries);
  for(const t of entries){
   if(t?.kind!=='accrual')continue;
   const key=t.financeCentre;
   if(!['slopes','sills'].includes(key))return {slopes:null,sills:null};
   if(result[key]===null)continue;
-  const volume=performedOnly ? progress.get(t).performed : quantity(t.qty);
+  const item=progress.get(t), volume=performedOnly ? item.performed : item.planned;
   if(!['п/м','п.м.','п.м'].includes(t.unit) || volume===null){result[key]=null;continue;}
   result[key]+=volume;
   if(!Number.isFinite(result[key]))result[key]=null;
@@ -176,7 +207,7 @@ function actualJournal(entries,profitFor,metric='current'){
   const stock=new Map(arr.filter(t=>t.kind==='stockOut').map(t=>[String(t.id),t]));
   const parts={slopes:[],sills:[]};
   for(const t of arr){
-   if(!['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount'].includes(t.kind))continue;
+   if(!['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount','orderAdjustment','executionReversal'].includes(t.kind))continue;
    const issue=t.kind==='stockReturn'?stock.get(String(t.returnOf)):null;
    const parent=work.get(String(issue?issue.workId:t.workId));
    const inherited=issue?.financeCentre||parent?.financeCentre;
@@ -224,5 +255,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,workProgress,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,workProgress,plannedCents,ledgerMetres,actualJournal};
 })(globalThis);

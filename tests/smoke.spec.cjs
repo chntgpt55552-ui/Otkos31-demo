@@ -1339,3 +1339,89 @@ test('single-order production uses the selected confirmed or draft quote without
  expect(after.journal).toEqual([]);
  expect(after.orders[0].quoteVersionsV1).toEqual([saved]);
 });
+
+test('mobile order operations independently revise, reverse and refund through the same journal',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1', date='2026-12-01', account='Наличные';
+ const root={id:'refund-root',name:'Тест возврата',status:'В работе'};
+ const child={id:'refund-work',name:'Тест работ',status:'В работе',parent:root.id};
+ const work={id:'work-refund',kind:'accrual',orderId:child.id,financeCentre:'slopes',
+  name:'Белые откосы',amount:1000,qty:10,unit:'п/м',done:false,date};
+ const stage={id:'stage-refund',kind:'salaryPlan',orderId:child.id,workId:work.id,stageId:'stage-refund-id',
+  name:work.name,amount:80,qty:4,done:true,unit:'п/м',date};
+ const payment={id:'payment-refund',kind:'payment',orderId:root.id,name:'Аванс',
+  amount:500,done:true,paid:true,account,date};
+ const cashExpense={id:'transport-refund',kind:'expense',orderId:child.id,name:'Доставка',
+  amount:40,account,paid:true,done:true,date};
+ const journal=[work,stage,payment,cashExpense,{...payment,id:'draft-refund',name:'Черновик оплаты',paid:false}];
+ await page.addInitScript(({key,orders,journal})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,orders,journal}));
+ },{key,orders:[root,child],journal});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const summary=()=>page.evaluate(id=>window.otJointAnalytics(id).summary,root.id);
+ const workLedger=page.locator('[data-orders-finance="refund-work"]');
+ if(!await workLedger.isVisible())await page.locator('[data-orders-kids="refund-root"]').click();
+ await workLedger.click();
+ const dialog=page.locator('.ot-order-operation');
+ const open=()=>page.getByRole('button',{name:'Корректировка и возврат'}).click();
+ const preview=()=>dialog.getByRole('button',{name:'Предпросмотр'}).click();
+ const post=()=>dialog.getByRole('button',{name:'Провести'}).click();
+ const reason=(value)=>dialog.getByLabel('Причина').fill(value);
+ await open();
+ await dialog.getByLabel('Вид работ',{exact:true}).fill('Подоконники');
+ await dialog.getByLabel('Объём',{exact:true}).fill('3');
+ await dialog.getByLabel('Стоимость оставшихся работ, ₽').fill('900');
+ await dialog.getByLabel('Раздел аналитики').selectOption('sills');
+ await reason('Согласован новый остаток работ');
+ await preview();
+ await expect(dialog).toContainText('1\u00a0000 ₽ → 1\u00a0300 ₽');
+ expect(await summary()).toMatchObject({accrued:1000,performed:400,received:500,currentProfit:280});
+ await post();
+ expect(await summary()).toMatchObject({accrued:1300,performed:400,received:500,currentProfit:280,finalMargin:1180});
+ await open();
+ await dialog.getByLabel('Тип операции').selectOption('executionReversal');
+ await reason('Ошибочно подтверждён этап');
+ await preview();
+ await expect(dialog).toContainText('400 ₽ → 0 ₽');
+ await post();
+ expect(await summary()).toMatchObject({accrued:1300,performed:0,received:500,currentProfit:-120,finalMargin:1180});
+ await open();
+ await dialog.getByLabel('Тип операции').selectOption('executionReversal');
+ await expect(dialog.getByRole('button',{name:'Предпросмотр'})).toBeDisabled();
+ await dialog.getByRole('button',{name:'Отмена'}).click();
+ await page.locator('#az-back').click();
+ await page.locator('[data-orders-finance="refund-root"]').click();
+ await open();
+ await dialog.getByLabel('Тип операции').selectOption('customerRefund');
+ await expect(dialog.getByLabel('Исходная запись').locator('option')).toHaveCount(1);
+ await dialog.getByLabel('Сумма, ₽').fill('500.01');
+ await reason('Первая часть возврата аванса');
+ await preview();
+ await expect(dialog).toContainText('в пределах подтверждённой оплаты');
+ await expect(dialog.getByRole('button',{name:'Провести'})).toBeDisabled();
+ await dialog.getByLabel('Сумма, ₽').fill('125.25');
+ await preview();
+ await expect(dialog).toContainText('500 ₽ → 374,75 ₽');
+ await post();
+ expect(await summary()).toMatchObject({accrued:1300,performed:0,received:374.75,
+  receivable:925.25,currentProfit:-120,finalMargin:1180,customerRefunds:125.25});
+ await open();
+ await dialog.getByLabel('Тип операции').selectOption('customerRefund');
+ await dialog.getByLabel('Сумма, ₽').fill('375');
+ await reason('Проверка лимита остатка');
+ await preview();
+ await expect(dialog).toContainText('в пределах подтверждённой оплаты');
+ await dialog.getByRole('button',{name:'Отмена'}).click();
+ const snapshot=()=>page.evaluate(()=>{
+  const db=window.otDatabaseSnapshot();
+  return {journal:db.journal,account:window.otAccountReport().balances['Наличные'],
+   reconciliation:window.otFinanceReconciliation(db.journal),integrity:window.otJournalIntegrity(db)};
+ });
+ const saved=await snapshot();
+ expect(saved.journal.slice(0,journal.length)).toEqual(journal);
+ expect(saved.journal.slice(journal.length).map(t=>t.kind)).toEqual(['orderAdjustment','accrual','executionReversal','customerRefund']);
+ expect(saved).toMatchObject({account:334.75,integrity:[],reconciliation:{consistent:true,balance:334.75}});
+ await page.reload();
+ expect(await snapshot()).toEqual(saved);
+ expect(errors).toEqual([]);
+});
