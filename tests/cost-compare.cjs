@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {snapshot,compare}=require('../cost-compare.js');
+const base=snapshot({quote:2000,cost:1200,sourceId:'synthetic-v1'});
+assert.equal(compare(base,{quote:2000,cost:1200}).savingsCents,0);
+const cheaper=compare(base,{quote:2000,cost:1100.25,actualProfit:290});
+assert.equal(cheaper.savingsCents,9975);
+assert.equal(cheaper.initialProfitCents,80000);
+assert.equal(cheaper.currentProfitCents,89975);
+assert.equal(cheaper.actualProfitCents,29000);
+assert.equal(compare(base,{quote:2000,cost:1300}).savingsCents,-10000);
+assert.equal(compare(null,{quote:2000,cost:1300}).available,false);
+assert.throws(()=>compare(base,{quote:1999,cost:1100}),/КП изменилось/);
+assert.throws(()=>snapshot({quote:2000,cost:-1,sourceId:'x'}),/Некорректная/);
+assert.throws(()=>snapshot({quote:2000,cost:100,sourceId:''}),/источник/);
+assert.throws(()=>compare(base,{quote:2000,cost:NaN}),/Некорректная/);
+assert.throws(()=>compare(base,{quote:2000,cost:1100.001}),/Некорректная/);
+assert.equal(Object.isFrozen(base),true);
+console.log('DEV-005-COST-COMPARE: 13 synthetic assertions passed');
