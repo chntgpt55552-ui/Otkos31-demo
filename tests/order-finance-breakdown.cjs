@@ -158,6 +158,7 @@ assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000}
  const start=page.indexOf('function otProjectHierarchy('),end=page.indexOf('function otJointQuoteOpen(',start);
  assert.ok(start>=0&&end>start);
  const spec=new Function(page.slice(start,end)+';return otProjectSillSpec;')();
+ globalThis.OtOrderShared=require('../order-planning-shared.js');
  require('../order-planning.js');
  const validate=globalThis.OtOrderPlanning.validateSills;
  const sill={label:'A',material:'M',length:1000,depth:200,count:2};
