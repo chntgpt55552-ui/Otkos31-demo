@@ -10,7 +10,10 @@ test('mobile navigation and calendar',async({page})=>{
  await expect(page.locator('.home-cal-grid button')).toHaveCount(new Date(new Date().getFullYear(),new Date().getMonth()+1,0).getDate());
  await expect(page.locator('#ot-module-page')).not.toContainText('Ошибка главного экрана');
  for(const id of ['finance','stock','directories','home','orders']){
- await nav.locator('[data-module='+id+']').click();
+ if(id==='home'||id==='directories'){
+  await nav.locator('[data-ux-more]').click();
+  await page.locator('#ot-ux-more-menu [data-ux-target='+id+']').click();
+ }else await nav.locator('[data-module='+id+']').click();
  await expect(nav.locator('[data-module='+id+']')).toHaveAttribute('aria-current','true');
  }
  await expect(page.locator('#ot-module-page')).toBeHidden();
