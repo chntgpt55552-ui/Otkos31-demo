@@ -203,7 +203,7 @@ assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000}
  const batch=planning.previewChatOrders(raw);
  fail=true;assert.throws(()=>api.merge(batch,true,false),/storage failure/);assert.equal(api.get(),database);assert.equal(writes,0);
  fail=false;assert.ok(api.merge(batch,true,false));assert.equal(writes,1);
- const saved=api.get();assert.deepEqual(saved.orders[0].importedSillsV1,batch.orders[0].sills);assert.deepEqual(saved.orders[0].importedPaidWorksV1,[paid]);assert.deepEqual(saved.journal,[]);
+ const saved=api.get();assert.deepEqual(saved.orders[0].importedSillsV1,batch.orders[0].sills);assert.notEqual(saved.orders[0].importedSillsV1,batch.orders[0].sills);assert.notEqual(saved.orders[0].importedSillsV1[0],batch.orders[0].sills[0]);assert.deepEqual(saved.orders[0].importedPaidWorksV1,[paid]);assert.deepEqual(saved.journal,[]);
  assert.throws(()=>api.merge(batch,true,true));assert.equal(api.merge(batch,true,false),null);assert.equal(writes,1);
  const changed=planning.previewChatOrders({...raw,data:[{...raw.data[0],paidWorks:[{...paid,amount:601}]}]});
  assert.throws(()=>api.merge(changed,true,false));assert.equal(api.get(),saved);assert.equal(writes,1);
