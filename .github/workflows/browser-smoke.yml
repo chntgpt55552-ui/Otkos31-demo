@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node scripts/sync-pwa.cjs --check && node ui-guard.cjs && node --test tests/*.test.cjs && node tests/order-finance-breakdown.cjs && node tests/chat-import-lossless.cjs
+      - run: node scripts/sync-pwa.cjs --check && node ui-guard.cjs && node --test tests/*.test.cjs && node tests/order-finance-breakdown.cjs && node tests/chat-import-lossless.cjs && node tests/multi-ai-exchange.cjs && node tests/multi-ai-integration.cjs
       - run: npm install --no-save @playwright/test@1.51.1 esbuild@0.28.2
       - run: ESBUILD="$PWD/node_modules/.bin/esbuild" node scripts/build-order-planning.cjs --check
       - name: Select Chromium for browser tests
