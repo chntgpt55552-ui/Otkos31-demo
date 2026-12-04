@@ -150,3 +150,18 @@ const stageRows=[{id:'wa',orderId:'o',kind:'accrual',financeCentre:'slopes',qty:
 assert.equal(canonical(stageRows).earned,90);
 assert.equal(canonical(stageRows).current,70);
 assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000});
+
+ // DEV-003.1: actual shipped hierarchy and sill specification, no ledger mutation.
+ {
+ const fs=require('node:fs'),path=require('node:path');
+ const page=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ const start=page.indexOf('function otProjectHierarchy('),end=page.indexOf('function otJointQuoteOpen(',start);
+ assert.ok(start>=0&&end>start);
+ const spec=new Function(page.slice(start,end)+';return otProjectSillSpec;')();
+ const validate=rows=>rows.map(([label,material,length,depth,count])=>({label,material,length,depth,count}));
+ const sill={label:'A',material:'M',length:1000,depth:200,count:2};
+ const orders=[{id:'grand',parent:'child',importedSillsV1:[sill]},{id:'root',parent:null,importedSillsV1:[sill]},{id:'child',parent:'root',importedSillsV1:[sill]},{id:'arch',parent:'root',archived:true,importedSillsV1:[sill]},{id:'other',parent:null,importedSillsV1:[sill]}];
+ const before=JSON.stringify(orders),rows=spec(orders,'root',validate);
+ assert.equal(rows.length,3);assert.equal(rows.reduce((n,s)=>n+s.length*s.count,0),6000);
+ assert.equal(JSON.stringify(orders),before);
+ }
