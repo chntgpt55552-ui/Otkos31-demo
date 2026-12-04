@@ -72,6 +72,16 @@ test('ambiguous stage wages make partial earnings, profit and metres unknown, in
  }
 });
 
+test('a stage material return inherits the original work centre', () => {
+ const issue={id:'issue',orderId:'o',kind:'stockOut',workId:slope.id,stageId:wage.stageId,
+  amount:40,stockCost:40,done:true};
+ const returned={id:'return',orderId:'o',kind:'stockReturn',returnOf:issue.id,amount:-10,done:true};
+ const journal=[slope,wage,issue,returned];
+ assert.equal(profitFor(journal).stockUsed,30);
+ assert.deepEqual(api.actualJournal(journal,profitFor),{slopes:29000,sills:0,total:29000});
+ assert.equal(api.actualJournal([slope,wage,issue,{...returned,financeCentre:'sills'}],profitFor),null);
+});
+
 test('full completion fixes revenue and metres independently of an ambiguous wage', () => {
  const rows = [{...slope,done:true},wage,{...wage,id:'retry'}];
  assert.equal(profitFor(rows).earned,1000);

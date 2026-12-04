@@ -1101,9 +1101,9 @@ function showOrderCard({id}, captureScroll = true){
 
  const ids=new Set([String(o.id)]);for(let i=0;i<database.orders.length;i++)for(const child of database.orders)if(ids.has(String(child.parent)))ids.add(String(child.id));
  const tx=database.journal.filter(t=>ids.has(String(t.orderId)));
- const {accrued,performed,received,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=financialSummary(tx);
+ const summary=financialSummary(tx,database.orders);
+ const {accrued,performed,received,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=summary;
  const fmt=n=>n==null?'—':money(n);
- const summary=financialSummary(tx);
  let importedForecast=null;
  try{importedForecast=window.OtOrderPlanning?.importedOrderFinance(o)}catch(e){console.warn('Прогноз импортированного заказа:',e.message)}
  $('oc-address').textContent=o.address||'Адрес не указан';
@@ -2053,7 +2053,19 @@ function otUnpaidOther(entries) {
   (t.liabilityConfirmed === true || t.confirmedDebt === true) && !txSettled(t))) / 100;
 }
 
-function financialSummary(arr) {
+function otSettlementProject(order, ordersById) {
+ const visited=new Set();
+ let id=order;
+ while(!visited.has(id)){
+  visited.add(id);
+  const parent=ordersById.get(id)?.parent;
+  if(parent==null||!ordersById.has(String(parent)))return id;
+  id=String(parent);
+ }
+ return order;
+}
+
+function financialSummary(arr, orders=[]) {
  const totalKind = (kind, settled = false) =>
   otTotalCents(arr.filter(t => t.kind === kind && (!settled || txSettled(t)))) / 100;
  const cash = cashTotalsFor(arr);
@@ -2065,7 +2077,10 @@ function financialSummary(arr) {
   if (!groups.has(key)) groups.set(key, []);
   groups.get(key).push(t);
  }
- let receivable = 0, customerAdvances = 0, currentProfit = 0, finalMargin = 0;
+ // Keep progress and costs per order. Settle customer payments at the project level.
+ const ordersById=new Map(orders.map(o=>[String(o.id),o]));
+ const settlements=new Map();
+ let currentProfit = 0, finalMargin = 0;
  let currentKnown = true, forecastKnown = true, performedKnown = true, accrued = 0, performed = 0;
  const unresolvedStockCosts = [];
  for (const [order, entries] of groups) {
@@ -2077,19 +2092,27 @@ function financialSummary(arr) {
   else currentProfit += otScaled(2, result.current);
   if (order === '') continue;
   const contract = otScaled(2, result.contract);
-  const paid = otTotalCents(entries.filter(t => t.kind === 'payment' && txSettled(t)));
+  const projectId=otSettlementProject(order,ordersById);
+  if(!settlements.has(projectId))settlements.set(projectId,{contract:0,paid:0,earned:0});
+  const settlement=settlements.get(projectId);
+  settlement.contract+=contract;
+  settlement.paid+=otTotalCents(entries.filter(t => t.kind === 'payment' && txSettled(t)));
   accrued += contract;
   if(result.earned===null)performedKnown=false;
   else {
    const earnedCents=otScaled(2,result.earned);
    performed+=earnedCents;
-   customerAdvances+=Math.max(0,paid-earnedCents);
+   settlement.earned+=earnedCents;
   }
-  receivable += Math.max(0, contract - paid);
+ }
+ let receivable=0,customerAdvances=0;
+ for(const {contract,paid,earned} of settlements.values()){
+  receivable+=Math.max(0,contract-paid);
+  customerAdvances+=Math.max(0,paid-earned);
  }
  const obligations = otScaled(2, salaryOwed) + otScaled(2, unpaidOther);
  return {accrued:accrued / 100, performed:performedKnown ? performed / 100 : null, received:cash.customerIncome,
-  supplierRefunds:cash.supplierRefunds, expensesPaid:cash.expenses, warehousePurchasesPaid:cash.purchases,
+  cashIncome:cash.income, supplierRefunds:cash.supplierRefunds, expensesPaid:cash.expenses, warehousePurchasesPaid:cash.purchases,
   salaryAccrued, salaryPaid, salaryOwed, unpaidOther, receivable:receivable / 100, customerAdvances:performedKnown ? customerAdvances / 100 : null,
   obligations:obligations / 100, actualMargin:cash.balance, afterPayouts:(otScaled(2, cash.balance) - obligations) / 100,
   currentProfit:currentKnown ? currentProfit / 100 : null,
@@ -2103,14 +2126,14 @@ function otJointAnalytics(rootId){
  const ids=new Set([String(root.id)]);for(let i=0;i<database.orders.length;i++)for(const o of database.orders)if(ids.has(String(o.parent)))ids.add(String(o.id));
  const orders=database.orders.filter(o=>ids.has(String(o.id))),entries=database.journal.filter(t=>t.orderId!=null&&ids.has(String(t.orderId)));
  if(new Set(entries.map(t=>String(t.id))).size!==entries.length)throw Error('Повтор транзакции в проекте');
- const summary=financialSummary(entries),paid=otTotalCents(entries.filter(t=>t.kind==='payment'&&txSettled(t))),contract=otScaled(2,summary.accrued);
+ const summary=financialSummary(entries,orders);
  const rows=orders.map(o=>{const tx=entries.filter(t=>String(t.orderId)===String(o.id));return {id:o.id,name:o.name,status:o.status,archived:!!o.archived,summary:financialSummary(tx),profit:orderProfitFor(tx,o)};});
  const plan=root.jointEstimateV1,offer=root.jointQuoteVersionsV1?.at(-1);
  const plannedIds=new Set((plan?.orderIds||[]).map(String)),offerIds=new Set((offer?.sources||[]).map(p=>String(p.id)));
  const matched=plannedIds.size>0&&plannedIds.size===offerIds.size&&[...plannedIds].every(id=>offerIds.has(id));
  const comparisons=rows.map(r=>{const allocation=plan?.allocation?.find(p=>String(p.id)===String(r.id)),source=offer?.sources?.find(p=>String(p.id)===String(r.id)),o=orders.find(p=>String(p.id)===String(r.id));let snapshots=[];try{const raw=typeof plan?.snapshot==='string'?JSON.parse(plan.snapshot):plan?.snapshot;if(Array.isArray(raw))snapshots=raw;}catch{}const savedTerms=snapshots.find(p=>String(p.id)===String(r.id));const terms=window.OtOrderPlanning.terms(savedTerms?.terms||plan?.terms);const baseline=savedTerms&&allocation&&source&&Number.isSafeInteger(allocation.total)?window.OtOrderPlanning.finance(source.quote.total,allocation.total,{...terms,fee:source.quote.fee??terms.fee,vat:source.quote.vat}):null;const hasWork=r.profit.workCount>0;const comparable=baseline&&hasWork&&otScaled(2,r.profit.contract)===otScaled(2,baseline.revenue)&&r.profit.forecast!==null;return {...r,baseline,variance:comparable?(otScaled(2,r.profit.forecast)-otScaled(2,baseline.profit))/100:null,actualMargin:r.profit.earned>0&&r.profit.current!==null?r.profit.current/r.profit.earned*100:null};});
  const selected=comparisons.filter(r=>plannedIds.has(String(r.id)));const complete=matched&&selected.length===plannedIds.size&&selected.every(r=>r.baseline);const baselineProfit=complete?selected.reduce((n,r)=>n+otScaled(2,r.baseline.profit),0)/100:null;const variance=complete&&selected.every(r=>r.variance!==null)?selected.reduce((n,r)=>n+otScaled(2,r.variance),0)/100:null;
- return {production:productionKpi(entries,orderProfitFor),baselineProfit,variance,summary:{...summary,receivable:Math.max(0,contract-paid)/100},rows:comparisons,quote:root.jointQuoteVersionsV1?.at(-1)?.total??null,planCost:root.jointEstimateV1?.total!=null?root.jointEstimateV1.total/100:null,stockUsed:rows.reduce((n,r)=>n+otScaled(2,r.profit.stockUsed),0)/100};
+ return {production:productionKpi(entries,orderProfitFor),baselineProfit,variance,summary,rows:comparisons,quote:root.jointQuoteVersionsV1?.at(-1)?.total??null,planCost:root.jointEstimateV1?.total!=null?root.jointEstimateV1.total/100:null,stockUsed:rows.reduce((n,r)=>n+otScaled(2,r.profit.stockUsed),0)/100};
 }
 window.otJointAnalytics=otJointAnalytics;
 function otJointAnalyticsOpen(rootId){
@@ -2158,7 +2181,7 @@ function renderOrders(){
  const scopedIds=new Set(shown.map(o=>String(o.id)));
  const scopedTx=database.journal.filter(t=>t.orderId!=null&&scopedIds.has(String(t.orderId)));
  const scopedSum=(kind,settledOnly=false)=>scopedTx.filter(t=>(t.kind===kind||(kind==='stockOut'&&t.kind==='stockReturn'))&&(!settledOnly||txSettled(t))).reduce((n,t)=>n+sum(t),0);
- const scopedSummary=financialSummary(scopedTx);
+ const scopedSummary=financialSummary(scopedTx,database.orders);
  const customerDebt=scopedSummary.receivable;
  const wageDebt=wageDebtFor(scopedTx);
  // Only confirmed, unpaid obligations are debts; a draft supplier order is not a debt.
@@ -2186,11 +2209,11 @@ function renderOrders(){
  // Единый журнал: начисления и реальные платежи различаются по kind и done.
  // Складские списания и внутренние переводы не являются повторным денежным расходом.
  const journal=database.journal;
- const {received,accrued,performed,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,unpaidOther,receivable,obligations,actualMargin,afterPayouts,finalMargin,plannedIncome,plannedExpenses}=financialSummary(journal);
+ const {received,cashIncome,accrued,performed,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,unpaidOther,receivable,obligations,actualMargin,afterPayouts,finalMargin,plannedIncome,plannedExpenses}=financialSummary(journal,database.orders);
  const showPlan=financeMode==='plan';
  const card=(label,value,klass='',wide=false,sub='')=>`<div class="ot-finance-card ${wide?'wide':''}"><span>${label}</span><strong class="${klass}">${money(value)}</strong>${sub?`<small>${sub}</small>`:''}</div>`;
  document.getElementById('ot-orders-financial-stats').innerHTML=
- card('Приходы',received,'az-green')+
+ card('Приходы',cashIncome,'az-green')+
  card('Расходы',expensesPaid,'az-red')+
  card('Из них закупки на склад',warehousePurchasesPaid,'az-red')+
  card('Денежный остаток',actualMargin,actualMargin>=0?'az-green':'az-red');
@@ -2311,9 +2334,9 @@ function render(){
  if(scoped)state.tx=otScopedEntries(database.orders,database.journal,activeOrder,otFinanceSubtree).filter(otTxInPeriod);
  const filtered=scoped&&otFinanceBranch!=='finance';
  const full=state.tx;
- const f=financialSummary(full);
+ const f=financialSummary(full,database.orders);
  if(filtered)state.tx=otFilteredEntries(full,otFinanceBranch);
-  const {received, accrued:price, receivable:debt}=financialSummary(state.tx);
+  const {received, accrued:price, receivable:debt}=f;
  const salaryDue=wageDebtFor(state.tx);
  const otherDue=otUnpaidOther(state.tx);
  $('az-stats').innerHTML=`<div class="az-stat"><span class="az-muted">Стоимость заказа</span><strong>${money(price)}</strong></div><div class="az-stat"><span class="az-muted">Получено</span><strong class="az-green">${money(received)}</strong></div><div class="az-stat"><span class="az-muted">Мне должны</span><strong>${money(debt)}</strong></div><div class="az-stat"><span class="az-muted">Я должен</span><strong class="az-red">${money(salaryDue+otherDue)}</strong></div>`;
@@ -2891,7 +2914,7 @@ window.otAddPurchaseGroup=({requestId,supplier,lines})=>{
  const next={...database,journal};commitDatabase(next);database=next;
  state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));renderOrders();render();
 };
-window.otAddStockPurchase=t=>{if(t.kind!=="purchase"||t.orderId!=null)throw Error("Некорректная закупка");const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));renderOrders();render();};window.otAddStockMove=t=>{if(t.kind!=="stockMove"||t.orderId!=null||t.amount!==0||!t.location||!t.toLocation||t.location===t.toLocation)throw Error("Некорректное перемещение");const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));renderOrders();render();};window.otConfirmStockMove=id=>{const t=database.journal.find(x=>x.id===id&&x.kind==="stockMove");if(!t||t.done)throw Error("Перемещение недоступно");const next={...database,journal:database.journal.map(x=>x===t?{...x,done:true}:x)};commitDatabase(next);database=next;renderOrders();render();};window.otHomeData=()=>({reminders:otReminderRows(),orders:database.orders,finance:financialSummary(database.journal.filter(t=>t.orderId!=null))});window.otHomeReminder=(...args)=>otReminderEditor(...args);window.otFinanceTreeGroups=entries=>[['Доходы',['payment','supplierRefund']],['Расходы',['salaryPay','purchase','expense','toolPurchase']],['Переводы и остатки',['transfer','openingBalance','balanceAdjustment']],['Корректировки',['purchasePaymentReversal']]].map(([label,kinds])=>{const rows=entries.filter(t=>otCashKinds.has(t.kind)&&kinds.includes(t.kind));return {label,rows,posted:otTotalCents(rows.filter(otSettled))/100};});window.otFinanceEntryStatus=t=>otSettled(t)?'Оплачено':'Не оплачено';window.otFinanceEntryAmount=t=>otLineCents(t)/100;window.otFinanceReconciliation=entries=>{const cash=cashTotalsFor(entries);const groups=window.otFinanceTreeGroups(entries);const income=otScaled(2,groups[0].posted),gross=otScaled(2,groups[1].posted),reversal=otScaled(2,groups[3].posted);return {income:income/100,grossExpenses:gross/100,reversals:reversal/100,netExpenses:(gross-reversal)/100,balance:(income-gross+reversal)/100,consistent:income===otScaled(2,cash.income)&&gross-reversal===otScaled(2,cash.expenses)&&income-gross+reversal===otScaled(2,cash.balance)};};window.otCompanyProfitAudit=()=>{const groups=new Map();for(const t of database.journal){const key=String(t.orderId??'');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(t);}const audits=[...groups].map(([orderId,entries])=>({orderId,...window.otProfitAudit(entries)}));return {consistent:audits.every(a=>a.consistent),unresolvedStockCosts:audits.flatMap(a=>a.unresolvedStockCosts),orders:audits};};window.otCompanyCash=()=>cashTotalsFor(database.journal);window.otAccountReport=()=>otAccountReport(database.journal,window.otAccountRegistry.read().map(r=>r.id));window.otAddMoneyOperation=t=>{const active=window.otAccountRegistry.read().filter(r=>!r.archived&&window.otFinanceScope(r)==='business').map(r=>r.id);if(!['transfer','openingBalance'].includes(t.kind)||!active.includes(t.account)||!Number.isSafeInteger(Math.round(t.amount*100))||!Number.isFinite(t.amount)||!t.date||t.orderId!=null)throw Error('Некорректная операция');if(t.kind==='transfer'&&(!active.includes(t.destination)||t.destination===t.account||t.amount<=0))throw Error('Укажите разные счета и положительную сумму');if(t.kind==='openingBalance'&&database.journal.some(x=>x.kind==='openingBalance'&&x.account===t.account&&!database.journal.some(c=>String(c.correctionOf??'')===String(x.id))))throw Error('Начальный остаток уже задан');const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;};window.otCorrectMoney=(id,date,reason)=>{const original=database.journal.find(t=>String(t.id)===String(id));const t=otMoneyCorrection(original,database.journal,date,reason,Date.now()+Math.random(),window.otAccountRegistry.read().map(r=>r.id));const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;};window.otReverseStockMove=(id,date,reason)=>{const original=database.journal.find(t=>String(t.id)===String(id));const t=otReverseMove(original,database.journal,date,reason,Date.now()+Math.random(),window.otMaterialCore.read().items);const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;window.otRenderFinance();renderOrders();};window.otReturnStock=(id,qty,location,date,reason)=>{const t=otMakeStockReturn(database.journal.find(x=>String(x.id)===String(id)),database.journal,qty,location,date,reason,Date.now()+Math.random(),window.otMaterialCore.read().items);const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;window.otRenderFinance();renderOrders();};window.otPreEstimate=otPreEstimate;
+window.otAddStockPurchase=t=>{if(t.kind!=="purchase"||t.orderId!=null)throw Error("Некорректная закупка");const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));renderOrders();render();};window.otAddStockMove=t=>{if(t.kind!=="stockMove"||t.orderId!=null||t.amount!==0||!t.location||!t.toLocation||t.location===t.toLocation)throw Error("Некорректное перемещение");const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));renderOrders();render();};window.otConfirmStockMove=id=>{const t=database.journal.find(x=>x.id===id&&x.kind==="stockMove");if(!t||t.done)throw Error("Перемещение недоступно");const next={...database,journal:database.journal.map(x=>x===t?{...x,done:true}:x)};commitDatabase(next);database=next;renderOrders();render();};window.otHomeData=()=>({reminders:otReminderRows(),orders:database.orders,finance:financialSummary(database.journal.filter(t=>t.orderId!=null),database.orders)});window.otHomeReminder=(...args)=>otReminderEditor(...args);window.otFinanceTreeGroups=entries=>[['Доходы',['payment','supplierRefund']],['Расходы',['salaryPay','purchase','expense','toolPurchase']],['Переводы и остатки',['transfer','openingBalance','balanceAdjustment']],['Корректировки',['purchasePaymentReversal']]].map(([label,kinds])=>{const rows=entries.filter(t=>otCashKinds.has(t.kind)&&kinds.includes(t.kind));return {label,rows,posted:otTotalCents(rows.filter(otSettled))/100};});window.otFinanceEntryStatus=t=>otSettled(t)?'Оплачено':'Не оплачено';window.otFinanceEntryAmount=t=>otLineCents(t)/100;window.otFinanceReconciliation=entries=>{const cash=cashTotalsFor(entries);const groups=window.otFinanceTreeGroups(entries);const income=otScaled(2,groups[0].posted),gross=otScaled(2,groups[1].posted),reversal=otScaled(2,groups[3].posted);return {income:income/100,grossExpenses:gross/100,reversals:reversal/100,netExpenses:(gross-reversal)/100,balance:(income-gross+reversal)/100,consistent:income===otScaled(2,cash.income)&&gross-reversal===otScaled(2,cash.expenses)&&income-gross+reversal===otScaled(2,cash.balance)};};window.otCompanyProfitAudit=()=>{const groups=new Map();for(const t of database.journal){const key=String(t.orderId??'');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(t);}const audits=[...groups].map(([orderId,entries])=>({orderId,...window.otProfitAudit(entries)}));return {consistent:audits.every(a=>a.consistent),unresolvedStockCosts:audits.flatMap(a=>a.unresolvedStockCosts),orders:audits};};window.otCompanyCash=()=>cashTotalsFor(database.journal);window.otAccountReport=()=>otAccountReport(database.journal,window.otAccountRegistry.read().map(r=>r.id));window.otAddMoneyOperation=t=>{const active=window.otAccountRegistry.read().filter(r=>!r.archived&&window.otFinanceScope(r)==='business').map(r=>r.id);if(!['transfer','openingBalance'].includes(t.kind)||!active.includes(t.account)||!Number.isSafeInteger(Math.round(t.amount*100))||!Number.isFinite(t.amount)||!t.date||t.orderId!=null)throw Error('Некорректная операция');if(t.kind==='transfer'&&(!active.includes(t.destination)||t.destination===t.account||t.amount<=0))throw Error('Укажите разные счета и положительную сумму');if(t.kind==='openingBalance'&&database.journal.some(x=>x.kind==='openingBalance'&&x.account===t.account&&!database.journal.some(c=>String(c.correctionOf??'')===String(x.id))))throw Error('Начальный остаток уже задан');const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;};window.otCorrectMoney=(id,date,reason)=>{const original=database.journal.find(t=>String(t.id)===String(id));const t=otMoneyCorrection(original,database.journal,date,reason,Date.now()+Math.random(),window.otAccountRegistry.read().map(r=>r.id));const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;};window.otReverseStockMove=(id,date,reason)=>{const original=database.journal.find(t=>String(t.id)===String(id));const t=otReverseMove(original,database.journal,date,reason,Date.now()+Math.random(),window.otMaterialCore.read().items);const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;window.otRenderFinance();renderOrders();};window.otReturnStock=(id,qty,location,date,reason)=>{const t=otMakeStockReturn(database.journal.find(x=>String(x.id)===String(id)),database.journal,qty,location,date,reason,Date.now()+Math.random(),window.otMaterialCore.read().items);const next={...database,journal:[...database.journal,t]};commitDatabase(next);database=next;window.otRenderFinance();renderOrders();};window.otPreEstimate=otPreEstimate;
 function otGroupDebt(orders,journal,groupId,summarize){const rows=new Map();const seen=new Set();for(const o of orders){if(o.customerGroupId!==groupId||seen.has(String(o.id)))continue;seen.add(String(o.id));const key=o.contractPartyId||'unassigned';const row=rows.get(key)||{partyId:key,orders:0,contract:0,received:0,debt:0};const f=summarize(journal.filter(t=>String(t.orderId)===String(o.id)));row.orders++;row.contract+=Math.round(f.accrued*100);row.received+=Math.round(f.received*100);row.debt+=Math.round(f.receivable*100);rows.set(key,row)}return [...rows.values()].map(r=>({...r,contract:r.contract/100,received:r.received/100,debt:r.debt/100}))}
 window.otGroupDebtReport=id=>otGroupDebt(database.orders.map(o=>otEffective(o)),database.journal,id,financialSummary);
 window.otCommitJointCutting=(posting,entries,expected,orderIds)=>{
@@ -3078,7 +3101,7 @@ window.otFinancialSummary = (orderId = null) => {
   const supplier = otSupplierSummary(report);
   const reversal = [...report.claims.values()].filter(c => c.entry.kind === 'purchaseReversal')
    .reduce((n, c) => n + c.credit - c.cost, 0) / 100;
-  const summary = financialSummary(database.journal);
+  const summary = financialSummary(database.journal,database.orders);
   const adjustment = supplier.difference + reversal;
   return {...summary, supplierReceivable:supplier.receivable, supplierValuationDifference:supplier.difference,
    purchaseReversalDifference:reversal, stockIssues:supplier.issues,

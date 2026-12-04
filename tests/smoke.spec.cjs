@@ -1154,6 +1154,81 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
 
+test('a project reconciles partial work, parent payments and returns in the same journal',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const order=(id,parent=null)=>({id,parent,name:id,status:'В работе'});
+ const orders=[order('ledger-root'),order('ledger-floor','ledger-root'),
+  order('ledger-work','ledger-floor'),order('other-project')];
+ const date='2026-12-01',account='Наличные';
+ const work={id:'work',orderId:'ledger-work',kind:'accrual',name:'Откосы',financeCentre:'slopes',
+  qty:10,unit:'п.м.',amount:1000,done:false,date};
+ const advance={id:'advance',orderId:'ledger-root',kind:'payment',amount:500,done:true,date,account};
+ const fixture={schemaVersion:1,orders,journal:[work,advance,
+  {...advance,id:'draft',amount:99,paid:false},
+  {id:'ledger-wage-paid',orderId:work.orderId,kind:'salaryPay',
+   person:'Бригада: Тест',amount:50,date,account,paid:true,done:true},
+  {...work,id:'other-work',orderId:'other-project',qty:2,amount:200,done:true},
+  {...advance,id:'other-payment',orderId:'other-project',amount:250,paid:true}]};
+ await page.addInitScript(({key,fixture})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(fixture));
+ },{key,fixture});
+ await page.goto('http://127.0.0.1:8080/');
+ const entries=await page.evaluate(({work,date,account})=>{
+  const materials=window.otMaterialCore.read().items;
+  const material=materials.find(m=>window.otMaterialCore.units(m).some(u=>u.name===m.unit&&u.factor===1));
+  const location='Основной склад';
+  const purchase={id:'ledger-purchase',kind:'purchase',qty:10,unit:material.unit,price:10,amount:100,
+   done:true,paid:true,location,date,account,counterparty:'Тестовый поставщик'};
+  Object.assign(purchase,window.otMaterialCore.bind(purchase,material.id,null));
+  window.otAddStockPurchase(purchase);
+  const brigade={id:'ledger-brigade',name:'Тест',members:['Тестовый монтажник']};
+  window.otAddStockMove(window.OtObjectStock.movement({id:'ledger-move',material,unit:material.unit,
+   qty:4,date,from:{type:'main'},to:{type:'brigade',id:brigade.id}}));
+  const event={id:'ledger-stage',workId:work.id,brigadeId:brigade.id,qty:4,date};
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:4}],brigadeIds:[brigade.id]});
+  const stage={plan,event,work,brigade,rate:20,usage:[{materialId:material.id,unit:material.unit,qty:4}]};
+  const [,issue]=window.otCommitBrigadeStage(stage).entries;
+  window.otReturnStock(issue.id,1,location,date,'Излишек');
+  const supplierReturn=window.otReturnToSupplier({id:'ledger-supplier-return',purchaseId:purchase.id,
+   qty:2,unit:material.unit,location,date,reason:'Излишек'});
+  const refund={id:'ledger-refund',returnId:supplierReturn.id,account,amount:20,date};
+  window.otReceiveSupplierRefund(refund);
+  const journal=window.otStockJournal();
+  const attempts=[()=>window.otCommitBrigadeStage(stage),
+   ()=>window.otReturnStock(issue.id,4,location,date,'Превышение'),
+   ()=>window.otReceiveSupplierRefund({...refund,id:'refund-retry'})];
+  const rejected=attempts.map(attempt=>{try{attempt();return false;}catch{return true;}});
+  const stock=window.otStockReport(journal,materials).rows.find(r=>r.id===material.id);
+  return {journal,after:window.otStockJournal(),rejected,stock,integrity:window.otJournalIntegrity(window.otDatabaseSnapshot())};
+ },{work,date,account});
+ expect(entries.rejected).toEqual([true,true,true]);
+ expect(entries.after).toEqual(entries.journal);
+ expect(entries.integrity).toEqual([]);
+ expect(entries.stock).toMatchObject({qty:5,value:50});
+ expect(entries.journal.filter(t=>t.kind==='stockReturn')).toMatchObject([{amount:-10,returnOf:'stage:ledger-stage:material:0'}]);
+ await page.locator('[data-orders-open="ledger-root"]').click();
+ await expect(page.locator('#oc-summary [data-oc-fin="receivable"] b')).toHaveText('500 ₽',{timeout:3000});
+ await expect(page.locator('#ot-v62-summary .ot-v62-box').filter({hasText:'Мне должны'}).locator('strong')).toHaveText('500 ₽');
+ await expect(page.locator('#ot-orders-financial-stats .ot-finance-card').filter({hasText:'Приходы'}).locator('strong')).toHaveText('770 ₽');
+ await page.locator('#oc-summary [data-oc-fin="receivable"]').click();
+ await expect(page.locator('#az-stats strong')).toHaveText('500 ₽');
+ await page.reload();
+ await expect(page.locator('#az-stats strong')).toHaveText('500 ₽');
+ const report=await page.evaluate(()=>{
+  const journal=window.otStockJournal();
+  return {journal,project:window.otJointAnalytics('ledger-root').summary,
+   company:window.otFinancialSummary(),money:window.otFinanceReconciliation(journal),
+   direct:window.otFinancialSummary('ledger-work')};
+ });
+ expect(report.journal).toEqual(entries.journal);
+ expect(report.project).toMatchObject({accrued:1000,performed:400,received:500,plannedIncome:99,
+  receivable:500,customerAdvances:100,salaryAccrued:80,salaryPaid:50,salaryOwed:30,currentProfit:290,finalMargin:890});
+ expect(report.direct).toMatchObject({received:0,receivable:1000,currentProfit:290});
+ expect(report.company).toMatchObject({received:750,receivable:500,customerAdvances:150,supplierRefunds:20,
+  supplierReceivable:0,stockIssues:[],actualMargin:620});
+ expect(report.money).toMatchObject({income:770,netExpenses:150,balance:620,consistent:true});
+});
+
 test('joint production reconciles saved offers against a single shared estimate on mobile',async({page})=>{
  const key='otkos31_orders_alzex_one_journal_v1';
  const child=(id,name,total)=>({id,name,parent:'combined-plan',status:'В работе',

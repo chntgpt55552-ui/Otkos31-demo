@@ -177,9 +177,11 @@ function actualJournal(entries,profitFor,metric='current'){
   const parts={slopes:[],sills:[]};
   for(const t of arr){
    if(!['accrual','salaryPlan','stockOut','stockReturn','expense','tax','orderDiscount'].includes(t.kind))continue;
-   const parent=t.kind==='stockReturn'?stock.get(String(t.returnOf)):work.get(String(t.workId));
-   const centre=t.financeCentre||parent?.financeCentre;
-   if(!parts[centre]||(parent?.financeCentre&&parent.financeCentre!==centre))return null;
+   const issue=t.kind==='stockReturn'?stock.get(String(t.returnOf)):null;
+   const parent=work.get(String(issue?issue.workId:t.workId));
+   const inherited=issue?.financeCentre||parent?.financeCentre;
+   const centre=t.financeCentre||inherited;
+   if(!parts[centre]||(inherited&&inherited!==centre))return null;
    // Legacy name-linked wages can become ambiguous when splitting a journal.
    if(t.kind==='salaryPlan'&&!work.has(String(t.workId)))return null;
    parts[centre].push(t);
