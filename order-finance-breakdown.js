@@ -199,6 +199,21 @@ function actualJournal(entries,profitFor,metric='current'){
  }
  return result;
 }
+function historicalPayments(rows=[], orderIds=[]){
+ if(!Array.isArray(rows)||!Array.isArray(orderIds))throw Error('Некорректные исторические оплаты');
+ const ids=new Set(), allowed=new Set(orderIds.map(String));let totalCents=0,linkedCents=0,unlinkedCents=0,unlinked=[];
+ for(const row of rows){
+  if(!row||typeof row.id!=='string'||!row.id.trim()||ids.has(row.id)||typeof row.amount!=='number'||!Number.isFinite(row.amount)||row.amount<=0||Math.abs(row.amount*100-Math.round(row.amount*100))>1e-5)throw Error('Некорректная историческая оплата');
+  if(row.date!=null&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(row.date))throw Error('Некорректная дата исторической оплаты');
+  if(row.paid!==true&&row.done!==true)throw Error('Историческая оплата не подтверждена');
+  ids.add(row.id);const cents=Math.round(row.amount*100);totalCents+=cents;
+  if(!Number.isSafeInteger(totalCents))throw Error('Переполнение суммы');
+  const orderId=row.orderId==null?'':String(row.orderId);
+  if(orderId&&allowed.size&&allowed.has(orderId))linkedCents+=cents;
+  else{unlinkedCents+=cents;unlinked.push(row.id);}
+ }
+ return {count:ids.size,totalCents,linkedCents,unlinkedCents,unlinked,requiresReconciliation:unlinked.length>0};
+}
 function historicalPaidWorks(rows=[]){
  if(!Array.isArray(rows))throw Error('Некорректные исторические работы');
  const ids=new Set();let cents=0;
@@ -209,5 +224,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,breakdown,previewJournal,perMetre,workKey,isStageWage,workProgress,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,workProgress,ledgerMetres,actualJournal};
 })(globalThis);
