@@ -17,6 +17,8 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  page.once('dialog',async confirmation=>{if(confirmation.type()==='confirm')await confirmation.accept();});
  await dialog.getByRole('button',{name:'Добавить проверенные заказы'}).click();
  await expect(page.locator('#ot-order-card')).toBeVisible();
+ await page.goBack();
+ await expect(page.locator('#ot-order-card')).toBeHidden();
  await page.locator('details.ot-create-menu').evaluate(el=>{el.open=true;});
  await page.getByRole('button',{name:'Экспорт заказа для ИИ'}).click();
  const exportDialog=page.locator('dialog[open]');
