@@ -847,6 +847,7 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="order-planning-shared.js"></script>
 <script src="order-planning.js"></script>
 <script src="order-planning-ui.js"></script>
+<script src="cost-compare.js"></script>
 <script src="order-finance-breakdown.js"></script>
 <style>
 .ot-order-operation { box-sizing:border-box; width:min(440px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto; }
@@ -1176,6 +1177,34 @@ function showOrderCard({id}, captureScroll = true){
 
  const progress=performed!==null && accrued>0?Math.max(0,Math.min(100,Math.round(performed/accrued*100))):null;
  $('oc-profit').innerHTML='<div class="oc-metric">Текущая прибыль <b>'+fmt(summary.currentProfit)+'</b></div><div class="oc-metric">Прогноз чистой прибыли <b>'+fmt(finalMargin)+'</b></div>'+(importedForecast?'<div class="oc-metric">По сохранённому КП · план <b>'+fmt(importedForecast.profit)+'</b></div><div class="oc-metric">Стоимость КП <b>'+fmt(importedForecast.revenue)+'</b></div>':'')+'<div class="oc-metric">Исполнение по стоимости <b>'+(progress===null?'—':progress+'%')+'</b></div>';
+ // DEV-005-COST-COMPARE: explicit immutable baseline, no automatic changes to quote or journal.
+ try{
+  const api=window.OtCostCompare,offer=o.quoteVersionsV1?.at(-1),forecast=window.OtOrderPlanning?.importedOrderFinance(o);
+  if(api&&offer&&forecast){
+   const current=api.compare(o.costCompareBaselineV1||null,{quote:offer.total,cost:forecast.cost,actualProfit:summary.currentProfit});
+   const panel=document.createElement('details');panel.className='oc-panel';panel.dataset.costCompare='v1';
+   const head=document.createElement('summary');head.textContent='Сравнение себестоимости и прибыли';panel.append(head);
+   const add=(name,value)=>{const line=document.createElement('div');line.className='oc-metric';line.append(document.createTextNode(name+' '));const val=document.createElement('b');val.textContent=value;line.append(val);panel.append(line);};
+   if(!current.available){
+    add('Исходная себестоимость','Не зафиксирована');
+    const btn=document.createElement('button');btn.textContent='Зафиксировать исходный расчёт';btn.onclick=()=>{
+     try{
+      const latest=database.orders.find(x=>String(x.id)===String(o.id));
+      if(!latest||latest.archived||latest.costCompareBaselineV1)throw Error('Исходный снимок уже существует или заказ недоступен');
+      const nowOffer=latest.quoteVersionsV1?.at(-1),now=window.OtOrderPlanning.importedOrderFinance(latest);
+      if(!nowOffer||!now)throw Error('Нет сохранённого КП и расчёта');
+      if(String(activeOrder)!==String(o.id))throw Error('Открыт другой заказ');
+      const baseline=api.snapshot({quote:nowOffer.total,cost:now.cost,sourceId:'quote:'+String(nowOffer.version??latest.quoteVersionsV1.length)});
+      const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,costCompareBaselineV1:baseline}:x)};
+      commitDatabase(next);database=next;showOrderCard({id:o.id},false);
+     }catch(error){alert('Снимок не сохранён: '+error.message);}
+    };panel.append(btn);
+   }else{
+    for(const [name,value] of [['Стоимость КП',current.quoteCents],['Исходная себестоимость',current.initialCostCents],['Текущая себестоимость',current.currentCostCents],['Экономия / перерасход',current.savingsCents],['Исходная плановая прибыль',current.initialProfitCents],['Текущая плановая прибыль',current.currentProfitCents],['Прирост прибыли',current.profitChangeCents],['Фактическая прибыль по журналу',current.actualProfitCents]])add(name,value===null?'—':fmt(value/100));
+   }
+   $('oc-full').append(panel);
+  }
+ }catch(error){const note=document.createElement('div');note.className='oc-muted';note.textContent='Сравнение себестоимости недоступно: '+error.message;$('oc-full').append(note);}
  $('oc-full').innerHTML='<div class="oc-muted">Финансовая детализация</div><div class="oc-metric">Зарплата начислена <b>'+fmt(salaryAccrued)+'</b></div><div class="oc-metric">Зарплата выплачена <b>'+fmt(salaryPaid)+'</b></div><div class="oc-metric">Прочие обязательства <b>'+fmt(summary.unpaidOther)+'</b></div><div class="oc-metric">Оплаченные расходы <b>'+fmt(expensesPaid)+'</b></div>';
  // Read-only forecast by work centre; never replace the canonical order totals.
  try{
