@@ -204,7 +204,7 @@ function historicalPayments(rows=[], orderIds=[]){
  const ids=new Set(), allowed=new Set(orderIds.map(String));let totalCents=0,linkedCents=0,unlinkedCents=0,unlinked=[];
  for(const row of rows){
   if(!row||typeof row.id!=='string'||!row.id.trim()||ids.has(row.id)||typeof row.amount!=='number'||!Number.isFinite(row.amount)||row.amount<=0||Math.abs(row.amount*100-Math.round(row.amount*100))>1e-5)throw Error('Некорректная историческая оплата');
-  if(row.date!=null&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(row.date))throw Error('Некорректная дата исторической оплаты');
+  if(row.date!=null&&!/^\d{4}-\d{2}-\d{2}$/.test(row.date))throw Error('Некорректная дата исторической оплаты');
   if(row.paid!==true&&row.done!==true)throw Error('Историческая оплата не подтверждена');
   ids.add(row.id);const cents=Math.round(row.amount*100);totalCents+=cents;
   if(!Number.isSafeInteger(totalCents))throw Error('Переполнение суммы');
