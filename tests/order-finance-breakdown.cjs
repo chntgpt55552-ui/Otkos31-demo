@@ -185,6 +185,12 @@ assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000}
  assert.throws(()=>reconcile(saved,[{...paid,amount:601}]));
  assert.throws(()=>planning.validatePaidWorks([paid,paid]));
  assert.throws(()=>planning.validateSills([['Room','PVC',1200,250,1.5]]));
+ const normalized=planning.validateSills([['Room','PVC',1200,250,2]]);
+ assert.deepEqual(planning.validateNormalizedSills(normalized),normalized);
+ assert.throws(()=>planning.validateNormalizedSills([{...normalized[0],count:1.5}]));
+ assert.throws(()=>planning.validateNormalizedSills([{...normalized[0],length:'1200'}]));
+ assert.throws(()=>planning.validateNormalizedSills([{...normalized[0],extra:true}]));
+ assert.throws(()=>planning.validateSills(normalized));
  assert.deepEqual(globalThis.OtOrderFinanceBreakdown.historicalPaidWorks(saved),{count:1,cents:60000,requiresReconciliation:true});
  }
 

@@ -124,6 +124,14 @@ function validateSills(rawSills){
   return {label:a[0].trim(),material:a[1].trim(),length,depth,count};
  });
 }
+function validateNormalizedSills(rows){
+ if(!Array.isArray(rows)||rows.length>300)throw Error('Проверьте подоконники');
+ const keys=['label','material','length','depth','count'];
+ return validateSills(rows.map(row=>{
+  if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).length!==keys.length||keys.some(k=>!Object.hasOwn(row,k))||keys.slice(2).some(k=>typeof row[k]!=='number'))throw Error('Некорректный нормализованный подоконник');
+  return keys.map(k=>row[k]);
+ }));
+}
 function validatePaidWorks(raw = []) {
   if (!Array.isArray(raw) || raw.length > 300) throw Error('Проверьте оплаченные работы');
   const seen = new Set();
@@ -306,5 +314,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
 })(globalThis);
