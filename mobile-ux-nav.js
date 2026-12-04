@@ -31,6 +31,10 @@
   css.textContent=`@media(max-width:${MOBILE_MAX}px){
 #ot-module-nav{background:#111314;border-top:1px solid #383b3c;min-height:60px}
 #ot-module-nav>button{min-height:48px;color:#969b9e}
+#ot-module-nav>button[data-module="orders"]{order:1}
+#ot-module-nav>button[data-module="stock"]{order:2}
+#ot-module-nav>button[data-module="finance"]{order:3}
+#ot-module-nav>button[data-ux-more]{order:4}
 #ot-module-nav>button[aria-current="true"]{color:#dcb477}
 #ot-module-nav>button[data-module="home"],#ot-module-nav>button[data-module="directories"]{display:none}
 #ot-module-nav>button[data-ux-more]{display:block}
