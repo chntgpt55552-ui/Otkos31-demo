@@ -158,10 +158,31 @@ assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000}
  const start=page.indexOf('function otProjectHierarchy('),end=page.indexOf('function otJointQuoteOpen(',start);
  assert.ok(start>=0&&end>start);
  const spec=new Function(page.slice(start,end)+';return otProjectSillSpec;')();
- const validate=rows=>rows.map(([label,material,length,depth,count])=>({label,material,length,depth,count}));
+ require('../order-planning.js');
+ const validate=globalThis.OtOrderPlanning.validateSills;
  const sill={label:'A',material:'M',length:1000,depth:200,count:2};
  const orders=[{id:'grand',parent:'child',importedSillsV1:[sill]},{id:'root',parent:null,importedSillsV1:[sill]},{id:'child',parent:'root',importedSillsV1:[sill]},{id:'arch',parent:'root',archived:true,importedSillsV1:[sill]},{id:'other',parent:null,importedSillsV1:[sill]}];
  const before=JSON.stringify(orders),rows=spec(orders,'root',validate);
  assert.equal(rows.length,3);assert.equal(rows.reduce((n,s)=>n+s.length*s.count,0),6000);
  assert.equal(JSON.stringify(orders),before);
+ }
+
+ // Exercise the real preview, reconciliation and hierarchy together.
+ {
+ const page=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+ const planning=globalThis.OtOrderPlanning;
+ const start=page.indexOf('function otReconcileImportedPaidWorks('),end=page.indexOf('function otMergeChatOrders(',start);
+ assert.ok(start>=0&&end>start);
+ const reconcile=new Function(page.slice(start,end)+';return otReconcileImportedPaidWorks;')();
+ const paid={id:'historic-1',name:'Монтаж',quantity:2,unit:'п.м.',amount:600};
+ const raw={version:1,data:[{name:'Synthetic regression',w:[[1000,1000,200,1]],cost:[],simple:[['Работы','п.м.',2,1000]],extended:[],mode:'Простое',fee:0,vat:0,paid:0,format:2000,sills:[['Room','PVC',1200,250,2]],paidWorks:[paid]}],cat:[]};
+ const imported=planning.previewChatOrders(raw).orders[0];
+ assert.equal(imported.sills[0].length,1200);
+ const saved=reconcile(undefined,imported.paidWorks);
+ assert.deepEqual(reconcile(saved,imported.paidWorks),saved);
+ assert.deepEqual(reconcile(saved,[]),saved);
+ assert.throws(()=>reconcile(saved,[{...paid,amount:601}]));
+ assert.throws(()=>planning.validatePaidWorks([paid,paid]));
+ assert.throws(()=>planning.validateSills([['Room','PVC',1200,250,1.5]]));
+ assert.deepEqual(globalThis.OtOrderFinanceBreakdown.historicalPaidWorks(saved),{count:1,cents:60000,requiresReconciliation:true});
  }
