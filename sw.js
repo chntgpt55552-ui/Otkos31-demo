@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v128-preview31.33.1-35524f5653716349';
+const CACHE='otkos31-demo-v127-preview31.33.1-b42dfef0d3ccfd3d';
 const ASSETS=[
  [
   "./",
