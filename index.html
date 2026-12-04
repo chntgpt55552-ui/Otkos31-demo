@@ -847,6 +847,7 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="order-planning-shared.js"></script>
 <script src="order-planning.js"></script>
 <script src="order-planning-ui.js"></script>
+<script src="multi-ai-exchange.js"></script>
 <script src="cost-compare.js"></script>
 <script src="order-finance-breakdown.js"></script>
 <style>
@@ -2916,6 +2917,22 @@ const otExampleImport=document.createElement('button');
 otExampleImport.type='button';otExampleImport.textContent='Загрузить примеры 23 и 43 окна';
 document.getElementById('ot-create-measure').after(otExampleImport);
 otExampleImport.onclick=()=>{try{otMergeChatOrders(window.OtOrderPlanning.previewChatOrders(otReleaseOrders3129));}catch(e){alert('Примеры не загружены: '+e.message);}};
+// Explicit, private export: only calculation fields, no contacts, journal or payment history.
+const multiAIExportButton=document.createElement('button');
+multiAIExportButton.type='button';multiAIExportButton.textContent='Экспорт заказа для ИИ';
+document.getElementById('ot-create-measure').after(multiAIExportButton);
+multiAIExportButton.onclick=()=>{try{
+ const choices=database.orders.filter(x=>!x.archived);
+ if(!choices.length)throw Error('Нет заказов для экспорта');
+ const d=document.createElement('dialog');d.className='oc-picker';
+ const h=document.createElement('h3');h.textContent='Экспорт расчёта для любого ИИ';d.append(h);
+ const warning=document.createElement('p');warning.textContent='Выгружаются только расчётные поля выбранного заказа. Проверьте содержимое перед передачей внешнему ИИ. Экспорт не меняет базу.';d.append(warning);
+ const select=document.createElement('select');for(const o of choices){const option=document.createElement('option');option.value=String(o.id);option.textContent=o.name;select.append(option);}d.append(select);
+ const output=document.createElement('textarea');output.rows=8;output.readOnly=true;d.append(output);
+ const generate=document.createElement('button');generate.textContent='Подготовить JSON';generate.onclick=()=>{const order=choices.find(o=>String(o.id)===select.value);output.value=JSON.stringify(window.OtMultiAI.exportOrder(order),null,2);};d.append(generate);
+ const download=document.createElement('button');download.textContent='Сохранить JSON';download.onclick=()=>{if(!output.value)throw Error('Сначала подготовьте JSON');const blob=new Blob([output.value],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='otkos31-ai-calculation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};d.append(download);
+ const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+ }catch(e){alert('Экспорт: '+e.message);}};
 const chatImportButton=document.createElement('button');
 chatImportButton.type='button';chatImportButton.textContent='Импорт заказов из чата';
 document.getElementById('ot-create-measure').after(chatImportButton);
@@ -2924,7 +2941,7 @@ chatImportButton.onclick=()=>{
  const add=(tag,label)=>{const e=document.createElement(tag);e.textContent=label;d.append(e);return e;};
  add('h3','Импорт заказов из чата');
  const file=add('input','');file.type='file';file.accept='.json,application/json';
- const rawInput=add('textarea','');rawInput.rows=6;rawInput.placeholder='Вставьте JSON расчёта из ChatGPT';rawInput.setAttribute('aria-label','JSON расчёта заказа');
+ const rawInput=add('textarea','');rawInput.rows=6;rawInput.placeholder='Вставьте JSON расчёта из ChatGPT, Claude, Gemini, DeepSeek или другого ИИ';rawInput.setAttribute('aria-label','JSON расчёта заказа');
  const msg=add('p','Вставьте JSON или выберите файл. Создаётся новый черновик без согласования КП. Существующие заказы не изменяются.');
  const apply=add('button','Добавить проверенные заказы');apply.disabled=true;
  let batch=null;
@@ -2934,7 +2951,10 @@ chatImportButton.onclick=()=>{
   try{
    const raw=rawInput.value.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');
    if(raw.length>2000000)throw Error('Пакет слишком большой');
-   const candidate=window.OtOrderPlanning.previewChatOrders(raw);
+   const parsed=JSON.parse(raw);
+   const candidate=parsed?.format==='otkos31-ai-exchange'
+    ?window.OtMultiAI.inspect(parsed,window.OtOrderPlanning.previewChatOrders)
+    :window.OtOrderPlanning.previewChatOrders(parsed);
    const lines=candidate.orders.map(o=>{
     const offer=window.OtOrderPlanning.quote(o[o.mode],{mode:o.mode,vat:o.vat});
     const cost=o.cost.reduce((n,r)=>n+window.OtOrderShared.lineCents(r[2],r[3]),0);
