@@ -8,7 +8,7 @@ let calls=0;
 assert.equal(api.inspect(JSON.stringify(envelope),x=>{calls++;return {orders:x.data};}).orders.length,1);
 assert.equal(calls,1);
 assert.throws(()=>api.inspect(JSON.stringify({...envelope,intent:'delete-order'}),()=>({orders:[]})),/не предназначен/);
-assert.throws(()=>api.inspect(JSON.stringify({...envelope,version:2}),()=>({orders:[]})),/версии/);
+assert.throws(()=>api.inspect(JSON.stringify({...envelope,version:2}),()=>({orders:[]})),/версия/);
 assert.throws(()=>api.inspect(JSON.stringify({...envelope,token:'secret'}),()=>({orders:[]})),/структура/);
 assert.throws(()=>api.inspect(JSON.stringify(envelope),()=>({orders:[]})),/не содержит/);
 assert.throws(()=>api.inspect('{bad',()=>({orders:[]})),/JSON/);
