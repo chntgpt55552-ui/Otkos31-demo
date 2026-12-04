@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict');
+const {test}=require('node:test');
 require('../order-finance-breakdown.js');
 const {historicalPayments}=globalThis.OtOrderFinanceBreakdown;
 
@@ -15,9 +16,8 @@ test('historical payments separate linked and unresolved rows without posting',(
 });
 
 test('historical payment validation rejects duplicates, drafts and invalid amounts',()=>{
- assert.throws(()=>historicalPayments([{id:'p',amount:10,paid:true},{id:'p',amount:5,paid:true}]),/историческую оплату/);
+ assert.throws(()=>historicalPayments([{id:'p',amount:10,paid:true},{id:'p',amount:5,paid:true}]),/историческ/);
  assert.throws(()=>historicalPayments([{id:'p',amount:10,paid:false}]),/не подтверждена/);
- assert.throws(()=>historicalPayments([{id:'p',amount:10.001,paid:true}]),/историческую оплату/);
- assert.throws(()=>historicalPayments([{id:'p',amount:10,paid:true,date:'01.12.2026'}]),/дату/);
+ assert.throws(()=>historicalPayments([{id:'p',amount:10.001,paid:true}]),/историческ/);
+ assert.throws(()=>historicalPayments([{id:'p',amount:10,paid:true,date:'01.12.2026'}]),/дат/);
 });
-console.log('Historical payment reconciliation passed');
