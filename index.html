@@ -2926,10 +2926,11 @@ multiAIExportButton.onclick=()=>{try{
  if(!choices.length)throw Error('Нет заказов для экспорта');
  const d=document.createElement('dialog');d.className='oc-picker';
  const h=document.createElement('h3');h.textContent='Экспорт расчёта для любого ИИ';d.append(h);
- const warning=document.createElement('p');warning.textContent='Выгружаются только расчётные поля выбранного заказа. Проверьте содержимое перед передачей внешнему ИИ. Экспорт не меняет базу.';d.append(warning);
+ const warning=document.createElement('p');warning.textContent='Выгружаются расчётные поля выбранного заказа, включая сведения о ранее оплаченных работах, если они есть. Проверьте содержимое перед передачей внешнему ИИ. Экспорт не меняет базу.';d.append(warning);
  const select=document.createElement('select');for(const o of choices){const option=document.createElement('option');option.value=String(o.id);option.textContent=o.name;select.append(option);}d.append(select);
  const output=document.createElement('textarea');output.rows=8;output.readOnly=true;d.append(output);
  const generate=document.createElement('button');generate.textContent='Подготовить JSON';generate.onclick=()=>{const order=choices.find(o=>String(o.id)===select.value);output.value=JSON.stringify(window.OtMultiAI.exportOrder(order),null,2);};d.append(generate);
+ const draftButton=document.createElement('button');draftButton.textContent='Подготовить черновик для обратного импорта';draftButton.onclick=()=>{try{if(!output.value)throw Error('Сначала подготовьте JSON');const draft=window.OtMultiAI.draftFromContext(output.value,window.OtOrderPlanning.previewChatOrders);output.value=JSON.stringify(draft,null,2);}catch(e){alert('Черновик: '+e.message);}};d.append(draftButton);
  const download=document.createElement('button');download.textContent='Сохранить JSON';download.onclick=()=>{if(!output.value)throw Error('Сначала подготовьте JSON');const blob=new Blob([output.value],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='otkos31-ai-calculation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};d.append(download);
  const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
  }catch(e){alert('Экспорт: '+e.message);}};
@@ -2953,7 +2954,7 @@ chatImportButton.onclick=()=>{
    if(raw.length>2000000)throw Error('Пакет слишком большой');
    const parsed=JSON.parse(raw);
    const candidate=parsed?.format==='otkos31-ai-exchange'
-    ?window.OtMultiAI.inspect(parsed,window.OtOrderPlanning.previewChatOrders)
+    ?window.OtMultiAI.inspect(parsed.intent==='calculation-context'?window.OtMultiAI.draftFromContext(parsed,window.OtOrderPlanning.previewChatOrders):parsed,window.OtOrderPlanning.previewChatOrders)
     :window.OtOrderPlanning.previewChatOrders(parsed);
    const lines=candidate.orders.map(o=>{
     const offer=window.OtOrderPlanning.quote(o[o.mode],{mode:o.mode,vat:o.vat});
