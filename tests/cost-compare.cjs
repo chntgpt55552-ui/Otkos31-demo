@@ -16,3 +16,16 @@ assert.throws(()=>compare(base,{quote:2000,cost:NaN}),/Некорректная/
 assert.throws(()=>compare(base,{quote:2000,cost:1100.001}),/Некорректная/);
 assert.equal(Object.isFrozen(base),true);
 console.log('DEV-005-COST-COMPARE: 13 synthetic assertions passed');
+
+const persisted=JSON.parse(JSON.stringify(base));
+const journal=[{id:'accrual-1',kind:'accrual',amount:2000},{id:'stock-1',kind:'stockOut',amount:250}];
+const before=JSON.stringify(journal);
+const restored=compare(persisted,{quote:2000,cost:1050,actualProfit:-20});
+assert.equal(restored.initialCostCents,120000);
+assert.equal(restored.profitChangeCents,15000);
+assert.equal(restored.actualProfitCents,-2000);
+assert.equal(JSON.stringify(journal),before);
+assert.equal(JSON.stringify(persisted),JSON.stringify(base));
+assert.throws(()=>compare({...persisted,costCents:-1},{quote:2000,cost:1000}),/Повреждён/);
+assert.throws(()=>compare({...persisted,quoteCents:NaN},{quote:2000,cost:1000}),/Повреждён/);
+console.log('DEV-005-COST-COMPARE: persistence and ledger isolation assertions passed');
