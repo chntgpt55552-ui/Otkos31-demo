@@ -221,3 +221,20 @@ assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000}
  assert.deepEqual(saved.journal,[]);
  assert.deepEqual(globalThis.OtOrderFinanceBreakdown.historicalPaidWorks(saved.orders[0].importedPaidWorksV1),{count:1,cents:60000,requiresReconciliation:true});
  }
+
+// DEV-004: reconcile separate imported estimates with their combined commercial offer.
+{
+ const planning=globalThis.OtOrderPlanning;
+ const make=(id,name,price,cost)=>({id,name,quoteVersionsV1:[{...planning.quote([[name,'п.м.',2,price]],{project:name,version:1,mode:'simple',vat:0}),fee:16}],importedCostsV1:[['Материал','шт.',1,cost]],importedTermsV1:{fee:16,vat:0}});
+ const slopes=make('synthetic-slopes','Откосы',1000,700),sills=make('synthetic-sills','Подоконники',500,400);
+ const before=JSON.stringify([slopes,sills]);
+ const a=planning.importedOrderFinance(slopes),b=planning.importedOrderFinance(sills);
+ const combined=planning.jointQuote([slopes,sills],{project:'Synthetic combined',version:1});
+ assert.equal(combined.total,3000);
+ assert.equal(a.cost+b.cost,1100);
+ assert.equal(a.fee+b.fee,480);
+ assert.equal(a.profit+b.profit,1420);
+ assert.equal(combined.total,a.revenue+b.revenue);
+ assert.equal(JSON.stringify([slopes,sills]),before);
+ assert.throws(()=>planning.jointQuote([slopes,slopes],{project:'Duplicate',version:1}));
+}
