@@ -238,3 +238,66 @@ assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000}
  assert.equal(JSON.stringify([slopes,sills]),before);
  assert.throws(()=>planning.jointQuote([slopes,slopes],{project:'Duplicate',version:1}));
 }
+
+// Quote, estimates and the actual journal remain separate inputs.
+{
+ const model=globalThis.OtOrderPlanning;
+ const createOffer=(id,rows,centres,vat=0,fee=16)=>({id,centres,offer:{
+  ...model.quote(rows,{mode:'extended',version:1,vat}),fee,
+ }});
+ const costs=[
+  {id:'panel',name:'Панели',category:'materials',centre:'slopes',amount:40000},
+  {id:'sill',name:'Подоконники',category:'materials',centre:'sills',amount:20000},
+  {id:'labour',name:'Монтаж',category:'labour',centre:'slopes',amount:15000},
+  {id:'shared-materials',name:'Общие расходники',category:'materials',centre:'common',amount:15001},
+  {id:'shared-delivery',name:'Доставка',category:'transport',centre:'common',amount:15001},
+  {id:'extra',name:'Доплата',category:'extras',centre:'sills',amount:4998},
+ ];
+ const inputs={offers:[
+  createOffer('s',[['Откосы','п.м.',2,1000]],['slopes']),
+  createOffer('w',[['Подоконники','п.м.',1,1000]],['sills']),
+ ],costs,expectedRevenue:300000,expectedCost:110000,metres:{slopes:2,sills:1},allocation:'meters'};
+ const before=JSON.stringify(inputs);
+ const report=model.productionFinance(inputs);
+ assert.deepEqual(report.total,{materials:75001,labour:15000,transport:15001,extras:4998,unclassifiedCost:0,
+  revenue:300000,fee:48000,vat:0,cost:110000,fullCost:158000,profitBeforeTax:142000,profit:142000,margin:47.333333333333336});
+ assert.equal(report.slopes.transport,10001);
+ assert.equal(report.sills.transport,5000);
+ assert.equal(report.slopes.materials,50001);
+ assert.equal(report.sills.materials,25000);
+ assert.equal(report.slopes.profit+report.sills.profit,report.total.profit);
+ assert.equal(report.perMetre.slopes.costWithoutCommission,37501);
+ assert.equal(report.perMetre.total.revenue,100000);
+ assert.equal(JSON.stringify(inputs),before);
+ assert.deepEqual(model.productionFinance(inputs),report);
+ const pending=model.productionFinance({...inputs,allocation:'none'});
+ assert.equal(pending.splitComplete,false);
+ assert.equal(pending.unassigned.cost,30002);
+ assert.equal(pending.total.cost,110000);
+ assert.equal(pending.perMetre.slopes,null);
+ assert.equal(model.productionFinance({...inputs,metres:{slopes:0,sills:1}}).perMetre.slopes,null);
+ assert.equal(model.productionFinance({...inputs,allocation:'equal',metres:{slopes:2}}).perMetre.total,null);
+ assert.throws(()=>model.productionFinance({...inputs,metres:{slopes:0,sills:0}}),/Нет базы/);
+ assert.throws(()=>model.productionFinance({...inputs,metres:{slopes:-1,sills:1}}),/погонные метры/);
+ assert.throws(()=>model.productionFinance({...inputs,costs:[...costs,costs[0]]}),/Повтор/);
+ assert.throws(()=>model.productionFinance({...inputs,costs:[{...costs[0],amount:-1}]}),/Некорректная сумма/);
+ assert.throws(()=>model.productionFinance({...inputs,offers:[inputs.offers[0],inputs.offers[0]]}),/Повтор/);
+ assert.throws(()=>model.productionFinance({...inputs,expectedCost:110001}),/Итоги не совпадают/);
+ assert.throws(()=>model.productionFinance({...inputs,expectedRevenue:300001}),/Итоги не совпадают/);
+
+ const planRows=[
+  {name:'Материалы',category:'Материалы',unit:'шт.',qty:3,price:200,amount:60000},
+  {name:'Доставка',category:'Прочие расходы',unit:'услуга',qty:1,price:500,amount:50000},
+ ];
+ const purchase=model.productionCostSource({plan:{total:110000,costs:planRows}});
+ assert.deepEqual(purchase.rows.map(row=>[row.category,row.amount]),[['materials',60000],['transport',50000]]);
+ assert.throws(()=>model.productionCostSource({plan:{total:60001,costs:[{...planRows[0],amount:60001}]}}),/Смета не совпадает/);
+
+ // The confirmed net prices already contain the commercial discount. A tax is not a second commission.
+ const discounted=createOffer('discount',[['Откосы','п.м.',1,0.03],['Подоконники','п.м.',1,0.02]],
+  ['slopes','sills'],20,16);
+ const tiny=model.productionFinance({offers:[discounted],costs:[],expectedRevenue:5,expectedCost:0});
+ assert.deepEqual([tiny.total.revenue,tiny.total.fee,tiny.total.vat,tiny.total.profit],[5,1,1,3]);
+ assert.equal(tiny.slopes.vat+tiny.sills.vat,1);
+ assert.equal(tiny.slopes.fee+tiny.sills.fee,1);
+}

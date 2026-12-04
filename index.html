@@ -1144,7 +1144,7 @@ function showOrderCard({id}, captureScroll = true){
  $('oc-acc-payments').innerHTML=accRow('Стоимость заказов',accrued)+accRow('Получено',received,'green')+accRow('Остаток к получению',receivable);
  $('oc-acc-salary').innerHTML=accRow('Начислено',salaryAccrued)+accRow('Выплачено',salaryPaid,'red')+accRow('Остаток к выплате',salaryOwed);
  $('oc-acc-margin').innerHTML=accRow('Денежный остаток',actualMargin,actualMargin>=0?'green':'red')+accRow('После моих выплат',afterPayouts)+accRow('Прогноз прибыли',finalMargin)+accRow('Выполнено работ',performed);
- const summaryMoney=n=>n==null||!Number.isFinite(Number(n))?'—':Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';let measureSummary='',costSummary='',quoteSummary='';try{const spec=otProjectSpec(o.id);if(spec.parts.length)measureSummary=spec.rows.reduce((n,w)=>n+Number(w.count||0),0)+' окон · '+spec.parts.reduce((n,p)=>n+p.length*p.count/1000,0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' п.м.';}catch(e){}try{const f=window.OtOrderPlanning?.importedOrderFinance(o);if(f)costSummary='План · '+summaryMoney(f.cost);}catch(e){}const offer=o.quoteVersionsV1?.at(-1);if(offer)quoteSummary='КП · '+summaryMoney(offer.total);const sections=[['measure','Замеры',measureSummary,[['windows','Типы окон и размеры']]],['cutting','Раскрой','',[['cut','Карты листов'],['plan','Сравнение форматов']]],['cost','Себестоимость',costSummary,[['plan','Материалы и затраты']]],['commercial','Коммерческое предложение',quoteSummary,[['kp','Редактор КП']]],['analysis','Аналитика',importedForecast?'Прогноз · '+summaryMoney(importedForecast.profit):'',[['estimateCalc','Просчёт и прибыль'],['filter:profit','Детализация текущей прибыли']]],['finance','Финансы заказа','',[['finance','Все транзакции']]],['docs','Документы','',[['docs','Документы и PDF']]]];
+ const summaryMoney=n=>n==null||!Number.isFinite(Number(n))?'—':Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';let measureSummary='',costSummary='',quoteSummary='';try{const spec=otProjectSpec(o.id);if(spec.parts.length)measureSummary=spec.rows.reduce((n,w)=>n+Number(w.count||0),0)+' окон · '+spec.parts.reduce((n,p)=>n+p.length*p.count/1000,0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' п.м.';}catch(e){}try{const f=window.OtOrderPlanning?.importedOrderFinance(o);if(f)costSummary='План · '+summaryMoney(f.cost);}catch(e){}const offer=o.quoteVersionsV1?.at(-1);if(offer)quoteSummary='КП · '+summaryMoney(offer.total);const sections=[['measure','Замеры',measureSummary,[['windows','Типы окон и размеры']]],['cutting','Раскрой','',[['cut','Карты листов'],['plan','Сравнение форматов']]],['cost','Себестоимость',costSummary,[['plan','Материалы и затраты']]],['commercial','Коммерческое предложение',quoteSummary,[['kp','Редактор КП'],...(otProjectHierarchy(database.orders,o.id,x=>!x.archived&&!['Отказ','Отказан','Отказанные'].includes(x.status)).some(x=>String(x.id)!==String(o.id)&&x.quoteVersionsV1?.length)?[['jointQuote','Единое КП подпроектов']]:[])]],['analysis','Аналитика',importedForecast?'Прогноз · '+summaryMoney(importedForecast.profit):'',[['estimateCalc','Просчёт и прибыль'],['filter:profit','Детализация текущей прибыли']]],['finance','Финансы заказа','',[['finance','Все транзакции']]],['docs','Документы','',[['docs','Документы и PDF']]]];
  const quickActions=root.querySelector('.oc-quick');if(quickActions)$('oc-tiles').before(quickActions);
  function sectionTreeRow([key,label,total,items]){const direct=['measure','cutting','cost','commercial','finance'].includes(key),expand=key!=='commercial';return '<details class="oc-branch" data-oc-section="'+key+'" '+(expand&&Array.isArray(ocExpanded[o.id])&&ocExpanded[o.id].includes(key)?'open':'')+'><summary>'+ (expand?'<button type="button" class="oc-expand" aria-label="Раскрыть раздел">›</button>':'<span class="oc-expand-spacer"></span>')+'<button type="button" class="oc-section-name" data-oc-route="section:'+safe(key)+'">'+safe(label)+(total?'<small>'+safe(total)+'</small>':'')+'</button>'+(direct?'<button type="button" class="oc-tree-link oc-section-direct" data-oc-route="'+safe(items[0][0])+'" aria-label="Открыть содержимое">→</button>':'')+'</summary><div class="oc-branch-items">'+items.map(([route,name])=>'<div class="oc-branch-row"><button data-oc-route="'+safe(route)+'">'+safe(name)+'</button></div>').join('')+'</div></details>';}
  $('oc-tiles').innerHTML=sections.map(sectionTreeRow).join('');
@@ -1171,10 +1171,46 @@ function otProjectSillSpec(orders,rootId,validate){
  const members=otProjectHierarchy(orders,rootId,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status));
  return members.flatMap(o=>validate((o.importedSillsV1??[]).map(s=>[s.label,s.material,s.length,s.depth,s.count])).map(s=>({...s,orderId:o.id,orderName:o.name})));
 }
+function otJointProductionInput(rootOrder,offer){
+ if(!rootOrder||!offer)throw Error('Откройте предпросмотр или сохранённую версию единого КП');
+ const model=window.OtOrderPlanning,shared=window.OtOrderShared;
+ const ids=new Set(offer.sources.map(s=>String(s.id)));
+ const orders=otProjectHierarchy(database.orders,rootOrder.id,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status))
+  .filter(o=>ids.has(String(o.id)));
+ if(ids.size!==offer.sources.length||orders.length!==ids.size)throw Error('Изменился состав подпроектов КП');
+ const plan=rootOrder.jointEstimateV1;
+ let rows,total,label;
+ if(plan?.orderIds?.some(id=>ids.has(String(id)))){
+  const planIds=new Set(plan.orderIds.map(String));
+  if(planIds.size!==plan.orderIds.length||planIds.size!==ids.size||[...planIds].some(id=>!ids.has(id)))
+   throw Error('Для сверки выберите всех участников совместной сметы');
+  ({rows,total}=model.productionCostSource({plan}));
+  label='Единое КП и сохранённая совместная смета';
+ }else{
+  const sources=orders.map(order=>{
+   if(Array.isArray(order.importedCostsV1))return model.productionCostSource({order});
+   const saved=order.calculationV1,spec=otProjectSpec(order.id);
+   if(!saved||saved.measurements!==JSON.stringify(spec))throw Error('Сохраните актуальную смету: '+order.name);
+   const variant=model.compare(spec,saved.terms).variants[saved.chosen];
+   if(!variant?.sheets)throw Error('Сохранённая смета недоступна: '+order.name);
+   return model.productionCostSource({plan:variant});
+  });
+  rows=sources.flatMap(source=>source.rows).map((row,id)=>({...row,id}));
+  total=sources.reduce((sum,source)=>sum+source.total,0);
+  label='Единое КП и текущие сметы подпроектов';
+ }
+ return {
+  project:offer.project,version:offer.version,
+  offers:offer.sources.map(source=>({id:source.id,name:source.name,offer:source.quote})),
+  revenue:shared.lineCents(1,offer.total),costs:rows,total,label,
+  historic:orders.some(order=>order.importedPaidWorksV1?.length),
+ };
+}
 function otJointQuoteOpen(rootId){
  const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,label,parent=d)=>{const e=document.createElement(tag);e.textContent=label;parent.append(e);return e;};
  const root=()=>database.orders.find(o=>String(o.id)===String(rootId)&&!o.archived);
- const members=()=>{const ids=new Set([String(rootId)]);for(let i=0;i<database.orders.length;i++)for(const o of database.orders)if(ids.has(String(o.parent))&&!o.archived&&o.status!=='Отказ')ids.add(String(o.id));return database.orders.filter(o=>ids.has(String(o.id))&&!o.archived&&o.status!=='Отказ');};
+ const members=()=>otProjectHierarchy(database.orders,rootId,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status));
+ const summaryMoney=n=>n==null?'—':Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';
  add('h3','Единое коммерческое предложение');add('p','Только коммерческие позиции сохранённых КП. Склад и финансы не изменяются.');
  const fields=members().map(o=>{const label=add('label',o.name+' · '+(o.quoteVersionsV1?.length?summaryMoney(o.quoteVersionsV1.at(-1).total):'Нет КП'));const c=add('input','',label);c.type='checkbox';c.checked=!!o.quoteVersionsV1?.length;c.disabled=!c.checked;return {id:String(o.id),c};});
  const mode=add('select','');mode.add(new Option('По подпроектам','detail'));mode.add(new Option('Сводные позиции','group'));const out=add('div','');let preview=null;
@@ -1187,6 +1223,7 @@ function otJointQuoteOpen(rootId){
  add('button','Скачать единое КП (PDF)').onclick=()=>{try{const url=URL.createObjectURL(window.OtOrderShared.pdfBytes(pdfPages()));const a=add('a','');a.href=url;a.download=('КП — '+displayed.project+' — '+displayed.version).replace(/[\\/:*?"<>|]/g,'_')+'.pdf';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){pdfBox.textContent=e.message;}};
  d.addEventListener('close',clearPdf,{once:true});
  for(const q of root()?.jointQuoteVersionsV1||[]){const h=add('details','');add('summary','Версия '+q.version+' · '+summaryMoney(q.total),h);add('button','Открыть сохранённую версию',h).onclick=()=>{preview=null;show(q);};}
+ window.OtOrderPlanningUI.productionPanel(d,()=>otJointProductionInput(root(),displayed));
  add('button','Закрыть').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();
 }
 function otJointCutPreview(rootId){
@@ -1463,6 +1500,7 @@ $('ot-order-card').addEventListener('click',e=>{
  if(route.startsWith('child:')){openOrderCard(route.slice(6));return;}
  if(route==='info'){const d=$('ot-order-card').querySelector('.oc-details');d.open=true;d.scrollIntoView({block:'nearest'});return;}
  if(route.startsWith('quick:')){loadOrder(activeOrder,'card','finance');if(otNavigation.active('finance')){editor={kind:route.slice(6)};openTransaction();}return;}
+ if(route==='jointQuote'){otJointQuoteOpen(activeOrder);return;}
  if(route==='sills'){
  const o=currentOrder();if(!o)return;
  const d=document.createElement('dialog');d.className='oc-picker';
@@ -2070,7 +2108,7 @@ function otJointAnalytics(rootId){
  const plan=root.jointEstimateV1,offer=root.jointQuoteVersionsV1?.at(-1);
  const plannedIds=new Set((plan?.orderIds||[]).map(String)),offerIds=new Set((offer?.sources||[]).map(p=>String(p.id)));
  const matched=plannedIds.size>0&&plannedIds.size===offerIds.size&&[...plannedIds].every(id=>offerIds.has(id));
- const comparisons=rows.map(r=>{const allocation=plan?.allocation?.find(p=>String(p.id)===String(r.id)),source=offer?.sources?.find(p=>String(p.id)===String(r.id)),o=orders.find(p=>String(p.id)===String(r.id));let snapshots=[];try{const raw=typeof plan?.snapshot==='string'?JSON.parse(plan.snapshot):plan?.snapshot;if(Array.isArray(raw))snapshots=raw;}catch{}const savedTerms=snapshots.find(p=>String(p.id)===String(r.id));const terms=window.OtOrderPlanning.terms(savedTerms?.terms||plan?.terms);const baseline=savedTerms&&allocation&&source&&Number.isSafeInteger(allocation.total)?window.OtOrderPlanning.finance(source.quote.total,allocation.total,{...terms,vat:source.quote.vat}):null;const hasWork=r.profit.workCount>0;const comparable=baseline&&hasWork&&otScaled(2,r.profit.contract)===otScaled(2,baseline.revenue)&&r.profit.forecast!==null;return {...r,baseline,variance:comparable?(otScaled(2,r.profit.forecast)-otScaled(2,baseline.profit))/100:null,actualMargin:r.profit.earned>0&&r.profit.current!==null?r.profit.current/r.profit.earned*100:null};});
+ const comparisons=rows.map(r=>{const allocation=plan?.allocation?.find(p=>String(p.id)===String(r.id)),source=offer?.sources?.find(p=>String(p.id)===String(r.id)),o=orders.find(p=>String(p.id)===String(r.id));let snapshots=[];try{const raw=typeof plan?.snapshot==='string'?JSON.parse(plan.snapshot):plan?.snapshot;if(Array.isArray(raw))snapshots=raw;}catch{}const savedTerms=snapshots.find(p=>String(p.id)===String(r.id));const terms=window.OtOrderPlanning.terms(savedTerms?.terms||plan?.terms);const baseline=savedTerms&&allocation&&source&&Number.isSafeInteger(allocation.total)?window.OtOrderPlanning.finance(source.quote.total,allocation.total,{...terms,fee:source.quote.fee??terms.fee,vat:source.quote.vat}):null;const hasWork=r.profit.workCount>0;const comparable=baseline&&hasWork&&otScaled(2,r.profit.contract)===otScaled(2,baseline.revenue)&&r.profit.forecast!==null;return {...r,baseline,variance:comparable?(otScaled(2,r.profit.forecast)-otScaled(2,baseline.profit))/100:null,actualMargin:r.profit.earned>0&&r.profit.current!==null?r.profit.current/r.profit.earned*100:null};});
  const selected=comparisons.filter(r=>plannedIds.has(String(r.id)));const complete=matched&&selected.length===plannedIds.size&&selected.every(r=>r.baseline);const baselineProfit=complete?selected.reduce((n,r)=>n+otScaled(2,r.baseline.profit),0)/100:null;const variance=complete&&selected.every(r=>r.variance!==null)?selected.reduce((n,r)=>n+otScaled(2,r.variance),0)/100:null;
  return {production:productionKpi(entries,orderProfitFor),baselineProfit,variance,summary:{...summary,receivable:Math.max(0,contract-paid)/100},rows:comparisons,quote:root.jointQuoteVersionsV1?.at(-1)?.total??null,planCost:root.jointEstimateV1?.total!=null?root.jointEstimateV1.total/100:null,stockUsed:rows.reduce((n,r)=>n+otScaled(2,r.profit.stockUsed),0)/100};
 }

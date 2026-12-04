@@ -103,15 +103,136 @@ function finance(revenue,cost,config,shared=root.OtOrderShared){
  return {revenue,cost:cost/100,fee:fee/100,vat:vat/100,profit,margin:net?profit/net*10000:null,perDay:config.days?profit/config.days:null};
 }
 
-function importedOrderFinance(order,shared=root.OtOrderShared){
+function orderQuote(order,shared=root.OtOrderShared){
  const draft=order.quoteDraftsV1;
- const offer=order.quoteVersionsV1?.at(-1)||(draft?.[draft.mode]?.length?{...quote(draft[draft.mode],{mode:draft.mode,vat:draft.vat},shared),fee:draft.fee}:null);
+ const saved=order.quoteVersionsV1?.at(-1);
+ const offer=saved||(draft?.[draft.mode]?.length?{...quote(draft[draft.mode],{
+  project:order.name,version:'черновик',mode:draft.mode,vat:draft.vat,
+ },shared),fee:draft.fee}:null);
+ if(!offer)return null;
+ const fee=offer.fee??order.importedTermsV1?.fee??order.calculationV1?.terms?.fee;
+ return {...offer,fee};
+}
+
+function importedOrderFinance(order,shared=root.OtOrderShared){
+ const offer=orderQuote(order,shared);
  if(!offer||!Array.isArray(order.importedCostsV1))return null;
- const config=terms({...order.importedTermsV1,fee:offer.fee??order.importedTermsV1?.fee,vat:offer.vat});
+ const config=terms({...order.importedTermsV1,fee:offer.fee,vat:offer.vat});
  number(config.fee,'комиссия',false,100);
  number(config.vat,'НДС',false,100);
  const cost=sumCents(order.importedCostsV1.map(a=>({amount:shared.lineCents(a[2],a[3])})));
  return finance(offer.total,cost,config,shared);
+}
+
+const productionCentres=['slopes','sills'];
+const productionCosts=['materials','labour','transport','extras'];
+const productionKeys=[...productionCosts,'revenue','fee','vat'];
+
+function productionCostSource({order,plan},shared=root.OtOrderShared){
+ if(plan){
+  const rows=plan.costs.map((row,i)=>{
+   const {name,unit,qty,price,amount,orderId}=row;
+   const category=row.category==='Материалы'?'materials':row.category==='Зарплата'?'labour':
+    row.category==='Прочие расходы'?(name==='Доставка'?'transport':'extras'):undefined;
+   if(shared.lineCents(qty,price)!==amount)throw Error('Смета не совпадает с позициями затрат: '+name);
+   return {id:i,name,unit,qty,price,amount,category,orderId,centre:category==='transport'||category==='extras'?'common':undefined};
+  });
+  for(const row of plan.individual||[])rows.push({...row,id:rows.length,category:'extras'});
+  return {rows,total:plan.total};
+ }
+ if(!Array.isArray(order?.importedCostsV1))throw Error('Сохраните смету или импортируйте себестоимость');
+ const rows=order.importedCostsV1.map(([name,unit,qty,price],id)=>{
+  number(qty,'закупочное количество');number(price,'закупочная цена');
+  return {id,name,unit,qty,price,amount:shared.lineCents(qty,price),orderId:order.id};
+ });
+ return {rows,total:sumCents(rows)};
+}
+
+// Each offer and cost line enters the plan once. Amounts and allocations are in kopecks.
+function productionFinance({offers,costs,expectedRevenue,expectedCost,metres={},allocation='none',weights={}},shared=root.OtOrderShared){
+ const buckets=Object.fromEntries([...productionCentres,'unassigned'].map(
+  centre=>[centre,Object.fromEntries(productionKeys.map(key=>[key,0]))],
+ ));
+ const add=(centre,key,amount)=>{buckets[centre][key]=sumCents([{amount:buckets[centre][key]},{amount}]);};
+ const commercialRows={slopes:[],sills:[],unassigned:[]};
+ const centreFor=centre=>{
+  if(centre==null||centre==='')return 'unassigned';
+  if(!productionCentres.includes(centre))throw Error('Неизвестный вид работ');
+  return centre;
+ };
+ const ids=new Set();
+ const unique=(id)=>{
+  if((typeof id!=='string'&&typeof id!=='number')||!String(id).trim()||ids.has(String(id)))throw Error('Повтор или отсутствие идентификатора позиции');
+  ids.add(String(id));
+ };
+ if(!offers.length)throw Error('Добавьте коммерческое предложение');
+ for(const {id,offer,centres} of offers){
+  unique(id);
+  const q=quote(offer.rows,offer,shared);
+  if(q.total!==offer.total)throw Error('Итог КП отличается от суммы его позиций');
+  number(offer.fee,'комиссия',false,100);
+  if(centres.length!==q.rows.length)throw Error('Укажите виды работ для строк КП');
+  const revenue=Object.fromEntries(Object.keys(buckets).map(key=>[key,0]));
+  for(const [i,row] of q.rows.entries()){
+   const centre=centreFor(centres[i]),amount=shared.lineCents(row[2],row[3]);
+   revenue[centre]+=amount;
+   add(centre,'revenue',amount);
+   commercialRows[centre].push(row);
+  }
+  const f=finance(q.total,0,{fee:offer.fee,vat:q.vat},shared);
+  const bases=Object.entries(revenue).map(([id,revenue])=>({id,revenue}));
+  for(const key of ['fee','vat']){
+   for(const share of allocateOverhead(shared.lineCents(1,f[key]),bases,'revenue'))add(share.id,key,share.amount);
+  }
+ }
+
+ const common=[];
+ let unclassified=0;
+ ids.clear();
+ for(const {id,name,amount,category,centre} of costs){
+  unique(id);
+  if(!Number.isSafeInteger(amount)||amount<0)throw Error('Некорректная сумма затрат: '+name);
+  if(!category){unclassified=sumCents([{amount:unclassified},{amount}]);continue;}
+  if(!productionCosts.includes(category))throw Error('Неизвестный вид затрат: '+name);
+  if(centre==='common'){common.push({name,amount,key:category,category:'Прочие расходы'});continue;}
+  add(centreFor(centre),category,amount);
+ }
+ for(const id of productionCentres)if(metres[id]!=null)number(metres[id],'погонные метры');
+ if(!['none','meters','revenue','equal','manual'].includes(allocation))throw Error('Неизвестный метод распределения');
+ if(allocation==='none'){
+  for(const {key,amount} of common)add('unassigned',key,amount);
+ }else if(common.some(c=>c.amount)){
+  const bases=productionCentres.map(id=>({id,meters:metres[id],revenue:buckets[id].revenue,weight:weights[id]}));
+  // Keep the existing largest-remainder policy for every common line separately.
+  for(const row of common){
+   for(const share of allocateOverheads([row],bases,allocation))add(share.id,row.key,share.total);
+  }
+ }
+ const combined=Object.fromEntries(productionKeys.map(key=>[key,sumCents(
+  Object.values(buckets).map(row=>({amount:row[key]})),
+ )]));
+ const metrics=({materials,labour,transport,extras,revenue,fee,vat},other=0)=>{
+  const cost=sumCents([materials,labour,transport,extras,other].map(amount=>({amount})));
+  const fullCost=sumCents([{amount:cost},{amount:fee}]);
+  const profitBeforeTax=revenue-fullCost,profit=profitBeforeTax-vat;
+  return {materials,labour,transport,extras,unclassifiedCost:other,revenue,fee,vat,cost,fullCost,
+   profitBeforeTax,profit,margin:revenue?profit/revenue*100:null};
+ };
+ const total=metrics(combined,unclassified);
+ if(total.revenue!==expectedRevenue||total.cost!==expectedCost)throw Error('Итоги не совпадают с КП или сметой');
+ const unassigned=metrics(buckets.unassigned,unclassified);
+ const splitComplete=unassigned.revenue===0&&unassigned.cost===0;
+ const result={total,unassigned,splitComplete,commercialRows};
+ for(const key of productionCentres)result[key]=metrics(buckets[key]);
+ const projection={complete:true,classified:{},detail:{}};
+ for(const key of [...productionCentres,'total']){
+  const row=result[key];
+  projection.classified[key]={revenue:row.revenue,cost:row.fullCost,profit:row.profit};
+  projection.detail[key]={commission:row.fee};
+ }
+ const perMetre=root.OtOrderFinanceBreakdown.perMetre(projection,metres);
+ result.perMetre=splitComplete?perMetre:{total:perMetre.total,slopes:null,sills:null};
+ return result;
 }
 // Reject unsupported geometry or accounting fields rather than silently losing real-order data.
 function validateSills(rawSills){
@@ -272,7 +393,7 @@ function allocateOverheads(costs,projects,mode='meters',individual=[]){
 function jointQuote(projects,{project,version,grouped=false},shared=root.OtOrderShared){
  if(!Array.isArray(projects)||!projects.length||new Set(projects.map(p=>String(p.id))).size!==projects.length)throw Error('Некорректный состав КП');
  const sources=[],rows=[],groups=new Map();let vat=null,expected=0;
- for(const p of projects){const offer=p.quoteVersionsV1?.at(-1);if(!offer)throw Error('Нет сохранённого КП: '+p.name);const q=quote(offer.rows,{project:p.name,version:offer.version,mode:offer.mode,vat:offer.vat},shared);if(vat!==null&&vat!==q.vat)throw Error('Разные ставки НДС: '+p.name);vat=q.vat;const cents=shared.lineCents(1,q.total);if(cents!==shared.lineCents(1,offer.total))throw Error('Итог КП изменился: '+p.name);expected+=cents;sources.push({id:p.id,name:p.name,version:offer.version,quote:structuredClone(offer)});for(const row of q.rows){if(!grouped){rows.push([p.name+' / '+row[0],...row.slice(1)]);continue;}const key=JSON.stringify([row[0],row[1],row[3]]);const g=groups.get(key)||{row:[...row],cents:0,qty:0};g.qty+=row[2];g.cents+=shared.lineCents(row[2],row[3]);groups.set(key,g);}}
+ for(const p of projects){if(!p.quoteVersionsV1?.length)throw Error('Нет сохранённого КП: '+p.name);const offer=orderQuote(p,shared);const q=quote(offer.rows,{project:p.name,version:offer.version,mode:offer.mode,vat:offer.vat},shared);if(vat!==null&&vat!==q.vat)throw Error('Разные ставки НДС: '+p.name);vat=q.vat;const cents=shared.lineCents(1,q.total);if(cents!==shared.lineCents(1,offer.total))throw Error('Итог КП изменился: '+p.name);expected+=cents;sources.push({id:p.id,name:p.name,version:offer.version,quote:structuredClone(offer)});for(const row of q.rows){if(!grouped){rows.push([p.name+' / '+row[0],...row.slice(1)]);continue;}const key=JSON.stringify([row[0],row[1],row[3]]);const g=groups.get(key)||{row:[...row],cents:0,qty:0};g.qty+=row[2];g.cents+=shared.lineCents(row[2],row[3]);groups.set(key,g);}}
  if(grouped)for(const g of groups.values()){g.row[2]=round(g.qty);if(shared.lineCents(g.row[2],g.row[3])!==g.cents)throw Error('Объединение меняет округление. Используйте разбивку по заказам.');rows.push(g.row);}
  const result=quote(rows,{project,version,mode:'extended',vat},shared);if(shared.lineCents(1,result.total)!==expected)throw Error('Итог объединённого КП не совпадает');return {...result,sources,grouped};
 }
@@ -314,5 +435,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,productionFinance,productionCostSource};
 })(globalThis);

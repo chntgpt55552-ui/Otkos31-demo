@@ -9,6 +9,125 @@ const number=(input,label)=>{
  if(input.value.trim()===''||!Number.isFinite(Number(input.value)))throw Error('Заполните поле: '+label);
  return Number(input.value);
 };
+function productionPanel(parent,load){
+ const add=(tag,label,host=parent)=>{
+  const el=document.createElement(tag);el.textContent=label;host.append(el);return el;
+ };
+ const panel=add('details','');
+ panel.dataset.productionFinance='';
+ add('summary','Себестоимость по видам работ',panel);
+ const rebuild=add('button','Загрузить позиции расчёта',panel);
+ rebuild.type='button';
+ const form=add('div','',panel);
+ const centres=[['slopes','Откосы'],['sills','Подоконники']];
+ const sources=[['','Без распределения'],...centres];
+ const kinds=[['','Вид затрат не указан'],['materials','Материалы'],['labour','Зарплата'],['transport','Транспорт'],['extras','Доп. расходы']];
+ function select(host,label,options,value=''){
+  const input=add('select','',add('label',label,host));
+  input.setAttribute('aria-label',label);
+  for(const [key,name] of options)input.add(new Option(name,key));
+  input.value=value;
+  return input;
+ }
+ function numeric(host,label){
+  const input=add('input','',add('label',label,host));
+  input.type='number';input.min='0';input.step='any';
+  return ()=>input.value===''?null:number(input,label);
+ }
+ function section(host,name){const fold=add('details','',host);add('summary',name,fold);return fold;}
+ rebuild.onclick=()=>{
+  form.replaceChildren();
+  try{
+   const data=load();
+   add('p',data.label,form);
+   if(data.historic)add('p','Исторически оплаченные работы требуют сверки. В расчёт входят только позиции КП и сметы.',form);
+   const commercial=section(form,'Коммерческие позиции');
+   const offers=data.offers.map(({id,name,offer})=>{
+    const list=section(commercial,name+' · КП '+offer.version);
+    const fields=offer.rows.map(([name,unit,qty,price])=>
+     select(list,name+' · '+qty+' '+unit+' × '+rub(price),sources),
+    );
+    return ()=>({id,offer,centres:fields.map(input=>input.value)});
+   });
+   const purchase=section(form,'Позиции сметы и закупки');
+   const costs=data.costs.map(row=>{
+    const detail=section(purchase,row.name+' · '+rub(row.amount/100));
+    if(row.qty!==undefined)add('p',row.qty+' '+row.unit+' × '+rub(row.price),detail);
+    const category=select(detail,'Вид затрат',kinds,row.category);
+    const centre=select(detail,'Вид работ',[...sources,['common','Общие затраты']],row.centre);
+    return ()=>({...row,category:category.value,centre:centre.value});
+   });
+   const rules=section(form,'Метраж и общие затраты');
+   const metreFields=centres.map(([,label])=>numeric(rules,label+' · оплачиваемые п.м.'));
+   const method=select(rules,'Распределение общих затрат',[
+    ['none','Только в совместном итоге'],['meters','По метражу'],['revenue','По выручке'],
+    ['equal','Поровну'],['manual','По заданным весам'],
+   ],'none');
+   const manual=add('div','',rules);manual.hidden=true;
+   const weightFields=centres.map(([,label])=>numeric(manual,label+' · вес'));
+   method.onchange=()=>{manual.hidden=method.value!=='manual';};
+   const calculate=add('button','Сверить себестоимость и КП',form);calculate.type='button';
+   const result=add('div','',form);result.setAttribute('role','status');
+   form.oninput=()=>result.replaceChildren();
+   calculate.onclick=()=>{
+    result.replaceChildren();
+    try{
+     const current=load();
+     if(JSON.stringify(data)!==JSON.stringify(current))throw Error('Источник расчёта изменился. Загрузите позиции повторно.');
+     const byCentre=fields=>Object.fromEntries(centres.map(([key],i)=>[key,fields[i]()]));
+     const selectedOffers=offers.map(read=>read());
+     const report=model.productionFinance({
+      offers:selectedOffers,costs:costs.map(read=>read()),
+      expectedRevenue:data.revenue,expectedCost:data.total,metres:byCentre(metreFields),
+      allocation:method.value,weights:byCentre(weightFields),
+     });
+     const labels=[
+      ['revenue','Выручка по КП'],['materials','Материалы'],['labour','Зарплата'],
+      ['transport','Транспорт'],['extras','Дополнительные расходы'],['cost','Себестоимость без комиссии'],
+      ['fee','Комиссия'],['fullCost','Себестоимость с комиссией'],['profitBeforeTax','Прибыль до НДС'],
+      ['vat','Включённый НДС'],['profit','Прибыль после НДС'],
+     ];
+     for(const [key,title] of [['total','Совместно'],...centres]){
+      const {margin,unclassifiedCost,...row}=report[key];
+      const block=section(result,title+' · '+rub(row.revenue/100));block.open=key==='total';
+      for(const [field,label] of labels)add('p',label+' · '+rub(row[field]/100),block);
+      if(unclassifiedCost)add('p','Вид затрат не указан · '+rub(unclassifiedCost/100),block);
+      add('p','Маржинальность после НДС · '+percent(margin),block);
+      const per=report.perMetre[key];
+      if(per){
+       const unit=section(block,'На погонный метр · '+per.metres.toLocaleString('ru-RU')+' п.м.');
+       for(const [field,label] of [['revenue','Цена заказчику'],['costWithoutCommission','Себестоимость без комиссии'],
+        ['cost','Себестоимость с комиссией'],['profit','Прибыль после НДС']])add('p',label+' · '+rub(per[field]/100),unit);
+      }
+     }
+     if(!report.splitComplete)add('p','По видам работ показаны распределённые позиции. Осталось распределить: выручка '+rub(report.unassigned.revenue/100)+', затраты '+rub(report.unassigned.cost/100)+'.',result);
+     if(!report.commercialRows.unassigned.length){
+      for(const [key,title] of centres){
+       const rows=report.commercialRows[key];
+       if(!rows.length)continue;
+       const name='КП · '+title;
+       const download=add('button','Скачать '+name,result);
+       download.type='button';
+       download.onclick=()=>{
+        try{
+         if(JSON.stringify(data)!==JSON.stringify(load()))throw Error('Источник расчёта изменился. Загрузите позиции повторно.');
+         const project=data.project+' · '+title;
+         const q=model.quote(rows,{project,version:data.version,mode:'extended',vat:selectedOffers[0].offer.vat});
+         const url=URL.createObjectURL(shared.pdfBytes(shared.renderDocumentPages({quote:q},0)));
+         const link=add('a','',result);
+         link.href=url;link.download=(name+' — '+data.project).replace(/[\\/:*?"<>|]/g,'_')+'.pdf';
+         link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+        }catch(e){add('p',e.message,result);}
+       };
+      }
+     }
+    }catch(e){add('p',e.message,result);}
+   };
+  }catch(e){add('p',e.message,form);}
+ };
+ return panel;
+}
+
 function open(ctx,initial){
  const d=document.createElement('dialog');
  d.className='oc-picker';
@@ -471,6 +590,23 @@ function open(ctx,initial){
    refresh();
   });
   refresh();
+  const analysis=productionPanel(body,()=>{
+   const order=current();
+   const offer=version.value==='saved'?model.orderQuote(order):
+    {...model.quote(lines,{project:order.name,version:'черновик',mode:draft.mode,vat:draft.vat}),fee:draft.fee??cfg.fee};
+   const source=Array.isArray(order.importedCostsV1)?model.productionCostSource({order}):
+    model.productionCostSource({plan:committedPlan().variant});
+   return {project:order.name,version:offer.version,offers:[{id:order.id,name:order.name,offer}],revenue:shared.lineCents(1,offer.total),
+    costs:source.rows,total:source.total,historic:!!order.importedPaidWorksV1?.length,
+    label:(version.value==='saved'?'Зафиксированное КП':'Черновик КП')+
+     (Array.isArray(order.importedCostsV1)?' и исходная себестоимость':' и сохранённая смета')};
+  });
+  const versionLabel=el('label','Версия для сверки',analysis);
+  analysis.querySelector('summary').after(versionLabel);
+  const version=el('select','',versionLabel);
+  if(current().quoteVersionsV1?.length)version.add(new Option('Зафиксированное КП','saved'));
+  version.add(new Option('Черновик КП','draft'));
+  version.onchange=()=>analysis.querySelector('button').click();
  }
  function renderDocuments(){
   el('h3','Документы заказа',body);
@@ -540,5 +676,5 @@ function open(ctx,initial){
  try{render();document.body.append(d);d.showModal();}
  catch(e){d.remove();throw e;}
 }
-root.OtOrderPlanningUI={open};
+root.OtOrderPlanningUI={open,productionPanel};
 })(globalThis);

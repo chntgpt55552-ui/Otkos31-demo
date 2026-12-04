@@ -34,3 +34,41 @@ test('Prometey purchase and commercial rows reconcile in cents',()=>{
  assert.equal(cents(quote)-fee,17237976);
  assert.equal(8945175-cost,326650);
 });
+
+test('Prometey isolated rows reconcile through the production quote and cost engine',()=>{
+ const fs=require('node:fs');
+ globalThis.OtOrderShared=new Function(fs.readFileSync(require.resolve('../order-planning-shared.js'),'utf8')+';return OtOrderShared;')();
+ require('../order-planning.js');
+ require('../order-finance-breakdown.js');
+ const model=globalThis.OtOrderPlanning;
+ const salesRows=quote.map(([qty,price],i)=>['Коммерческая позиция '+i,'ед.',qty,price]);
+ const centres=salesRows.map((_,i)=>[14,17].includes(i)?'sills':i===18?null:'slopes');
+ const purchaseRows=[...purchase,[5,680],[10,2200],[102,300],[16.2,300],[1,6000]]
+  .map(([qty,price],i)=>['Позиция сметы '+i,'ед.',qty,price]);
+ const source=model.productionCostSource({order:{id:'fixture',importedCostsV1:purchaseRows}});
+ const costs=source.rows.map((row,i)=>({...row,category:i<17?'materials':i===19?'transport':'labour',
+  centre:i===19?'common':[9,10,11,18].includes(i)?'sills':'slopes'}));
+ const offer={...model.quote(salesRows,{version:1,mode:'extended',vat:0}),fee:16};
+ const params={offers:[{id:'quote',offer,centres}],costs,expectedRevenue:20521400,expectedCost:source.total,
+  metres:{slopes:102,sills:16.2},allocation:'none'};
+ const first=model.productionFinance(params);
+ assert.equal(first.total.materials,4472525);
+ assert.equal(first.total.labour,3546000);
+ assert.equal(first.total.transport,600000);
+ assert.equal(first.total.cost,8618525);
+ assert.equal(first.total.fee,3283424);
+ assert.equal(first.total.fullCost,11901949);
+ assert.equal(first.total.profit,8619451);
+ assert.equal(first.splitComplete,false);
+ assert.equal(first.perMetre.total.metres,118.2);
+ assert.equal(first.unassigned.transport,600000);
+
+ // Apply the already approved all-lines scenario to a new offer, retaining the original.
+ const discounted=model.commercialScenario(salesRows,{cost:source.total,meters:118.2,fee:16,vat:0,
+  newFee:0,discount:16,scope:'all',categories:salesRows.map(()=> 'other')});
+ const next={...model.quote(discounted.rows,{version:2,mode:'extended',vat:0}),fee:0};
+ const second=model.productionFinance({...params,offers:[{id:'quote',offer:next,centres}],expectedRevenue:17237976});
+ assert.equal(second.total.profit,first.total.profit);
+ assert.equal(second.total.cost,first.total.cost);
+ assert.deepEqual(offer.rows,salesRows);
+});

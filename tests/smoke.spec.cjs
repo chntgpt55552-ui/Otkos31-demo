@@ -1153,3 +1153,114 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  await expect(page.locator('#oc-profit')).toContainText('Исполнение по стоимости —');
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
+
+test('joint production reconciles saved offers against a single shared estimate on mobile',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const child=(id,name,total)=>({id,name,parent:'combined-plan',status:'В работе',
+  importedCostsV1:[['Индивидуальная смета','шт.',1,9999]],
+  quoteVersionsV1:[{rows:[[name,'п.м.',1,total]],project:name,version:1,total,mode:'simple',vat:0,fee:16}],
+ });
+ const root={id:'combined-plan',name:'Проект для совместной сметы',parent:null,status:'В работе',
+  jointEstimateV1:{version:1,id:'plan',orderIds:['slopes','sills'],total:110000,individual:[],
+   costs:[{name:'Панели и расходники',category:'Материалы',qty:1,unit:'компл.',price:800,amount:80000},
+    {name:'Доставка',category:'Прочие расходы',qty:1,unit:'услуга',price:300,amount:30000}],
+  },
+ };
+ const slopes=child('slopes','Откосы проекта',2000),sills=child('sills','Подоконники проекта',1000);
+ const journal=[{id:'advance',kind:'payment',orderId:root.id,amount:999,done:true,paid:true}];
+ await page.addInitScript(({key,fixture})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(fixture));
+ },{key,fixture:{schemaVersion:1,devProjectsV1:true,orders:[root,slopes,sills],journal}});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const open=async()=>{
+  const card=page.locator('#ot-order-card');
+  if(!await card.evaluate(el=>el.classList.contains('open')))
+   await page.locator('[data-orders-open="combined-plan"]').click();
+  const joint=page.getByRole('button',{name:'Единое КП подпроектов',exact:true});
+  if(!await joint.isVisible())await page.locator('[data-oc-route="section:commercial"]').click();
+  await joint.click();
+ };
+ await page.goto('http://127.0.0.1:8080/');
+ await open();
+ const dialog=page.locator('dialog[open]');
+ await dialog.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ await expect(dialog).toContainText(/Итого 3\s000 ₽/);
+ const panel=dialog.locator('[data-production-finance]');
+ await panel.getByText('Себестоимость по видам работ',{exact:true}).click();
+ await panel.getByRole('button',{name:'Загрузить позиции расчёта'}).click();
+ const button=panel.getByRole('button',{name:'Сверить себестоимость и КП'});
+ await button.click();
+ await expect(panel).toContainText(/Себестоимость без комиссии · 1\s100,00 ₽/);
+ await expect(panel).toContainText(/Прибыль до НДС · 1\s420,00 ₽/);
+ await expect(panel).toContainText('Осталось распределить');
+ await panel.getByText('Коммерческие позиции',{exact:true}).click();
+ for(const [name,centre] of [[slopes.name,'slopes'],[sills.name,'sills']]){
+  await panel.getByText(name+' · КП 1',{exact:true}).click();
+  await panel.getByLabel(new RegExp(name+' · 1')).selectOption(centre);
+ }
+ await panel.getByText('Позиции сметы и закупки',{exact:true}).click();
+ const line=panel.locator('details').filter({has:page.getByText('Панели и расходники · 800,00 ₽',{exact:true})}).last();
+ await line.locator('summary').first().click();
+ await line.getByLabel('Вид работ',{exact:true}).selectOption('common');
+ await panel.getByText('Метраж и общие затраты',{exact:true}).click();
+ await panel.getByLabel('Откосы · оплачиваемые п.м.').fill('2');
+ await panel.getByLabel('Подоконники · оплачиваемые п.м.').fill('1');
+ await panel.getByLabel('Распределение общих затрат').selectOption('meters');
+ await button.click();
+ await expect(panel.getByText('На погонный метр · 3 п.м.',{exact:true})).toBeVisible();
+ await expect(panel).not.toContainText('Осталось распределить');
+ const pdf=page.waitForEvent('download');
+ await panel.getByRole('button',{name:'Скачать КП · Откосы',exact:true}).click();
+ const savedPdf=await pdf;
+ expect(savedPdf.suggestedFilename()).toMatch(/Откосы.*\.pdf$/);
+ const bytes=require('node:fs').readFileSync(await savedPdf.path());
+ expect(bytes.subarray(0,5).toString()).toBe('%PDF-');
+ await dialog.getByRole('button',{name:'Сохранить версию единого КП'}).click();
+ await expect(dialog).toContainText('Версия сохранена');
+ const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+ const stored=await read();
+ expect(stored.journal).toEqual(journal);
+ expect(stored.orders.find(row=>row.id===slopes.id).quoteVersionsV1).toEqual(slopes.quoteVersionsV1);
+ expect(stored.orders.find(row=>row.id===root.id).jointQuoteVersionsV1).toHaveLength(1);
+ await dialog.getByRole('button',{name:'Сохранить версию единого КП'}).click();
+ expect(await read()).toEqual(stored);
+ await page.reload();
+ await open();
+ await dialog.getByText(/Версия 1 · 3\s000 ₽/).click();
+ await dialog.getByRole('button',{name:'Открыть сохранённую версию'}).click();
+ await expect(dialog).toContainText(/Итого 3\s000 ₽/);
+ expect(errors).toEqual([]);
+});
+
+test('single-order production uses the selected confirmed or draft quote without posting costs',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const id='single-planning';
+ const saved={rows:[['Откосы','п.м.',2,1000]],version:1,total:2000,mode:'simple',vat:0,fee:16};
+ const order={id,name:'Смета одного заказа',parent:null,status:'В работе',quoteVersionsV1:[saved],
+  quoteDraftsV1:{mode:'simple',simple:[['Откосы','п.м.',2,750]],extended:[],vat:0,fee:0},
+  importedCostsV1:[['Панели','шт.',1,700]],
+  importedPaidWorksV1:[{id:'historical',name:'Монтаж другого этапа',quantity:1,unit:'п.м.',amount:500}],
+ };
+ await page.addInitScript(({key,fixture})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(fixture));
+ },{key,fixture:{schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="single-planning"]').click();
+ await page.locator('[data-oc-section="commercial"] [data-oc-route="kp"]').filter({visible:true}).click();
+ await page.getByRole('button',{name:'Простое и расширенное КП',exact:true}).click();
+ const panel=page.locator('dialog[open] [data-production-finance]');
+ await panel.getByText('Себестоимость по видам работ',{exact:true}).click();
+ await panel.getByRole('button',{name:'Загрузить позиции расчёта'}).click();
+ const calculate=panel.getByRole('button',{name:'Сверить себестоимость и КП'});
+ await calculate.click();
+ await expect(panel).toContainText('Исторически оплаченные работы требуют сверки');
+ await expect(panel).toContainText(/Выручка по КП · 2\s000,00 ₽/);
+ await expect(panel).toContainText('Комиссия · 320,00 ₽');
+ await panel.getByLabel('Версия для сверки').selectOption('draft');
+ await calculate.click();
+ await expect(panel).toContainText(/Выручка по КП · 1\s500,00 ₽/);
+ await expect(panel).toContainText('Комиссия · 0,00 ₽');
+ const after=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+ expect(after.journal).toEqual([]);
+ expect(after.orders[0].quoteVersionsV1).toEqual([saved]);
+});
