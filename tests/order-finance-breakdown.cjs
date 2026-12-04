@@ -213,4 +213,11 @@ assert.deepEqual(actual(stageRows,canonical),{slopes:2000,sills:5000,total:7000}
  assert.throws(()=>api.merge(batch,true,true));assert.equal(api.merge(batch,true,false),null);assert.equal(writes,1);
  const changed=planning.previewChatOrders({...raw,data:[{...raw.data[0],paidWorks:[{...paid,amount:601}]}]});
  assert.throws(()=>api.merge(changed,true,false));assert.equal(api.get(),saved);assert.equal(writes,1);
+ // Reject malformed normalized data before any persistent mutation.
+ for(const sill of [{...batch.orders[0].sills[0],count:0},{...batch.orders[0].sills[0],depth:Infinity},{...batch.orders[0].sills[0],extra:true}]){
+  const invalid={...batch,orders:[{...batch.orders[0],name:'Invalid synthetic order',sills:[sill]}]};
+  assert.throws(()=>api.merge(invalid,true,false));assert.equal(api.get(),saved);assert.equal(writes,1);
+ }
+ assert.deepEqual(saved.journal,[]);
+ assert.deepEqual(globalThis.OtOrderFinanceBreakdown.historicalPaidWorks(saved.orders[0].importedPaidWorksV1),{count:1,cents:60000,requiresReconciliation:true});
  }
