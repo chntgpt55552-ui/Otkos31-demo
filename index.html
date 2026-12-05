@@ -863,6 +863,30 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="ua-order-commercial.js"></script>
 <script src="ua-import-schema.js"></script>
 <script src="universal-ai-task.js"></script>
+<script src="ai-providers.js"></script>
+<script src="ai-handoff.js"></script>
+<style>
+dialog.ot-ai-handoff{box-sizing:border-box;width:min(460px,calc(100% - 16px));max-width:none;max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;color:#f0f0f0;background:#171a1b;border:1px solid #494b49;border-radius:14px;padding:0}
+.ot-ai-handoff::backdrop{background:#000b}
+.ot-ai-body{padding:16px;display:grid;gap:12px;min-width:0}
+.ot-ai-body>*{min-width:0;margin:0}
+.ot-ai-body fieldset,.ot-ai-body details{min-width:0;border:1px solid #46494a;border-radius:9px;padding:8px 12px}
+.ot-ai-body legend{padding:0 6px;color:#dcb477}
+.ot-ai-body label{display:grid;gap:5px;color:#e3e3df}
+.ot-ai-body select,.ot-ai-body textarea,.ot-ai-body input:not([type=checkbox]){min-width:0;width:100%;max-width:100%;box-sizing:border-box;min-height:48px;color:inherit;background:#202425;border:1px solid #666b6c;border-radius:8px;padding:8px;font-size:16px}
+.ot-ai-body textarea{width:100%;height:9em;resize:vertical;font:14px/1.45 monospace}
+.ot-ai-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:2px 8px}
+.ot-ai-checks label{display:flex;align-items:center;gap:8px;min-height:48px;overflow-wrap:anywhere}
+.ot-ai-checks input{width:18px;height:18px;flex-shrink:0;accent-color:#dcb477}
+.ot-ai-actions,.ot-ai-provider-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}
+.ot-ai-provider-form{grid-template-columns:1fr}
+.ot-ai-body button,.ot-ai-body a,.ot-ai-body summary{box-sizing:border-box;min-height:48px;align-content:center;overflow-wrap:anywhere}
+.ot-ai-body button,.ot-ai-actions a{padding:8px 10px;border:1px solid #646664;border-radius:8px;background:#282c2d;color:#f0f0f0;text-align:center;font:inherit}
+.ot-ai-body button:disabled{opacity:.55}
+.ot-ai-body :focus-visible{outline:2px solid #dcb477;outline-offset:2px}
+.ot-ai-body [role=status]{line-height:1.4;color:#dcb477}
+.ot-ai-body [hidden]{display:none}
+</style>
 <style>
 dialog.ot-order-operation { box-sizing:border-box; width:min(440px,calc(100% - 24px)); max-width:none; max-height:calc(100dvh - 24px); padding:0!important; overflow:auto; overscroll-behavior:contain; background:#141617; overflow-wrap:anywhere; }
 .ot-order-operation::backdrop { background:#000b; }
@@ -3200,6 +3224,61 @@ const otExampleImport=document.createElement('button');
 otExampleImport.type='button';otExampleImport.textContent='Загрузить примеры 23 и 43 окна';
 document.getElementById('ot-create-measure').after(otExampleImport);
 otExampleImport.onclick=()=>{try{otMergeChatOrders(window.OtOrderPlanning.previewChatOrders(otReleaseOrders3129));}catch(e){alert('Примеры не загружены: '+e.message);}};
+const uaLabels={measurements:'Замеры и помещения',norms:'Нормы и припуски',cutting:'Раскрой',
+  purchasePrices:'Закупочные цены',commercialPrices:'Коммерческие цены',finance:'Финансовый расчёт',
+  documents:'Документы',importSchema:'Схема обратного импорта'};
+function otBuildAITask(orderId, selected){
+ if(window.otStorage.getItem(KEY)!==expectedPrimary)throw Error('База изменилась в другой вкладке. Обновите страницу и подготовьте задание заново.');
+ const order=database.orders.find(o=>!o.archived&&String(o.id)===String(orderId));
+ if(!order)throw Error('Заказ недоступен');
+ let rows,spec;
+ const context={
+  get rows(){return rows??=projectMeasurementRows(database,order.id);},
+  get spec(){
+   if(!spec){
+    const effectiveRows=this.rows;
+    try{spec=otProjectSpec(order.id,effectiveRows);}
+    catch{spec={rows:effectiveRows,parts:[]};}
+   }
+   return spec;
+  },
+  get inheritedNorms(){return otParentPlanningNorms(order);},
+  get cutAllowance(){return otInheritedCutAllowance(database,order.id);},
+  get cutting(){return otEffectiveCuttingSettings(database,order.id);},
+  get cuts(){
+   try{
+    const ledger=JSON.parse(window.otStorage.getItem('otRemnantsV1')??'{}');
+    if(!ledger||typeof ledger!=='object'||Array.isArray(ledger))return null;
+    return Object.hasOwn(ledger,'cuts')?ledger.cuts:[];
+   }catch{return null;}
+  },
+  get entries(){return database.journal.filter(t=>t.orderId!=null&&String(t.orderId)===String(order.id));},
+  lineCents:otLineCents,
+  get quoteForecast(){
+   const model=window.OtOrderPlanning;
+   try{
+    const offer=model.orderQuote(order);
+    if(!offer)return null;
+    const cost=otCardPlan(order);
+    if(cost===null)return null;
+    const saved=order.quoteVersionsV1?.at(-1);
+    return {...model.savedQuoteFinance(order,offer,cost),source:saved?'approved':'draft',version:saved?.version};
+   }catch{return null;}
+  }
+ };
+ return window.OtUniversalAI.fromOrder(order,selected,context);
+}
+
+const aiHandoffButton=document.createElement('button');
+aiHandoffButton.type='button';
+aiHandoffButton.id='ot-open-ai-handoff';
+aiHandoffButton.textContent='ОТКОС31 AI';
+document.getElementById('ot-create-measure').after(aiHandoffButton);
+aiHandoffButton.onclick=()=>window.OtAIHandoff.open({
+ orders:database.orders.filter(o=>!o.archived).map(({id,name})=>({id,name})),
+ buildTask:otBuildAITask,sections:window.OtUniversalAI.SECTIONS,labels:uaLabels,storage:window.otStorage
+});
+
 // Explicit, private export: only calculation fields, no contacts, journal or payment history.
 const multiAIExportButton=document.createElement('button');
 multiAIExportButton.type='button';multiAIExportButton.textContent='Экспорт заказа для ИИ';
@@ -3216,9 +3295,6 @@ multiAIExportButton.onclick=()=>{try{
  const taskOptions=document.createElement('fieldset'),legend=document.createElement('legend');
  legend.textContent='Разделы обезличенного задания';taskOptions.append(legend);d.append(taskOptions);
  const ua=document.createElement('button');ua.type='button';ua.textContent='Обезличенное задание UA-01';
- const uaLabels={measurements:'Замеры и помещения',norms:'Нормы и припуски',cutting:'Раскрой',
-  purchasePrices:'Закупочные цены',commercialPrices:'Коммерческие цены',finance:'Финансовый расчёт',
-  documents:'Документы',importSchema:'Схема обратного импорта'};
  const uaSelection=new Map();
  for(const key of window.OtUniversalAI.SECTIONS){
   const label=document.createElement('label'),check=document.createElement('input');
@@ -3231,45 +3307,8 @@ multiAIExportButton.onclick=()=>{try{
  ua.onclick=()=>{
   output.value='';
   try{
-   const order=database.orders.find(o=>!o.archived&&String(o.id)===select.value);
-   if(!order)throw Error('Заказ недоступен');
    const selected=[...uaSelection].filter(([,check])=>check.checked).map(([key])=>key);
-   let rows,spec;
-   const context={
-    get rows(){return rows??=projectMeasurementRows(database,order.id);},
-    get spec(){
-     if(!spec){
-      const effectiveRows=this.rows;
-      try{spec=otProjectSpec(order.id,effectiveRows);}
-      catch{spec={rows:effectiveRows,parts:[]};}
-     }
-     return spec;
-    },
-    get inheritedNorms(){return otParentPlanningNorms(order);},
-    get cutAllowance(){return otInheritedCutAllowance(database,order.id);},
-    get cutting(){return otEffectiveCuttingSettings(database,order.id);},
-    get cuts(){
-     try{
-      const ledger=JSON.parse(window.otStorage.getItem('otRemnantsV1')??'{}');
-      if(!ledger||typeof ledger!=='object'||Array.isArray(ledger))return null;
-      return Object.hasOwn(ledger,'cuts')?ledger.cuts:[];
-     }catch{return null;}
-    },
-    get entries(){return database.journal.filter(t=>t.orderId!=null&&String(t.orderId)===String(order.id));},
-    lineCents:otLineCents,
-    get quoteForecast(){
-     const model=window.OtOrderPlanning;
-     try{
-      const offer=model.orderQuote(order);
-      if(!offer)return null;
-      const cost=otCardPlan(order);
-      if(cost===null)return null;
-      const saved=order.quoteVersionsV1?.at(-1);
-      return {...model.savedQuoteFinance(order,offer,cost),source:saved?'approved':'draft',version:saved?.version};
-     }catch{return null;}
-    }
-   };
-   output.value=JSON.stringify(window.OtUniversalAI.fromOrder(order,selected,context),null,2);
+   output.value=JSON.stringify(otBuildAITask(select.value,selected),null,2);
   }catch(e){alert('UA-01: '+e.message);}
  };
  const draftButton=document.createElement('button');draftButton.textContent='Подготовить черновик для обратного импорта';draftButton.onclick=()=>{try{if(!output.value)throw Error('Сначала подготовьте JSON');const draft=window.OtMultiAI.draftFromContext(output.value,window.OtOrderPlanning.previewChatOrders);output.value=JSON.stringify(draft,null,2);}catch(e){alert('Черновик: '+e.message);}};d.append(draftButton);

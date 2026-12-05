@@ -21,7 +21,7 @@
   more.setAttribute('aria-controls','ot-ux-more-menu');more.textContent='Ещё';
   const menu=doc.createElement('div');menu.id='ot-ux-more-menu';menu.hidden=true;
   menu.setAttribute('role','group');menu.setAttribute('aria-label','Дополнительные разделы');
-  const entries=[['home','Главная'],['directories','Справочники']];
+  const entries=[['home','Главная'],['directories','Справочники'],['ai','ОТКОС31 AI']];
   const links=entries.map(([id,label])=>{
    const button=doc.createElement('button');button.type='button';
    button.dataset.uxTarget=id;button.textContent=label;menu.append(button);
@@ -54,7 +54,8 @@
   function choose(e){
    const id=e.currentTarget.dataset.uxTarget;
    close();
-   const original=nav.querySelector('[data-module="'+id+'"]');
+   const original=id==='ai'?doc.getElementById('ot-open-ai-handoff'):nav.querySelector('[data-module="'+id+'"]');
+   if(id==='ai')more.focus();
    if(original)original.click(); // existing navigation owns history and state
    sync();
   }
