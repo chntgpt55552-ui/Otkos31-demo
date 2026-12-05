@@ -206,7 +206,10 @@ for(const width of [320,360,375,390,412,430,1024]){
   }
   expect(await filter.inputValue()).toBe(status);
   await page.reload();
-  expect(await snapshot()).toEqual(before);
+  const expected={...before,schemaVersion:1};
+  expect(await snapshot()).toEqual(expected);
+  await page.reload();
+  expect(await snapshot()).toEqual(expected);
   expect(errors).toEqual([]);
  });
 }
