@@ -345,7 +345,7 @@ for(const width of [320,360,375,390,412,430,1024]){
   const card=page.locator('#ot-order-card');
   const summary=card.locator('#oc-summary');
   await expect(summary).toBeVisible();
-  const totals=await summary.innerText();
+  const totals=await summary.textContent();
   for(const label of ['Стоимость','Получено','Мне должны','Я должен'])expect(totals).toContain(label);
   for(const name of ['Расчёт','Финансы','Обзор']){
    const tab=card.getByRole('tab',{name,exact:true});
@@ -353,7 +353,7 @@ for(const width of [320,360,375,390,412,430,1024]){
    await expect(tab).toHaveAttribute('aria-selected','true');
    expect(await card.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
-   expect(await summary.innerText()).toBe(totals);
+   expect(await summary.textContent()).toBe(totals);
    expect(await snapshot()).toEqual(before);
   }
   expect(errors).toEqual([]);
