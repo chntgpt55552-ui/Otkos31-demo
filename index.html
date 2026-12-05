@@ -858,6 +858,7 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="multi-ai-exchange.js"></script>
 <script src="cost-compare.js"></script>
 <script src="order-finance-breakdown.js"></script>
+<script src="universal-ai-task.js"></script>
 <style>
 dialog.ot-order-operation { box-sizing:border-box; width:min(440px,calc(100% - 24px)); max-width:none; max-height:calc(100dvh - 24px); padding:0!important; overflow:auto; overscroll-behavior:contain; background:#141617; overflow-wrap:anywhere; }
 .ot-order-operation::backdrop { background:#000b; }
@@ -3196,6 +3197,8 @@ multiAIExportButton.onclick=()=>{try{
  const select=document.createElement('select');for(const o of choices){const option=document.createElement('option');option.value=String(o.id);option.textContent=o.name;select.append(option);}d.append(select);
  const output=document.createElement('textarea');output.rows=8;output.readOnly=true;d.append(output);
  const generate=document.createElement('button');generate.textContent='Подготовить JSON';generate.onclick=()=>{const order=choices.find(o=>String(o.id)===select.value);output.value=JSON.stringify(window.OtMultiAI.exportOrder(order),null,2);};d.append(generate);
+ const ua=document.createElement('button');ua.type='button';ua.textContent='Обезличенное задание UA-01';d.append(ua);
+ ua.onclick=()=>{try{const order=choices.find(o=>String(o.id)===select.value);const sections={measurements:{windows:order.windowTypes||[]}};output.value=JSON.stringify(window.OtUniversalAI.assembleFromCore(sections,['measurements','norms','cutting','purchasePrices','commercialPrices','finance','documents','importSchema']),null,2);}catch(e){alert('UA-01: '+e.message);}};
  const draftButton=document.createElement('button');draftButton.textContent='Подготовить черновик для обратного импорта';draftButton.onclick=()=>{try{if(!output.value)throw Error('Сначала подготовьте JSON');const draft=window.OtMultiAI.draftFromContext(output.value,window.OtOrderPlanning.previewChatOrders);output.value=JSON.stringify(draft,null,2);}catch(e){alert('Черновик: '+e.message);}};d.append(draftButton);
  const download=document.createElement('button');download.textContent='Сохранить JSON';download.onclick=()=>{if(!output.value)throw Error('Сначала подготовьте JSON');const blob=new Blob([output.value],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='otkos31-ai-calculation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};d.append(download);
  const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();

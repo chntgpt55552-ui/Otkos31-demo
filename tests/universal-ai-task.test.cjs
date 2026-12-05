@@ -35,3 +35,5 @@ test('UA-01 loads without CommonJS in browser context',()=>{
  for(const name of ['multi-ai-exchange.js','order-finance-breakdown.js','universal-ai-task.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',name),'utf8'),sandbox);
  assert.equal(vm.runInContext("OtUniversalAI.assembleFromCore({},['importSchema']).sections.importSchema.format",sandbox),'otkos31-ai-exchange');
 });
+
+ test('UA-01 preview is loaded after finance core and wired to explicit action',()=>{const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8');assert.ok(html.indexOf('<script src="universal-ai-task.js"></script>')>html.indexOf('<script src="order-finance-breakdown.js"></script>'));assert.ok(html.includes('window.OtUniversalAI.assembleFromCore'));});

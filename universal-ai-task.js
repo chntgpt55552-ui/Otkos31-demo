@@ -5,7 +5,7 @@
 const SECTIONS=Object.freeze(['measurements','norms','cutting','purchasePrices','commercialPrices','finance','documents','importSchema']);
 // Fail closed: only known numeric calculation fields and structural containers.
 const NUMERIC=new Set(['width','height','depth','length','quantity','qty','count','area','metres','total','price','unitPrice','cost','revenue','profit','margin','amount','rate','allowance','kerf','x','y','rotation']);
-const CONTAINERS=new Set(['rooms','windows','items','parts','sheets','rows','pieces','materials','works','plan','actual','paid']);
+const CONTAINERS=new Set(['rooms','windows','items','parts','sheets','rows','pieces','materials','works','plan','actual','paid','parts','pieces','cutPlanningV1']);
 function project(value,depth=0){
  if(depth>32)throw new Error('Task nesting limit');
  if(Array.isArray(value))return value.map(v=>project(v,depth+1)).filter(v=>v!==undefined);
