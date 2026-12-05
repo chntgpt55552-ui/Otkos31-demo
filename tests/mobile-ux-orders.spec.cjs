@@ -70,3 +70,110 @@ for(const width of [320,375,390,430,1024]){
   expect(errors).toEqual([]);
  });
 }
+
+for(const width of [320,360,375,390,412,430,1024]){
+ test.describe('UX-06 at '+width+'px',()=>{
+  test.use({viewport:{width,height:580},isMobile:width<=430,hasTouch:width<=430});
+  test('order operation layout and controls',async({page})=>{
+   const fixture={
+    schemaVersion:1,
+    orders:[{id:'ux06',name:'Синтетический заказ',status:'В работе'}],
+    journal:[
+     {id:'work-06',orderId:'ux06',kind:'accrual',name:'Откосы '+('длинное название '.repeat(16)),date:'2026-12-01',amount:1000,qty:10,unit:'п/м',done:false},
+     {id:'stage-06',orderId:'ux06',kind:'salaryPlan',workId:'work-06',stageId:'ux06-stage',name:'Этап монтажа',date:'2026-12-01',amount:80,qty:4,unit:'п/м',done:true},
+     {id:'payment-06',orderId:'ux06',kind:'payment',name:'Аванс',date:'2026-12-01',amount:500,account:'Наличные',done:true,paid:true},
+     {id:'payment-06-second',orderId:'ux06',kind:'payment',name:'Оплата',date:'2026-12-01',amount:50,account:'Наличные',done:true,paid:true},
+    ],
+   };
+   await page.addInitScript(data=>{
+    const key='otkos31_orders_alzex_one_journal_v1';
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(data));
+   },fixture);
+   await page.goto('http://127.0.0.1:8080/');
+   expect(await page.evaluate(()=>innerWidth)).toBe(width);
+   await page.locator('[data-orders-open="ux06"]').click();
+   const card=page.locator('#ot-order-card');
+   await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+   const launch=card.getByRole('button',{name:'Операция по заказу'});
+   const launchSize=await launch.boundingBox();
+   expect(launchSize.height).toBeGreaterThanOrEqual(48);
+   expect(launchSize.width).toBeGreaterThanOrEqual(48);
+   await launch.click();
+   const modal=page.getByRole('dialog',{name:'Операция по заказу'});
+   const preview=modal.getByRole('button',{name:'Предпросмотр'});
+   const post=modal.getByRole('button',{name:'Провести'});
+   const cancel=modal.getByRole('button',{name:'Отмена'});
+   const type=modal.getByLabel('Тип операции');
+   const reason=modal.getByLabel('Причина');
+   const comparison=modal.getByRole('region',{name:'До → После'});
+   const getJournal=()=>page.evaluate(()=>window.otDatabaseSnapshot().journal);
+   async function checkLayout(){
+    const layout=await modal.evaluate(el=>{
+     const nodes=[...el.querySelectorAll('button,input,select,textarea')].filter(n=>n.getClientRects().length);
+     return {
+      overflow:el.scrollWidth-el.clientWidth,
+      pageOverflow:document.documentElement.scrollWidth-innerWidth,
+      targets:nodes.map(n=>[n.getBoundingClientRect().width,n.getBoundingClientRect().height]),
+     };
+    });
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+    expect(layout.pageOverflow).toBeLessThanOrEqual(1);
+    for(const [w,h] of layout.targets){expect(w).toBeGreaterThanOrEqual(48);expect(h).toBeGreaterThanOrEqual(48);}
+   }
+   await checkLayout();
+   expect(await modal.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true);
+   await expect(cancel).toBeInViewport();
+   await preview.click();
+   await expect(modal.getByRole('alert')).toHaveText('Укажите причину операции.');
+   await expect(post).toBeDisabled();
+   await reason.fill('Проверка формы');
+   await preview.click();
+   await expect(comparison).toBeFocused();
+   await expect(comparison).toContainText('1\u00a0000 ₽ → 1\u00a0000 ₽');
+   await expect(comparison.getByText('Мне должны по проекту')).toBeInViewport();
+   await expect(post).toBeEnabled();
+   await expect(post).toBeInViewport();
+   await checkLayout();
+   await type.selectOption('executionReversal');
+   await expect(comparison).toBeHidden();
+   await expect(modal).toContainText('Объём сторнирования 4 п/м');
+   await expect(post).toBeDisabled();
+   await checkLayout();
+   await type.selectOption('customerRefund');
+   const source=modal.getByLabel('Исходная запись');
+   const amount=modal.getByLabel('Сумма, ₽');
+   await amount.fill('25');
+   await preview.click();
+   await expect(comparison).toContainText('550 ₽ → 525 ₽');
+   await source.selectOption('payment-06-second');
+   await expect(post).toBeDisabled();
+   await expect(comparison).toBeHidden();
+   await expect(modal).toContainText('Доступно к возврату 50 ₽');
+   await amount.fill('25');
+   await preview.click();
+   await reason.fill('Причина уточнена');
+   await expect(post).toBeDisabled();
+   await expect(comparison).toBeHidden();
+   await checkLayout();
+   await expect(cancel).toBeInViewport();
+   await cancel.click();
+   await expect(modal).toHaveCount(0);
+   await expect(launch).toBeFocused();
+   expect(await getJournal()).toEqual(fixture.journal);
+
+   await launch.click();
+   await type.selectOption('customerRefund');
+   await amount.fill('25');
+   await reason.fill('Проверка проведения');
+   await preview.click();
+   if(width<=430)await post.tap();
+   else await post.click();
+   await expect(modal).toHaveCount(0);
+   const saved=await getJournal();
+   expect(saved.slice(0,-1)).toEqual(fixture.journal);
+   expect(saved.at(-1)).toMatchObject({kind:'customerRefund',paymentId:'payment-06',amount:25});
+   await expect(card.getByRole('tab',{name:'Финансы',exact:true})).toHaveAttribute('aria-selected','true');
+   await expect(card.locator('#oc-summary').getByRole('button',{name:/Получено/})).toContainText('525 ₽');
+  });
+ });
+}

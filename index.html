@@ -375,7 +375,7 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 <button type="button" role="tab" id="oc-tab-finance" data-oc-tab="finance" aria-controls="oc-tab-content">Финансы</button>
 </div>
 <div id="oc-tab-content" role="tabpanel" aria-labelledby="oc-tab-overview">
-<div class="oc-modes" role="group" aria-label="Вид карточки"><button data-oc-mode="compact">Компактный</button><button data-oc-mode="medium">Средний</button><button data-oc-mode="full">Расширенный</button></div><div id="oc-address" class="oc-muted" hidden></div><div id="oc-summary" class="oc-summary" data-oc-panes="overview finance"></div><details id="oc-reminders" data-oc-panes="overview"></details><div class="oc-passport" id="oc-info" data-oc-panes="overview"></div><div id="oc-drill" hidden></div><div id="oc-attention" class="oc-muted" hidden></div><div id="oc-profit" class="oc-panel" data-oc-panes="overview"></div><div id="oc-calculation" data-oc-panes="calculation"></div><div id="oc-full" class="oc-panel" data-oc-panes="finance"></div><div class="oc-quick"><button data-oc-route="quick:payment">＋ Оплата</button><button data-oc-route="quick:expense">＋ Расход</button></div><div class="oc-tiles" id="oc-tiles"></div><p id="oc-notice" class="oc-muted" hidden></p>
+<div class="oc-modes" role="group" aria-label="Вид карточки"><button data-oc-mode="compact">Компактный</button><button data-oc-mode="medium">Средний</button><button data-oc-mode="full">Расширенный</button></div><div id="oc-address" class="oc-muted" hidden></div><div id="oc-summary" class="oc-summary" data-oc-panes="overview finance"></div><details id="oc-reminders" data-oc-panes="overview"></details><div class="oc-passport" id="oc-info" data-oc-panes="overview"></div><div id="oc-drill" hidden></div><div id="oc-attention" class="oc-muted" hidden></div><div id="oc-profit" class="oc-panel" data-oc-panes="overview"></div><div id="oc-calculation" data-oc-panes="calculation"></div><div id="oc-full" class="oc-panel" data-oc-panes="finance"></div><div class="oc-quick"><button data-oc-route="quick:payment">＋ Оплата</button><button data-oc-route="quick:expense">＋ Расход</button><button type="button" data-oc-route="order-operation" data-oc-panes="finance">Операция по заказу</button></div><div class="oc-tiles" id="oc-tiles"></div><p id="oc-notice" class="oc-muted" hidden></p>
 <div class="oc-panel oc-accordion-panel" hidden><div class="oc-muted" style="margin-bottom:9px">Финансы заказа · заказ и подпроекты</div>
 <div class="ot-original-accordions" id="oc-accordions">
 <button type="button" class="ot-accordion" data-ot-accordion="payments"><span>Стоимость и оплата</span><span class="ot-chevron">›</span><div class="ot-accordion-body" id="oc-acc-payments"></div></button>
@@ -857,10 +857,25 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="cost-compare.js"></script>
 <script src="order-finance-breakdown.js"></script>
 <style>
-.ot-order-operation { box-sizing:border-box; width:min(440px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto; }
-.ot-order-operation label { display:block; margin:8px 0; }
-.ot-order-operation label > :is(input,textarea,select) { box-sizing:border-box; display:block; width:100%; min-height:48px; }
-.ot-order-operation button { min-height:48px; margin:4px 4px 4px 0; }
+dialog.ot-order-operation { box-sizing:border-box; width:min(440px,calc(100% - 24px)); max-width:none; max-height:calc(100dvh - 24px); padding:0!important; overflow:auto; overscroll-behavior:contain; background:#141617; overflow-wrap:anywhere; }
+.ot-order-operation::backdrop { background:#000b; }
+.ot-order-operation .ot-operation-body { padding:14px; }
+.ot-order-operation h3 { margin:0 0 5px; }
+.ot-order-operation .ot-operation-context { margin:0 0 12px; color:#b5b5b5; }
+.ot-order-operation label { display:block; margin:9px 0; }
+dialog.ot-order-operation label > :is(input,textarea,select) { min-height:48px!important; }
+.ot-order-operation textarea { resize:vertical; }
+.ot-order-operation .ot-operation-source,.ot-order-operation .ot-operation-result { background:#202425; border-radius:8px; padding:8px 10px; margin:10px 0; }
+.ot-order-operation .ot-operation-source > p { margin:3px 0; }
+.ot-order-operation .ot-operation-error { color:#f3a79b; }
+.ot-order-operation .ot-operation-result h4 { margin:0; color:#dcb477; }
+.ot-order-operation .ot-operation-result dl { margin:6px 0 0; }
+.ot-order-operation .ot-operation-result dt { color:#b5b5b5; }
+.ot-order-operation .ot-operation-result dd { margin:0 0 6px; font-variant-numeric:tabular-nums; }
+.ot-order-operation .ot-operation-actions { position:sticky; bottom:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:8px 14px; background:#141617; border-top:1px solid #444; }
+.ot-order-operation .ot-operation-actions button { min-height:48px!important; margin:0!important; }
+.ot-order-operation .ot-operation-actions button[type=submit],.ot-order-operation .ot-operation-post { grid-column:1/-1; background:#40321f; color:#f4d6a5; }
+#ot-order-card [data-oc-route="order-operation"] { min-height:48px; }
 </style>
 <script>
 (function(){
@@ -1829,6 +1844,7 @@ $('ot-order-card').addEventListener('click',e=>{
  if(route.startsWith('child:')){openOrderCard(route.slice(6));return;}
  if(route==='info'){const d=$('ot-order-card').querySelector('.oc-details');d.open=true;d.scrollIntoView({block:'nearest'});return;}
  if(route.startsWith('quick:')){loadOrder(activeOrder,'card','finance');if(otNavigation.active('finance')){editor={kind:route.slice(6)};openTransaction();}return;}
+ if(route==='order-operation'){otOpenOrderOperation(activeOrder);return;}
  if(route==='jointQuote'){otJointQuoteOpen(activeOrder);return;}
  if(route==='sills'){
  const o=currentOrder();if(!o)return;
@@ -3376,7 +3392,8 @@ function otOrderOperationOptions(orderId, kind){
  }
  const options=[];
  for(const t of rows){
-  if(database.orders.find(o=>String(o.id)===String(t.orderId))?.archived)continue;
+  const owner=database.orders.find(o=>String(o.id)===String(t.orderId));
+  if(!owner||owner.archived||owner.status==='Закрыто')continue;
   const item=progress.get(t);
   if(kind==='orderAdjustment'&&item?.valid&&item.performed!==null&&item.planned-item.performed>1e-8){
    options.push({entry:t,item});
@@ -3399,9 +3416,10 @@ function otOrderOperationOptions(orderId, kind){
 
 function otPrepareOrderOperation(request){
  const {id, orderId, kind, sourceId, date, reason, account, replacement}=request;
- if(!otHasId(id)||!otDateValid(date)||!otText(reason)||
-    !database.orders.some(o=>String(o.id)===String(orderId)&&!o.archived))
-  throw Error('Укажите заказ, дату и причину');
+ if(!otHasId(id)||!database.orders.some(o=>String(o.id)===String(orderId)&&!o.archived))
+  throw Error('Заказ недоступен для этой операции.');
+ if(!otDateValid(date))throw Error('Укажите дату операции.');
+ if(!otText(reason))throw Error('Укажите причину операции.');
  const option=otOrderOperationOptions(orderId,kind).find(o=>String(o.entry.id)===String(sourceId));
  if(!option)throw Error('Исходная запись изменилась или недоступна');
  const source=option.entry;
@@ -3439,92 +3457,155 @@ function otPrepareOrderOperation(request){
 }
 
 function otPreviewOrderOperation(request){
+ if(window.otStorage.getItem(KEY)!==expectedPrimary)
+  throw Error('База изменилась в другой вкладке. Перезагрузите страницу.');
  const entries=otPrepareOrderOperation(request);
  const orderId=entries[0].orderId;
- const rows=otScopedEntries(database.orders,database.journal,request.orderId,request.kind==='customerRefund');
- const local=rows.filter(t=>String(t.orderId)===String(orderId));
- if(request.kind!=='customerRefund'){
-  const before=orderProfitFor(local), after=orderProfitFor([...local,...entries]);
-  return {entries, metrics:[
-   ['Стоимость заказа',before.contract,after.contract],
-   ['Выполнено',before.earned,after.earned],
-   ['Прогноз прибыли',before.forecast,after.forecast]
-  ]};
+ const ordersById=new Map(database.orders.map(o=>[String(o.id),o]));
+ const projectId=otSettlementProject(String(orderId),ordersById);
+ const project=otScopedEntries(database.orders,database.journal,projectId,true);
+ const before=financialSummary(project,database.orders);
+ const after=financialSummary([...project,...entries],database.orders);
+ const debt=['Мне должны по проекту',before.receivable,after.receivable];
+ let metrics;
+ if(request.kind==='customerRefund'){
+  const account=entries[0].account;
+  const balance=window.otAccountReport().balances[account];
+  metrics=[
+   ['Получено с учётом возвратов',before.received,after.received],
+   debt,
+   ['Остаток счёта',balance,(otScaled(2,balance)-otLineCents(entries[0]))/100],
+   ['Выполнено по проекту',before.performed,after.performed],
+   ['Фактическая прибыль проекта',before.currentProfit,after.currentProfit]
+  ];
+ }else{
+  const local=project.filter(t=>String(t.orderId)===String(orderId));
+  const orderBefore=orderProfitFor(local), orderAfter=orderProfitFor([...local,...entries]);
+  metrics=[
+   ['Стоимость заказа',orderBefore.contract,orderAfter.contract],
+   ['Выполнено',orderBefore.earned,orderAfter.earned],
+   ['Фактическая прибыль',orderBefore.current,orderAfter.current],
+   ['Прогноз по начислениям',orderBefore.forecast,orderAfter.forecast],
+   debt
+  ];
  }
- const before=financialSummary(rows,database.orders), after=financialSummary([...rows,...entries],database.orders);
- const balances=window.otAccountReport().balances, account=entries[0].account;
- return {entries,metrics:[
-  ['Получено с учётом возвратов',before.received,after.received],
-  ['Мне должны',before.receivable,after.receivable],
-  ['Остаток счёта',balances[account],(otScaled(2,balances[account])-otLineCents(entries[0]))/100]
- ]};
+ return {entries,metrics,primary:expectedPrimary};
 }
 
 function otOpenOrderOperation(orderId){
+ const order=database.orders.find(o=>String(o.id)===String(orderId));
+ if(!order||document.querySelector('.ot-order-operation[open]'))return;
  const dialog=document.createElement('dialog');
  dialog.className='oc-picker ot-order-operation';
- const add=(tag,label,parent=dialog)=>{
+ dialog.setAttribute('aria-labelledby','ot-operation-title');
+ const form=document.createElement('form');
+ form.noValidate=true;
+ dialog.append(form);
+ const body=document.createElement('div');
+ body.className='ot-operation-body';
+ form.append(body);
+ const add=(tag,label,parent=body)=>{
   const el=document.createElement(tag);el.textContent=label;parent.append(el);return el;
  };
- const field=(tag,label,parent=dialog)=>add(tag,'',add('label',label,parent));
+ const field=(tag,label,parent=body)=>add(tag,'',add('label',label,parent));
  const option=(select,value,label)=>select.add(new Option(label,value));
- const amount=(label,parent=dialog)=>{const el=field('input',label,parent);el.type='number';el.min='0';el.step='0.01';return el;};
- add('h3','Операция по заказу');
+ const amount=(label,parent)=>{
+  const el=field('input',label,parent);
+  el.type='number';el.inputMode='decimal';el.min='0';el.step='0.01';
+  return el;
+ };
+ const qty=(n,unit)=>n.toLocaleString('ru-RU',{maximumFractionDigits:8})+' '+(unit||'ед.');
+ add('h3','Операция по заказу').id='ot-operation-title';
+ add('p',order.name).className='ot-operation-context';
  const type=field('select','Тип операции');
  for(const [key,label] of Object.entries(otOrderOperations))option(type,key,label);
  const source=field('select','Исходная запись');
  const detail=add('div','');
- const date=field('input','Дата');date.type='date';date.value=new Date().toLocaleDateString('sv-SE');
+ const date=field('input','Дата');
+ date.type='date';date.required=true;date.value=new Date().toLocaleDateString('sv-SE');
  const reason=field('textarea','Причина');
- const result=add('div','');result.setAttribute('aria-live','polite');
- const actions=add('div','');
+ reason.rows=2;reason.required=true;
+ const error=add('p','');
+ error.className='ot-operation-error';error.setAttribute('role','alert');error.hidden=true;
+ const result=add('section','');
+ result.className='ot-operation-result';result.hidden=true;result.tabIndex=-1;
+ result.setAttribute('aria-labelledby','ot-operation-preview-title');
+ const actions=add('div','',form);
+ actions.className='ot-operation-actions';
  const preview=add('button','Предпросмотр',actions);
+ preview.type='submit';
+ const cancel=add('button','Отмена',actions);
+ cancel.type='button';cancel.onclick=()=>dialog.close();
  const post=add('button','Провести',actions);
- add('button','Отмена',actions).onclick=()=>dialog.close();
- let revision=null, options=[], fields={};
+ post.type='button';post.className='ot-operation-post';
+ let review=null, options=[], fields={};
  const id=crypto.randomUUID();
- const invalidate=()=>{revision=null;post.disabled=true;result.replaceChildren();};
+ function invalidate(){
+  review=null;post.disabled=true;result.hidden=true;result.replaceChildren();
+  error.hidden=true;error.textContent='';
+ }
+ function showError(err){
+  error.textContent=err.message;error.hidden=false;
+  error.scrollIntoView({block:'nearest'});
+ }
+ function sourceName(entry){
+  const owner=database.orders.find(o=>String(o.id)===String(entry.orderId));
+  return [String(entry.orderId)===String(orderId)?null:owner?.name,entry.name,entry.date].filter(Boolean).join(' · ');
+ }
  function showSource(){
-  invalidate();detail.replaceChildren();fields={};
+  invalidate();detail.replaceChildren();fields={};date.min='';
   const item=options.find(o=>String(o.entry.id)===source.value);
   if(!item){add('p','Нет подходящих записей в журнале.',detail);return;}
+  const entry=item.entry;
+  const info=add('div','',detail);info.className='ot-operation-source';
+  add('p',sourceName(entry),info);
+  date.min=otDateValid(entry.date)?entry.date:'';
   if(type.value==='customerRefund'){
-   add('p','Доступно к возврату '+money(item.available/100),detail);
+   add('p','Доступно к возврату '+money(item.available/100),info);
    fields.amount=amount('Сумма, ₽',detail);fields.amount.max=String(item.available/100);
    fields.account=field('select','Счёт возврата',detail);
    for(const a of window.otAccountRegistry.options())option(fields.account,a.id,a.name);
-   if([...fields.account.options].some(o=>o.value===item.entry.account))fields.account.value=item.entry.account;
+   if([...fields.account.options].some(o=>o.value===entry.account))fields.account.value=entry.account;
    return;
   }
   if(type.value==='executionReversal'){
-   add('p','Будет сторнировано '+item.qty+' '+(item.work.unit||'ед.'),detail);
-   add('p','Проведённые расходы и оплаты сохраняются в журнале.',detail);
+   add('p','Объём сторнирования '+qty(item.qty,item.work.unit),info);
+   add('p','Проведённые расходы и оплаты сохраняются в журнале.',info);
    return;
   }
-  const {entry,item:progress}=item;
-  add('p','Осталось по плану '+(progress.planned-progress.performed)+' '+entry.unit,detail);
+  const progress=item.item;
+  const remaining=progress.planned-progress.performed;
+  add('p','Выполнено '+qty(progress.performed,entry.unit),info);
+  const baseCents=otLineCents(entry), remainder=remaining/progress.original;
+  const discounts=database.journal.filter(t=>t.kind==='orderDiscount'&&txSettled(t)&&String(t.workId)===String(entry.id));
+  const remainingAmount=Math.round((baseCents-otTotalCents(discounts))*remainder)/100;
+  add('p','Осталось по плану '+qty(remaining,entry.unit)+' · '+money(remainingAmount),info);
   fields.action=field('select','Оставшиеся работы',detail);
   option(fields.action,'replace','Изменить вид, объём или цену');
   option(fields.action,'cancel','Отменить остаток работ');
   const replacement=add('div','',detail);
   fields.name=field('input','Вид работ',replacement);fields.name.value=entry.name;
   fields.unit=field('input','Единица',replacement);fields.unit.value=entry.unit||'';
-  fields.qty=amount('Объём',replacement);fields.qty.step='any';fields.qty.value=progress.planned-progress.performed;
-  fields.price=amount('Стоимость оставшихся работ, ₽',replacement);
-  const baseCents=otLineCents(entry), remainder=(progress.planned-progress.performed)/progress.original;
-  const discounts=database.journal.filter(t=>t.kind==='orderDiscount'&&txSettled(t)&&String(t.workId)===String(entry.id));
-  fields.price.value=Math.round((baseCents-otTotalCents(discounts))*remainder)/100;
+  fields.qty=amount('Объём',replacement);fields.qty.step='any';fields.qty.value=remaining;
+  fields.price=amount('Стоимость оставшихся работ, ₽',replacement);fields.price.value=remainingAmount;
   fields.centre=field('select','Раздел аналитики',replacement);
   for(const [value,label] of [['','Не распределено'],['slopes','Откосы'],['sills','Подоконники']])
    option(fields.centre,value,label);
   fields.centre.value=entry.financeCentre??'';
   fields.action.onchange=()=>{replacement.hidden=fields.action.value==='cancel';};
  }
- function refresh(){
+ function refresh(keepSource=false){
+  const selected=source.value;
   options=otOrderOperationOptions(orderId,type.value);
   source.replaceChildren();
-  for(const {entry} of options)option(source,String(entry.id),[entry.name,entry.date].filter(Boolean).join(' · '));
-  preview.disabled=!options.length;
+  for(const item of options){
+   const {entry}=item;
+   const available=type.value==='customerRefund'?money(item.available/100):
+    type.value==='executionReversal'?qty(item.qty,item.work.unit):qty(item.item.planned-item.item.performed,entry.unit);
+   option(source,String(entry.id),sourceName(entry)+' · '+available);
+  }
+  if(keepSource&&options.some(o=>String(o.entry.id)===selected))source.value=selected;
+  source.disabled=preview.disabled=!options.length;
   showSource();
  }
  function request(){
@@ -3534,28 +3615,61 @@ function otOpenOrderOperation(orderId){
    replacement:fields.action?.value==='replace'?{name:fields.name.value,unit:fields.unit.value,
     qty:number(fields.qty),amount:number(fields.price),financeCentre:fields.centre.value}:null};
  }
- type.onchange=refresh;
+ type.onchange=()=>refresh();
  source.onchange=showSource;
- dialog.addEventListener('input',e=>{if(e.target!==type&&e.target!==source)invalidate();});
- dialog.addEventListener('change',e=>{if(e.target!==type&&e.target!==source)invalidate();});
- preview.onclick=()=>{
+ form.addEventListener('input',e=>{if(e.target!==type&&e.target!==source)invalidate();});
+ form.addEventListener('change',e=>{if(e.target!==type&&e.target!==source)invalidate();});
+ form.onsubmit=e=>{
+  e.preventDefault();
   invalidate();
+  if(preview.disabled)return;
   try{
-   const data=otPreviewOrderOperation(request());
-   revision=JSON.stringify(data);
-   for(const [label,before,after] of data.metrics)add('p',label+' '+money(before)+' → '+money(after),result);
-   post.disabled=false;
-  }catch(error){result.textContent=error.message;}
+   review=otPreviewOrderOperation(request());
+   add('h4','До → После',result).id='ot-operation-preview-title';
+   const list=add('dl','',result);
+   for(const [label,before,after] of review.metrics){
+    add('dt',label,list);
+    add('dd',money(before)+' → '+money(after),list);
+   }
+   result.hidden=false;post.disabled=false;
+   result.focus({preventScroll:true});
+   const footerHeight=actions.getBoundingClientRect().height;
+   const shift=result.getBoundingClientRect().bottom-dialog.getBoundingClientRect().bottom+footerHeight+10;
+   if(shift>0)dialog.scrollTop+=shift;
+  }catch(err){showError(err);}
  };
- post.onclick=()=>{
-  post.disabled=true;
-  try{
-   const data=otPreviewOrderOperation(request());
-   if(revision!==JSON.stringify(data))throw Error('Журнал изменился. Обновите предпросмотр.');
+ post.onclick=async()=>{
+  if(!review)return;
+  const checked=review, params=request();
+  invalidate();
+  form.inert=true;
+  const save=()=>{
+   if(window.otStorage.getItem(KEY)!==expectedPrimary)
+    throw Error('База изменилась в другой вкладке. Перезагрузите страницу.');
+   if(checked.primary!==expectedPrimary){
+    refresh(true);
+    throw Error('Журнал изменился. Обновите предпросмотр.');
+   }
+   const data=otPreviewOrderOperation(params);
+   if(!otSameData(checked.entries,data.entries)||!otSameData(checked.metrics,data.metrics))
+    throw Error('Данные операции изменились. Обновите предпросмотр.');
    otCommitEntries(data.entries);
-   dialog.close();
-  }catch(error){result.textContent=error.message;revision=null;}
+  };
+  try{
+   // Serialize confirmations from tabs of this app when Web Locks is available.
+   if(navigator.locks)await navigator.locks.request(KEY,save);
+   else save();
+  }catch(err){showError(err);return;}
+  finally{form.inert=false;}
+  dialog.close();
+  if($('az-app').classList.contains('az-on'))render();
+  else if($('ot-order-card').classList.contains('open')){
+   const scroll=window.scrollY;
+   showOrderCard({id:orderId},false);
+   window.scrollTo(0,scroll);
+  }
  };
+ dialog.addEventListener('cancel',e=>{if(form.inert)e.preventDefault();});
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  document.body.append(dialog);refresh();dialog.showModal();
 }
