@@ -177,3 +177,30 @@ for(const width of [320,360,375,390,412,430,1024]){
   });
  });
 }
+
+for(const width of [320,360,375,390,412,430,1024]){
+ test('UX-08 cross-module navigation preserves database at '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:800});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:8080/');
+  const snapshot=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+  const before=await snapshot();
+  const nav=page.locator('#ot-module-nav'),panel=page.locator('#ot-module-page');
+  const filter=page.locator('#ot-orders-status');
+  const status=await filter.inputValue();
+  for(const module of ['stock','finance','directories','home','orders']){
+   if(width<=430&&['directories','home'].includes(module)){
+    await nav.locator('[data-ux-more]').click();
+    await page.locator('#ot-ux-more-menu [data-ux-target='+module+']').click();
+   }else await nav.locator('[data-module='+module+']').click();
+   await expect(nav.locator('[data-module='+module+']')).toHaveAttribute('aria-current','true');
+   if(module==='orders')await expect(panel).toBeHidden();
+   else {await expect(panel).toBeVisible();expect(await panel.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);}
+   expect(await snapshot()).toEqual(before);
+  }
+  expect(await filter.inputValue()).toBe(status);
+  await page.reload();
+  expect(await snapshot()).toEqual(before);
+  expect(errors).toEqual([]);
+ });
+}
