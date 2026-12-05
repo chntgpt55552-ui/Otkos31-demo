@@ -17,3 +17,14 @@ test('UA-01 strips nested personal data and unknown numeric fields',()=>{
  assert.deepEqual(task.sections,{measurements:[{width:1000,rooms:[{height:2000}]}]});
  assert.deepEqual(task.missing,['documents','importSchema']);
 });
+
+test('UA-01 core aggregate and import envelope exclude raw journal',()=>{
+ const {assembleFromCore}=require('../universal-ai-task.js');
+ const exchange=require('../multi-ai-exchange.js');
+ const rows=[{id:'private-id',kind:'accrual',financeCentre:'slopes',qty:1,done:true}];
+ const task=assembleFromCore({},['finance','importSchema'],rows,()=>10000);
+ assert.equal(task.sections.finance.classified.total.revenue,10000);
+ assert.equal(task.sections.importSchema.format,exchange.FORMAT);
+ assert.equal(JSON.stringify(task).includes('private-id'),false);
+ assert.throws(()=>exchange.inspect(task.sections.importSchema,()=>({orders:[]})));
+});

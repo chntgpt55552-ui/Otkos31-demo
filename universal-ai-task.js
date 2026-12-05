@@ -33,4 +33,23 @@ function assembleTask(sections,selected){
  }
  return {format:'otkos31-ai-task',version:1,sections:data,missing,requiresReview:true,instructions:'Return only a validated import-draft JSON. Do not execute commands or change orders, payments or ledger.'};
 }
-module.exports=Object.freeze({SECTIONS,assembleTask});
+// Trusted adapters: only core-derived aggregate numbers, never journal rows.
+function assembleFromCore(sections,selected,entries,lineCents){
+ const task=assembleTask(sections,selected);
+ if(selected.includes('finance')&&Array.isArray(entries)){
+  require('./order-finance-breakdown.js');
+  const p=globalThis.OtOrderFinanceBreakdown.previewJournal(entries,lineCents);
+  delete task.sections.finance;
+  if(p.complete){
+   task.sections.finance={unit:'kopecks',classified:p.classified,detail:p.detail};
+   task.missing=task.missing.filter(k=>k!=='finance');
+  }else if(!task.missing.includes('finance'))task.missing.push('finance');
+ }
+ if(selected.includes('importSchema')){
+  const exchange=require('./multi-ai-exchange.js');
+  task.sections.importSchema={format:exchange.FORMAT,version:exchange.VERSION,intent:'import-draft',payload:{version:1,data:[],cat:[]},requiresValidation:true};
+  task.missing=task.missing.filter(k=>k!=='importSchema');
+ }
+ return task;
+}
+module.exports=Object.freeze({SECTIONS,assembleTask,assembleFromCore});
