@@ -189,13 +189,15 @@ for(const width of [320,360,375,390,412,430,1024]){
   const filter=page.locator('#ot-orders-status');
   await nav.locator('[data-module=orders]').click();
   const statusSummary=page.locator('#ot-status-summary');
-  if(!(await filter.isVisible()))await statusSummary.click();
-  await expect(filter).toBeVisible();
+  const chips=page.locator('#ot-status-chips');
+  if(!(await chips.isVisible()))await statusSummary.click();
+  await expect(chips).toBeVisible();
   const initial=await filter.inputValue();
-  const options=await filter.locator('option').evaluateAll(es=>es.map(e=>e.value));
-  const alternative=options.find(v=>v!==initial);
-  expect(alternative).toBeDefined();
-  await filter.selectOption(alternative);
+  const alternative=initial==='all'?'В работе':'all';
+  const chip=chips.locator('button[data-value="'+alternative+'"]');
+  await expect(chip).toBeVisible();
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed','true');
   const status=await filter.inputValue();
   expect(status).toBe(alternative);
   for(const module of ['stock','finance','directories','home','orders']){
