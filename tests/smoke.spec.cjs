@@ -1203,7 +1203,10 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  const stage={id:'wage-a',orderId:id,kind:'salaryPlan',workId:'work-a',stageId:'stage-a',
   qty:4,amount:80,done:true};
  const fixture={schemaVersion:1,devProjectsV1:true,
-  orders:[{id,name:'Тест этапов',parent:null,status:'В работе'}],
+  orders:[{id,name:'Тест этапов',parent:null,status:'В работе',
+   quoteVersionsV1:[{rows:[['Откосы','п.м.',10,200]],version:1,total:2000,mode:'simple',vat:0,fee:16}],
+   importedCostsV1:[['Панели','шт.',1,700]],
+  }],
   journal:[{id:'work-a',orderId:id,kind:'accrual',name:'Откосы',financeCentre:'slopes',
    unit:'п.м.',qty:10,amount:1000,done:false},stage]};
  await page.addInitScript(({key,fixture})=>{
@@ -1212,6 +1215,10 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+id+'"]').click();
  await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ const finance=page.locator('#oc-full');
+ await expect(finance).toContainText('Прогноз прибыли 980 ₽');
+ await expect(finance).toContainText('Прогноз по начислениям 920 ₽');
+ await expect(finance).toContainText('Фактическая прибыль 320 ₽');
  const panel=page.locator('#oc-full [data-finance-breakdown]');
  await expect(panel).toContainText('Откосы · выполнено п.м. 4');
  await expect(panel).toContainText('Откосы · фактическая выручка за п.м. 100 ₽');

@@ -1229,7 +1229,6 @@ function showOrderCard({id}, captureScroll = true){
  const hasActual=actualCost!==null||(hasWork&&performed>0);
  const actualProfit=hasActual?summary.currentProfit:null;
  const predicted=forecast?.profit??(hasWork?finalMargin:null);
- const journalForecast=hasWork?finalMargin:predicted;
  const numbers=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
  const metrics=(host,rows)=>{
   host.replaceChildren();
@@ -1289,7 +1288,7 @@ function showOrderCard({id}, captureScroll = true){
       try{
        const latest=currentOrder();
        if(latest!==o||latest.archived||latest.costCompareBaselineV1)throw Error('Карточка заказа изменилась');
-       const baseline=api.snapshot({quote:offer.total,cost:forecast.cost,sourceId:'quote:'+String(offer.version??offers.length)});
+       const baseline=api.snapshot({quote:offer.total,cost:forecast.cost,profit:forecast.profit,sourceId:'quote:'+String(offer.version??offers.length)});
        otSavePassport({costCompareBaselineV1:baseline});
        $('oc-calculation').querySelector('[data-cost-compare]').open=true;
       }catch(error){alert('Снимок не сохранён: '+error.message);}
@@ -1298,7 +1297,7 @@ function showOrderCard({id}, captureScroll = true){
     }
    }else{
     const original=offers.find((q,i)=>'quote:'+String(q.version??i+1)===base.sourceId);
-    const originalPlan=original?model.savedQuoteFinance(o,original,base.costCents):null;
+    const originalPlan=original&&base.profitCents===undefined?model.savedQuoteFinance(o,original,base.costCents):null;
     const cmp=api.compare(base,{
      quote:offer.total,cost:forecast.cost,actualProfit,
      initialQuote:original?.total,initialProfit:originalPlan?.profit,currentProfit:forecast.profit,
@@ -1315,7 +1314,9 @@ function showOrderCard({id}, captureScroll = true){
  }
  metrics($('oc-full'),[
   ['Фактическая себестоимость',fmt(actualCost)],['Фактическая прибыль',fmt(actualProfit)],
-  ['Прогноз прибыли',fmt(journalForecast)],['Исполнено работ',fmt(hasWork?performed:null)],
+  ['Прогноз прибыли',fmt(predicted)],
+  ...(forecast&&hasWork&&finalMargin!==null&&finalMargin!==predicted?[['Прогноз по начислениям',fmt(finalMargin)]]:[]),
+  ['Исполнено работ',fmt(hasWork?performed:null)],
   ['Доля исполненных работ',progress===null?'—':progress+' %'],
   ['Зарплата начислена',fmt(salaryAccrued)],['Зарплата выплачена',fmt(salaryPaid)],
   ['Прочие обязательства',fmt(summary.unpaidOther)],['Оплаченные расходы',fmt(expensesPaid)],

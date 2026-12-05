@@ -234,10 +234,18 @@ test('SIMPLE-001 R2 uses the common measurement, cutting, costing and quote modu
  assert.equal(f.profit,12023.53);
  assert.equal(Math.round(total/plan.meters*100),87946);
  assert.equal(Math.round(total/plan.count*100),464229);
- const base=snapshot({quote:total,cost:cost/100,sourceId:'quote:1'});
+ const base=snapshot({quote:total,cost:cost/100,profit:f.profit,sourceId:'quote:1'});
  const revised=model.proposedQuotePrice(cost,config,{mode:'manual',value:33000},realShared);
  assert.equal(compare(JSON.parse(JSON.stringify(base)),{initialQuote:total,quote:revised,cost:cost/100,
   initialProfit:f.profit,currentProfit:model.finance(revised,cost,config,realShared).profit}).profitChangeCents,50397);
+ const restored=JSON.parse(JSON.stringify(base));
+ const changedTerms={...config,fee:16};
+ const recomputed=model.savedQuoteFinance({...order,importedTermsV1:changedTerms},q,cost,realShared);
+ assert.notEqual(recomputed.profit,f.profit);
+ const result=compare(restored,{quote:total,cost:cost/100,initialProfit:recomputed.profit,currentProfit:recomputed.profit});
+ assert.equal(result.initialProfitCents,1202353);
+ assert.equal(result.currentProfitCents,682417);
+ assert.equal(result.profitChangeCents,-519936);
  assert.throws(()=>model.proposedQuotePrice(cost,{fee:16,vat:22},{mode:'margin',value:80},realShared),/меньше 100%/);
 });
 

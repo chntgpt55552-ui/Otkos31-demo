@@ -666,8 +666,9 @@ function open(ctx,initial){
     const saved={...now.snapshot,approvedAt:new Date().toISOString()};
     const patch={quoteDraftsV1:draft,quoteVersionsV1:[...now.versions,saved]};
     if(!now.versions.length&&!now.o.costCompareBaselineV1&&now.cost!==null){
+     const initialPlan=model.savedQuoteFinance(now.o,saved,now.cost);
      patch.costCompareBaselineV1=root.OtCostCompare.snapshot({
-      quote:saved.total,cost:now.cost/100,sourceId:'quote:'+saved.version,
+      quote:saved.total,cost:now.cost/100,profit:initialPlan.profit,sourceId:'quote:'+saved.version,
      });
     }
     ctx.save(patch);

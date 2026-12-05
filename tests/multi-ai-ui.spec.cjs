@@ -96,7 +96,7 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  const comparison=card.locator('[data-cost-compare]');
  await expect(comparison).not.toHaveAttribute('open','');
  await comparison.locator('summary').click();
- expect(find(await read()).costCompareBaselineV1).toMatchObject({quoteCents:3249603,costCents:2047250});
+ expect(find(await read()).costCompareBaselineV1).toMatchObject({quoteCents:3249603,costCents:2047250,profitCents:1202353});
  await expect(comparison).toContainText(/Исходная плановая прибыль\s+12\s023,53 ₽/);
  await card.locator('[data-oc-section=cost] [data-oc-route=plan]').first().click();
  await active.locator('[data-cost-row]').first().locator('summary').click();
@@ -147,6 +147,7 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
  await expect(card.locator('#oc-full')).toContainText(/Фактическая себестоимость\s+—/);
  await expect(card.locator('#oc-full')).toContainText(/Фактическая прибыль\s+—/);
+ await expect(card.locator('#oc-full')).toContainText(/Прогноз прибыли\s+13\s127,5 ₽/);
  await page.locator('#oc-back').click();
  await preview();
  page.once('dialog',d=>d.accept());
