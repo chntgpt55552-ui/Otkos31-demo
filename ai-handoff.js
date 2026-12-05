@@ -1,7 +1,7 @@
 (function (root) {
  'use strict';
 
- function open({orders, buildTask, sections, labels, storage}) {
+ function open({orders, buildTask, sections, labels, storage, response}) {
   const existing = document.querySelector('dialog.ot-ai-handoff[open]');
   if (existing) { existing.focus(); return; }
 
@@ -75,6 +75,7 @@
   chat.rel = 'noopener noreferrer';
   chat.referrerPolicy = 'no-referrer';
   const note = add('p');
+  if (response) root.OtUAResponseUI.mount({body,add,button,input,order,dialog,api:response});
   const close = button('Закрыть', body);
 
   let reviewed = '';

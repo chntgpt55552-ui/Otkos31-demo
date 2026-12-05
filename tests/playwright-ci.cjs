@@ -1,5 +1,5 @@
 module.exports={
  testDir:'.',
- testMatch:['smoke.spec.cjs','multi-ai-ui.spec.cjs','ua-task-dialog.spec.cjs','ua-handoff.spec.cjs','mobile-ux.spec.cjs','mobile-ux-orders.spec.cjs','mobile-ux07.spec.cjs'],
+ testMatch:['smoke.spec.cjs','multi-ai-ui.spec.cjs','ua-task-dialog.spec.cjs','ua-handoff.spec.cjs','ua-response.spec.cjs','mobile-ux.spec.cjs','mobile-ux-orders.spec.cjs','mobile-ux07.spec.cjs'],
  use:{launchOptions:{executablePath:process.env.CHROMIUM_PATH}},
 };
