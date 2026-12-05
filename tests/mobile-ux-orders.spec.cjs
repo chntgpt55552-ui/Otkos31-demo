@@ -326,3 +326,36 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
 });
 
 }
+
+for(const width of [320,360,375,390,412,430,1024]){
+ test('UX-09 reference acceptance: order totals and navigation '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:800});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:8080/');
+  const nav=page.locator('#ot-module-nav');
+  await nav.locator('[data-module=orders]').click();
+  const screen=page.locator('#orders-screen');
+  await expect(screen).toBeVisible();
+  for(const label of ['Мне должны','Я должен','Прогноз']){
+   await expect(screen.getByText(label,{exact:false}).first()).toBeVisible();
+  }
+  const snapshot=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+  const before=await snapshot();
+  await screen.locator('[data-orders-open]').first().click();
+  const card=page.locator('#ot-order-card');
+  const summary=card.locator('#oc-summary');
+  await expect(summary).toBeVisible();
+  const totals=await summary.innerText();
+  for(const label of ['Стоимость','Получено','Мне должны','Я должен'])expect(totals).toContain(label);
+  for(const name of ['Расчёт','Финансы','Обзор']){
+   const tab=card.getByRole('tab',{name,exact:true});
+   await tab.click();
+   await expect(tab).toHaveAttribute('aria-selected','true');
+   expect(await card.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+   expect(await summary.innerText()).toBe(totals);
+   expect(await snapshot()).toEqual(before);
+  }
+  expect(errors).toEqual([]);
+ });
+}
