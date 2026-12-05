@@ -187,6 +187,10 @@ for(const width of [320,360,375,390,412,430,1024]){
   const before=await snapshot();
   const nav=page.locator('#ot-module-nav'),panel=page.locator('#ot-module-page');
   const filter=page.locator('#ot-orders-status');
+  await nav.locator('[data-module=orders]').click();
+  const statusSummary=page.locator('#ot-status-summary');
+  if(!(await filter.isVisible()))await statusSummary.click();
+  await expect(filter).toBeVisible();
   const initial=await filter.inputValue();
   const options=await filter.locator('option').evaluateAll(es=>es.map(e=>e.value));
   const alternative=options.find(v=>v!==initial);
