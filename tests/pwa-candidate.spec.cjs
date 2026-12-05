@@ -1,5 +1,6 @@
-const {test,expect}=require('@playwright/test');
-const {readFileSync}=require('node:fs');
+const {test,expect,chromium}=require('@playwright/test');
+const {readFileSync,mkdtempSync,rmSync}=require('node:fs');
+const {tmpdir}=require('node:os');
 const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {createServer}=require('node:http');
@@ -144,7 +145,7 @@ test('release candidate upgrades the exact published PWA, restores a snapshot an
  }
 });
 
-test('origin-bound phone PWA isolates demo and test through upgrade, backup, rollback and offline',async({browser})=>{
+test('origin-bound phone PWA isolates demo and test through upgrade, backup, rollback and offline',async({launchOptions})=>{
  test.setTimeout(80000);
  const readCurrent=name=>readFileSync(join(root,name));
  const demoAssets=load(readCurrent);
@@ -160,7 +161,7 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
   res.end(files.get(name));
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
- let context;
+ let context, profile;
  try{
   const {port}=server.address();
   const testHost='http://localhost:'+port;
@@ -169,8 +170,10 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
   const sha=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
   const candidate=buildTestPwa(readCurrent,{origin:testHost,sha});
   served=old;
-  context=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
-  const demo=await context.newPage(), phone=await context.newPage(), wrong=await context.newPage();
+  // Chrome disallows PWA installation in the default incognito context.
+  profile=mkdtempSync(join(tmpdir(),'otkos-pwa-test-'));
+  context=await chromium.launchPersistentContext(profile, {...launchOptions,viewport:{width:375,height:812},isMobile:true,hasTouch:true});
+  const demo=context.pages()[0], phone=await context.newPage(), wrong=await context.newPage();
   const errors=[];
   for(const page of [demo,phone,wrong])page.on('pageerror',err=>errors.push(err.message));
   const live=JSON.stringify({...fixture,unknownRoot:{keep:['demo-only',1]}});
@@ -290,6 +293,7 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
   expect(errors).toEqual([]);
  } finally {
   if(context)await context.close();
+  if(profile)rmSync(profile,{recursive:true,force:true});
   server.closeAllConnections();
   await new Promise(resolve=>server.close(resolve));
  }
