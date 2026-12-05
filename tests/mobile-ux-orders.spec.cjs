@@ -49,6 +49,24 @@ for(const width of [320,375,390,430,1024]){
   await page.goBack();
   await expect(card).toBeVisible();
   await expect(tabs.nth(2)).toHaveAttribute('aria-selected','true');
+  await tabs.first().click();
+  await card.locator('[data-oc-route="constructor"]').click();
+  const constructor=card.locator('#ot-project-constructor');
+  await expect(constructor).toBeVisible();
+  const next=constructor.getByRole('button',{name:'Следующий этап'});
+  const stages=constructor.getByRole('navigation',{name:'Этапы конструктора'});
+  for(const name of ['Замеры','Виды работ','Раскрой','Себестоимость','КП','Подтверждение']){
+   await next.click();
+   const step=stages.getByRole('button',{name,exact:true});
+   await expect(step).toHaveAttribute('aria-current','step');
+   const bounds=await step.boundingBox();
+   expect(bounds.height).toBeGreaterThanOrEqual(48);
+   expect(bounds.width).toBeGreaterThanOrEqual(48);
+   expect(await constructor.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  }
+  await constructor.getByRole('button',{name:'Назад к карточке заказа'}).click();
+  await expect(tabs.first()).toHaveAttribute('aria-selected','true');
   expect(errors).toEqual([]);
  });
 }

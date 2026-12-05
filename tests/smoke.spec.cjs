@@ -1010,14 +1010,15 @@ test('constructor returns one level and reopens the same project',async({page})=
  const constructor=page.locator('#ot-project-constructor');
  await expect(constructor).toBeVisible();
  await expect(constructor.locator('.constructor-summary > div')).toHaveCount(4);
- await expect(constructor.locator('.constructor-group')).toHaveCount(3);
- // Includes the dedicated sill editor alongside the original eight routes.
-  await expect(constructor.locator('.constructor-row')).toHaveCount(9);
+ const stages=constructor.getByRole('navigation',{name:'Этапы конструктора'});
+ await expect(stages.getByRole('button')).toHaveCount(7);
+ await expect(stages.getByRole('button',{name:'Объект',exact:true})).toHaveAttribute('aria-current','step');
  await expect(constructor.locator('.constructor-summary')).toContainText('Погонные метры');
  await constructor.getByRole('button',{name:/Структура проекта/}).click();
  await expect(page.locator('.ot-section-card:not(#ot-project-constructor)')).toBeVisible();
  await page.goBack();
  await expect(constructor).toBeVisible();
+ await stages.getByRole('button',{name:'Подтверждение',exact:true}).click();
  await constructor.getByRole('button',{name:/Подтвердить изменения/}).click();
  await expect(constructor).toHaveCount(0);
  await expect(entry).toBeVisible();
@@ -1061,6 +1062,7 @@ test('constructor measurement editor fills viewport and returns to same construc
  await page.locator('[data-orders-open]').first().click();
  await page.locator('[data-oc-route="constructor"]').click();
  const constructor=page.locator('#ot-project-constructor');
+ await constructor.getByRole('button',{name:'Следующий этап'}).click();
  await constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
  const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
  await expect(editor).toBeVisible();
@@ -1071,6 +1073,70 @@ test('constructor measurement editor fills viewport and returns to same construc
  await page.goBack();
  await expect(editor).toHaveCount(0);
  await expect(constructor).toBeVisible();
+ await expect(constructor.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
+});
+
+test('constructor preserves measurement modes and confirmed saves across steps and reload',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ await page.addInitScript(key=>{
+  if(localStorage.getItem(key))return;
+  const windowTypes=[1,2,3].map(n=>({
+   id:'type-'+n,name:'Контрольный тип '+n,count:1,mode:'simple',geometry:'rectangle',
+   width:1800,height:1550,depth:280,
+   parts:['Левая','Правая','Верхняя'].map((side,i)=>({id:n+':'+i,side,length:i===2?1800:1550,depth:280,enabled:true})),
+  }));
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,journal:[],orders:[{
+   id:'wizard-fixture',name:'Проект для конструктора',parent:null,status:'В работе',windowTypes,
+  }]}));
+ },key);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="wizard-fixture"]').click();
+ await page.locator('[data-oc-route="constructor"]').click();
+ const constructor=page.locator('#ot-project-constructor');
+ const stages=constructor.getByRole('navigation',{name:'Этапы конструктора'});
+ const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
+ const openMeasurements=()=>constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
+ const snapshot=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await snapshot();
+ await stages.getByRole('button',{name:'Замеры',exact:true}).click();
+ await openMeasurements();
+ for(const [name,mode] of [['Контрольный тип 2','advanced'],['Контрольный тип 3','custom']]){
+  const row=editor.locator(`details:has(> summary:has-text("${name} · 1 шт."))`);
+  await row.locator(':scope > summary').click();
+  await row.getByLabel('Режим замера').selectOption(mode);
+ }
+ await editor.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+ await expect(editor).toHaveCount(0);
+ await expect(stages.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
+ expect((await snapshot()).orders[0].windowTypes.map(w=>w.mode)).toEqual(['simple','advanced','custom']);
+ await constructor.getByRole('button',{name:'Следующий этап'}).click();
+ await expect(stages.getByRole('button',{name:'Виды работ',exact:true})).toHaveAttribute('aria-current','step');
+ await constructor.getByRole('button',{name:'Предыдущий этап'}).click();
+ await expect(stages.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
+ await stages.getByRole('button',{name:'КП',exact:true}).click();
+ const openQuote=async()=>{
+  await constructor.getByRole('button',{name:/Коммерческое предложение/}).click();
+  await editor.getByRole('button',{name:'Простое и расширенное КП'}).click();
+  await expect(editor.getByRole('heading',{name:'Просчёт и коммерческие предложения'})).toBeVisible();
+ };
+ await openQuote();
+ await editor.getByRole('button',{name:'Добавить объём работ'}).click();
+ await editor.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ await expect(editor.getByRole('status')).toContainText('Черновик сохранён');
+ await editor.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ await page.reload();
+ await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ await openQuote();
+ await expect(editor.getByText('Позиции черновика', {exact:true})).toBeVisible();
+ await page.goBack();
+ await expect(editor).toHaveCount(0);
+ await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ const saved=await snapshot();
+ expect(saved.orders.map(o=>o.id)).toEqual(before.orders.map(o=>o.id));
+ expect(saved.orders[0].quoteDraftsV1.simple).toHaveLength(1);
+ expect(saved.orders[0].quoteVersionsV1??[]).toEqual([]);
+ expect(saved.journal).toEqual(before.journal);
 });
 
 test('project trash persists across reload and restores original identity',async({page})=>{
