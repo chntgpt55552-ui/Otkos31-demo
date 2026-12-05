@@ -52,5 +52,10 @@ function assembleFromCore(sections,selected,entries,lineCents){
  }
  return task;
 }
-return Object.freeze({SECTIONS,assembleTask,assembleFromCore});
+function fromOrder(order,selected){
+ if(!order||typeof order!=='object')throw Error('Order required');
+ const sections={measurements:{windows:order.windowTypes||[]}};
+ return assembleFromCore(sections,selected);
+}
+return Object.freeze({SECTIONS,assembleTask,assembleFromCore,fromOrder});
 });

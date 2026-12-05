@@ -36,6 +36,8 @@ test('UA-01 loads without CommonJS in browser context',()=>{
  assert.equal(vm.runInContext("OtUniversalAI.assembleFromCore({},['importSchema']).sections.importSchema.format",sandbox),'otkos31-ai-exchange');
 });
 
- test('UA-01 preview is loaded after finance core and wired to explicit action',()=>{const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8');assert.ok(html.indexOf('<script src="universal-ai-task.js"></script>')>html.indexOf('<script src="order-finance-breakdown.js"></script>'));assert.ok(html.includes('window.OtUniversalAI.assembleFromCore'));});
+ test('UA-01 preview is loaded after finance core and wired to explicit action',()=>{const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','index.html'),'utf8');assert.ok(html.indexOf('<script src="universal-ai-task.js"></script>')>html.indexOf('<script src="order-finance-breakdown.js"></script>'));assert.ok(html.includes('window.OtUniversalAI.fromOrder'));});
 
 test('UA-01 unselected finance and schema never enter task',()=>{const {assembleFromCore}=require('../universal-ai-task.js');const task=assembleFromCore({finance:{total:999}},['measurements']);assert.deepEqual(task.sections,{});assert.deepEqual(task.missing,['measurements']);});
+
+test('UA-01 order adapter respects selection and strips identity',()=>{const {fromOrder}=require('../universal-ai-task.js');const order={name:'private',windowTypes:[{width:1000,name:'private'}]};const task=fromOrder(order,['measurements']);assert.deepEqual(task.sections,{measurements:{windows:[{width:1000}]}});assert.equal(JSON.stringify(task).includes('private'),false);assert.deepEqual(fromOrder(order,[]).sections,{});});
