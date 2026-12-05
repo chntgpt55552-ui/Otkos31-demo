@@ -102,7 +102,8 @@ var OtOrderShared = (() => {
       (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h),
       (a, b) => Math.min(b.w, b.h) - Math.min(a.w, a.h),
       (a, b) => b.w - a.w,
-      (a, b) => b.h - a.h
+      (a, b) => b.h - a.h,
+      (a, b) => b.w + b.h - (a.w + a.h) || area(a) - area(b)
     ];
     let best;
     let bestScore;
@@ -305,6 +306,13 @@ var OtOrderShared = (() => {
       line("Итого: " + s.quote.total.toFixed(2) + " ₽");
       ctx.font = "24px Arial";
       if (s.quote.vat) line("Включая НДС " + s.quote.vat + "%");
+      const { openings, metres } = s.quote.measurementVolume ?? {};
+      if (Number.isSafeInteger(openings) && openings > 0 && Number.isFinite(metres) && metres > 0) {
+        const fmt = (n) => n.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        line("Окон: " + openings + " · Объём: " + fmt(metres) + " п.м.");
+        line("Цена за п.м.: " + fmt(s.quote.total / metres) + " ₽");
+        line("Средняя цена за окно: " + fmt(s.quote.total / openings) + " ₽");
+      }
     }
     page();
     const rows = (a) => a.forEach((r) => line(r.join(" | ")));

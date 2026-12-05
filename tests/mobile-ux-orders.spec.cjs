@@ -20,3 +20,35 @@ for(const width of [320,375,390,430,1024]){
   expect(errors).toEqual([]);
  });
 }
+
+for(const width of [320,375,390,430,1024]){
+ test('UX-03 order card tabs and journal at '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:800});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:8080/');
+  await page.locator('[data-orders-open]').first().click();
+  const card=page.locator('#ot-order-card');
+  const tabs=card.getByRole('tab');
+  await expect(tabs).toHaveCount(3);
+  await expect(tabs.first()).toHaveAttribute('aria-selected','true');
+  await expect(card.locator('#oc-info')).toBeVisible();
+  for(const [tab,section] of [['Расчёт','#oc-calculation'],['Финансы','#oc-full'],['Обзор','#oc-info']]){
+   const button=card.getByRole('tab',{name:tab,exact:true});
+   await button.click();
+   await expect(card.locator(section)).toBeVisible();
+   expect(await button.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(48);
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+   expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await tabs.first().press('ArrowRight');
+  await expect(tabs.nth(1)).toBeFocused();
+  await tabs.nth(1).press('End');
+  await expect(tabs.nth(2)).toHaveAttribute('aria-selected','true');
+  await card.locator('[data-oc-route="finance"]:visible').first().click();
+  await expect(page.locator('#az-app')).toBeVisible();
+  await page.goBack();
+  await expect(card).toBeVisible();
+  await expect(tabs.nth(2)).toHaveAttribute('aria-selected','true');
+  expect(errors).toEqual([]);
+ });
+}

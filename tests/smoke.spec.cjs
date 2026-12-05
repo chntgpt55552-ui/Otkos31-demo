@@ -263,6 +263,7 @@ test('profit drilldown uses standard financial tree and list',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await page.locator('[data-oc-section="analysis"] .oc-expand').click();
  await page.getByRole('button',{name:'Детализация текущей прибыли',exact:true}).click();
  await expect(page.locator('#az-stats')).not.toContainText('операций');
@@ -763,6 +764,7 @@ test('estimate uses allocated measurements and saves one planned lamination expe
  if(!await child.isVisible())await page.locator('[data-orders-kids="'+root+'"]').click();
  await child.click();
  const openEstimate=async()=>{
+  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
   const fold=page.locator('[data-oc-section="analysis"]');
   if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
   await page.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
@@ -828,6 +830,7 @@ test('slope price list fills a new estimate and preserves a saved negotiated amo
  await nav.locator('[data-module="orders"]').click();
  await page.locator('[data-orders-open="'+orderId+'"]').click();
  const openEstimate=async()=>{
+  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
   const fold=page.locator('[data-oc-section="analysis"]');
   if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
   await page.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
@@ -867,6 +870,7 @@ test('estimate compares a target price with fixed and percentage fees',async({pa
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
  const openEstimate=async()=>{
+  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
   const fold=page.locator('[data-oc-section="analysis"]');
   if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
   await page.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
@@ -921,6 +925,7 @@ test('confirmed commercial offer keeps the chosen estimate and exposes only cust
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
  const open=async(section,name)=>{
+  if(section==='analysis')await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
   const fold=page.locator('[data-oc-section="'+section+'"]');
   if(await fold.getAttribute('open')===null)await fold.locator('summary').click();
   await page.getByRole('button',{name,exact:true}).click();
@@ -1140,13 +1145,14 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  },{key,fixture});
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+id+'"]').click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  const panel=page.locator('#oc-full [data-finance-breakdown]');
  await expect(panel).toContainText('Откосы · выполнено п.м. 4');
  await expect(panel).toContainText('Откосы · фактическая выручка за п.м. 100 ₽');
  await expect(panel).toContainText('Откосы · фактическая себестоимость за п.м. 20 ₽');
  await expect(panel).toContainText('Откосы · фактическая прибыль за п.м. 80 ₽');
  const summary=()=>page.evaluate(id=>window.otFinancialSummary(id),id);
- expect(await summary()).toMatchObject({performed:400,currentProfit:320,finalMargin:920});
+ expect(await summary()).toMatchObject({performed:400,actualCost:80,currentProfit:320,finalMargin:920});
  const duplicate={...stage,id:'retry'};
  await page.evaluate(({key,duplicate})=>{
   const db=JSON.parse(localStorage.getItem(key));
@@ -1154,9 +1160,10 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
   localStorage.setItem(key,JSON.stringify(db));
  },{key,duplicate});
  await page.reload();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await expect(panel).toContainText('Расчёт требует сверки');
- expect(await summary()).toMatchObject({accrued:1000,performed:null,currentProfit:null,finalMargin:null,customerAdvances:null});
- await expect(page.locator('#oc-profit')).toContainText('Исполнение по стоимости —');
+ expect(await summary()).toMatchObject({accrued:1000,performed:null,actualCost:null,currentProfit:null,finalMargin:null,customerAdvances:null});
+ await expect(page.locator('#oc-full')).toContainText('Доля исполненных работ —');
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
 

@@ -26,21 +26,28 @@ function terms(saved){
   norms:{...defaults.norms,...source.norms},prices:{...defaults.prices,...source.prices},
   formats:structuredClone(source.formats||defaults.formats)};
 }
+function measurementVolume({rows,parts}){
+ return {
+  openings:rows.reduce((n,row)=>n+Number(row.count),0),
+  metres:round(parts.reduce((n,part)=>n+part.length*part.count/1000,0)),
+ };
+}
 function specification(rows,parts,norms){
  if(!parts.length)throw Error('Сначала добавьте оконные замеры');
  const items=[];
- let meters=0,area=0;
+ let area=0;
  for(const [i,p] of parts.entries()){
   if(!Number.isSafeInteger(p.count)||p.count<1||items.length+p.count>10000)throw Error('Проверьте количество деталей');
   const w=number(p.length,'длина детали',true),h=number(p.depth,'глубина детали',true);const local=p.planningNorms||norms;for(const k of ['length','depth','allowance'])number(local[k],k);
-  meters+=w*p.count/1000;area+=w*h*p.count/1e6;
+  area+=w*h*p.count/1e6;
   for(let n=0;n<p.count;n++) items.push({
    id:(i+1)+'-'+(n+1),label:p.windowId+' · '+p.side+(p.segment?' · '+p.segment:''),
    finish:p.finish,rotate:!['arch','halfarch'].includes(p.geometry)&&p.fixed!==true,
    w:round(w+local.length),h:round(h+local.depth),profileLength:round(w+local.allowance),orderId:p.orderId,
   });
  }
- return {items,meters:round(meters),area:round(area),count:rows.reduce((n,r)=>n+Number(r.count),0)};
+ const {metres,openings}=measurementVolume({rows,parts});
+ return {items,meters:metres,area:round(area),count:openings};
 }
 function profileBars(parts,norms){
  const bars=[];
@@ -114,14 +121,44 @@ function orderQuote(order,shared=root.OtOrderShared){
  return {...offer,fee};
 }
 
+function savedQuoteFinance(order,offer,cost,shared=root.OtOrderShared){
+ const config=terms(order.importedTermsV1??order.calculationV1?.terms);
+ config.fee=offer.fee??config.fee;
+ config.vat=offer.vat;
+ number(config.fee,'комиссия',false,100);
+ number(config.vat,'НДС',false,100);
+ return finance(offer.total,cost,config,shared);
+}
+
 function importedOrderFinance(order,shared=root.OtOrderShared){
  const offer=orderQuote(order,shared);
  if(!offer||!Array.isArray(order.importedCostsV1))return null;
- const config=terms({...order.importedTermsV1,fee:offer.fee,vat:offer.vat});
- number(config.fee,'комиссия',false,100);
- number(config.vat,'НДС',false,100);
  const cost=sumCents(order.importedCostsV1.map(a=>({amount:shared.lineCents(a[2],a[3])})));
- return finance(offer.total,cost,config,shared);
+ return savedQuoteFinance(order,offer,cost,shared);
+}
+
+function proposedQuotePrice(cost,config,{mode,value},shared=root.OtOrderShared){
+ if(!Number.isSafeInteger(cost)||cost<0)throw Error('Проверьте плановую себестоимость');
+ const fee=number(config.fee,'комиссия',false,100);
+ const vat=number(config.vat,'НДС',false,100);
+ if(mode==='manual')return shared.lineCents(1,number(value,'договорная цена'))/100;
+ if(mode!=='margin')throw Error('Выберите способ расчёта цены');
+ const margin=number(value,'целевая маржинальность',false,100);
+ const fraction=1-(margin+fee)/100-vat/(100+vat);
+ if(fraction<=0)throw Error('Маржинальность и удержания должны в сумме быть меньше 100%');
+ const price=Math.round(cost/fraction)/100;
+ return number(price,'цена по целевой маржинальности');
+}
+
+function quoteAtPrice(rows,offer,price,shared=root.OtOrderShared){
+ const checked=quote(rows,offer,shared);
+ const total=shared.lineCents(1,price);
+ const source=rows.map(([name,unit,quantity,rate])=>({name,unit,quantity,weight:shared.lineCents(quantity,rate)}));
+ if(checked.total===0&&source.length===1)source[0].weight=1;
+ const allocation=root.OtEstimatePricing.commercialOffer(total,0,source);
+ const result=quote(allocation.lines.map(({name,unit,quantity,amount})=>[name,unit,quantity,amount/100/quantity]),offer,shared);
+ if(shared.lineCents(1,result.total)!==total)throw Error('Цена единицы не сохраняет итог до копейки');
+ return result;
 }
 
 const productionCentres=['slopes','sills'];
@@ -295,7 +332,7 @@ function previewChatOrders(raw){
  const orders=data.data.map(o=>{
   if(typeof o.name!=='string'||!o.name.trim()||!['Простое','Расширенное'].includes(o.mode))throw Error('Проверьте заказ');
   if(!Array.isArray(o.w)||!o.w.length||o.w.length>300)throw Error('Нет замеров');
-  const windows=o.w.map(a=>{if(!Array.isArray(a)||![4,6].includes(a.length))throw Error('Некорректный замер: ожидается 4 или 6 значений');const v=a.map(n=>numeric(n,'замер',true));if(v[0]>3000||v[1]>3000||!Number.isInteger(v[3])||v[3]>1000)throw Error('Недопустимый размер или количество');return v;});
+  const windows=o.w.map(a=>{if(!Array.isArray(a)||![4,6].includes(a.length))throw Error('Некорректный замер: ожидается 4 или 6 значений');const v=a.map(n=>numeric(n,'замер',true));if(!Number.isInteger(v[3])||v[3]>1000)throw Error('Недопустимый размер или количество');return v;});
   const mode=o.mode==='Простое'?'simple':'extended',simple=rows(o.simple,'простое КП',true),extended=rows(o.extended,'расширенное КП',true),cost=rows(o.cost,'себестоимость');
   if(!(mode==='simple'?simple:extended).length||(mode==='simple'?simple:extended).some(a=>a[3]===null))throw Error('Заполните активное КП');
   const fee=numeric(o.fee,'комиссия'),vat=numeric(o.vat,'НДС'),paid=numeric(o.paid,'оплата'),format=numeric(o.format,'формат',true);
@@ -321,6 +358,10 @@ function previewChatOrders(raw){
     return result;
    });
   });
+  for(const [i,[height,width]] of windows.entries()){
+   if([height,height,width].some((length,side)=>length>3000&&!segments[i]?.[side]))
+    throw Error('Для стороны длиннее 3000 мм укажите составные детали');
+  }
   const sills=validateSills(o.sills===undefined?[]:o.sills);
   const paidWorks=validatePaidWorks(o.paidWorks);
   return {name:o.name.trim(),windows,sills,paidWorks,windowSegments:segments,windowLabels:windowLabels.map(x=>x.trim()),cost,simple,extended,mode,fee,vat,paid,format};
@@ -435,5 +476,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,compare,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,productionFinance,productionCostSource};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,measurementVolume,compare,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,savedQuoteFinance,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource};
 })(globalThis);

@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.33.1-dev005-005f89be590f5753';
+const CACHE='otkos31-demo-v127-preview31.33.1-dev005-15043fc0483dfdb8';
 const ASSETS=[
  [
   "./",
-  "sha256-cTV8EkxvjTFWn75C30/nyvzUz0XRQdf8jIFvxOhs2K0="
+  "sha256-S1b9L2493yCd/taRbObwywh3ydoO3A4V6pCU47mwkvw="
  ],
  [
   "icon-512.png",
@@ -34,7 +34,7 @@ const ASSETS=[
  ],
  [
   "measure-model.js",
-  "sha256-gjTGZ4jxSXJVKQgxlA0VBf3jNsDEG+aqdc5LhIp/hqU="
+  "sha256-lAKCPkxDptKzAn0QrmIZmmt+RNiMMXXgZ0II7fp4Aas="
  ],
  [
   "cutting-material-cost.js",
@@ -130,15 +130,15 @@ const ASSETS=[
  ],
  [
   "order-planning-shared.js",
-  "sha256-ezxLTgEBjQhm1gDEXnsliJOATB7cV46DNWba1cqfaz0="
+  "sha256-Zhm9pPKguqbKSqJbNI/JbDdFkyoCHCmcapUGE+CQ7Oo="
  ],
  [
   "order-planning.js",
-  "sha256-4JBXJ5AA4dL8BHLw0iVxttYbUqV8qkmU7idqaYFiX+Y="
+  "sha256-JQeUzOUA3RngnN8OzzhJ/iR4x3sg+7Qvj1Q7EqASV7w="
  ],
  [
   "order-planning-ui.js",
-  "sha256-j/7oX5l4j3GAREkqHuuqfuA01CUnHU932kl6eh3IL/Q="
+  "sha256-3G4RENsF88EUY+G4Gv2Lsv5HvKmFgExkySRfLhfz5Pk="
  ],
  [
   "multi-ai-exchange.js",
@@ -146,7 +146,7 @@ const ASSETS=[
  ],
  [
   "cost-compare.js",
-  "sha256-9N0SQ8me/JRnlDr/fSaYp44jPrxNrLhoUParv+E+iG4="
+  "sha256-obzdrfyccGu9MenBHhoF9+G90uG9KsbYKko8j9MzORg="
  ],
  [
   "order-finance-breakdown.js",

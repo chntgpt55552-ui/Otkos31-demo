@@ -77,7 +77,8 @@ export function compareCuts(parts, W, H) {
     (a,b) => Math.max(b.w,b.h)-Math.max(a.w,a.h),
     (a,b) => Math.min(b.w,b.h)-Math.min(a.w,a.h),
     (a,b) => b.w-a.w,
-    (a,b) => b.h-a.h
+    (a,b) => b.h-a.h,
+    (a,b) => (b.w+b.h)-(a.w+a.h) || area(a)-area(b)
   ];
   let best;
   let bestScore;

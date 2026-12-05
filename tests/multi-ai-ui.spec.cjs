@@ -36,3 +36,114 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  expect(reverse.payload.data[0].paidWorks).toEqual(draft.data[0].paidWorks);
  expect(errors).toEqual([]);
 });
+
+test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved quote history',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const draft={version:1,data:[{name:'Контрольный заказ R2',w:[[1550,1800,280,6],[2300,2950,280,1]],
+  cost:[['Сэндвич','лист',3,2200],['Пена','шт.',3,500],['Cosmofen','шт.',1,441],
+   ['Лента','шт.',1,166.5],['Перлфикс','шт.',1,680],['Монтаж','п.м.',36.95,300]],
+  simple:[['Белые откосы под штукатурку','п.м.',36.95,32496.03/36.95]],extended:[],
+  mode:'Простое',fee:0,vat:0,paid:0,format:2000}],cat:[]};
+ const json=JSON.stringify({format:'otkos31-ai-exchange',version:1,intent:'import-draft',payload:draft});
+ const card=page.locator('#ot-order-card');
+ const active=page.locator('dialog[open]');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const find=db=>db.orders.find(o=>o.name==='Контрольный заказ R2');
+ const before=await read();
+ async function preview(){
+  await page.locator('details.ot-create-menu').evaluate(el=>{el.open=true;});
+  await page.getByRole('button',{name:'Импорт заказов из чата'}).click();
+  await active.getByRole('textbox',{name:'JSON расчёта заказа'}).fill(json);
+  await active.getByRole('button',{name:'Проверить расчёт'}).click();
+ }
+ await preview();
+ expect(find(await read())).toBeUndefined();
+ await expect(active).toContainText('Контрольный заказ R2');
+ page.once('dialog',d=>d.accept());
+ await active.getByRole('button',{name:'Добавить проверенные заказы'}).click();
+ await expect(card).toBeVisible();
+ const imported=find(await read());
+ expect(imported.windowTypes.map(w=>w.count)).toEqual([6,1]);
+ expect(imported.quoteVersionsV1).toEqual([]);
+ expect((await read()).journal).toEqual(before.journal);
+ await expect(card.locator('#oc-profit')).toContainText(/20\s472,5 ₽/);
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.locator('[data-oc-section=analysis] [data-oc-route="section:analysis"]').click();
+ await card.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
+ await active.getByText('Подбор продажной цены',{exact:true}).click();
+ await active.getByLabel('Маржинальность или договорная цена').fill('37');
+ await active.getByRole('button',{name:'Сравнить предлагаемую цену'}).click();
+ await expect(active).toContainText(/Утверждённое КП — → 32\s496,03 ₽/);
+ await active.getByRole('button',{name:'Применить к черновику цены'}).click();
+ await active.getByRole('button',{name:'Зафиксировать версию КП'}).click();
+ expect(find(await read()).quoteVersionsV1).toEqual([]);
+ await active.getByRole('button',{name:'Подтвердить новую версию КП'}).click();
+ const saved=find(await read()).quoteVersionsV1[0];
+ expect(saved.total).toBe(32496.03);
+ await active.getByRole('button',{name:'Листы и затраты',exact:true}).click();
+ await expect(active.locator('[data-cost-row]').first()).toContainText(/3 лист × 2\s200,00 ₽ = 6\s600,00 ₽/);
+ await active.getByRole('button',{name:'Закрыть',exact:true}).click();
+ const comparison=card.locator('[data-cost-compare]');
+ await expect(comparison).not.toHaveAttribute('open','');
+ await comparison.locator('summary').click();
+ expect(find(await read()).costCompareBaselineV1).toMatchObject({quoteCents:3249603,costCents:2047250});
+ await expect(comparison).toContainText(/Исходная плановая прибыль\s+12\s023,53 ₽/);
+ await card.locator('[data-oc-section=cost] [data-oc-route=plan]').first().click();
+ await active.locator('[data-cost-row]').first().locator('summary').click();
+ await active.locator('[data-cost-row]').first().getByLabel('Цена, ₽').fill('2000');
+ await active.getByRole('button',{name:'Сохранить плановые затраты'}).click();
+ await active.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await comparison.locator('summary').click();
+ await expect(comparison).toContainText(/Экономия \/ перерасход\s+600 ₽/);
+ await expect(card.locator('#oc-calculation')).toContainText(/Цена за п.м.\s+879,46 ₽/);
+ await expect(card.locator('#oc-calculation')).toContainText(/Средняя цена за окно\s+4\s642,29 ₽/);
+ expect(find(await read()).quoteVersionsV1).toEqual([saved]);
+ expect((await read()).journal).toEqual(before.journal);
+ await page.reload();
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await expect(comparison).toContainText(/Текущая себестоимость\s+19\s872,5 ₽/);
+ await card.locator('[data-oc-route="section:analysis"]').click();
+ await card.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
+ await active.getByText('Подбор продажной цены',{exact:true}).click();
+ await active.getByLabel('Способ расчёта цены').selectOption('manual');
+ await active.getByLabel('Маржинальность или договорная цена').fill('33000');
+ await active.getByRole('button',{name:'Сравнить предлагаемую цену'}).click();
+ await expect(active).toContainText(/32\s496,03 ₽ → 33\s000,00 ₽/);
+ await active.getByRole('button',{name:'Применить к черновику цены'}).click();
+ await active.getByRole('button',{name:'Зафиксировать версию КП'}).click();
+ expect(find(await read()).quoteVersionsV1).toEqual([saved]);
+ await active.getByRole('button',{name:'Подтвердить новую версию КП'}).click();
+ expect(find(await read()).quoteVersionsV1.map(q=>q.total)).toEqual([32496.03,33000]);
+ await active.getByRole('button',{name:'Предпросмотр PDF',exact:true}).click();
+ await active.getByRole('combobox',{name:'Версия КП для PDF'}).selectOption('1');
+ await page.evaluate(()=>{
+  const lines=[];
+  const original=CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText=function(text,...args){lines.push(text);return original.call(this,text,...args);};
+  window.otTestPdfLines=lines;
+  window.otTestRestorePdf=()=>{CanvasRenderingContext2D.prototype.fillText=original;};
+ });
+ await active.getByRole('button',{name:'Открыть предпросмотр',exact:true}).click();
+ await expect(active.getByAltText('Страница документа')).toBeVisible();
+ const pdfTexts=await page.evaluate(()=>{window.otTestRestorePdf();return window.otTestPdfLines.join(' ');});
+ expect(pdfTexts).toMatch(/Окон: 7 · Объём: 36,95 п.м./);
+ expect(pdfTexts).toMatch(/Средняя цена за окно: 4\s642,29 ₽/);
+ expect(pdfTexts).not.toMatch(/себестоимость|прибыль|комиссия|зарплата/i);
+ await active.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(comparison).toContainText(/Текущее КП\s+33\s000 ₽/);
+ await expect(comparison).toContainText(/Исходное КП\s+32\s496,03 ₽/);
+
+ expect(find(await read()).costCompareBaselineV1.costCents).toBe(2047250);
+ await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await expect(card.locator('#oc-full')).toContainText(/Фактическая себестоимость\s+—/);
+ await expect(card.locator('#oc-full')).toContainText(/Фактическая прибыль\s+—/);
+ await page.locator('#oc-back').click();
+ await preview();
+ page.once('dialog',d=>d.accept());
+ await active.getByRole('button',{name:'Добавить проверенные заказы'}).click();
+ await expect(active).toContainText('Заказ уже существует');
+ expect((await read()).orders.filter(o=>o.name===draft.data[0].name)).toHaveLength(1);
+ expect((await read()).journal).toEqual(before.journal);
+ expect(errors).toEqual([]);
+});

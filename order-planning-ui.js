@@ -160,6 +160,7 @@ function open(ctx,initial){
  }
  const read=(map)=>Object.fromEntries(Object.entries(map).map(([k,f])=>[k,number(f,f.getAttribute('aria-label'))]));
  const current=ctx.load;
+ const baseCost=()=>Array.isArray(current().importedCostsV1)?model.productionCostSource({order:current()}).total:committedPlan().variant.total;
  const ownTerms=current().calculationV1?.terms||current().importedTermsV1;
  const inheritedNorms=ctx.inheritedNorms?.();
  let cfg=model.terms(ownTerms|| (inheritedNorms?{norms:inheritedNorms}:undefined)), estimates=null;
@@ -230,7 +231,7 @@ function open(ctx,initial){
   el('h3','Раскрой и плановая себестоимость',body);
   const imported=current().importedCostsV1;
   if(Array.isArray(imported)){
-   const group=fold(body,'Исходная себестоимость заказа');
+   const group=fold(body,'Текущая плановая себестоимость',true);
    const rows=structuredClone(imported);
    const savedHistory=structuredClone(current().purchaseDraftAdjustmentsV1||[]);
    const history=Array.isArray(savedHistory)?savedHistory:[];
@@ -253,10 +254,20 @@ function open(ctx,initial){
    const draw=()=>{
     list.replaceChildren();
     for(const [i,a] of rows.entries()){
-     const detail=fold(list,a[0]||'Новая позиция');
+     const detail=fold(list,'');
+     detail.dataset.costRow='';
+     const heading=detail.querySelector('summary');
+     const name=el('strong','',heading), amounts=el('small','',heading);
+     const showAmounts=()=>{
+      name.textContent=a[0]||'Новая позиция';
+      const [,,qty,price]=a;
+      const valid=Number.isFinite(qty)&&qty>0&&Number.isFinite(price)&&price>=0;
+      amounts.textContent=valid?qty+' '+a[1]+' × '+rub(price)+' = '+rub(shared.lineCents(qty,price)/100):'Проверьте количество и цену';
+     };
+     showAmounts();
      for(const [k,label] of ['Название','Единица','Количество','Цена, ₽'].entries()){
       const f=input(detail,label,a[k],k<2?'text':'number');
-      f.oninput=()=>{a[k]=k<2?f.value:f.value===''?null:Number(f.value);refresh();};
+      f.oninput=()=>{a[k]=k<2?f.value:f.value===''?null:Number(f.value);showAmounts();refresh();};
      }
      button('Убрать строку',()=>{rows.splice(i,1);draw();},detail);
     }
@@ -351,16 +362,16 @@ function open(ctx,initial){
     el('p','Получатель: '+(a.recipient.workerName||a.recipient.brigadeName||'Не назначен'),wageResult);
     el('p','Выбранная зарплата: '+rub(a.p.totals.wage.before/100)+' → '+rub(a.p.totals.wage.after/100),wageResult);
     el('p','Дополнительные затраты: '+rub((a.p.totals.wage.after-a.p.totals.wage.before)/100),wageResult);
-    el('p','Назначение: '+(a.assignment.recipient||'Не распределено')+' · '+(a.assignment.work||'Выбранные работы'),wageResult);
+    el('p','Назначение: '+(a.recipient.workerName||a.recipient.brigadeName||'Не распределено')+' · '+(wageWork.value.trim()||'Выбранные работы'),wageResult);
     button('Применить к плановым затратам',()=>{
      const b=wagePreview();if(a.key!==b.key)throw Error('Повторите предпросмотр');
      if(!confirm('Подтвердить дополнительные начисления только в плановой себестоимости?'))return;
      const sum=rs=>rs.reduce((n,r)=>n+shared.lineCents(r[2],r[3]),0);
-     history.push({domain:'wage',recipient:b.recipient,selectedRows:b.ids.map(i=>structuredClone(rows[Number(i)])),reason:b.reason,date:new Date().toISOString(),method:wageMethod.value,value:b.value,beforeRows:structuredClone(rows),afterRows:structuredClone(b.next),beforeTotal:sum(rows),afterTotal:sum(b.next)});
+     history.push({domain:'wage',recipient:b.recipient,work:wageWork.value.trim(),selectedRows:b.ids.map(i=>structuredClone(rows[Number(i)])),reason:b.reason,date:new Date().toISOString(),method:wageMethod.value,value:b.value,beforeRows:structuredClone(rows),afterRows:structuredClone(b.next),beforeTotal:sum(rows),afterTotal:sum(b.next)});
      rows.splice(0,rows.length,...b.next);wageKey='';wageChoices.replaceChildren();wageResult.replaceChildren();draw();showAudit();
     },wageResult);
    },wage);
-   button('Сохранить исходные затраты',()=>{
+   button('Сохранить плановые затраты',()=>{
     for(const a of rows){if(!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0)throw Error('Проверьте позиции затрат');}
     if(JSON.stringify(current().importedCostsV1)!==originalKey||JSON.stringify(current().purchaseDraftAdjustmentsV1||[])!==historyKey)throw Error('Сохраненные затраты изменились. Откройте раздел заново.');
     ctx.save({importedCostsV1:structuredClone(rows),purchaseDraftAdjustmentsV1:structuredClone(history)});
@@ -469,11 +480,11 @@ function open(ctx,initial){
    if(Array.isArray(historical)){
     const cents=historical.reduce((sum,a)=>sum+shared.lineCents(a[2],a[3]),0);
     const f=model.finance(offer.total,cents,{...cfg,vat:draft.vat,fee:draft.fee??cfg.fee});
-    const group=fold(summary,'Аналитика по исходной себестоимости',true);
+    const group=fold(summary,'Аналитика по текущей плановой себестоимости',true);
     for(const [label,value] of [['Затраты',rub(f.cost)],['Комиссия',rub(f.fee)],['НДС',rub(f.vat)],['Прогноз прибыли',rub(f.profit)],['Маржинальность',percent(f.margin)]])el('p',label+' · '+value,group);
    }
    const actual=ctx.profit();
-   el('p','По подтверждённым работам · '+rub(actual.current)+' · маржа '+percent(actual.current===null||!actual.earned?null:actual.current/actual.earned*100),summary);
+   el('p','По подтверждённым работам · '+rub(actual.earned>0||actual.hasActualCost?actual.current:null)+' · маржа '+percent(actual.current===null||!actual.earned?null:actual.current/actual.earned*100),summary);
   }
   vat.oninput=()=>{draft.vat=vat.value===''?null:Number(vat.value);refresh();};
   for(const [i,row] of lines.entries()){
@@ -581,13 +592,88 @@ function open(ctx,initial){
    model.quote(lines,{project:current().name,version:'черновик',mode:draft.mode,vat:draft.vat});
    ctx.save({quoteDraftsV1:draft});status.textContent='Черновик сохранён';
   });
-  button('Зафиксировать версию КП',()=>{
+  const approvedHistory=fold(body,'Сохранённые редакции КП');
+  const drawVersions=()=>{
+   approvedHistory.replaceChildren();
+   el('summary','Сохранённые редакции КП',approvedHistory);
+   for(const q of [...(current().quoteVersionsV1||[])].reverse()){
+    el('p','КП №'+q.version+' · '+rub(q.total)+(q.approvedAt?' · '+new Date(q.approvedAt).toLocaleDateString('ru-RU'):''),approvedHistory);
+   }
+  };
+  drawVersions();
+
+  const proposed=fold(body,'Подбор продажной цены');
+  const priceMode=el('select','',el('label','Способ расчёта цены',proposed));
+  priceMode.add(new Option('Целевая маржинальность, %','margin'));
+  priceMode.add(new Option('Договорная цена, ₽','manual'));
+  const priceValue=input(proposed,'Маржинальность или договорная цена','');
+  const proposedResult=el('div','',proposed);
+  const proposal=()=>{
+   const cost=baseCost(),config={...cfg,fee:draft.fee??cfg.fee,vat:draft.vat};
+   const price=model.proposedQuotePrice(cost,config,{mode:priceMode.value,value:number(priceValue,'маржинальность или цена')});
+   const next=model.quoteAtPrice(lines,{mode:draft.mode,vat:draft.vat},price);
+   return {next,finance:model.finance(price,cost,config),key:JSON.stringify({lines,config,cost,price,mode:draft.mode})};
+  };
+  button('Сравнить предлагаемую цену',()=>{
+   proposedResult.replaceChildren();
+   const preview=proposal(), saved=current().quoteVersionsV1?.at(-1);
+   const from=saved?rub(saved.total):'—';
+   el('p','Утверждённое КП '+from+' → '+rub(preview.next.total),proposedResult);
+   for(const [name,value] of [['Себестоимость',rub(preview.finance.cost)],['Комиссия',rub(preview.finance.fee)],
+    ['Включённый НДС',rub(preview.finance.vat)],['Прогноз прибыли',rub(preview.finance.profit)],['Маржинальность',percent(preview.finance.margin)]])
+    el('p',name+' · '+value,proposedResult);
+   button('Применить к черновику цены',()=>{
+    if(proposal().key!==preview.key)throw Error('Данные изменились. Повторите сравнение.');
+    draft.adjustments=[...history,{date:new Date().toISOString(),mode:draft.mode,
+     reason:priceMode.value==='margin'?'Целевая маржинальность':'Договорная цена',
+     beforeRows:structuredClone(lines),afterRows:structuredClone(preview.next.rows),
+     beforeFee:draft.fee??cfg.fee,afterFee:draft.fee??cfg.fee,
+     beforeTotal:shared.lineCents(1,model.quote(lines,{mode:draft.mode,vat:draft.vat}).total),
+     afterTotal:shared.lineCents(1,preview.next.total)}];
+    draft[draft.mode]=preview.next.rows;render();
+   },proposedResult);
+  },proposed);
+  proposed.oninput=()=>proposedResult.replaceChildren();
+
+  const approval=el('div','',body);
+  const offerForApproval=()=>{
    const o=current(), versions=o.quoteVersionsV1||[];
    const snapshot={...model.quote(lines,{project:o.name,version:(versions.at(-1)?.version??0)+1,mode:draft.mode,vat:draft.vat}),fee:draft.fee??cfg.fee};
-   if(!confirm('Сохранить новую версию КП №'+snapshot.version+'?'))return;
-   ctx.save({quoteDraftsV1:draft,quoteVersionsV1:[...versions,snapshot]});
-   status.textContent='КП №'+snapshot.version+' зафиксировано';
-   refresh();
+   if(draft.mode==='simple'){
+    const volume=model.measurementVolume(ctx.measure());
+    if(volume.openings>0&&volume.metres>0)snapshot.measurementVolume=volume;
+   }
+   let cost=null;
+   try{cost=baseCost();}catch(e){if(Array.isArray(o.importedCostsV1))throw e;}
+   return {o,versions,snapshot,cost,key:JSON.stringify({versions,snapshot,cost})};
+  };
+  button('Зафиксировать версию КП',()=>{
+   approval.replaceChildren();
+   const plan=offerForApproval(), previous=plan.versions.at(-1);
+   el('p','Стоимость КП · '+(previous?rub(previous.total):'—')+' → '+rub(plan.snapshot.total),approval);
+   if(plan.cost!==null){
+    const from=previous?model.savedQuoteFinance(plan.o,previous,plan.cost):null;
+    const to=model.savedQuoteFinance(plan.o,plan.snapshot,plan.cost);
+    for(const [label,x,y,format] of [
+     ['Плановая себестоимость',from?.cost,to.cost,rub],['Комиссия',from?.fee,to.fee,rub],
+     ['Включённый НДС',from?.vat,to.vat,rub],['Плановая прибыль',from?.profit,to.profit,rub],
+     ['Маржинальность',from?.margin,to.margin,percent],
+    ])el('p',label+' · '+format(x??null)+' → '+format(y),approval);
+   }
+   button('Подтвердить новую версию КП',()=>{
+    const now=offerForApproval();
+    if(now.key!==plan.key)throw Error('Данные изменились. Повторите сравнение.');
+    const saved={...now.snapshot,approvedAt:new Date().toISOString()};
+    const patch={quoteDraftsV1:draft,quoteVersionsV1:[...now.versions,saved]};
+    if(!now.versions.length&&!now.o.costCompareBaselineV1&&now.cost!==null){
+     patch.costCompareBaselineV1=root.OtCostCompare.snapshot({
+      quote:saved.total,cost:now.cost/100,sourceId:'quote:'+saved.version,
+     });
+    }
+    ctx.save(patch);
+    status.textContent='КП №'+saved.version+' зафиксировано';
+    approval.replaceChildren();drawVersions();refresh();
+   },approval);
   });
   refresh();
   const analysis=productionPanel(body,()=>{

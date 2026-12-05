@@ -72,6 +72,13 @@ export function renderDocumentPages(s,i){
    line("Итого: " + s.quote.total.toFixed(2) + " ₽");
    ctx.font = "24px Arial";
    if (s.quote.vat) line("Включая НДС " + s.quote.vat + "%");
+   const {openings,metres}=s.quote.measurementVolume??{};
+   if(Number.isSafeInteger(openings)&&openings>0&&Number.isFinite(metres)&&metres>0){
+     const fmt=n=>n.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2});
+     line("Окон: "+openings+" · Объём: "+fmt(metres)+" п.м.");
+     line("Цена за п.м.: "+fmt(s.quote.total/metres)+" ₽");
+     line("Средняя цена за окно: "+fmt(s.quote.total/openings)+" ₽");
+   }
  }
  page();const rows=a=>a.forEach(r=>line(r.join(" | ")));
  if(i===0)quoteTable();

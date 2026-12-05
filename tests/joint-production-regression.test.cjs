@@ -191,3 +191,96 @@ test('joint stock journal freezes actual costs and preserves warehouse balance',
  assert.throws(()=>stock.otFreezeStockCosts([...journal,excess],journal,materials));
  assert.equal(stock.otStockReport(journal,materials).rows[0].value,11500);
 });
+
+test('SIMPLE-001 R2 uses the common measurement, cutting, costing and quote modules',()=>{
+ const geometry=require('../measure-geometry.js');
+ const measurement=require('../measure-model.js');
+ const {snapshot,compare}=require('../cost-compare.js');
+ globalThis.OtEstimatePricing=require('../estimate-pricing.js');
+ const windows=[[1550,1800,280,6],[2300,2950,280,1]];
+ const rows=windows.map(([h,w,d,count],i)=>({id:String(i),mode:'simple',count,parts:measurement.simpleParts(w,h,d)}));
+ const spec={rows,parts:rows.flatMap(row=>measurement.specification(row,geometry.expand))};
+ const plan=model.compare(spec,{formats:[{length:3000,width:2000,cost:2200,sale:3550,discount:0}]},realShared);
+ assert.equal(plan.count,7);
+ assert.equal(plan.meters,36.95);
+ assert.equal(plan.items.length,21);
+ const {sheets}=plan.variants[0];
+ assert.equal(sheets.length,3);
+ assert.equal(sheets.flatMap(s=>s.parts).length,21);
+ for(const sheet of sheets){
+  for(const [i,p] of sheet.parts.entries()){
+   assert.ok(p.x>=0&&p.y>=0&&p.x+p.w<=sheet.width&&p.y+p.h<=sheet.height);
+   for(const q of sheet.parts.slice(i+1)){
+    assert.ok(p.x+p.w<=q.x||q.x+q.w<=p.x||p.y+p.h<=q.y||q.y+q.h<=p.y);
+   }
+  }
+ }
+ const materialCosts=[['Сэндвич','лист',sheets.length,2200],['Пена','шт.',3,500],['Cosmofen','шт.',1,441],
+  ['Малярная лента','шт.',1,166.5],['Перлфикс','шт.',1,680]];
+ assert.equal(model.productionCostSource({order:{importedCostsV1:materialCosts}},realShared).total,938750);
+ const order={importedCostsV1:[...materialCosts,['Монтаж','п.м.',plan.meters,300]],importedTermsV1:{fee:0,vat:0}};
+ const config={fee:0,vat:0,days:0};
+ const {total:cost}=model.productionCostSource({order},realShared);
+ assert.equal(cost,2047250);
+ const total=model.proposedQuotePrice(cost,config,{mode:'margin',value:37},realShared);
+ assert.equal(total,32496.03);
+ const rowsForQuote=[['Белые откосы под штукатурку','п.м.',plan.meters,800]];
+ const q=model.quoteAtPrice(rowsForQuote,{mode:'simple',vat:0},total,realShared);
+ assert.equal(q.rows[0][2],36.95);
+ const f=model.savedQuoteFinance(order,q,cost,realShared);
+ assert.equal(f.profit,12023.53);
+ assert.equal(Math.round(total/plan.meters*100),87946);
+ assert.equal(Math.round(total/plan.count*100),464229);
+ const base=snapshot({quote:total,cost:cost/100,sourceId:'quote:1'});
+ const revised=model.proposedQuotePrice(cost,config,{mode:'manual',value:33000},realShared);
+ assert.equal(compare(JSON.parse(JSON.stringify(base)),{initialQuote:total,quote:revised,cost:cost/100,
+  initialProfit:f.profit,currentProfit:model.finance(revised,cost,config,realShared).profit}).profitChangeCents,50397);
+ assert.throws(()=>model.proposedQuotePrice(cost,{fee:16,vat:22},{mode:'margin',value:80},realShared),/меньше 100%/);
+});
+
+test('Prometey documented dimensions keep all declared long segments and approved aggregates distinct',()=>{
+ const geometry=require('../measure-geometry.js');
+ const measurement=require('../measure-model.js');
+ const w=[[3500,2250,450,3],[2350,1400,430,1],[2100,950,650,1],
+  [1800,1600,400,2],[2700,5250,350,1],[850,2450,400,1],[2700,2400,430,1],
+  [2700,5300,400,1],[2700,2400,550,1],[2100,1600,450,1],[2100,1500,400,1],
+  [2300,950,400,2],[1400,1400,420,1]];
+ const declared=w.map(()=>null);
+ declared[0]=[[[1750,450],[1750,450]],[[1750,450],[1750,450]],null];
+ declared[4]=[null,null,[[1750,350],[1750,350],[1750,350]]];
+ declared[7]=[null,null,[[2650,400],[2650,400]]];
+ const synthetic={name:'Расширенная контрольная спецификация',w,windowSegments:declared,
+  sills:[[2350,500,3],[1700,450,2],[2550,450,1],[1600,150,2],[1500,450,1]].map(([l,d,n])=>['Условное помещение','Danke',l,d,n]),paidWorks:[{id:'historical',name:'Ранее оплачен монтаж',quantity:1,unit:'п.м.',amount:300}],
+  cost:[['Историческая контрольная себестоимость','усл.',1,86185.25]],
+  simple:[],extended:[['Плановая коммерческая цена','усл.',1,205214]],mode:'Расширенное',fee:16,vat:0,paid:0,format:2000};
+ const raw={version:1,data:[synthetic],cat:[]};
+ const normalized=model.previewChatOrders(raw).orders[0];
+ assert.throws(()=>model.previewChatOrders({...raw,data:[{...synthetic,windowSegments:undefined}]}),/составные детали/);
+ const parts=normalized.windows.flatMap(([h,width,d,count],i)=>{
+  const pieces=normalized.windowSegments[i];
+  const parts=measurement.simpleParts(width,h,d).map((part,j)=>({...part,pieces:pieces?.[j]??undefined}));
+  return measurement.specification({id:String(i),count,mode:'advanced',parts},geometry.expand);
+ });
+ assert.equal(parts.reduce((sum,p)=>sum+p.count,0),60);
+ assert.equal(parts.reduce((sum,p)=>sum+Math.round(p.area*1e6),0)/1e6,51.0235);
+ const grossMetres=parts.reduce((sum,p)=>sum+Math.round(p.linear*1000),0)/1000;
+ assert.equal(grossMetres,117.3);
+ const billableSlopes=parts.filter(p=>Number(p.windowId)<11).reduce((sum,p)=>sum+Math.round(p.linear*1000),0)/1000;
+ assert.equal(billableSlopes,102,'ранее оплаченные окна помещения В исключены из оплачиваемых работ');
+ const billableSills=normalized.sills.slice(0,-1).reduce((sum,s)=>sum+s.length*s.count,0)/1000;
+ assert.equal(billableSills,16.2);
+ assert.equal(billableSlopes+billableSills,118.2);
+ const cut=model.compare({rows:w.map(row=>({count:row[3]})),parts},{norms:{allowance:0}},realShared);
+ const wide=cut.variants.find(v=>v.title==='2000×3000');
+ assert.equal(wide.sheets.flatMap(s=>s.parts).length,60);
+ assert.equal(wide.sheets.length,10);
+ for(const sheet of wide.sheets)for(const [i,p] of sheet.parts.entries()){
+  assert.ok(p.x>=0&&p.y>=0&&p.x+p.w<=sheet.width&&p.y+p.h<=sheet.height);
+  for(const q of sheet.parts.slice(i+1))assert.ok(p.x+p.w<=q.x||q.x+q.w<=p.x||p.y+p.h<=q.y||q.y+q.h<=p.y);
+ }
+ assert.equal(normalized.paidWorks.length,1);
+ const q=model.quote(normalized.extended,{mode:'extended',vat:0},realShared);
+ assert.deepEqual(model.savedQuoteFinance({importedTermsV1:{fee:16}},q,8618525,realShared),{
+  revenue:205214,cost:86185.25,fee:32834.24,vat:0,profit:86194.51,margin:86194.51/205214*100,perDay:null,
+ });
+});
