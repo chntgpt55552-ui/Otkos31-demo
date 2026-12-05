@@ -1,3 +1,4 @@
+(function(root,factory){if(typeof module==='object'&&module.exports){require('./order-finance-breakdown.js');module.exports=factory(root,require('./multi-ai-exchange.js'));}else root.OtUniversalAI=factory(root,root.OtMultiAI);})(globalThis,function(root,exchange){
 'use strict';
 // UA-01: isolated task assembly; no storage, network or ledger writes.
 // Only explicitly selected, reviewed sections are transferred.
@@ -37,8 +38,7 @@ function assembleTask(sections,selected){
 function assembleFromCore(sections,selected,entries,lineCents){
  const task=assembleTask(sections,selected);
  if(selected.includes('finance')&&Array.isArray(entries)){
-  require('./order-finance-breakdown.js');
-  const p=globalThis.OtOrderFinanceBreakdown.previewJournal(entries,lineCents);
+  const p=root.OtOrderFinanceBreakdown.previewJournal(entries,lineCents);
   delete task.sections.finance;
   if(p.complete){
    task.sections.finance={unit:'kopecks',classified:p.classified,detail:p.detail};
@@ -46,10 +46,11 @@ function assembleFromCore(sections,selected,entries,lineCents){
   }else if(!task.missing.includes('finance'))task.missing.push('finance');
  }
  if(selected.includes('importSchema')){
-  const exchange=require('./multi-ai-exchange.js');
+  if(!exchange)throw Error('Exchange module unavailable');
   task.sections.importSchema={format:exchange.FORMAT,version:exchange.VERSION,intent:'import-draft',payload:{version:1,data:[],cat:[]},requiresValidation:true};
   task.missing=task.missing.filter(k=>k!=='importSchema');
  }
  return task;
 }
-module.exports=Object.freeze({SECTIONS,assembleTask,assembleFromCore});
+return Object.freeze({SECTIONS,assembleTask,assembleFromCore});
+});

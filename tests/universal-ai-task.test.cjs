@@ -28,3 +28,10 @@ test('UA-01 core aggregate and import envelope exclude raw journal',()=>{
  assert.equal(JSON.stringify(task).includes('private-id'),false);
  assert.throws(()=>exchange.inspect(task.sections.importSchema,()=>({orders:[]})));
 });
+
+test('UA-01 loads without CommonJS in browser context',()=>{
+ const vm=require('node:vm'),fs=require('node:fs');
+ const sandbox=vm.createContext({});
+ for(const name of ['multi-ai-exchange.js','order-finance-breakdown.js','universal-ai-task.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',name),'utf8'),sandbox);
+ assert.equal(vm.runInContext("OtUniversalAI.assembleFromCore({},['importSchema']).sections.importSchema.format",sandbox),'otkos31-ai-exchange');
+});
