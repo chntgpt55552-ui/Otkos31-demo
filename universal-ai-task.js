@@ -1,4 +1,13 @@
-(function(root,factory){if(typeof module==='object'&&module.exports){require('./order-finance-breakdown.js');module.exports=factory(root,require('./multi-ai-exchange.js'));}else root.OtUniversalAI=factory(root,root.OtMultiAI);})(globalThis,function(root,exchange){
+(function(root, factory) {
+ if (typeof module === 'object' && module.exports) {
+  require('./order-finance-breakdown.js');
+  module.exports = factory(root, require('./multi-ai-exchange.js'), require('./ua-measurements.js'),
+   require('./ua-norms-cutting.js'), require('./ua-order-commercial.js'), require('./ua-import-schema.js'));
+ } else {
+  root.OtUniversalAI = factory(root, root.OtMultiAI, root.OtUAMeasurements,
+   root.OtUANormsCutting, root.OtUACommercial, root.OtUAImportSchema);
+ }
+})(globalThis, function(root, exchange, measurements, planning, commercial, importSchema) {
 'use strict';
 // UA-01: isolated task assembly; no storage, network or ledger writes.
 // Only explicitly selected, reviewed sections are transferred.
@@ -35,31 +44,64 @@ function assembleTask(sections,selected){
  return {format:'otkos31-ai-task',version:1,sections:data,missing,requiresReview:true,instructions:'Return only a validated import-draft JSON. Do not execute commands or change orders, payments or ledger.'};
 }
 // Trusted adapters: only core-derived aggregate numbers, never journal rows.
-function assembleFromCore(sections,selected,entries,lineCents){
- const task=assembleTask(sections,selected);
- if(selected.includes('finance')&&Array.isArray(entries)){
-  const p=root.OtOrderFinanceBreakdown.previewJournal(entries,lineCents);
+function journalFinance(entries, lineCents) {
+ if (!Array.isArray(entries) || !entries.length) return;
+ const projection = root.OtOrderFinanceBreakdown.previewJournal(entries, lineCents);
+ if (projection.complete) return {unit:'kopecks', classified:projection.classified, detail:projection.detail};
+}
+
+// The planning core returns roubles. External finance fields use integer kopecks.
+function quoteForecast(quote) {
+ if (!quote || !['approved', 'draft'].includes(quote.source)) return;
+ const result = {source:quote.source};
+ if (quote.source === 'approved' && Number.isSafeInteger(quote.version) && quote.version > 0) result.version = quote.version;
+ for (const key of ['revenue', 'cost', 'fee', 'vat', 'profit']) {
+  if (!Number.isFinite(quote[key])) return;
+  const cents = Math.round(quote[key] * 100);
+  if (!Number.isSafeInteger(cents)) return;
+  result[key] = cents;
+ }
+ return result;
+}
+
+function assembleFromCore(sections, selected, entries, lineCents) {
+ const task = assembleTask(sections, selected);
+ if (selected.includes('finance') && Array.isArray(entries)) {
   delete task.sections.finance;
-  if(p.complete){
-   task.sections.finance={unit:'kopecks',classified:p.classified,detail:p.detail};
-   task.missing=task.missing.filter(k=>k!=='finance');
-  }else if(!task.missing.includes('finance'))task.missing.push('finance');
+  const finance = journalFinance(entries, lineCents);
+  if (finance) task.sections.finance = finance;
  }
- if(selected.includes('importSchema')){
-  if(!exchange)throw Error('Exchange module unavailable');
-  task.sections.importSchema={format:exchange.FORMAT,version:exchange.VERSION,intent:'import-draft',payload:{version:1,data:[],cat:[]},requiresValidation:true};
-  task.missing=task.missing.filter(k=>k!=='importSchema');
- }
+ if (selected.includes('importSchema')) task.sections.importSchema = importSchema.describe(exchange);
+ task.missing = SECTIONS.filter(k => selected.includes(k) && !Object.hasOwn(task.sections, k));
  return task;
 }
-function priceRows(rows){
- if(!Array.isArray(rows))return undefined;
- return rows.filter(r=>Array.isArray(r)&&r.length===4&&typeof r[2]==='number'&&Number.isFinite(r[2])&&typeof r[3]==='number'&&Number.isFinite(r[3])).map((r,i)=>({row:i+1,quantity:r[2],unitPrice:r[3]}));
-}
-function fromOrder(order,selected,context={}){
- if(!order||typeof order!=='object')throw Error('Order required');
- const sections={measurements:{windows:order.windowTypes||[]},cutting:context.cutting,norms:context.norms,purchasePrices:priceRows(order.importedCostsV1),commercialPrices:priceRows(order.quoteDraftsV1?.[order.quoteDraftsV1.mode])};
- return assembleFromCore(sections,selected,context.entries,context.lineCents);
+
+function fromOrder(order, selected, context = {}) {
+ if (!order || typeof order !== 'object') throw Error('Order required');
+ const task = assembleTask({}, selected);
+ const has = key => selected.includes(key);
+ const put = (key, value) => { if (value !== undefined) task.sections[key] = value; };
+ if (has('measurements')) put('measurements', measurements.fromOrder(order, context.rows));
+ if (has('norms')) put('norms', planning.normsFor(order, context.spec, context.inheritedNorms, context.cutAllowance));
+
+ const needsVariant = has('cutting') || has('documents') || (has('purchasePrices') && !Array.isArray(order.importedCostsV1));
+ const variant = needsVariant && (order.calculationV1 || order.importedTermsV1)
+  ? planning.resolvePlan(order, context.spec) : undefined;
+ if (has('cutting')) put('cutting', planning.cuttingFor(order, context.spec, context.cutting, context.cuts, variant));
+ Object.assign(task.sections, commercial.orderSections(order, selected, variant, task.sections.cutting));
+ if (has('finance')) {
+  const entries = context.entries;
+  const projection = journalFinance(entries, context.lineCents);
+  const forecast = quoteForecast(context.quoteForecast);
+  if (projection || forecast) {
+   const finance = projection || {unit:'kopecks', journalStatus:entries?.length ? 'unclassified' : 'unavailable'};
+   if (forecast) finance.quoteForecast = forecast;
+   put('finance', finance);
+  }
+ }
+ if (has('importSchema')) put('importSchema', importSchema.describe(exchange));
+ task.missing = SECTIONS.filter(k => has(k) && !Object.hasOwn(task.sections, k));
+ return task;
 }
 return Object.freeze({SECTIONS,assembleTask,assembleFromCore,fromOrder});
 });

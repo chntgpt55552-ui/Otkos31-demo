@@ -32,7 +32,7 @@ test('UA-01 core aggregate and import envelope exclude raw journal',()=>{
 test('UA-01 loads without CommonJS in browser context',()=>{
  const vm=require('node:vm'),fs=require('node:fs');
  const sandbox=vm.createContext({});
- for(const name of ['multi-ai-exchange.js','order-finance-breakdown.js','universal-ai-task.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',name),'utf8'),sandbox);
+ for(const name of ['multi-ai-exchange.js','order-finance-breakdown.js','ua-import-schema.js','universal-ai-task.js'])vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'..',name),'utf8'),sandbox);
  assert.equal(vm.runInContext("OtUniversalAI.assembleFromCore({},['importSchema']).sections.importSchema.format",sandbox),'otkos31-ai-exchange');
 });
 
@@ -42,4 +42,25 @@ test('UA-01 unselected finance and schema never enter task',()=>{const {assemble
 
 test('UA-01 order adapter respects selection and strips identity',()=>{const {fromOrder}=require('../universal-ai-task.js');const order={name:'private',windowTypes:[{width:1000,name:'private'}]};const task=fromOrder(order,['measurements']);assert.deepEqual(task.sections,{measurements:{windows:[{width:1000}]}});assert.equal(JSON.stringify(task).includes('private'),false);assert.deepEqual(fromOrder(order,[]).sections,{});});
 
-test('UA-01 price and cutting adapters omit names and source identifiers',()=>{const {fromOrder}=require('../universal-ai-task.js');const order={importedCostsV1:[['private','private',2,100]],quoteDraftsV1:{mode:'simple',simple:[['private','private',3,200]]}};const task=fromOrder(order,['purchasePrices','commercialPrices','cutting'],{cutting:{width:3000,height:1500,sourceId:'private'}});assert.deepEqual(task.sections.purchasePrices,[{row:1,quantity:2,unitPrice:100}]);assert.deepEqual(task.sections.commercialPrices,[{row:1,quantity:3,unitPrice:200}]);assert.deepEqual(task.sections.cutting,{width:3000,height:1500});assert.equal(JSON.stringify(task).includes('private'),false);});
+test('UA-01 price and cutting adapters omit names and source identifiers',()=>{const {fromOrder}=require('../universal-ai-task.js');const order={importedCostsV1:[['private','private',2,100]],quoteDraftsV1:{mode:'simple',simple:[['private','private',3,200]]}};const task=fromOrder(order,['purchasePrices','commercialPrices','cutting'],{cutting:{width:3000,height:1500,sourceId:'private'}});assert.deepEqual(task.sections.purchasePrices,[{row:1,itemId:"item-1",unit:"custom",quantity:2,unitPrice:100,source:"import"}]);assert.deepEqual(task.sections.commercialPrices,[{row:1,itemId:"item-1",unit:"custom",quantity:3,unitPrice:200,source:"draft"}]);assert.deepEqual(task.sections.cutting,{width:3000,height:1500});assert.equal(JSON.stringify(task).includes('private'),false);});
+
+test('UA-01 finance identifies the quote revision and never exports identifiers or free text',()=>{
+ const {fromOrder}=require('../universal-ai-task.js');
+ const quote={source:'approved',version:3,revenue:300,cost:120,fee:6,vat:0,profit:174,customer:'private'};
+ const task=fromOrder({},['finance'],{entries:[],quoteForecast:quote});
+ assert.deepEqual(task.sections.finance,{unit:'kopecks',journalStatus:'unavailable',
+  quoteForecast:{source:'approved',version:3,revenue:30000,cost:12000,fee:600,vat:0,profit:17400}});
+ const uncertain=fromOrder({},['finance'],{entries:[{kind:'expense',id:'private-row'}],lineCents:()=>600,quoteForecast:quote});
+ assert.equal(uncertain.sections.finance.journalStatus,'unclassified');
+ assert.equal(uncertain.sections.finance.classified,undefined);
+ assert.ok(!JSON.stringify(uncertain).includes('private-row'));
+ assert.deepEqual(fromOrder({},['finance'],{entries:[],quoteForecast:{...quote,profit:null}}).missing,['finance']);
+});
+
+test('UA-01 reads only selected sources and an empty journal has no invented totals',()=>{
+ const {fromOrder}=require('../universal-ai-task.js');
+ const context=new Proxy({}, {get(){throw Error('unselected data read');}});
+ assert.deepEqual(fromOrder({},[],context).sections,{});
+ assert.equal(fromOrder({},['importSchema'],context).sections.importSchema.requiresValidation,true);
+ assert.deepEqual(fromOrder({},['finance'],{entries:[]}).missing,['finance']);
+});
