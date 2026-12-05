@@ -4,7 +4,7 @@
 // Only explicitly selected, reviewed sections are transferred.
 const SECTIONS=Object.freeze(['measurements','norms','cutting','purchasePrices','commercialPrices','finance','documents','importSchema']);
 // Fail closed: only known numeric calculation fields and structural containers.
-const NUMERIC=new Set(['width','height','depth','length','quantity','qty','count','area','metres','total','price','unitPrice','cost','revenue','profit','margin','amount','rate','allowance','kerf','x','y','rotation']);
+const NUMERIC=new Set(['row','width','height','depth','length','quantity','qty','count','area','metres','total','price','unitPrice','cost','revenue','profit','margin','amount','rate','allowance','kerf','x','y','rotation']);
 const CONTAINERS=new Set(['rooms','windows','items','parts','sheets','rows','pieces','materials','works','plan','actual','paid','parts','pieces','cutPlanningV1']);
 function project(value,depth=0){
  if(depth>32)throw new Error('Task nesting limit');
@@ -52,10 +52,14 @@ function assembleFromCore(sections,selected,entries,lineCents){
  }
  return task;
 }
-function fromOrder(order,selected){
+function priceRows(rows){
+ if(!Array.isArray(rows))return undefined;
+ return rows.filter(r=>Array.isArray(r)&&r.length===4&&typeof r[2]==='number'&&Number.isFinite(r[2])&&typeof r[3]==='number'&&Number.isFinite(r[3])).map((r,i)=>({row:i+1,quantity:r[2],unitPrice:r[3]}));
+}
+function fromOrder(order,selected,context={}){
  if(!order||typeof order!=='object')throw Error('Order required');
- const sections={measurements:{windows:order.windowTypes||[]}};
- return assembleFromCore(sections,selected);
+ const sections={measurements:{windows:order.windowTypes||[]},cutting:context.cutting,norms:context.norms,purchasePrices:priceRows(order.importedCostsV1),commercialPrices:priceRows(order.quoteDraftsV1?.[order.quoteDraftsV1.mode])};
+ return assembleFromCore(sections,selected,context.entries,context.lineCents);
 }
 return Object.freeze({SECTIONS,assembleTask,assembleFromCore,fromOrder});
 });
