@@ -346,6 +346,7 @@ for(const width of [320,360,375,390,412,430,1024]){
   const summary=card.locator('#oc-summary');
   await expect(summary).toBeVisible();
   const totals=await summary.textContent();
+  await expect(summary.locator('button[data-oc-fin]')).toHaveCount(4);
   for(const label of ['Стоимость','Получено','Мне должны','Я должен'])expect(totals).toContain(label);
   for(const name of ['Расчёт','Финансы','Обзор']){
    const tab=card.getByRole('tab',{name,exact:true});
@@ -354,6 +355,15 @@ for(const width of [320,360,375,390,412,430,1024]){
    expect(await card.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
    expect(await summary.textContent()).toBe(totals);
+   if(name==='Расчёт')await expect(summary).toBeHidden();
+   else {
+    await expect(summary).toBeVisible();
+    for(const metric of await summary.locator('button[data-oc-fin]').all()){
+     await expect(metric).toBeVisible();
+     await expect(metric.locator('small')).toBeVisible();
+     await expect(metric.locator('b')).toBeVisible();
+    }
+   }
    expect(await snapshot()).toEqual(before);
   }
   expect(errors).toEqual([]);
