@@ -35,7 +35,7 @@ function draftFromContext(context,preview){
  const p=env.payload;
  keys(p,['name','windowTypes','importedSillsV1','importedCostsV1','quoteDraftsV1','importedTermsV1','importedPaidWorksV1']);
  if(typeof p.name!=='string'||!p.name.trim()||!Array.isArray(p.windowTypes)||!p.windowTypes.length)throw Error('Недостаточно замеров для черновика');
- const windows=[],labels=[],segments=[];
+ const windows=[],labels=[],segments=[],planning=[];
  for(const t of p.windowTypes){
   if(!plain(t)||typeof t.name!=='string'||!Array.isArray(t.parts)||t.parts.length!==3||t.geometry!=='rectangle')throw Error('Геометрия требует ручной сверки');
   const sides=t.parts;
@@ -46,6 +46,7 @@ function draftFromContext(context,preview){
   const pieces=sides.map(x=>x.pieces===undefined?null:x.pieces.map(y=>[y.length,y.depth]));
   if(sides.some(x=>x.enabled!==true)||sides.some(x=>x.pieces!==undefined&&!Array.isArray(x.pieces)))throw Error('Отключённые или неизвестные стороны требуют сверки');
   windows.push(row);labels.push(t.name);segments.push(pieces.some(Boolean)?pieces:null);
+  planning.push(t.cutPlanningV1===undefined?null:t.cutPlanningV1);
  }
  const draft=p.quoteDraftsV1,terms=p.importedTermsV1;
  if(!plain(draft)||!plain(terms)||!['simple','extended'].includes(draft.mode))throw Error('Отсутствует подтверждённая структура КП');
@@ -53,6 +54,7 @@ function draftFromContext(context,preview){
  if(!Array.isArray(p.importedSillsV1||[])||!Array.isArray(p.importedPaidWorksV1||[]))throw Error('Некорректные подоконники или оплаченные работы');
  const payload={version:1,data:[{
   name:p.name,w:windows,windowLabels:labels,windowSegments:segments,
+  ...(planning.some(x=>x!==null)?{windowPlanning:planning}:{}),
   sills:(p.importedSillsV1||[]).map(x=>[x.label,x.material,x.length,x.depth,x.count]),
   paidWorks:p.importedPaidWorksV1||[],cost:p.importedCostsV1,
   simple:draft.simple,extended:draft.extended,mode:draft.mode==='simple'?'Простое':'Расширенное',

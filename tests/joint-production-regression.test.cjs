@@ -199,11 +199,14 @@ test('SIMPLE-001 R2 uses the common measurement, cutting, costing and quote modu
  globalThis.OtEstimatePricing=require('../estimate-pricing.js');
  const windows=[[1550,1800,280,6],[2300,2950,280,1]];
  const rows=windows.map(([h,w,d,count],i)=>({id:String(i),mode:'simple',count,parts:measurement.simpleParts(w,h,d)}));
- const spec={rows,parts:rows.flatMap(row=>measurement.specification(row,geometry.expand))};
+ const spec={rows,parts:rows.flatMap(row=>measurement.specification(row,geometry.expand)
+  .map(part=>({...part,cutPlanningV1:{length:0,depth:0,useProfile:false}})))};
  const plan=model.compare(spec,{formats:[{length:3000,width:2000,cost:2200,sale:3550,discount:0}]},realShared);
  assert.equal(plan.count,7);
  assert.equal(plan.meters,36.95);
  assert.equal(plan.items.length,21);
+ assert.deepEqual(plan.bars,[]);
+ assert.ok(!plan.variants[0].costs.some(row=>row.name==='F-профиль'));
  const {sheets}=plan.variants[0];
  assert.equal(sheets.length,3);
  assert.equal(sheets.flatMap(s=>s.parts).length,21);
@@ -250,16 +253,21 @@ test('Prometey documented dimensions keep all declared long segments and approve
  declared[4]=[null,null,[[1750,350],[1750,350],[1750,350]]];
  declared[7]=[null,null,[[2650,400],[2650,400]]];
  const synthetic={name:'Расширенная контрольная спецификация',w,windowSegments:declared,
+  windowPlanning:w.map((_,i)=>({length:0,depth:0,useProfile:i===0,...(i===0?{allowance:100}:{})})),
   sills:[[2350,500,3],[1700,450,2],[2550,450,1],[1600,150,2],[1500,450,1]].map(([l,d,n])=>['Условное помещение','Danke',l,d,n]),paidWorks:[{id:'historical',name:'Ранее оплачен монтаж',quantity:1,unit:'п.м.',amount:300}],
   cost:[['Историческая контрольная себестоимость','усл.',1,86185.25]],
   simple:[],extended:[['Плановая коммерческая цена','усл.',1,205214]],mode:'Расширенное',fee:16,vat:0,paid:0,format:2000};
  const raw={version:1,data:[synthetic],cat:[]};
  const normalized=model.previewChatOrders(raw).orders[0];
  assert.throws(()=>model.previewChatOrders({...raw,data:[{...synthetic,windowSegments:undefined}]}),/составные детали/);
+ assert.throws(()=>model.previewChatOrders({...raw,data:[{...synthetic,windowPlanning:[]}]}),/каждого типа/);
+ assert.throws(()=>model.windowCutPlanning({length:-5}),/припуск панели/);
+ assert.throws(()=>model.windowCutPlanning({useProfile:'false'}),/F-профиль/);
  const parts=normalized.windows.flatMap(([h,width,d,count],i)=>{
   const pieces=normalized.windowSegments[i];
   const parts=measurement.simpleParts(width,h,d).map((part,j)=>({...part,pieces:pieces?.[j]??undefined}));
-  return measurement.specification({id:String(i),count,mode:'advanced',parts},geometry.expand);
+  return measurement.specification({id:String(i),count,mode:'advanced',parts},geometry.expand)
+   .map(part=>({...part,cutPlanningV1:normalized.windowPlanning[i]}));
  });
  assert.equal(parts.reduce((sum,p)=>sum+p.count,0),60);
  assert.equal(parts.reduce((sum,p)=>sum+Math.round(p.area*1e6),0)/1e6,51.0235);
@@ -270,7 +278,10 @@ test('Prometey documented dimensions keep all declared long segments and approve
  const billableSills=normalized.sills.slice(0,-1).reduce((sum,s)=>sum+s.length*s.count,0)/1000;
  assert.equal(billableSills,16.2);
  assert.equal(billableSlopes+billableSills,118.2);
- const cut=model.compare({rows:w.map(row=>({count:row[3]})),parts},{norms:{allowance:0}},realShared);
+ const cut=model.compare({rows:w.map(row=>({count:row[3]})),parts},{norms:{length:50,depth:20,allowance:50}},realShared);
+ assert.equal(cut.bars.length,15);
+ assert.deepEqual(cut.bars.flatMap(bar=>bar.parts.map(p=>p.length)).sort((a,b)=>a-b),
+  [...Array(12).fill(1850),...Array(3).fill(2350)]);
  const wide=cut.variants.find(v=>v.title==='2000×3000');
  assert.equal(wide.sheets.flatMap(s=>s.parts).length,60);
  assert.equal(wide.sheets.length,10);

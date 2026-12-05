@@ -3,7 +3,7 @@ test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 test('synthetic Prometey Multi-AI import preview, confirmation and export',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8080/');
- const draft={version:1,data:[{name:'Прометей UI синтетический',w:[[1700,1200,180,3,200,220]],windowLabels:['Актовый зал'],windowSegments:[[[[800,180],[900,180]],null,null]],sills:[['Актовый зал','Danke',1200,300,3]],paidWorks:[{id:'paid-ui',name:'Ранее оплаченный монтаж',quantity:1,unit:'п.м.',amount:300}],cost:[['Сэндвич','лист',2,2200]],simple:[['Откосы','п.м.',10,1000]],extended:[['Монтаж','п.м.',10,800]],mode:'Расширенное',fee:16,vat:0,paid:0,format:2000}],cat:[]};
+ const draft={version:1,data:[{name:'Прометей UI синтетический',w:[[1700,1200,180,3,200,220]],windowLabels:['Актовый зал'],windowSegments:[[[[800,180],[900,180]],null,null]],windowPlanning:[{length:0,depth:0,useProfile:true,allowance:100}],sills:[['Актовый зал','Danke',1200,300,3]],paidWorks:[{id:'paid-ui',name:'Ранее оплаченный монтаж',quantity:1,unit:'п.м.',amount:300}],cost:[['Сэндвич','лист',2,2200]],simple:[['Откосы','п.м.',10,1000]],extended:[['Монтаж','п.м.',10,800]],mode:'Расширенное',fee:16,vat:0,paid:0,format:2000}],cat:[]};
  await page.locator('#ot-module-nav [data-module=orders]').click();
  await page.locator('details.ot-create-menu').evaluate(el=>{el.open=true;});
  await page.getByRole('button',{name:'Импорт заказов из чата'}).click();
@@ -17,6 +17,14 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  page.once('dialog',async confirmation=>{if(confirmation.type()==='confirm')await confirmation.accept();});
  await dialog.getByRole('button',{name:'Добавить проверенные заказы'}).click();
  await expect(page.locator('#ot-order-card')).toBeVisible();
+ await page.locator('[data-oc-section=measure] [data-oc-route=windows]:visible').click();
+ const geometry=page.locator('dialog[open]');
+ await geometry.getByText('Припуски и F-профиль',{exact:true}).click();
+ await expect(geometry.getByLabel('Припуск F-профиля, мм')).toHaveValue('100');
+ await expect(geometry.getByLabel('Припуск панели по длине, мм')).toHaveValue('0');
+ await geometry.getByLabel('Оформление шва F-профилем').selectOption('no');
+ await geometry.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+ await expect(geometry).toHaveCount(0);
  await page.goBack();
  await expect(page.locator('#ot-order-card')).toBeHidden();
  await page.locator('details.ot-create-menu').evaluate(el=>{el.open=true;});
@@ -34,6 +42,7 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  expect(reverse.intent).toBe('import-draft');
  expect(reverse.payload.data[0].name).toBe('Прометей UI синтетический');
  expect(reverse.payload.data[0].paidWorks).toEqual(draft.data[0].paidWorks);
+ expect(reverse.payload.data[0].windowPlanning).toEqual([{length:0,depth:0,useProfile:false,allowance:100}]);
  expect(errors).toEqual([]);
 });
 
