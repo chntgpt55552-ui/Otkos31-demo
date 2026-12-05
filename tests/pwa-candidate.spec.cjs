@@ -195,6 +195,18 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
    await version(phone,'ТЕСТ · v'+label);
   }
   const exactScope=page=>page.evaluate(async()=>(await navigator.serviceWorker.ready).scope);
+  async function checkInstallability(page){
+   await expect(page.locator('head > link[rel="manifest"]')).toHaveAttribute('href','./manifest.webmanifest');
+   await expect(page.getByRole('heading',{name:'Тестовая среда не запущена'})).toHaveCount(0);
+   const cdp=await context.newCDPSession(page);
+   try {
+    const app=await cdp.send('Page.getAppManifest');
+    expect(app.url).toBe(testHost+'/manifest.webmanifest');
+    expect(app.errors.filter(error=>error.critical)).toEqual([]);
+    expect(JSON.parse(app.data)).toMatchObject({name:'ОТКОС31 — ТЕСТ',id:'./',start_url:'./',scope:'./',display:'standalone'});
+    await expect.poll(async()=>(await cdp.send('Page.getInstallabilityErrors')).installabilityErrors).toEqual([]);
+   } finally { await cdp.detach(); }
+  }
 
   await demo.goto(demoHost+demoPath);
   await version(demo,'v'+newVersion);
@@ -210,6 +222,7 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
   // The actual test artifact cannot open the demo database even if served beside it.
   await wrong.goto(demoHost+wrongPath);
   await expect(wrong.getByRole('heading',{name:'Тестовая среда не запущена'})).toBeVisible();
+  await expect(wrong.locator('link[rel="manifest"]')).toHaveCount(0);
   expect(await wrong.evaluate(()=>typeof window.otDatabaseSnapshot)).toBe('undefined');
   expect(await wrong.evaluate(()=>navigator.serviceWorker.controller)).toBeNull();
   expect(await wrong.evaluate(async()=> {
@@ -221,6 +234,7 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
   await phone.goto(testHost+'/');
   await version(phone,'ТЕСТ · v'+oldVersion);
   expect(await exactScope(phone)).toBe(testHost+'/');
+  await checkInstallability(phone);
   const firstTestDb=JSON.parse((await readKeys(phone))[key]);
   expect(firstTestDb.orders.map(o=>o.id)).toContain('hospital');
   expect(firstTestDb).not.toHaveProperty('unknownRoot');
@@ -232,6 +246,7 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
   expect(oldCaches[0]).toMatch(/^otkos31-test-/);
 
   await toggle(candidate,newVersion);
+  await checkInstallability(phone);
   const updated=await readKeys(phone);
   expect(updated[key]).toBe(bytes);
   expect(new Map(JSON.parse(updated[backup]).entries).get(key)).toBe(bytes);

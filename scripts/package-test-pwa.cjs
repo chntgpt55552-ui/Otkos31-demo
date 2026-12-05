@@ -51,21 +51,24 @@ function buildTestPwa(read, {origin, sha}) {
  const manifestData = JSON.parse(get('manifest.webmanifest'));
  files.set('manifest.webmanifest', JSON.stringify({...manifestData, name:'ОТКОС31 — ТЕСТ', short_name:'ОТКОС31 ТЕСТ'}, null, 2) + '\n');
 
- // No app markup or app scripts are parsed until the address is verified.
- // Escaping '<' also prevents any source script tag from closing the gate script.
- const sourceHtml = JSON.stringify(html).replace(/</g, '\\u003c');
+ // Match the installed TEST 31.33.1 entry point. Keep the parser in <head>
+ // so Chrome discovers the manifest normally, without document.open().
+ const opening = /^<!DOCTYPE html>\s*<html lang="ru"><head>/i;
+ if (!opening.test(html)) throw Error('Не распознано начало HTML для ТЕСТ');
+ // Escaping '<' prevents embedded script tags from closing the gate script.
+ const scriptString = value => JSON.stringify(value).replace(/</g, '\\u003c');
+ const sourceHtml = scriptString(html.replace(opening, ''));
+ const refusal = scriptString(`<meta name="viewport" content="width=device-width,initial-scale=1"><title>ОТКОС31 — ТЕСТ</title></head><body><h1>Тестовая среда не запущена</h1>
+<p>Откройте сборку на назначенном отдельном адресе. Рабочая база не открывалась.</p></body></html>`);
  files.set('index.html', `<!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ОТКОС31 — ТЕСТ</title><body>
-<h1>Тестовая среда не запущена</h1>
-<p>Откройте сборку на назначенном отдельном адресе. Рабочая база не открывалась.</p>
+<html lang="ru"><head><meta charset="utf-8">
 <script>
 if (window.top === window && location.origin === ${JSON.stringify(origin)} && ['/', '/index.html'].includes(location.pathname)) {
- document.open();
  document.write(${sourceHtml});
- document.close();
+} else {
+ document.write(${refusal});
 }
-</script></body></html>\n`);
+</script>\n`);
  files.set('pwa-update.js', replaceOnce(get('pwa-update.js'), ": 'v' + window.otVersion;", ": 'ТЕСТ · v' + window.otVersion;"));
 
  let worker = sw.slice(source[0].length);
