@@ -204,3 +204,43 @@ for(const width of [320,360,375,390,412,430,1024]){
   expect(errors).toEqual([]);
  });
 }
+
+
+for(const width of [320,390,430]){
+ test('UX-08 backup roundtrip and rejected import '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:844});
+  const key='otkos31_orders_alzex_one_journal_v1';
+  const db={schemaVersion:1,devProjectsV1:true,orders:[{id:'ux08-fixture',name:'UX08 synthetic',parent:null,status:'В работе',date:'2026-12-05',quoteDraftsV1:{mode:'simple',simple:[['Откосы','п.м.',2,750]],extended:[],vat:0,fee:0}}],journal:[]};
+  await page.addInitScript(({key,db})=>{if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(db));},{key,db});
+  await page.goto('http://127.0.0.1:8080/');
+  const read=()=>page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)),key);
+  const original=await read();
+  await page.locator('#ot-backup-button').click();
+  const panel=page.locator('#ot-backup-panel');
+  await expect(panel).toBeVisible();
+  const download=page.waitForEvent('download');
+  await panel.locator('#ot-export').click();
+  const file=await download;
+  const payload=JSON.parse(require('node:fs').readFileSync(await file.path(),'utf8'));
+  expect(payload.format).toBe('otkos31-backup');expect(payload.version).toBe(2);
+  expect(payload.database).toEqual(original);
+  expect(payload.database.orders[0].quoteDraftsV1).toEqual(db.orders[0].quoteDraftsV1);
+  const upload=async data=>panel.locator('#ot-import-file').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+  await upload({...payload,database:{...payload.database,schemaVersion:999}});
+  await expect(panel.locator('#ot-backup-message')).toContainText('Импорт остановлен');
+  expect(await read()).toEqual(original);
+  const changed=structuredClone(payload);changed.database.orders[0].name='UX08 restored';
+  page.once('dialog',d=>d.dismiss());
+  await upload(changed);
+  await expect.poll(read).toEqual(original);
+  page.once('dialog',d=>d.accept());
+  await Promise.all([page.waitForEvent('load'),upload(changed)]);
+  await expect.poll(async()=> (await read()).orders[0].name).toBe('UX08 restored');
+  expect((await read()).orders[0].quoteDraftsV1).toEqual(db.orders[0].quoteDraftsV1);
+  await page.locator('#ot-backup-button').click();
+  page.once('dialog',d=>d.accept());
+  await upload(changed);
+  await expect(panel.locator('#ot-backup-message')).toContainText('Эта копия уже восстановлена');
+  expect((await read()).orders).toHaveLength(1);
+ });
+}
