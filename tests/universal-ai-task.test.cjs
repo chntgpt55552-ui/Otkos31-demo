@@ -64,3 +64,13 @@ test('UA-01 reads only selected sources and an empty journal has no invented tot
  assert.equal(fromOrder({},['importSchema'],context).sections.importSchema.requiresValidation,true);
  assert.deepEqual(fromOrder({},['finance'],{entries:[]}).missing,['finance']);
 });
+
+test('UA-04 history is shared as validated anonymous references only when finance is selected',()=>{
+ const {fromOrder}=require('../universal-ai-task.js');
+ const order={importedPaidWorksV1:[{id:'secret-id',name:'secret-name',unit:'secret-unit',quantity:1,amount:42.01}]};
+ const finance=fromOrder(order,['finance'],{entries:[]}).sections.finance;
+ assert.deepEqual(finance.paidWorks,[{id:'history-1',name:'Ранее оплаченная работа 1',unit:'ед.',quantity:1,amount:42.01}]);
+ assert.equal(finance.journalStatus,'unavailable');
+ assert.equal(fromOrder(order,['norms']).sections.finance,undefined);
+ assert.ok(fromOrder({importedPaidWorksV1:[{id:'secret-id'}]},['finance']).missing.includes('finance'));
+});

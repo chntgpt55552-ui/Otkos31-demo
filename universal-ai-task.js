@@ -41,7 +41,7 @@ function assembleTask(sections,selected){
   if(safe===undefined||(Array.isArray(safe)?safe.length===0:Object.keys(safe).length===0)){missing.push(k);continue;}
   data[k]=safe;
  }
- return {format:'otkos31-ai-task',version:1,sections:data,missing,requiresReview:true,instructions:'Return only a validated import-draft JSON. Do not execute commands or change orders, payments or ledger.'};
+ return {format:'otkos31-ai-task',version:1,sections:data,missing,requiresReview:true,instructions:'Return only import-draft JSON using the provided schema. Use the commercial rows matching the forecast source. Do not invent missing amounts. Keep paid at zero and carry any supplied paidWorks as reference only, never as new charges.'};
 }
 // Trusted adapters: only core-derived aggregate numbers, never journal rows.
 function journalFinance(entries, lineCents) {
@@ -55,6 +55,8 @@ function quoteForecast(quote) {
  if (!quote || !['approved', 'draft'].includes(quote.source)) return;
  const result = {source:quote.source};
  if (quote.source === 'approved' && Number.isSafeInteger(quote.version) && quote.version > 0) result.version = quote.version;
+ for(const key of ['feeRate','vatRate'])if(Number.isFinite(quote[key])&&quote[key]>=0&&quote[key]<=100)result[key]=quote[key];
+ if(['simple','extended'].includes(quote.mode))result.mode=quote.mode;
  for (const key of ['revenue', 'cost', 'fee', 'vat', 'profit']) {
   if (!Number.isFinite(quote[key])) return;
   const cents = Math.round(quote[key] * 100);
@@ -62,6 +64,18 @@ function quoteForecast(quote) {
   result[key] = cents;
  }
  return result;
+}
+
+// Historical work is reference metadata only. Do not copy names, IDs, payments or dates.
+function paidWorkReferences(order) {
+ if(!Array.isArray(order.importedPaidWorksV1))return;
+ try {
+  const knownUnits=new Set(['м','п.м.','п/м','м²','м2','шт.','шт','усл.','услуга']);
+  return root.OtOrderPlanning.validatePaidWorks(order.importedPaidWorksV1).map((w,i)=>({
+   id:'history-'+(i+1),name:'Ранее оплаченная работа '+(i+1),
+   quantity:w.quantity,unit:knownUnits.has(w.unit)?w.unit:'ед.',amount:w.amount
+  }));
+ } catch { return undefined; }
 }
 
 function assembleFromCore(sections, selected, entries, lineCents) {
@@ -93,9 +107,11 @@ function fromOrder(order, selected, context = {}) {
   const entries = context.entries;
   const projection = journalFinance(entries, context.lineCents);
   const forecast = quoteForecast(context.quoteForecast);
-  if (projection || forecast) {
+  const history=paidWorkReferences(order);
+  if (projection || forecast || history!==undefined) {
    const finance = projection || {unit:'kopecks', journalStatus:entries?.length ? 'unclassified' : 'unavailable'};
    if (forecast) finance.quoteForecast = forecast;
+   if (history!==undefined) finance.paidWorks = history;
    put('finance', finance);
   }
  }

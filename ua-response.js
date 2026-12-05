@@ -28,7 +28,7 @@
   const numberOf = (x,k)=>k==='slopes'||k==='sillMetres'?millimetres(x):['windows','sills','paidWorks'].includes(k)?x:Math.round(x*100);
   return fields.map(([key,label])=>{
    const left=a?.[key], right=b?.[key];
-   const scale=key==='slopes'||key==='sillMetres'?1000:['windows','sills'].includes(key)?1:100;
+   const scale=key==='slopes'||key==='sillMetres'?1000:['windows','sills','paidWorks'].includes(key)?1:100;
    const delta=Number.isFinite(left)&&Number.isFinite(right)?(numberOf(left,key)-numberOf(right,key))/scale:null;
    return {key,label,left:left??null,right:right??null,delta};
   });

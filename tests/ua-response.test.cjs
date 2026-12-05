@@ -30,3 +30,8 @@ test('UA-03 marks equal totals and independently detects changes to geometry and
  assert.equal(api.differences(calc(a),calc(validate({cost:[]}))).find(x=>x.key==='cost').delta,null);
  assert.deepEqual(api.changedSections(a,validate({w:[[1400,1100,200,1,200,200]]})),[]);
 });
+
+test('UA-04 historical work difference is a count, not a money value',()=>{
+ const row=api.differences({paidWorks:2},{paidWorks:1}).find(x=>x.key==='paidWorks');
+ assert.equal(row.delta,1);
+});

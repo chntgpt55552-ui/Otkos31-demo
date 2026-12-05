@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.33.1-dev005-7e09078ee5cc5100';
+const CACHE='otkos31-demo-v127-preview31.33.1-dev005-6d7cc40ea2eceba7';
 const ASSETS=[
  [
   "./",
-  "sha256-W1xbfkdgoyDja5K0u3SL2b/K9w0exkHMjg2Sr5cVwkc="
+  "sha256-y4zM02366y4TYOw+fJgGsEpbp3VAWt/s6ECbYnMpv5M="
  ],
  [
   "icon-512.png",
@@ -158,7 +158,7 @@ const ASSETS=[
  ],
  [
   "ua-norms-cutting.js",
-  "sha256-u/im+vtEmNPtxxBDt3b2OCaKRMYsLZqlqNSDucSoW4w="
+  "sha256-+MtUU6rA5EGzoKAFBvPW2m2N9YRnq6P9ALTourI0vl0="
  ],
  [
   "ua-order-commercial.js",
@@ -170,7 +170,7 @@ const ASSETS=[
  ],
  [
   "universal-ai-task.js",
-  "sha256-VUUbRCc3xLNRUmENRXGdRQUntYT5NSXJufCEZlrNYO0="
+  "sha256-Dv3w34XrEfHU6IDV8BC/MKRWRs6D5qnxANUGbXKkNqM="
  ],
  [
   "ai-providers.js",
@@ -178,7 +178,7 @@ const ASSETS=[
  ],
  [
   "ua-response.js",
-  "sha256-2bH3pl8wGoeunbgH5HbfSmZ64rt3pEWzd8cDfjp/2Go="
+  "sha256-RLjM4LZvINfC7YqEHs8GmeY/IKg4NpbZD6WgeCfdmh0="
  ],
  [
   "ua-response-ui.js",

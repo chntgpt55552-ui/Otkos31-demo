@@ -46,7 +46,7 @@ function resolvePlan(order, spec) {
   const plan = root.OtOrderPlanning.compare(spec, saved ? saved.terms : imported);
   const variant = saved ? plan.variants[saved.chosen] :
    plan.variants.find(v => v.sheets && v.format.width === imported.format);
-  return variant?.sheets?.length ? variant : undefined;
+  return variant?.sheets?.length ? {...variant, profileBars:plan.bars} : undefined;
  } catch {
   // The core can reject invalid quantities or parts that do not fit. No usable plan exists.
   return undefined;
@@ -161,7 +161,15 @@ function cuttingFor(order, spec, settings, cuts = [], variant) {
    if (rect.width === dim.length && rect.height === dim.depth) rect.rotated = false;
    else if (rect.width === dim.depth && rect.height === dim.length) rect.rotated = true;
   });
-  return {...result, status:'planned', layouts:[{scope:'order', sheets}]};
+  const resultPlan={width:sheets[0].width,height:sheets[0].height,status:'planned',layouts:[{scope:'order', sheets}]};
+  if(Array.isArray(plan.profileBars))resultPlan.profileBars=plan.profileBars.map(bar=>({
+   remaining:bar.remaining,
+   parts:bar.parts.map(({id,length})=>{
+    const [partRow,copy]=id.split('-').map(Number);
+    return {partRow,copy,length};
+   })
+  }));
+  return resultPlan;
  }
  if (spec || order.calculationV1 || order.importedTermsV1) {
   result.status = spec && order.calculationV1 && !currentPlan(order, spec) ? 'measurements-changed' : 'layout-unavailable';

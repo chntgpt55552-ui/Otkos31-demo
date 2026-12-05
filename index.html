@@ -3273,11 +3273,11 @@ function otBuildAITask(orderId, selected){
    const model=window.OtOrderPlanning;
    try{
     const offer=model.orderQuote(order);
-    if(!offer)return null;
+    if(!offer||order.importedCostsV1?.length===0)return null;
     const cost=otCardPlan(order);
     if(cost===null)return null;
     const saved=order.quoteVersionsV1?.at(-1);
-    return {...model.savedQuoteFinance(order,offer,cost),source:saved?'approved':'draft',version:saved?.version};
+    return {...model.savedQuoteFinance(order,offer,cost),source:saved?'approved':'draft',version:saved?.version,mode:offer.mode,feeRate:offer.fee??model.terms(order.importedTermsV1??order.calculationV1?.terms).fee,vatRate:offer.vat};
    }catch{return null;}
   }
  };
