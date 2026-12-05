@@ -1,0 +1,40 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {createHash} = require('node:crypto');
+const {buildTestPwa} = require('../scripts/package-test-pwa.cjs');
+
+const read = path => readFileSync(join(__dirname,'..',path));
+const sha = 'a'.repeat(40);
+const origin = 'http://localhost:8765';
+
+test('phone test package refuses the shared Pages host, path-only separation and insecure remote addresses', () => {
+ for (const address of ['https://chntgpt55552-ui.github.io', 'https://chntgpt55552-ui.github.io.:8443/',
+  'https://chntgpt55552-ui.github.io/Otkos31-test/', 'https://test.example.invalid/preview/',
+  'http://test.example.invalid', 'https://account@test.example.invalid', 'http://localhost:8765?mode=test', 'file:///']) {
+  assert.throws(() => buildTestPwa(read,{origin:address,sha}), /origin/);
+ }
+});
+
+test('phone test package verifies all source bytes before transformation', () => {
+ assert.throws(() => buildTestPwa(name => name === 'index.html' ? Buffer.from('not the release') : read(name), {origin,sha}), /Неверный хеш: index.html/);
+ assert.throws(() => buildTestPwa(read,{origin,sha:'main'}), /SHA/);
+});
+
+test('isolated snapshot has a bound entry point and worker, exact assets and a dedicated cache family', () => {
+ const files = buildTestPwa(read,{origin,sha});
+ const sw = files.get('sw.js');
+ assert.match(sw, /^const CACHE='otkos31-test-v/);
+ assert.doesNotMatch(sw, /otkos31-demo-/);
+ assert.ok(sw.includes(JSON.stringify(origin+'/sw.js')));
+ assert.ok(files.get('index.html').includes('location.origin === '+JSON.stringify(origin)));
+ assert.equal(JSON.parse(files.get('manifest.webmanifest')).name,'ОТКОС31 — ТЕСТ');
+ assert.equal(files.get('BUILD.txt'),sha+'\n');
+ const rows = JSON.parse(sw.match(/^const ASSETS=([\s\S]*?);\n/m)[1]);
+ for (const [url,hash] of rows) {
+  const name = url === './' ? 'index.html' : url;
+  assert.equal(hash,'sha256-'+createHash('sha256').update(files.get(name)).digest('base64'),name);
+ }
+ assert.deepEqual(files,buildTestPwa(read,{origin,sha}));
+});
