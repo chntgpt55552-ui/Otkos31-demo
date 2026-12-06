@@ -18,6 +18,7 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  await dialog.getByRole('button',{name:'Добавить проверенные заказы'}).click();
  await expect(page.locator('#ot-order-card')).toBeVisible();
  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ const cardUrl=page.url();
  await page.locator('[data-oc-section=measure] [data-oc-route=windows]:visible').click();
  const geometry=page.locator('dialog[open]');
  await geometry.getByText('Припуски и F-профиль',{exact:true}).click();
@@ -26,6 +27,7 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  await geometry.getByLabel('Оформление шва F-профилем').selectOption('no');
  await geometry.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
  await expect(geometry).toHaveCount(0);
+ await expect(page).toHaveURL(cardUrl);
  await page.goBack();
  await expect(page.locator('#ot-order-card')).toBeHidden();
  await page.locator('details.ot-create-menu').evaluate(el=>{el.open=true;});
