@@ -714,3 +714,39 @@ test('consecutive windows show the order total and close without saving an unfin
  expect(data.orders[0].windowTypes.map(w=>[w.name,w.height])).toEqual([['Окно 1',1500],['Окно 2',1000]]);
  expect(data.journal).toEqual([]);
 });
+
+test('resume measurements from the overview without changing the saved catalog or allocation',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key))return;
+  const type={id:'a',name:'Окно 1',planned:4,revision:1,geometry:{mode:'advanced',geometry:'rectangle',
+   parts:[{side:'Верхняя',length:1200,depth:200}]}};
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,journal:[],orders:[
+   {id:'resume',name:'Учебный замер',status:'В работе',parent:null,windowTypes:[type],
+    windowAllocations:[{typeId:'a',projectId:'resume',quantity:2}]}]}));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="resume"]').click();
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read();
+ const add=page.getByRole('button',{name:'Добавить окно',exact:true});
+ const dlg=page.getByRole('dialog',{name:'Окна и размеры'});
+ await add.click();
+ await expect(dlg.getByRole('heading')).toHaveText('Окно 2');
+ await expect(dlg.getByRole('status')).toHaveText('Сохранено в заказе · 2,4 п.м.');
+ await dlg.getByLabel('Высота, мм',{exact:true}).fill('1200');
+ await page.goBack();await expect(add).toBeFocused();
+ expect(await read()).toEqual(before);
+ await add.click();
+ for(const [label,value] of [['Высота, мм','1200'],['Ширина, мм','1000'],['Глубина откоса, мм','200']])
+  await dlg.getByLabel(label,{exact:true}).fill(value);
+ await expect(dlg.getByRole('status')).toHaveText('Всего с этим окном · 5,8 п.м.');
+ await dlg.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+ await expect(dlg).toHaveCount(0);await page.reload();
+ await expect(page.locator('#oc-volume')).toContainText('5,8 п.м.');
+ const data=await read(),order=data.orders[0];
+ expect(order.windowTypes).toHaveLength(2);expect(order.windowTypes[0]).toEqual(before.orders[0].windowTypes[0]);
+ expect(order.windowTypes[1]).toMatchObject({name:'Окно 2',height:1200,count:1});
+ expect(order.windowAllocations).toEqual(before.orders[0].windowAllocations);expect(data.journal).toEqual(before.journal);
+});
