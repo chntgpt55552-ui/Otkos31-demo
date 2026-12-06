@@ -490,7 +490,7 @@ for(const width of [320,390,430]){
   await expect(measure).toBeVisible();
   await expect(page).toHaveURL(/#order-ux03-production\/measurements$/);
   await measure.getByLabel('Длина детали, мм',{exact:true}).fill('700');
-  await measure.getByRole('button',{name:'Импорт замеров JSON',exact:true}).click();
+  await measure.getByRole('button',{name:'Вставить замеры из чата',exact:true}).click();
   const imported=page.getByRole('dialog',{name:'Импорт замеров',exact:true});
   await expect(imported).toBeVisible();
   await expect(measure).toBeHidden();
@@ -520,3 +520,48 @@ for(const width of [320,390,430]){
   expect(errors).toEqual([]);
  });
 }
+
+for(const format of ['строки','JSON'])test('UX-04 reviews chat measurements and draft finances without posting: '+format,async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ const key='otkos31_orders_alzex_one_journal_v1';
+ await page.addInitScript(key=>{
+  const order={id:'review-demo',name:'Проверка расчёта',parent:null,status:'В работе',
+   importedCostsV1:[['Материал','шт.',2,400]],
+   quoteDraftsV1:{mode:'simple',simple:[['Работы','м',2,1000]],extended:[],fee:10,vat:0}};
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+ },key);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="review-demo"]').click();
+ await page.locator('[data-oc-route="constructor"]').click();
+ const panel=page.locator('#ot-project-constructor');
+ const nav=panel.getByRole('navigation');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read();
+ await nav.getByRole('button',{name:'Замеры',exact:true}).click();
+ await panel.getByRole('button',{name:/Вставить замеры из чата/}).click();
+ const dialog=page.getByRole('dialog',{name:'Импорт замеров'});
+ const input=dialog.getByLabel('Строки замеров или JSON');
+ const preview=dialog.getByRole('button',{name:'Проверить замеры'});
+ await input.fill('1500×1000×200×1\nнеполная строка');
+ await preview.click();
+ await expect(dialog.getByRole('button',{name:'Добавить замеры в заказ'})).toHaveCount(0);
+ await input.fill(format==='строки'?'1500×1000×200×2':JSON.stringify({schemaVersion:1,units:'mm',windows:[{height:1500,width:1000,depth:200,count:2}]}));
+ await preview.click();
+ await expect(dialog).toContainText('2 окон · 8.00 п.м.');
+ expect(await read()).toEqual(before);
+ await dialog.getByRole('button',{name:'Добавить замеры в заказ'}).click();
+ await expect(nav.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
+ await nav.getByRole('button',{name:'Подтверждение'}).click();
+ const totals=panel.locator('dl').first();
+ for(const [label,value] of [['Окна и откосы','2 шт. · 8 п.м.'],['Черновик КП','2 000 ₽'],['Плановая себестоимость','800 ₽'],['Комиссия','200 ₽'],['Прогноз прибыли','1 000 ₽'],['Маржинальность','50 %']]){
+  await expect(totals.locator('div').filter({has:page.getByText(label,{exact:true})}).locator('dd')).toHaveText(value);
+ }
+ await panel.getByText('Состав затрат · 1',{exact:true}).click();
+ await expect(panel.getByText(/2 шт. × 400 ₽ = 800 ₽/)).toBeVisible();
+ expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ const after=await read();
+ expect(after.orders[0].windowTypes).toHaveLength(1);
+ expect(after.orders[0].quoteVersionsV1).toEqual(before.orders[0].quoteVersionsV1);
+ expect(after.orders[0].status).toBe(before.orders[0].status);
+ expect(after.journal).toEqual(before.journal);
+});

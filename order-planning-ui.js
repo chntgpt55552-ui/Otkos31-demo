@@ -200,20 +200,20 @@ function open(ctx,initial){
   return {plan,variant};
  }
  function renderImport(){
-  el('h3','Импорт замеров JSON',body);
-  el('p','Вставьте подтверждённый JSON из чата или выберите файл. Размеры в миллиметрах.',body);
-  const json=el('textarea','',body);json.rows=5;json.setAttribute('aria-label','JSON замеров');
+  el('h3','Замеры из чата',body);
+  el('p','Один тип окна на строку: высота × ширина × глубина × количество. Размеры в мм. Можно также вставить JSON или выбрать файл.',body);
+  const json=el('textarea','',body);json.rows=5;json.setAttribute('aria-label','Строки замеров или JSON');json.placeholder='1500×1000×200×2';
   const file=el('input','',body);file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','Файл замеров JSON');
   file.onchange=async()=>{try{
    const selected=file.files[0];if(!selected)return;
    if(selected.size>2000000)throw Error('Файл замеров слишком большой');
-   const data=await selected.text();if(file.files[0]===selected)json.value=data;
+   const data=await selected.text();if(file.files[0]===selected){json.value=data;result.replaceChildren();}
   }catch(e){fail(e);}};
   const result=el('div','',body);
   json.oninput=()=>result.replaceChildren();
-  button('Проверить JSON',()=>{
+  button('Проверить замеры',()=>{
    const raw=json.value;
-   if(!raw.trim().replace(/^```(?:json)?\s*/i,'').startsWith('{'))throw Error('Ожидается JSON замеров версии 1');
+   result.replaceChildren();
    const batch=shared.previewMeasurements(raw);
    if(batch.rows.some(row=>Number(row[3])>1000||row.slice(0,2).some(n=>Number(n)>3000)))throw Error('До 1000 окон одного типа. Стороны свыше 3000 мм добавляйте через конструктор.');
    result.replaceChildren();
@@ -223,7 +223,7 @@ function open(ctx,initial){
     el('p','Тип '+(i+1)+' · '+h+'×'+w+' · глубины '+[left,right,top].join(' / ')+' · '+n+' шт.',result);
    }
    button('Добавить замеры в заказ',()=>{
-    if(json.value!==raw)throw Error('JSON изменился. Повторите проверку.');
+    if(json.value!==raw)throw Error('Замеры изменились. Повторите проверку.');
     ctx.import(batch.rows);
     d.close();
    },result);
