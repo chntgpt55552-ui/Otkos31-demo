@@ -684,3 +684,33 @@ test('first window previews measured length, preserves draft on advanced entry a
  expect(after.orders[0].windowTypes[0]).toMatchObject({height:1500,width:1000,depth:200,count:2,mode:'simple'});
  expect(after.journal).toEqual(before.journal);
 });
+
+test('consecutive windows show the order total and close without saving an unfinished window',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,
+   orders:[{id:'sequence',name:'Учебный заказ',parent:null,status:'В работе'}],journal:[]}));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="sequence"]').click();
+ await page.getByRole('button',{name:'Ввести замеры',exact:true}).click();
+ const d=page.getByRole('dialog',{name:'Окна и размеры'});
+ const height=d.getByLabel('Высота, мм',{exact:true});
+ const fill=async(h,w)=>{await height.fill(h);await d.getByLabel('Ширина, мм',{exact:true}).fill(w);await d.getByLabel('Глубина откоса, мм').fill('200');};
+ const more=d.getByRole('button',{name:'Сохранить и добавить окно'});
+ await fill('1500','1000');await more.click();
+ await expect(height).toBeFocused();await expect(height).toHaveValue('');
+ await expect(d.getByRole('status')).toHaveText('Сохранено в заказе · 4 п.м.');
+ await fill('1000','1000');
+ await expect(d.getByRole('status')).toHaveText('Всего с этим окном · 7 п.м.');
+ await more.click();await height.fill('700');
+ await d.getByRole('button',{name:'Другая форма или разные глубины'}).click();
+ await expect(d.getByLabel('Длина детали, мм',{exact:true}).filter({visible:true}).first()).toHaveValue('700');
+ await page.goBack();await expect(d).toHaveCount(0);
+ await page.reload();
+ await expect(page.locator('#oc-volume')).toContainText('7 п.м.');
+ const data=await page.evaluate(()=>window.otDatabaseSnapshot());
+ expect(data.orders[0].windowTypes.map(w=>[w.name,w.height])).toEqual([['Окно 1',1500],['Окно 2',1000]]);
+ expect(data.journal).toEqual([]);
+});
