@@ -647,3 +647,40 @@ test('empty order starts with measurements and cutting points back to input',asy
  await expect(card.locator('[data-oc-section=cutting] [data-oc-route=cut]')).toBeFocused();
  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
 });
+
+test('first window previews measured length, preserves draft on advanced entry and saves once',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,
+   orders:[{id:'first-window',name:'Учебный замер',parent:null,status:'В работе'}],journal:[]}));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="first-window"]').click();
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read();
+ const start=page.getByRole('button',{name:'Ввести замеры',exact:true});
+ const editor=page.getByRole('dialog',{name:'Окна и размеры'});
+ await start.click();
+ await editor.getByLabel('Высота, мм',{exact:true}).fill('1500');
+ await editor.getByRole('button',{name:'Другая форма или разные глубины'}).click();
+ await expect(editor.getByLabel('Режим замера')).toHaveValue('advanced');
+ await expect(editor.getByLabel('Длина детали, мм',{exact:true}).first()).toHaveValue('1500');
+ await page.goBack();
+ await expect(start).toBeFocused();
+ expect(await read()).toEqual(before);
+ await start.click();
+ await editor.getByLabel('Высота, мм',{exact:true}).fill('1500');
+ await editor.getByLabel('Ширина, мм',{exact:true}).fill('1000');
+ await editor.getByLabel('Глубина откоса, мм').fill('200');
+ await editor.getByLabel('Одинаковых окон, шт.').fill('2');
+ await expect(editor.getByRole('status')).toHaveText('Откосы · 8 п.м.');
+ expect(await read()).toEqual(before);
+ await editor.getByRole('button',{name:'Сохранить замеры'}).click();
+ await expect(editor).toHaveCount(0);
+ await expect(page.locator('#oc-volume')).toContainText('8 п.м.');
+ const after=await read();
+ expect(after.orders[0].windowTypes).toHaveLength(1);
+ expect(after.orders[0].windowTypes[0]).toMatchObject({height:1500,width:1000,depth:200,count:2,mode:'simple'});
+ expect(after.journal).toEqual(before.journal);
+});
