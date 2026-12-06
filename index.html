@@ -430,7 +430,7 @@ const otNavigation = (() => {
          JSON.stringify(previous[shared]) === JSON.stringify(next[shared])) shared++;
   current = next;
   for (let i = previous.length - 1; i >= shared; i--) {
-   controllers.get(previous[i].screen).hide(previous[i - 1]);
+   controllers.get(previous[i].screen).hide(previous[i - 1], previous[i]);
   }
   for (let i = shared; i < next.length; i++) {
    controllers.get(next[i].screen).show(next[i]);
@@ -2056,7 +2056,7 @@ function otCardBranch(entries,key){
 $('ot-order-card').addEventListener('click',e=>{
  const button=e.target.closest('[data-oc-fin]');if(!button)return;
  ocScroll[activeOrder]=window.scrollY;
- loadOrder(activeOrder,'card',button.dataset.ocFin);
+ loadOrder(activeOrder,'card',button.dataset.ocFin,button);
 });
 function otOpenProductionEditor(route){
 if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Раскрой заказа');const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}add('p','Предварительный расчёт · без списания со склада');const field=(label,value)=>{const l=add('label',label),e=add('input','',l);e.type='number';e.min=1;e.value=value;return e};const inheritedCut=otEffectiveCuttingSettings(database,o.id);const width=field('Длина листа, мм',inheritedCut.width),height=field('Ширина листа, мм',inheritedCut.height);add('p',inheritedCut.sourceId==null?'Формат по умолчанию':String(inheritedCut.sourceId)===String(o.id)?'Собственный формат листа':'Формат унаследован от родительского проекта');const saveFormat=(inherit)=>{try{const w=Number(width.value),h=Number(height.value);if(!inherit&&(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<=0||h<=0))throw Error('Введите положительные целые размеры листа');const current=currentOrder();if(!current||String(current.id)!==String(o.id))throw Error('Заказ изменился');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:inherit?{...x.cuttingSettings,width:null,height:null}:{...x.cuttingSettings,width:w,height:h}}:x)};commitDatabase(next);database=next;d.close();otOpenOrderPlanning('cut')}catch(e){alert(e.message)}};add('button','Сохранить формат для проекта').onclick=()=>saveFormat(false);add('button','Наследовать формат').onclick=()=>saveFormat(true);const inheritedAllowance=otInheritedCutAllowance(database,o.id)||{length:0,depth:0};const al=field('Припуск длины, мм',inheritedAllowance.length),ad=field('Припуск глубины, мм',inheritedAllowance.depth);al.min=ad.min=0;const saveAllowance=inherit=>{try{const length=Number(al.value),depth=Number(ad.value);if(!inherit&&(!Number.isSafeInteger(length)||!Number.isSafeInteger(depth)||length<0||depth<0))throw Error('Некорректные припуски');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:{...x.cuttingSettings,allowance:inherit?null:{length,depth}}}:x)};commitDatabase(next);database=next;d.close();otOpenOrderPlanning('cut')}catch(e){alert(e.message)}};add('button','Сохранить припуски').onclick=()=>saveAllowance(false);add('button','Наследовать припуски').onclick=()=>saveAllowance(true);const materials=window.otMaterialCore.read().items;const report=window.otStockReport(window.otStockJournal(),materials);const material=add('select','',add('label','Исходный материал'));material.add(new Option('Выберите сэндвич',''));for(const m of materials.filter(m=>window.otMaterialCore.units(m).some(u=>['м²','м2'].includes(u.name))))material.add(new Option(m.name,m.id));const location=add('select','',add('label','Место хранения'));const locations=()=>{location.replaceChildren();location.add(new Option('Выберите склад',''));const r=report.rows.find(r=>String(r.id)===material.value);for(const l of Object.keys(r?.locations||{}))location.add(new Option(l,l))};const inheritedMaterial=otInheritedCutMaterial(database,o.id);if(inheritedMaterial!=null&&Array.from(material.options).some(x=>x.value===String(inheritedMaterial)))material.value=String(inheritedMaterial);
@@ -2070,11 +2070,11 @@ $('ot-order-card').addEventListener('click',e=>{
  if(!$('ot-order-card').classList.contains('ot-section-open'))ocScroll[activeOrder]=window.scrollY;
  if(route.startsWith('passport:')){const key=route.slice(9),root=$('ot-order-card'),source=$('oc-info').querySelector('[data-pass-group="'+CSS.escape(key)+'"]');if(!source)return;const scroll=window.scrollY,card=document.createElement('section'),header=document.createElement('div'),back=document.createElement('button'),title=document.createElement('strong'),body=document.createElement('div');card.className='ot-section-card';header.className='oc-top';back.className='oc-back';back.textContent='‹';back.setAttribute('aria-label','Назад к проекту');title.textContent=({object:'Проект',contacts:'Контрагенты и контакты',workers:'Исполнители',schedule:'Планирование',brigades:'Бригады'})[key];header.append(back,title);body.className='oc-body';const parent=document.createElement('p');parent.textContent=currentOrder()?.name||'';body.append(parent);const placeholder=document.createComment('passport');source.before(placeholder);const wasOpen=source.open;source.open=true;body.append(source);card.append(header,body);root.append(card);root.classList.add('ot-section-open');window.scrollTo(0,0);back.onclick=()=>{placeholder.replaceWith(source);source.open=wasOpen;card.remove();root.classList.remove('ot-section-open');window.scrollTo(0,scroll)};return;}
  if(route.startsWith('section:')){const key=route.slice(8);$('ot-order-card').querySelectorAll('.ot-section-card').forEach(n=>n.remove());const source=$('oc-tiles').querySelector('[data-oc-section="'+CSS.escape(key)+'"]');if(!source)return;const card=document.createElement('section');card.className='ot-section-card';const header=document.createElement('div');header.className='oc-top';const back=document.createElement('button');back.className='oc-back';back.textContent='‹';back.setAttribute('aria-label','Назад к проекту');const title=document.createElement('strong');title.textContent=source.querySelector('.oc-section-name').textContent;header.append(back,title);const body=document.createElement('div');body.className='oc-body';const parent=document.createElement('p');parent.className='oc-muted';parent.textContent=currentOrder()?.name||'';const total=document.createElement('p');total.textContent=source.querySelector('summary small')?.textContent||'';body.append(parent,total);if(key==='finance'){const metrics=$('oc-summary').cloneNode(true);metrics.removeAttribute('id');body.append(metrics);const profit=$('oc-profit').cloneNode(true);profit.removeAttribute('id');body.append(profit);}body.append(source.querySelector('.oc-branch-items').cloneNode(true));card.append(header,body);const root=$('ot-order-card');root.append(card);root.classList.add('ot-section-open');window.scrollTo(0,0);back.onclick=()=>{card.remove();root.classList.remove('ot-section-open');window.scrollTo(0,ocScroll[activeOrder]||0)};return;}
- if(route.startsWith('filter:')){loadOrder(activeOrder,'card',route.slice(7));return;}
- if(route.startsWith('ledger:')){loadOrder(route.slice(7),'card');return;}
+ if(route.startsWith('filter:')){loadOrder(activeOrder,'card',route.slice(7),b);return;}
+ if(route.startsWith('ledger:')){loadOrder(route.slice(7),'card','finance',b);return;}
  if(route.startsWith('child:')){openOrderCard(route.slice(6));return;}
  if(route==='info'){const d=$('ot-order-card').querySelector('.oc-details');d.open=true;d.scrollIntoView({block:'nearest'});return;}
- if(route.startsWith('quick:')){loadOrder(activeOrder,'card','finance');if(otNavigation.active('finance')){editor={kind:route.slice(6)};openTransaction();}return;}
+ if(route.startsWith('quick:')){loadOrder(activeOrder,'card','finance',b);if(otNavigation.active('finance')){editor={kind:route.slice(6)};openTransaction();}return;}
  if(route==='order-operation'){otOpenOrderOperation(activeOrder);return;}
  if(route==='jointQuote'){otJointQuoteOpen(activeOrder);return;}
  if(route==='sills'){
@@ -2307,15 +2307,22 @@ if(route==='installation'){const o=currentOrder();if(!o)return;const d=document.
  d.showModal();
  return;
 }
- if(['finance','work','materials','salary','payments'].includes(route)){loadOrder(activeOrder,'card',route);return;}
+ if(['finance','work','materials','salary','payments'].includes(route)){loadOrder(activeOrder,'card',route,b);return;}
  const msg=$('oc-notice');msg.textContent='Раздел пока не реализован.';msg.hidden=false;msg.scrollIntoView({block:'nearest'});
 });
 let otFinanceBranch='finance',otFinanceSubtree=false;
 const otBranchLabels={contract:'Стоимость и оплаты',profit:'Прибыль',receivable:'Мне должны',obligations:'Я должен',work:'Работы',materials:'Материалы',salary:'Зарплата',payments:'Оплаты'};
 function otScopedEntries(orders,journal,id,subtree){const ids=new Set([String(id)]);if(subtree)for(let i=0;i<orders.length;i++)for(const o of orders)if(ids.has(String(o.parent)))ids.add(String(o.id));return journal.filter(t=>ids.has(String(t.orderId)));}
 function otFilteredEntries(entries,branch){const kinds={work:['accrual','orderDiscount','orderAdjustment','executionReversal'],materials:['stockOut','stockReturn','purchase'],salary:['salaryPlan','salaryPay'],payments:['payment','customerRefund']};return kinds[branch]?entries.filter(t=>kinds[branch].includes(t.kind)):otBranchLabels[branch]?otCardBranch(entries,branch):entries;}
-function loadOrder(id, entry, branch='finance') {
- if (knownOrderRoute({id})) otNavigation.open('finance', {id, entry, branch});
+function loadOrder(id, entry, branch='finance', opener=null) {
+ if (!knownOrderRoute({id})) return;
+ const layer={id,entry,branch};
+ const card=$('ot-order-card');
+ if(entry==='card' && opener && card.contains(opener) && !opener.closest('.ot-section-card')){
+  layer.cardReturn={tab:card.dataset.cardTab,position:card.scrollTop,
+   action:opener.dataset.ocRoute,metric:opener.dataset.ocFin};
+ }
+ otNavigation.open('finance',layer);
 }
 function showFinance({id, entry, branch}) {
  if (entry === 'card') $('ot-order-card').classList.remove('open');
@@ -2326,10 +2333,20 @@ otNavigation.register('finance', {
  valid: knownOrderRoute,
  hash: ({id}) => 'finance-' + encodeURIComponent(id),
  show: showFinance,
- hide(parent) {
+ hide(parent,layer) {
   $('az-app').classList.remove('az-on');
   if (parent?.screen === 'card') {
-   showOrderCard(parent, false);window.scrollTo(0,ocScroll[parent.id]||0);
+   showOrderCard(parent, false);
+   const card=$('ot-order-card'),origin=layer.cardReturn;
+   if(origin && ['overview','calculation','finance'].includes(origin.tab)){
+    otSelectCardTab(origin.tab);
+    const buttons=card.querySelectorAll('[data-oc-route],[data-oc-fin]');
+    const opener=Array.from(buttons).find(button=>button.getClientRects().length &&
+     (origin.metric ? button.dataset.ocFin===origin.metric : button.dataset.ocRoute===origin.action));
+    opener?.focus({preventScroll:true});
+    card.scrollTop=origin.position;
+   }
+   window.scrollTo(0,ocScroll[parent.id]||0);
   } else {
    $('orders-screen').hidden = false;
    renderOrders();
