@@ -741,13 +741,14 @@ function open(ctx,initial){
  function renderDocuments(){
   el('h3','Документы заказа',body);
   const o=current();
+  if(ctx.mountRequisites)ctx.mountRequisites(fold(body,'Реквизиты заказчика'));
   const versions=o.quoteVersionsV1||[];
-  const version=el('select','',body);
+  const version=el('select','',el('label','Версия КП для PDF',body));
   version.setAttribute('aria-label','Версия КП для PDF');
   for(const q of [...versions].reverse())version.add(new Option('КП №'+q.version+' · '+rub(q.total),String(q.version)));
   if(o.commercialOffer)version.add(new Option('Ранее сохранённое КП','legacy'));
   version.add(new Option('Текущий черновик','draft'));
-  const documentType=el('select','',body);
+  const documentType=el('select','',el('label','Документ PDF',body));
   documentType.setAttribute('aria-label','Документ PDF');
   labels.forEach((name,i)=>documentType.add(new Option(name,String(i))));
   const screen=document.createElement('div');

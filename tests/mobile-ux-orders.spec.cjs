@@ -565,3 +565,59 @@ for(const format of ['строки','JSON'])test('UX-04 reviews chat measurement
  expect(after.orders[0].status).toBe(before.orders[0].status);
  expect(after.journal).toEqual(before.journal);
 });
+
+for(const width of [320,390,1024]){
+ test('UX-03 daily card sections restore the originating action at '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:720});
+  await page.addInitScript(()=>{
+   const order={id:'daily',name:'Учебный заказ',parent:null,status:'В работе',
+    importedCostsV1:[['Материал','шт.',2,400]],
+    windowTypes:[{id:'type1',name:'Окно',geometry:'rectangle',mode:'advanced',count:2,parts:[{side:'Верхняя',length:1000,depth:200}]}]};
+   const key='otkos31_orders_alzex_one_journal_v1';
+   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+  });
+  await page.goto('http://127.0.0.1:8080/');
+  await page.locator('[data-orders-open="daily"]').click();
+  const card=page.locator('#ot-order-card');
+  const snapshot=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+  const before=await snapshot();
+  const tab=name=>card.getByRole('tab',{name,exact:true});
+  async function visit(opener,name,parent,viaBrowser){
+   await opener.scrollIntoViewIfNeeded();
+   const position=await card.evaluate(el=>el.scrollTop);
+   await opener.click();
+   const d=page.getByRole('dialog',{name,exact:true});
+   await expect(d).toBeVisible();
+   if(name==='Предпросмотр PDF'){
+    await expect(d.getByLabel('Документ PDF')).toBeVisible();
+    await d.getByText('Реквизиты заказчика',{exact:true}).click();
+    await expect(d.getByText('Заполните карточку стороны договора')).toBeVisible();
+   }
+   if(viaBrowser)await page.goBack();
+   else await d.getByRole('button',{name:'Закрыть',exact:true}).click();
+   await expect(opener).toBeFocused();
+   await expect(tab(parent)).toHaveAttribute('aria-selected','true');
+   expect(await card.evaluate(el=>el.scrollTop)).toBe(position);
+  }
+  await visit(card.locator('#oc-volume'),'Окна и размеры','Обзор',true);
+  await visit(card.locator('#oc-plan-link'),'Листы и затраты','Обзор',false);
+  const documents=card.locator('[data-oc-section="docs"] [data-oc-route="docs"]');
+  await visit(documents,'Предпросмотр PDF','Обзор',true);
+  await tab('Расчёт').click();
+  await visit(card.locator('[data-oc-section="cost"] [data-oc-route="plan"]'),'Листы и затраты','Расчёт',true);
+  await visit(documents,'Предпросмотр PDF','Расчёт',false);
+  const wizard=card.locator('[data-oc-route="constructor"]');
+  await wizard.click();
+  await card.getByRole('button',{name:'Следующий этап'}).click();
+  await page.goBack();
+  await expect(wizard).toBeFocused();
+  await expect(tab('Расчёт')).toHaveAttribute('aria-selected','true');
+  await tab('Финансы').click();
+  const details=card.locator('.oc-finance-details');
+  await expect(details.getByText(/Зарплата начислена/)).toBeHidden();
+  await details.locator('summary').click();
+  await expect(details.getByText(/Зарплата начислена/)).toBeVisible();
+  expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await snapshot()).toEqual(before);
+ });
+}
