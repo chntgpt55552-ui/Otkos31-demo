@@ -57,7 +57,7 @@ async function run(){
   await page.waitForFunction(v=>window.otVersion===v,currentVersion);
   assert.deepEqual(await db(),saved);
   await page.locator('[data-orders-open="safe-fixture"]').click();
-  await page.getByRole('button',{name:'Открыть расчёт',exact:true}).click();
+  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
   assert.equal(await page.getByRole('tab',{name:'Расчёт',exact:true}).getAttribute('aria-selected'),'true');
   await page.locator('[data-oc-section=cutting] .oc-expand').click();
   await page.getByRole('button',{name:'Сравнение форматов',exact:true}).click();

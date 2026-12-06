@@ -743,6 +743,7 @@ test('cutting part list counts copies, finishes, segments and unplaced parts',as
  }
  expect(numbers.size).toBe(5);
 
+ await dialog.getByText('Формат, припуски и склад',{exact:true}).click();
  await dialog.getByLabel('Длина листа, мм').fill('1700');
  await dialog.getByRole('button',{name:'Рассчитать',exact:true}).click();
  await list.getByText('Список деталей · 13 шт.').click();
@@ -1027,16 +1028,15 @@ test('constructor returns one level and reopens the same project',async({page})=
  await entry.click();
  const constructor=page.locator('#ot-project-constructor');
  await expect(constructor).toBeVisible();
- await expect(constructor.locator('.constructor-summary > div')).toHaveCount(4);
- const stages=constructor.getByRole('navigation',{name:'Этапы конструктора'});
- await expect(stages.getByRole('button')).toHaveCount(7);
- await expect(stages.getByRole('button',{name:'Объект',exact:true})).toHaveAttribute('aria-current','step');
- await expect(constructor.locator('.constructor-summary')).toContainText('Погонные метры');
+ await expect(constructor.locator('.constructor-summary')).toHaveCount(0);
+ const stages=constructor.getByRole('combobox',{name:'Этап конструктора'});
+ await expect(stages.locator('option')).toHaveCount(7);
+ await expect(stages).toHaveValue('object');
  await constructor.getByRole('button',{name:/Структура проекта/}).click();
  await expect(page.locator('.ot-section-card:not(#ot-project-constructor)')).toBeVisible();
  await page.goBack();
  await expect(constructor).toBeVisible();
- await stages.getByRole('button',{name:'Подтверждение',exact:true}).click();
+ await stages.selectOption('review');
  await constructor.getByRole('button',{name:'Вернуться к заказу',exact:true}).click();
  await expect(constructor).toHaveCount(0);
  await expect(entry).toBeVisible();
@@ -1080,7 +1080,7 @@ test('constructor measurement editor fills viewport and returns to same construc
  await page.locator('[data-orders-open]').first().click();
  await page.locator('[data-oc-route="constructor"]').click();
  const constructor=page.locator('#ot-project-constructor');
- await constructor.getByRole('button',{name:'Следующий этап'}).click();
+ await constructor.getByRole('button',{name:/^Далее ·/}).click();
  await constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
  const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
  await expect(editor).toBeVisible();
@@ -1091,7 +1091,7 @@ test('constructor measurement editor fills viewport and returns to same construc
  await page.goBack();
  await expect(editor).toHaveCount(0);
  await expect(constructor).toBeVisible();
- await expect(constructor.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(constructor.getByRole('combobox',{name:'Этап конструктора'})).toHaveValue('measure');
 });
 
 test('constructor preserves measurement modes and confirmed saves across steps and reload',async({page})=>{
@@ -1111,12 +1111,12 @@ test('constructor preserves measurement modes and confirmed saves across steps a
  await page.locator('[data-orders-open="wizard-fixture"]').click();
  await page.locator('[data-oc-route="constructor"]').click();
  const constructor=page.locator('#ot-project-constructor');
- const stages=constructor.getByRole('navigation',{name:'Этапы конструктора'});
+ const stages=constructor.getByRole('combobox',{name:'Этап конструктора'});
  const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
  const openMeasurements=()=>constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
  const snapshot=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const before=await snapshot();
- await stages.getByRole('button',{name:'Замеры',exact:true}).click();
+ await stages.selectOption('measure');
  await openMeasurements();
  for(const [name,mode] of [['Контрольный тип 2','advanced'],['Контрольный тип 3','custom']]){
   const row=editor.locator(`details:has(> summary:has-text("${name} · 1 шт."))`);
@@ -1125,13 +1125,13 @@ test('constructor preserves measurement modes and confirmed saves across steps a
  }
  await editor.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
  await expect(editor).toHaveCount(0);
- await expect(stages.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(stages).toHaveValue('measure');
  expect((await snapshot()).orders[0].windowTypes.map(w=>w.mode)).toEqual(['simple','advanced','custom']);
- await constructor.getByRole('button',{name:'Следующий этап'}).click();
- await expect(stages.getByRole('button',{name:'Виды работ',exact:true})).toHaveAttribute('aria-current','step');
+ await constructor.getByRole('button',{name:/^Далее ·/}).click();
+ await expect(stages).toHaveValue('works');
  await constructor.getByRole('button',{name:'Предыдущий этап'}).click();
- await expect(stages.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
- await stages.getByRole('button',{name:'КП',exact:true}).click();
+ await expect(stages).toHaveValue('measure');
+ await stages.selectOption('quote');
  const openQuote=async()=>{
   await constructor.getByRole('button',{name:/Коммерческое предложение/}).click();
   await expect(editor.getByRole('heading',{name:'Просчёт и коммерческие предложения'})).toBeVisible();
@@ -1141,14 +1141,14 @@ test('constructor preserves measurement modes and confirmed saves across steps a
  await editor.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  await expect(editor.getByRole('status')).toContainText('Черновик сохранён');
  await editor.getByRole('button',{name:'Закрыть',exact:true}).click();
- await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(stages).toHaveValue('quote');
  await page.reload();
- await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(stages).toHaveValue('quote');
  await openQuote();
  await expect(editor.getByText('Позиции черновика', {exact:true})).toBeVisible();
  await page.goBack();
  await expect(editor).toHaveCount(0);
- await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(stages).toHaveValue('quote');
  const saved=await snapshot();
  expect(saved.orders.map(o=>o.id)).toEqual(before.orders.map(o=>o.id));
  expect(saved.orders[0].quoteDraftsV1.simple).toHaveLength(1);

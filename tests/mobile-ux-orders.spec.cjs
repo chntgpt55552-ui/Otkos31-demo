@@ -60,13 +60,12 @@ for(const width of [320,375,390,430,1024]){
   await card.locator('[data-oc-route="constructor"]').click();
   const constructor=card.locator('#ot-project-constructor');
   await expect(constructor).toBeVisible();
-  const next=constructor.getByRole('button',{name:'Следующий этап'});
-  const stages=constructor.getByRole('navigation',{name:'Этапы конструктора'});
+  const next=constructor.getByRole('button',{name:/^Далее ·/});
+  const stages=constructor.getByRole('combobox',{name:'Этап конструктора'});
   for(const name of ['Замеры','Виды работ','Раскрой','Себестоимость','КП','Подтверждение']){
    await next.click();
-   const step=stages.getByRole('button',{name,exact:true});
-   await expect(step).toHaveAttribute('aria-current','step');
-   const bounds=await step.boundingBox();
+   await expect(stages.locator('option:checked')).toHaveText(name);
+   const bounds=await stages.boundingBox();
    expect(bounds.height).toBeGreaterThanOrEqual(48);
    expect(bounds.width).toBeGreaterThanOrEqual(48);
    expect(await constructor.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
@@ -286,12 +285,12 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
  await page.locator('[data-orders-open="wizard-fixture"]').click();
  await page.locator('[data-oc-route="constructor"]').click();
  const constructor=page.locator('#ot-project-constructor');
- const stages=constructor.getByRole('navigation',{name:'Этапы конструктора'});
+ const stages=constructor.getByRole('combobox',{name:'Этап конструктора'});
  const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
  const openMeasurements=()=>constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
  const snapshot=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const before=await snapshot();
- await stages.getByRole('button',{name:'Замеры',exact:true}).click();
+ await stages.selectOption('measure');
  await openMeasurements();
  for(const [name,mode] of [['Контрольный тип 2','advanced'],['Контрольный тип 3','custom']]){
   const row=editor.locator(`details:has(> summary:has-text("${name} · 1 шт."))`);
@@ -300,13 +299,13 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
  }
  await editor.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
  await expect(editor).toHaveCount(0);
- await expect(stages.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(stages).toHaveValue('measure');
  expect((await snapshot()).orders[0].windowTypes.map(w=>w.mode)).toEqual(['simple','advanced','custom']);
- await constructor.getByRole('button',{name:'Следующий этап'}).click();
- await expect(stages.getByRole('button',{name:'Виды работ',exact:true})).toHaveAttribute('aria-current','step');
+ await constructor.getByRole('button',{name:/^Далее ·/}).click();
+ await expect(stages).toHaveValue('works');
  await constructor.getByRole('button',{name:'Предыдущий этап'}).click();
- await expect(stages.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
- await stages.getByRole('button',{name:'КП',exact:true}).click();
+ await expect(stages).toHaveValue('measure');
+ await stages.selectOption('quote');
  const openQuote=async()=>{
   await constructor.getByRole('button',{name:/Коммерческое предложение/}).click();
   await expect(editor.getByRole('heading',{name:'Просчёт и коммерческие предложения'})).toBeVisible();
@@ -316,14 +315,14 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
  await editor.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  await expect(editor.getByRole('status')).toContainText('Черновик сохранён');
  await editor.getByRole('button',{name:'Закрыть',exact:true}).click();
- await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(stages).toHaveValue('quote');
  await page.reload();
- await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(stages).toHaveValue('quote');
  await openQuote();
  await expect(editor.getByText('Позиции черновика', {exact:true})).toBeVisible();
  await page.goBack();
  await expect(editor).toHaveCount(0);
- await expect(stages.getByRole('button',{name:'КП',exact:true})).toHaveAttribute('aria-current','step');
+ await expect(stages).toHaveValue('quote');
  const saved=await snapshot();
  expect(saved.orders.map(o=>o.id)).toEqual(before.orders.map(o=>o.id));
  expect(saved.orders[0].quoteDraftsV1.simple).toHaveLength(1);
@@ -534,10 +533,10 @@ for(const format of ['строки','JSON'])test('UX-04 reviews chat measurement
  await page.locator('[data-orders-open="review-demo"]').click();
  await page.locator('[data-oc-route="constructor"]').click();
  const panel=page.locator('#ot-project-constructor');
- const nav=panel.getByRole('navigation');
+ const nav=panel.getByRole('combobox',{name:'Этап конструктора'});
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const before=await read();
- await nav.getByRole('button',{name:'Замеры',exact:true}).click();
+ await nav.selectOption('measure');
  await panel.getByRole('button',{name:/Вставить замеры из чата/}).click();
  const dialog=page.getByRole('dialog',{name:'Импорт замеров'});
  const input=dialog.getByLabel('Строки замеров или JSON');
@@ -550,8 +549,8 @@ for(const format of ['строки','JSON'])test('UX-04 reviews chat measurement
  await expect(dialog).toContainText('2 окон · 8.00 п.м.');
  expect(await read()).toEqual(before);
  await dialog.getByRole('button',{name:'Добавить замеры в заказ'}).click();
- await expect(nav.getByRole('button',{name:'Замеры',exact:true})).toHaveAttribute('aria-current','step');
- await nav.getByRole('button',{name:'Подтверждение'}).click();
+ await expect(nav).toHaveValue('measure');
+ await nav.selectOption('review');
  const totals=panel.locator('dl').first();
  for(const [label,value] of [['Окна и откосы','2 шт. · 8 п.м.'],['Черновик КП','2 000 ₽'],['Плановая себестоимость','800 ₽'],['Комиссия','200 ₽'],['Прогноз прибыли','1 000 ₽'],['Маржинальность','50 %']]){
   await expect(totals.locator('div').filter({has:page.getByText(label,{exact:true})}).locator('dd')).toHaveText(value);
@@ -608,12 +607,12 @@ for(const width of [320,390,1024]){
   await visit(documents,'Предпросмотр PDF','Расчёт',false);
   const wizard=card.locator('[data-oc-route="constructor"]');
   await wizard.click();
-  await card.getByRole('button',{name:'Следующий этап'}).click();
+  await card.getByRole('button',{name:/^Далее ·/}).click();
   await page.goBack();
   await expect(wizard).toBeFocused();
   await expect(tab('Расчёт')).toHaveAttribute('aria-selected','true');
   await tab('Финансы').click();
-  const details=card.locator('.oc-finance-details');
+  const details=card.locator('#oc-full .oc-finance-details');
   await expect(details.getByText(/Зарплата начислена/)).toBeHidden();
   await details.locator('summary').click();
   await expect(details.getByText(/Зарплата начислена/)).toBeVisible();
@@ -621,3 +620,30 @@ for(const width of [320,390,1024]){
   expect(await snapshot()).toEqual(before);
  });
 }
+
+test('empty order starts with measurements and cutting points back to input',async({page})=>{
+ await page.setViewportSize({width:360,height:780});
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,
+   orders:[{id:'empty-ux',name:'Учебный объект',status:'В работе',parent:null}],journal:[]}));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="empty-ux"]').click();
+ const card=page.locator('#ot-order-card');
+ const before=await page.evaluate(()=>window.otDatabaseSnapshot());
+ const start=card.getByRole('button',{name:'Ввести замеры',exact:true});
+ await start.click();
+ await expect(page.getByRole('dialog',{name:'Окна и размеры'})).toBeVisible();
+ await page.goBack();
+ await expect(start).toBeFocused();
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.locator('[data-oc-section=cutting] [data-oc-route=cut]').click();
+ const cut=page.getByRole('dialog',{name:'Раскрой заказа'});
+ await expect(cut.getByLabel('Длина листа, мм')).toBeHidden();
+ await cut.getByRole('button',{name:'Ввести замеры'}).click();
+ await expect(page.getByRole('dialog',{name:'Окна и размеры'})).toBeVisible();
+ await page.goBack();
+ await expect(card.locator('[data-oc-section=cutting] [data-oc-route=cut]')).toBeFocused();
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
+});
