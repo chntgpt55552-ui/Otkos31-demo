@@ -28,6 +28,7 @@ test('order card and reminder survive reload',async({page})=>{
  const id=await order.getAttribute('data-orders-open');
  await order.click();
  await expect(page.locator('#ot-order-card')).toBeVisible();
+ await page.locator('#oc-management > summary').click();
  await page.locator('#oc-reminders summary').click();
  await page.locator('#oc-reminders button').filter({hasText:'+ Напоминание'}).click();
  const dialog=page.locator('dialog[open]');
@@ -68,6 +69,7 @@ test('transaction editor opens and browser back cancels',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="quick:payment"]').click();
  await expect(page.locator('#az-modal')).toHaveClass(/az-visible/);
  await expect(page.locator('#az-modal-content #az-name')).toBeVisible();
@@ -97,6 +99,7 @@ test('PWA service worker and offline reload',async({page,context})=>{
 test('flat ledger separates accruals and payments',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  const headings=page.locator('#az-content .az-flat-heading');
@@ -148,6 +151,7 @@ test('work analytics uses actual execution and only directly linked costs',async
 test('flat ledger subtotals reconcile with individual rows',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  const groups=page.locator('#az-content .az-flat-group');
@@ -164,6 +168,7 @@ test('flat ledger subtotals reconcile with individual rows',async({page})=>{
 test('pending payment can be created and edited',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="quick:payment"]').click();
  await page.locator('#az-name').selectOption({index:1});
  await page.locator('#az-amount').fill('1234.56');
@@ -186,6 +191,7 @@ test('pending payment can be created and edited',async({page})=>{
 test('pending payment persists after reload',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="quick:payment"]').click();
  const before=await page.locator('#az-stats').innerText();
  const name=page.locator('#az-name');
@@ -214,6 +220,7 @@ test('pending payment persists after reload',async({page})=>{
 test('posted payment updates cash and debt exactly once',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="quick:payment"]').click();
  const stat=async label=>Math.round(Number((await page.locator('#az-stats .az-stat').filter({hasText:label}).locator('strong').innerText()).replace(/[^0-9,.]/g,'').replace(',','.'))*100);
  const received=await stat('Получено'), debt=await stat('Мне должны');
@@ -280,6 +287,7 @@ test('original transaction status opens partial execution dialog without posting
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  expect(work).toBeTruthy();
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
@@ -299,6 +307,7 @@ test('partial execution posts wage and persists after reload',async({page})=>{
  await page.evaluate(()=>{const key='otkos31_tx_directories_v1';const d=JSON.parse(window.otStorage.getItem(key)||'{}');d.brigadesV1=[{id:'test-crew',name:'Тестовая бригада',leader:'Монтажник',members:['Монтажник'],date:'2026-11-27',archived:false}];window.otStorage.setItem(key,JSON.stringify(d));});
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
@@ -324,6 +333,7 @@ test('control order: partial wage survives repeated reload without duplication',
  await page.evaluate(()=>{const key='otkos31_tx_directories_v1';const d=JSON.parse(window.otStorage.getItem(key)||'{}');d.brigadesV1=[{id:'test-crew',name:'Тестовая бригада',leader:'Монтажник',members:['Монтажник'],date:'2026-11-27',archived:false}];window.otStorage.setItem(key,JSON.stringify(d));});
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.locator('[data-oc-route="finance"]:visible').first().click();
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
@@ -538,6 +548,7 @@ test('window catalog card creates and persists a type',async({page})=>{
  const id=await page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)).orders.find(o=>o.name==='Больница — ТЕСТ').id,key);
  await page.locator('[data-orders-open="'+id+'"]').click();
  await expect(page.locator('#ot-order-card')).toBeVisible();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await page.locator('[data-oc-section="measure"] .oc-expand').click();
  const panel=page.locator('[data-pass-group="windowTypes"]');
  await panel.locator('summary').click();
@@ -547,6 +558,7 @@ test('window catalog card creates and persists a type',async({page})=>{
  await expect.poll(()=>page.evaluate(({k,id})=>JSON.parse(window.otStorage.getItem(k)).orders.find(o=>o.id===id).windowTypes?.[0]?.planned,{k:key,id})).toBe(145);
  await page.reload();
  await expect(page.locator('#ot-order-card')).toBeVisible();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  if(!await panel.isVisible())await page.locator('[data-oc-section="measure"] .oc-expand').click();
  await expect(panel.locator('summary')).toContainText('1');
 });
@@ -564,6 +576,7 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  },{key,orderId});
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await page.locator('[data-oc-section="cutting"] > summary').click();
  const openCut = () => page.getByRole('button',{name:'Карты листов',exact:true}).click();
  const dialog = page.locator('dialog[open]');
@@ -647,6 +660,7 @@ test('saved catalog geometry drives cutting for an allocated subproject',async({
  await page.goto('http://127.0.0.1:8080/');
  const openMeasure = () => page.locator('[data-oc-section="measure"] > summary').click();
  await page.locator('[data-orders-open="'+root+'"]').click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await openMeasure();
  await page.getByRole('button',{name:'Типы окон и размеры',exact:true}).click();
  const dialog=page.locator('dialog[open]');
@@ -670,6 +684,7 @@ test('saved catalog geometry drives cutting for an allocated subproject',async({
  const child=page.locator('[data-orders-open="'+floor+'"]');
  if(!await child.isVisible())await page.locator('[data-orders-kids="'+root+'"]').click();
  await child.click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await page.locator('[data-oc-section="cutting"] .oc-expand').click();
  await page.getByRole('button',{name:'Карты листов',exact:true}).click();
  await expect(dialog.getByText(/Размещено: 7 · Не размещено: 0/)).toBeVisible();
@@ -699,6 +714,7 @@ test('cutting part list counts copies, finishes, segments and unplaced parts',as
  },orderId);
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await page.locator('[data-oc-section="cutting"] > summary').click();
  await page.getByRole('button',{name:'Карты листов',exact:true}).click();
  const dialog = page.locator('dialog[open]');
@@ -939,7 +955,12 @@ test('confirmed commercial offer keeps the chosen estimate and exposes only cust
   await dialog.getByRole('button',{name:'Сохранить просчёт',exact:true}).click();
   await expect(dialog).toHaveCount(0);
  };
- const openOffer=()=>open('commercial','Редактор КП');
+ const openOffer=async()=>{
+  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+  await page.locator('[data-oc-section="commercial"] [data-oc-route="kp"]').click();
+  const legacy=dialog.locator('details:has(> summary:text-is("КП из сохранённого просчёта"))');
+  if(await legacy.getAttribute('open')===null)await legacy.locator('summary').click();
+ };
  const transfer=dialog.getByRole('button',{name:'Перенести из просчёта',exact:true});
  const offer=dialog.locator('[data-commercial-offer]');
  await savePrice('7900');
@@ -962,7 +983,7 @@ test('confirmed commercial offer keeps the chosen estimate and exposes only cust
   }});
  });
  await offer.getByRole('button',{name:'Скопировать КП',exact:true}).click();
- await expect(dialog.getByRole('status')).toHaveText('КП скопировано');
+ await expect(dialog.locator('details:has(> summary:text-is("КП из сохранённого просчёта"))').getByRole('status')).toHaveText('КП скопировано');
  const copied=await page.evaluate(()=>window.copiedOffer);
  expect(copied).toMatch(/Итого 7\s600,01 ₽/);
  expect(copied).not.toMatch(/себестоимость|зарплата|прибыль|комиссия|налоги/i);
@@ -1019,7 +1040,7 @@ test('constructor returns one level and reopens the same project',async({page})=
  await page.goBack();
  await expect(constructor).toBeVisible();
  await stages.getByRole('button',{name:'Подтверждение',exact:true}).click();
- await constructor.getByRole('button',{name:/Подтвердить изменения/}).click();
+ await constructor.getByRole('button',{name:'Вернуться к заказу',exact:true}).click();
  await expect(constructor).toHaveCount(0);
  await expect(entry).toBeVisible();
  await entry.click();
@@ -1116,7 +1137,6 @@ test('constructor preserves measurement modes and confirmed saves across steps a
  await stages.getByRole('button',{name:'КП',exact:true}).click();
  const openQuote=async()=>{
   await constructor.getByRole('button',{name:/Коммерческое предложение/}).click();
-  await editor.getByRole('button',{name:'Простое и расширенное КП'}).click();
   await expect(editor.getByRole('heading',{name:'Просчёт и коммерческие предложения'})).toBeVisible();
  };
  await openQuote();
@@ -1337,8 +1357,9 @@ test('joint production reconciles saved offers against a single shared estimate 
   const card=page.locator('#ot-order-card');
   if(!await card.evaluate(el=>el.classList.contains('open')))
    await page.locator('[data-orders-open="combined-plan"]').click();
+  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
   const joint=page.getByRole('button',{name:'Единое КП подпроектов',exact:true});
-  if(!await joint.isVisible())await page.locator('[data-oc-route="section:commercial"]').click();
+  if(!await joint.isVisible())await card.locator('[data-oc-section="commercial"] .oc-expand').click();
   await joint.click();
  };
  await page.goto('http://127.0.0.1:8080/');
@@ -1407,8 +1428,8 @@ test('single-order production uses the selected confirmed or draft quote without
  },{key,fixture:{schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}});
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="single-planning"]').click();
- await page.locator('[data-oc-section="commercial"] [data-oc-route="kp"]').filter({visible:true}).click();
- await page.getByRole('button',{name:'Простое и расширенное КП',exact:true}).click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await page.locator('[data-oc-section="commercial"] [data-oc-route="kp"]').click();
  const panel=page.locator('dialog[open] [data-production-finance]');
  await panel.getByText('Себестоимость по видам работ',{exact:true}).click();
  await panel.getByRole('button',{name:'Загрузить позиции расчёта'}).click();

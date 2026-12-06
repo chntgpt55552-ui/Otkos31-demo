@@ -377,7 +377,12 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 <button type="button" role="tab" id="oc-tab-finance" data-oc-tab="finance" aria-controls="oc-tab-content">Финансы</button>
 </div>
 <div id="oc-tab-content" role="tabpanel" aria-labelledby="oc-tab-overview">
-<div class="oc-modes" role="group" aria-label="Вид карточки"><button data-oc-mode="compact">Компактный</button><button data-oc-mode="medium">Средний</button><button data-oc-mode="full">Расширенный</button></div><div id="oc-address" class="oc-muted" hidden></div><div id="oc-summary" class="oc-summary" data-oc-panes="overview finance"></div><details id="oc-reminders" data-oc-panes="overview"></details><div class="oc-passport" id="oc-info" data-oc-panes="overview"></div><div id="oc-drill" hidden></div><div id="oc-attention" class="oc-muted" hidden></div><div id="oc-profit" class="oc-panel" data-oc-panes="overview"></div><div id="oc-calculation" data-oc-panes="calculation"></div><div id="oc-full" class="oc-panel" data-oc-panes="finance"></div><div class="oc-quick"><button data-oc-route="quick:payment">＋ Оплата</button><button data-oc-route="quick:expense">＋ Расход</button><button type="button" data-oc-route="order-operation" data-oc-panes="finance">Операция по заказу</button></div><div class="oc-tiles" id="oc-tiles"></div><p id="oc-notice" class="oc-muted" hidden></p>
+<div class="oc-modes" role="group" aria-label="Вид карточки"><button data-oc-mode="compact">Компактный</button><button data-oc-mode="medium">Средний</button><button data-oc-mode="full">Расширенный</button></div><div id="oc-address" class="oc-muted" hidden></div><section class="oc-overview-work" data-oc-panes="overview" aria-label="Текущее состояние заказа">
+<p id="oc-volume" class="oc-muted" hidden></p>
+<div id="oc-profit" class="oc-plan-summary"></div>
+<button type="button" class="oc-next-action" id="oc-next-action" hidden></button>
+</section>
+<div id="oc-summary" class="oc-summary" data-oc-panes="overview finance"></div><div id="oc-drill" hidden></div><div id="oc-attention" class="oc-muted" hidden></div><div id="oc-full" class="oc-panel" data-oc-panes="finance"></div><div class="oc-quick"><button data-oc-route="quick:payment">＋ Оплата</button><button data-oc-route="quick:expense">＋ Расход</button><button type="button" data-oc-route="order-operation" data-oc-panes="finance">Операция по заказу</button></div><div class="oc-tiles" id="oc-tiles"></div><div id="oc-calculation" data-oc-panes="calculation"></div><details id="oc-management" class="oc-panel" data-oc-panes="overview"><summary>Управление заказом</summary><div class="oc-passport" id="oc-info" data-oc-panes="overview"></div><details id="oc-reminders" data-oc-panes="overview"></details></details><p id="oc-notice" class="oc-muted" hidden></p>
 <div class="oc-panel oc-accordion-panel" hidden><div class="oc-muted" style="margin-bottom:9px">Финансы заказа · заказ и подпроекты</div>
 <div class="ot-original-accordions" id="oc-accordions">
 <button type="button" class="ot-accordion" data-ot-accordion="payments"><span>Стоимость и оплата</span><span class="ot-chevron">›</span><div class="ot-accordion-body" id="oc-acc-payments"></div></button>
@@ -1240,6 +1245,7 @@ function showOrderCard({id}, captureScroll = true){
  const safe=x=>String(x??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const root=$('ot-order-card');
  const cardTab=root.dataset.cardOrder===String(o.id)?root.dataset.cardTab:'overview';
+ if(root.dataset.cardOrder!==String(o.id))$('oc-management').open=false;
  root.dataset.cardOrder=String(o.id);
  root.querySelectorAll('.ot-section-card').forEach(n=>n.remove());root.classList.remove('ot-section-open');
  $('oc-code').textContent='ОТКОС31 · '+(o.parent?'ПОДПРОЕКТ':'ЗАКАЗ');
@@ -1294,12 +1300,12 @@ function showOrderCard({id}, captureScroll = true){
  };
  $('oc-address').textContent=o.address||'Адрес не указан';
  const blocks=[
-  ['contract',children.length?'Стоимость проекта':'Стоимость заказа',hasWork?accrued:approvedPrice,'#eee'],
+  ['contract',children.length?'Стоимость проекта':'Стоимость заказа',hasWork?accrued:approvedPrice,'#eee',!hasWork&&approvedPrice!==null?'По КП, без начислений':''],
   ['contract','Получено',hasWork||hasPayment?received:null,'#65d59a'],
   ['receivable','Мне должны',hasWork?receivable:null,'#e6ad55'],
   ['obligations','Я должен',tx.length?summary.obligations:null,'#ed7777'],
  ];
- $('oc-summary').innerHTML=blocks.map(([key,label,n,color])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b></button>').join('');
+ $('oc-summary').innerHTML=blocks.map(([key,label,n,color,note])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b>'+(note?'<small>'+safe(note)+'</small>':'')+'</button>').join('');
  $('oc-drill').hidden=true;
  const attention=[summary.obligations>0?['obligations','Обязательства: '+fmt(summary.obligations)]:null,summary.currentProfit===null?['profit','Проверьте этапы работ и себестоимость']:null].filter(Boolean);
  $('oc-attention').hidden=!attention.length;$('oc-attention').innerHTML=attention.length?'<details><summary>Требует внимания · '+attention.length+'</summary>'+attention.map(([key,label])=>'<button class="oc-tree-all" data-oc-route="filter:'+key+'">'+safe(label)+' ›</button>').join('')+'</details>':'';
@@ -1318,10 +1324,26 @@ function showOrderCard({id}, captureScroll = true){
   ['Фактическая себестоимость',fmt(actualCost)],
   ['Прогноз прибыли',fmt(predicted)],
  ];
- metrics($('oc-profit'),financeMetrics);
+ let quoteAmount=approvedPrice;
+ if(quoteAmount===null){
+  try{quoteAmount=model.orderQuote(o)?.total??null;}catch(_){}
+ }
+ const volume=$('oc-volume');volume.textContent=measureSummary;volume.hidden=!measureSummary;
+ const planSummary=$('oc-profit');
+ metrics(planSummary,[
+  ...(quoteAmount===null?[]:[[offer?'КП №'+offer.version:approvedPrice===null?'Черновик КП':'Сохранённое КП',fmt(quoteAmount)]]),
+  ...(plannedCost===null?[]:[['План затрат',fmt(plannedCost)]]),
+  ...(predicted===null?[]:[['Прогноз прибыли',fmt(predicted)]]),
+ ]);
+ planSummary.hidden=!planSummary.childElementCount;
+ const nextAction=$('oc-next-action');
+ const hasQuote=quoteAmount!==null||!!o.preEstimate||!!o.quoteDraftsV1;
+ nextAction.hidden=o.archived&&!hasQuote;
+ nextAction.dataset.ocRoute=hasQuote?'kp':'tab:calculation';
+ nextAction.textContent=hasQuote?(offer?'Открыть КП №'+offer.version:quoteAmount!==null&&approvedPrice===null?'Открыть черновик КП':'Открыть КП'):'Открыть расчёт';
  const calculation=$('oc-calculation');
  metrics(calculation,[
-  ['Утверждённая стоимость заказчику',fmt(approvedPrice)],
+  ['Зафиксировано в КП',fmt(approvedPrice)],
   ...financeMetrics,
   ['Плановая маржинальность',forecast?.margin!=null?numbers(forecast.margin)+' %':'—'],
   ['Цена за п.м.',fmt(approvedPrice!==null&&quoteVolume.metres>0?approvedPrice/quoteVolume.metres:null)],
@@ -1414,18 +1436,28 @@ function showOrderCard({id}, captureScroll = true){
   ['docs','Документы','',[['docs','Документы и PDF']]],
  ];
  const quickActions=root.querySelector('.oc-quick');if(quickActions)$('oc-tiles').before(quickActions);
- function sectionTreeRow([key,label,total,items]){const direct=['measure','cutting','cost','commercial','finance'].includes(key),expand=key!=='commercial';return '<details class="oc-branch" data-oc-section="'+key+'" '+(expand&&Array.isArray(ocExpanded[o.id])&&ocExpanded[o.id].includes(key)?'open':'')+'><summary>'+ (expand?'<button type="button" class="oc-expand" aria-label="Раскрыть раздел">›</button>':'<span class="oc-expand-spacer"></span>')+'<button type="button" class="oc-section-name" data-oc-route="section:'+safe(key)+'">'+safe(label)+(total?'<small>'+safe(total)+'</small>':'')+'</button>'+(direct?'<button type="button" class="oc-tree-link oc-section-direct" data-oc-route="'+safe(items[0][0])+'" aria-label="Открыть содержимое">→</button>':'')+'</summary><div class="oc-branch-items">'+items.map(([route,name])=>'<div class="oc-branch-row"><button data-oc-route="'+safe(route)+'">'+safe(name)+'</button></div>').join('')+'</div></details>';}
+ function sectionTreeRow([key,label,total,items]){
+  const singleEntry=['commercial','finance'].includes(key);
+  const direct=['measure','cutting','cost'].includes(key);
+  const links=singleEntry?items.slice(1):items;
+  const expand=!singleEntry||links.length>0;
+  const expanded=expand&&Array.isArray(ocExpanded[o.id])&&ocExpanded[o.id].includes(key);
+  return '<details class="oc-branch" data-oc-section="'+key+'" '+(expanded?'open':'')+'><summary>'
+   +(expand?'<button type="button" class="oc-expand" aria-label="Раскрыть раздел">›</button>':'<span class="oc-expand-spacer"></span>')
+   +'<button type="button" class="oc-section-name" data-oc-route="'+(singleEntry?items[0][0]:'section:'+key)+'">'+safe(label)+(total?'<small>'+safe(total)+'</small>':'')+'</button>'
+   +(direct?'<button type="button" class="oc-tree-link oc-section-direct" data-oc-route="'+safe(items[0][0])+'" aria-label="Открыть содержимое">→</button>':'')
+   +'</summary><div class="oc-branch-items">'+links.map(([route,name])=>'<div class="oc-branch-row"><button data-oc-route="'+safe(route)+'">'+safe(name)+'</button></div>').join('')+'</div></details>';
+ }
  $('oc-tiles').innerHTML=sections.map(sectionTreeRow).join('');
- const tiles=$('oc-tiles');const constructorButton=document.createElement('button');constructorButton.className='oc-tree-all';constructorButton.dataset.ocRoute='constructor';constructorButton.dataset.ocPanes='overview calculation';constructorButton.textContent='Редактировать в конструкторе ›';if(!o.archived)tiles.prepend(constructorButton);
+ const tiles=$('oc-tiles');const constructorButton=document.createElement('button');constructorButton.className='oc-tree-all';constructorButton.dataset.ocRoute='constructor';constructorButton.dataset.ocPanes='overview calculation';constructorButton.textContent='Пошаговый конструктор ›';
  tiles.querySelectorAll('details[data-oc-section]').forEach(d=>{const key=d.dataset.ocSection;const summary=d.querySelector('summary');summary.addEventListener('click',e=>{e.preventDefault();if(e.target.closest('.oc-expand'))d.open=!d.open;});summary.addEventListener('contextmenu',e=>{e.preventDefault();const list=Array.isArray(ocFavorites[o.id])?ocFavorites[o.id]:[];if(confirm(list.includes(key)?'Убрать из избранного?':'Добавить в избранное?')){ocFavorites[o.id]=list.includes(key)?list.filter(x=>x!==key):[...list,key];ocSaveMap('ot_card_favorites',ocFavorites);}});d.addEventListener('toggle',()=>{ocExpanded[o.id]=Array.from(tiles.querySelectorAll('details[data-oc-section][open]'),x=>x.dataset.ocSection);ocSaveMap('ot_card_expanded',ocExpanded);});});
- const management=$('oc-info');let heading=management.querySelector('.oc-group-heading');if(!heading){heading=document.createElement('h3');heading.className='oc-group-heading';heading.textContent='Управление';management.prepend(heading);}
+ const management=$('oc-info');
  const types=management.querySelector('[data-pass-group="windowTypes"]');if(types){const measure=tiles.querySelector('[data-oc-section="measure"] .oc-branch-items');if(measure)measure.append(types);}
  const workers=management.querySelector('[data-pass-group="workers"]'),brigades=management.querySelector('[data-pass-group="brigades"]');if(workers&&brigades){const label=workers.querySelector('summary .oc-section-name');if(label&&label.firstChild){const span=label.querySelector('span');if(span&&span.firstChild)span.firstChild.textContent='Исполнители и бригады';}workers.append(brigades);}
  const groupsUI=[
-  ['Подготовка и производство','overview calculation',['measure','cutting','cost']],
-  ['Коммерция','overview calculation',['commercial']],
+  ['Подготовка и производство','calculation',['measure','cutting','cost','commercial']],
   ['Расчёт и аналитика','calculation',['analysis']],
-  ['Финансы','overview finance',['finance']],
+  ['Операции','finance',['finance']],
   ['Документы','overview calculation',['docs']],
  ];
  for(const [label,panes,keys] of groupsUI){
@@ -1433,11 +1465,13 @@ function showOrderCard({id}, captureScroll = true){
   const title=document.createElement('h3');title.className='oc-group-heading';title.textContent=label;group.append(title);
   for(const key of keys){
    const node=tiles.querySelector('[data-oc-section="'+key+'"]');
-   if(node){if(key==='measure')node.dataset.ocPanes='overview';group.append(node);}
+    if(node)group.append(node);
   }
   if(keys.includes('finance')&&quickActions)group.append(quickActions);
   tiles.append(group);
  }
+ if(!o.archived)tiles.append(constructorButton);
+ tiles.after($('oc-full'));
  otSelectCardTab(cardTab||'overview');
  $('oc-notice').hidden=true;
  root.dataset.view='compact';
@@ -1546,7 +1580,77 @@ function otParentPlanningNorms(order){
  }
  return null;
 }
-function otOpenOrderPlanning(initial){
+function otMountQuoteRequisites(host,o){
+ const effective=otEffective(o);
+ const p=effective.contractPartyId?(otReadDirectories().partyProfiles||[]).find(p=>p.id===effective.contractPartyId):otPartyProfile(effective.counterparty);
+ const add=(tag,value,parent=host)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e;};
+ if(p){
+  const lines=[];
+  for(const [key,label] of [['name','Наименование'],['inn','ИНН'],['kpp','КПП'],['ogrn','ОГРН / ОГРНИП'],
+   ['address','Адрес'],['bank','Банк'],['account','Расчётный счёт'],['bik','БИК']]){
+   const line=label+': '+(p[key]||'Не указано');
+   lines.push(line);
+   add('p',line,host);
+  }
+  add('button','Копировать реквизиты',host).onclick=async()=>{
+   try{await navigator.clipboard.writeText(lines.join('\n'));}
+   catch(e){alert('Не удалось скопировать');}
+  };
+ }else add('p','Заполните карточку стороны договора',host);
+ return p?.name||effective.counterparty;
+}
+function otMountLegacyQuote(host,load,save){
+ const o=load();
+ const add=(tag,value,parent=host)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e;};
+ const requisites=add('details','');add('summary','Реквизиты заказчика',requisites);
+ const customer=otMountQuoteRequisites(requisites,o);
+ const legacy=add('details','');add('summary','КП из сохранённого просчёта',legacy);
+ legacy.open=!o.quoteVersionsV1?.length&&!o.quoteDraftsV1&&!!(o.preEstimate||o.commercialOffer);
+ let saved=o.commercialOffer;
+ const preview=add('div','',legacy);
+ preview.dataset.commercialOffer='';
+ const status=add('p','',legacy);
+ status.setAttribute('role','status');
+ const transfer=add('button','Перенести из просчёта',legacy);
+ transfer.disabled=!o.preEstimate||!!o.archived;
+ const money=n=>(n/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';
+ const renderOffer=(offer,draft=false)=>{
+  preview.replaceChildren();
+  if(!offer){add('p','Сохраните просчёт и перенесите цену в предложение.',preview);return;}
+  window.OtEstimatePricing.verifyOffer(offer);
+  add('h4',draft?'Предпросмотр КП':'Сохранённое КП',preview);
+  const lines=offer.lines.map(line=>line.name+' · '+
+   line.quantity.toLocaleString('ru-RU',{maximumFractionDigits:4})+' '+line.unit+' · '+money(line.amount));
+  const amounts=['Стоимость '+money(offer.gross),'Скидка '+money(offer.discount),'Итого '+money(offer.total)];
+  for(const line of [...lines,...amounts])add('p',line,preview);
+  if(draft){
+   add('button',saved?'Заменить сохранённое КП':'Подтвердить КП',preview).onclick=()=>{
+    try{
+     const latest=load();
+     if(String(latest?.id)!==String(o.id)||JSON.stringify(otPrepareCommercialOffer(latest))!==JSON.stringify(offer)){
+      throw Error('Просчёт изменился. Перенесите цену ещё раз');
+     }
+     save({commercialOffer:offer});
+     saved=offer;
+     renderOffer(saved);
+     status.textContent='КП сохранено';
+    }catch(e){status.textContent=e.message;}
+   };
+  }else add('button','Скопировать КП',preview).onclick=async()=>{
+   try{
+    const heading=['Коммерческое предложение',o.name,customer?'Заказчик · '+customer:''].filter(Boolean);
+    await navigator.clipboard.writeText([...heading,...lines,...amounts].join('\n'));
+    status.textContent='КП скопировано';
+   }catch(e){status.textContent='Не удалось скопировать КП';}
+  };
+ };
+ transfer.onclick=()=>{
+  try{status.textContent='';renderOffer(otPrepareCommercialOffer(load()),true);}
+  catch(e){status.textContent=e.message;}
+ };
+ try{renderOffer(saved);}catch(e){status.textContent=e.message;}
+}
+function otOpenOrderPlanning(initial,onClose){
  const order=currentOrder();
  if(!order)return;
  const load=()=>database.orders.find(o=>String(o.id)===String(order.id));
@@ -1575,13 +1679,15 @@ function otOpenOrderPlanning(initial){
   otWindowSpec(additions);
   save({windowTypes:[...(load().windowTypes||[]),...additions]});
  };
- window.OtOrderPlanningUI.open({
+ return window.OtOrderPlanningUI.open({
   load,measure,save,works:workRows,import:importRows,
   brigades:()=>structuredClone((otReadDirectories().brigadesV1||[]).filter(b=>!b.archived&&(load().brigadeIds||[]).map(String).includes(String(b.id)))),
 
   inheritedNorms:()=>otParentPlanningNorms(load()),
   profit:()=>orderProfitFor(database.journal.filter(t=>String(t.orderId)===String(order.id)),order),
   legacy:()=>window.OtEstimatePricing.verifyOffer(load().commercialOffer),
+  mountLegacyQuote:host=>otMountLegacyQuote(host,load,save),
+  close:onClose,
  },initial);
 }
 function otPrepareCommercialOffer(order){
@@ -1736,6 +1842,31 @@ otNavigation.register('card', {
  show: showOrderCard,
  hide: closeOrderCard,
 });
+let otCardQuoteDialog=null;
+otNavigation.register('cardQuote',{
+ valid:({id,tab,position})=>knownOrderRoute({id})&&['overview','calculation'].includes(tab)&&Number.isFinite(position)&&position>=0,
+ hash:({id})=>'order-'+encodeURIComponent(id)+'/quote',
+ show:({id,tab,position,overview})=>{
+  if(String(activeOrder)!==String(id))throw Error('Карточка заказа изменилась');
+  const card=$('ot-order-card');
+  otSelectCardTab(tab);
+  card.scrollTop=position;
+  const dialog=otOpenOrderPlanning('quote',()=>{
+   if(otCardQuoteDialog===dialog&&otNavigation.active('cardQuote'))otNavigation.back('cardQuote');
+  });
+  otCardQuoteDialog=dialog;
+  dialog.addEventListener('close',()=>{
+   if(String(activeOrder)!==String(id)||!card.classList.contains('open'))return;
+   const opener=overview?'#oc-next-action':'[data-oc-section="commercial"] [data-oc-route="kp"]';
+   card.querySelector(opener)?.focus({preventScroll:true});
+   card.scrollTop=position;
+  },{once:true});
+ },
+ hide:()=>{
+  const dialog=otCardQuoteDialog;otCardQuoteDialog=null;
+  if(dialog?.open)dialog.close();
+ },
+});
 // Project constructor: one persisted order, existing production editors.
 const otConstructorSteps=[
  {id:'object',label:'Объект',routes:['passport:object','passport:contacts']},
@@ -1828,7 +1959,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id}={}){
  }
  if(index>0)move('Предыдущий этап',otConstructorSteps[index-1]);
  if(index<otConstructorSteps.length-1)move('Следующий этап',otConstructorSteps[index+1]);
- else add('button','Подтвердить изменения',actions).onclick=back.onclick;
+ else add('button','Вернуться к заказу',actions).onclick=back.onclick;
  root.append(panel);root.classList.add('ot-section-open');window.scrollTo(0,0);
 }
 otNavigation.register('constructor',{
@@ -1930,91 +2061,29 @@ $('ot-order-card').addEventListener('click',e=>{
  add('button',canEdit?'Отмена':'Закрыть').onclick=()=>d.close();
  render();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;
 }
+ if(route.startsWith('tab:')){otSelectCardTab(route.slice(4));otCardTabs.querySelector('[aria-selected="true"]').focus();$('ot-order-card').scrollTop=0;return;}
  if(route==='constructor'){otOpenProjectConstructor();return;}
- if(route==='plan'){try{otOpenOrderPlanning('plan');}catch(error){alert(error.message);}return;}
- if(route==='docs'||route==='kp'){
- const o=currentOrder();
- if(!o)return;
- const effective=otEffective(o);
- const p=effective.contractPartyId?(otReadDirectories().partyProfiles||[]).find(p=>p.id===effective.contractPartyId):
-  otPartyProfile(effective.counterparty);
- const d=document.createElement('dialog');
- d.className='oc-picker';
- const add=(tag,value,parent=d)=>{
-  const e=document.createElement(tag);e.textContent=value;parent.append(e);return e;
- };
- add('h3',route==='kp'?'Коммерческое предложение':'Документы — реквизиты заказчика');
- add('p',o.name);
- const requisites=route==='kp'?add('details',''):d;
- if(route==='kp')add('summary','Реквизиты заказчика',requisites);
- if(p){
-  const lines=[];
-  for(const [key,label] of [['name','Наименование'],['inn','ИНН'],['kpp','КПП'],['ogrn','ОГРН / ОГРНИП'],
-   ['address','Адрес'],['bank','Банк'],['account','Расчётный счёт'],['bik','БИК']]){
-   const line=label+': '+(p[key]||'Не указано');
-   lines.push(line);
-   add('p',line,requisites);
-  }
-  add('button','Копировать реквизиты',requisites).onclick=async()=>{
-   try{await navigator.clipboard.writeText(lines.join('\n'));}
-   catch(e){alert('Не удалось скопировать');}
-  };
- }else add('p','Заполните карточку стороны договора',requisites);
  if(route==='kp'){
-  let saved=o.commercialOffer;
-  const preview=add('div','');
-  preview.dataset.commercialOffer='';
-  const status=add('p','');
-  status.setAttribute('role','status');
-  const transfer=add('button','Перенести из просчёта');
-  transfer.disabled=!o.preEstimate;
-  const money=n=>(n/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';
-  const renderOffer=(offer,draft=false)=>{
-   preview.replaceChildren();
-   if(!offer){add('p','Сохраните просчёт и перенесите цену в предложение.',preview);return;}
-   window.OtEstimatePricing.verifyOffer(offer);
-   add('h4',draft?'Предпросмотр КП':'Сохранённое КП',preview);
-   const lines=offer.lines.map(line=>line.name+' · '+
-    line.quantity.toLocaleString('ru-RU',{maximumFractionDigits:4})+' '+line.unit+' · '+money(line.amount));
-   const amounts=['Стоимость '+money(offer.gross),'Скидка '+money(offer.discount),'Итого '+money(offer.total)];
-   for(const line of [...lines,...amounts])add('p',line,preview);
-   if(draft){
-    add('button',saved?'Заменить сохранённое КП':'Подтвердить КП',preview).onclick=()=>{
-     try{
-      const latest=currentOrder();
-      if(String(latest?.id)!==String(o.id)||JSON.stringify(otPrepareCommercialOffer(latest))!==JSON.stringify(offer)){
-       throw Error('Просчёт изменился. Перенесите цену ещё раз');
-      }
-      otSavePassport({commercialOffer:offer});
-      saved=offer;
-      renderOffer(saved);
-      status.textContent='КП сохранено';
-     }catch(e){status.textContent=e.message;}
-    };
-   }else add('button','Скопировать КП',preview).onclick=async()=>{
-    try{
-     const customer=p?.name||effective.counterparty;
-     const heading=['Коммерческое предложение',o.name,customer?'Заказчик · '+customer:''].filter(Boolean);
-     await navigator.clipboard.writeText([...heading,...lines,...amounts].join('\n'));
-     status.textContent='КП скопировано';
-    }catch(e){status.textContent='Не удалось скопировать КП';}
-   };
-  };
-  transfer.onclick=()=>{
-   try{status.textContent='';renderOffer(otPrepareCommercialOffer(currentOrder()),true);}
-   catch(e){status.textContent=e.message;}
-  };
-  try{renderOffer(saved);}catch(e){status.textContent=e.message;}
+  try{
+   if(b.closest('#oc-tab-content')&&!otNavigation.active('constructorEditor')){
+    const card=$('ot-order-card');
+    otNavigation.open('cardQuote',{id:activeOrder,tab:card.dataset.cardTab,position:card.scrollTop,overview:b.id==='oc-next-action'});
+   }else otOpenOrderPlanning('quote');
+  }catch(error){alert(error.message);}
+  return;
  }
- add('button',route==='kp'?'Простое и расширенное КП':'Предпросмотр и скачивание PDF').onclick=()=>{
-  d.close();
-  try{otOpenOrderPlanning(route==='kp'?'quote':'docs');}catch(error){alert(error.message);}
+ if(route==='plan'){try{otOpenOrderPlanning('plan');}catch(error){alert(error.message);}return;}
+ if(route==='docs'){
+ const o=currentOrder();if(!o)return;
+ const d=document.createElement('dialog');d.className='oc-picker';
+ const add=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;d.append(e);return e;};
+ add('h3','Документы — реквизиты заказчика');add('p',o.name);
+ otMountQuoteRequisites(d,o);
+ add('button','Предпросмотр и скачивание PDF').onclick=()=>{
+  d.close();try{otOpenOrderPlanning('docs');}catch(error){alert(error.message);}
  };
  add('button','Закрыть').onclick=()=>d.close();
- d.onclose=()=>d.remove();
- document.body.append(d);
- d.showModal();
- return;
+ d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;
 }
 if(route==='installation'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,label,parent=d)=>{const e=document.createElement(tag);e.textContent=label;parent.append(e);return e};add('h3','Монтаж · '+o.name);const journal=window.otStockJournal();const works=journal.filter(t=>t.kind==='accrual'&&String(t.orderId)===String(o.id));for(const w of works){const done=journal.filter(t=>t.kind==='salaryPlan'&&t.stageId&&String(t.workId)===String(w.id)&&String(t.orderId)===String(o.id)).reduce((n,t)=>n+Number(t.qty),0);const sec=add('details','');add('summary',w.name+' · '+(w.done?w.qty:done)+' / '+w.qty+' '+(w.unit||''),sec);add('p',w.done?'Исполнено':'Осталось: '+Math.max(0,Number(w.qty)-done),sec);}if(!works.length)add('p','Виды работ не добавлены');const materials=window.otMaterialCore.read().items;const report=window.otStockReport(journal,materials);add('h4','Подготовленные детали');for(const row of window.OtPreparedStock.balance(report,o.id)){const m=materials.find(x=>x.id===row.materialId);add('p',(m?.name||row.materialId)+' · '+row.qty+' '+row.unit);}if(report.issues.length)add('p','В складском журнале есть ошибки');add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;}if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;}add('p','Предварительный расчёт · без списания со склада');const field=(label,value)=>{const l=add('label',label),e=add('input','',l);e.type='number';e.min=1;e.value=value;return e};const inheritedCut=otEffectiveCuttingSettings(database,o.id);const width=field('Длина листа, мм',inheritedCut.width),height=field('Ширина листа, мм',inheritedCut.height);add('p',inheritedCut.sourceId==null?'Формат по умолчанию':String(inheritedCut.sourceId)===String(o.id)?'Собственный формат листа':'Формат унаследован от родительского проекта');const saveFormat=(inherit)=>{try{const w=Number(width.value),h=Number(height.value);if(!inherit&&(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<=0||h<=0))throw Error('Введите положительные целые размеры листа');const current=currentOrder();if(!current||String(current.id)!==String(o.id))throw Error('Заказ изменился');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:inherit?{...x.cuttingSettings,width:null,height:null}:{...x.cuttingSettings,width:w,height:h}}:x)};commitDatabase(next);database=next;d.close();otOpenOrderPlanning('cut')}catch(e){alert(e.message)}};add('button','Сохранить формат для проекта').onclick=()=>saveFormat(false);add('button','Наследовать формат').onclick=()=>saveFormat(true);const inheritedAllowance=otInheritedCutAllowance(database,o.id)||{length:0,depth:0};const al=field('Припуск длины, мм',inheritedAllowance.length),ad=field('Припуск глубины, мм',inheritedAllowance.depth);al.min=ad.min=0;const saveAllowance=inherit=>{try{const length=Number(al.value),depth=Number(ad.value);if(!inherit&&(!Number.isSafeInteger(length)||!Number.isSafeInteger(depth)||length<0||depth<0))throw Error('Некорректные припуски');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:{...x.cuttingSettings,allowance:inherit?null:{length,depth}}}:x)};commitDatabase(next);database=next;d.close();otOpenOrderPlanning('cut')}catch(e){alert(e.message)}};add('button','Сохранить припуски').onclick=()=>saveAllowance(false);add('button','Наследовать припуски').onclick=()=>saveAllowance(true);const materials=window.otMaterialCore.read().items;const report=window.otStockReport(window.otStockJournal(),materials);const material=add('select','',add('label','Исходный материал'));material.add(new Option('Выберите сэндвич',''));for(const m of materials.filter(m=>window.otMaterialCore.units(m).some(u=>['м²','м2'].includes(u.name))))material.add(new Option(m.name,m.id));const location=add('select','',add('label','Место хранения'));const locations=()=>{location.replaceChildren();location.add(new Option('Выберите склад',''));const r=report.rows.find(r=>String(r.id)===material.value);for(const l of Object.keys(r?.locations||{}))location.add(new Option(l,l))};const inheritedMaterial=otInheritedCutMaterial(database,o.id);if(inheritedMaterial!=null&&Array.from(material.options).some(x=>x.value===String(inheritedMaterial)))material.value=String(inheritedMaterial);
  const saveMaterial=inherit=>{try{if(!inherit&&!material.value)throw Error('Выберите материал');const current=currentOrder();if(!current||String(current.id)!==String(o.id))throw Error('Заказ изменился');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:{...x.cuttingSettings,materialId:inherit?null:material.value}}:x)};commitDatabase(next);database=next;d.close();otOpenOrderPlanning('cut')}catch(e){alert(e.message)}};
@@ -4609,6 +4678,20 @@ otNavigation.start();
 #ot-order-card .oc-metric{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;padding:5px 0}
 #ot-order-card .oc-metric b{overflow-wrap:anywhere}
 #ot-order-card .oc-tiles>.oc-group{min-width:0}
+#ot-order-card .oc-overview-work{margin:8px 0}
+#ot-order-card #oc-volume{margin:4px 0 8px;font-size:14px}
+#ot-order-card .oc-plan-summary{border:1px solid #414445;border-radius:10px;padding:4px 10px;margin-bottom:8px;background:#202425}
+#ot-order-card .oc-plan-summary .oc-metric:last-child{border-bottom:0}
+#ot-order-card .oc-next-action{width:100%;min-height:48px;background:#dcb477;color:#111314;border:0;border-radius:9px;font-weight:650}
+#ot-order-card .oc-next-action[hidden]{display:none}
+#ot-order-card #oc-management>summary{cursor:pointer;min-height:48px;align-content:center;color:#dcb477}
+#ot-order-card #oc-management{padding-block:0}
+dialog[data-order-planning][data-planning-tab="quote"] .ot-planning-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;position:sticky;top:0;background:#111314;z-index:1}
+dialog[data-order-planning][data-planning-tab="quote"] .ot-planning-nav button{min-height:48px;margin:0;padding:4px}
+dialog[data-order-planning] .ot-quote-summary{border:1px solid #414445;border-radius:9px;padding:0 10px;margin:8px 0;background:#202425}
+dialog[data-order-planning] .ot-quote-summary p{margin:8px 0}
+dialog[data-order-planning] .ot-quote-summary summary{cursor:pointer;min-height:48px;align-content:center}
+
 #ot-order-card .oc-section-name,#ot-order-card .oc-section-direct,#ot-order-card .oc-expand,#ot-order-card .oc-back,
 #ot-order-card .oc-pass-row button,#ot-order-card .oc-call,#ot-order-card .oc-quick button,
 #ot-order-card .oc-pass-group>summary,#ot-order-card .oc-branch>summary,#ot-order-card #oc-reminders>summary{min-height:48px}

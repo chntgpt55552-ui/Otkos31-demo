@@ -17,6 +17,7 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  page.once('dialog',async confirmation=>{if(confirmation.type()==='confirm')await confirmation.accept();});
  await dialog.getByRole('button',{name:'Добавить проверенные заказы'}).click();
  await expect(page.locator('#ot-order-card')).toBeVisible();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await page.locator('[data-oc-section=measure] [data-oc-route=windows]:visible').click();
  const geometry=page.locator('dialog[open]');
  await geometry.getByText('Припуски и F-профиль',{exact:true}).click();
@@ -98,6 +99,7 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await comparison.locator('summary').click();
  expect(find(await read()).costCompareBaselineV1).toMatchObject({quoteCents:3249603,costCents:2047250,profitCents:1202353});
  await expect(comparison).toContainText(/Исходная плановая прибыль\s+12\s023,53 ₽/);
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await card.locator('[data-oc-section=cost] [data-oc-route=plan]').first().click();
  await active.locator('[data-cost-row]').first().locator('summary').click();
  await active.locator('[data-cost-row]').first().getByLabel('Цена, ₽').fill('2000');

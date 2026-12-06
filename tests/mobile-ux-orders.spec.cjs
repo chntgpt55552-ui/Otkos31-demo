@@ -31,8 +31,8 @@ for(const width of [320,375,390,430,1024]){
   const tabs=card.getByRole('tab');
   await expect(tabs).toHaveCount(3);
   await expect(tabs.first()).toHaveAttribute('aria-selected','true');
-  await expect(card.locator('#oc-info')).toBeVisible();
-  for(const [tab,section] of [['Расчёт','#oc-calculation'],['Финансы','#oc-full'],['Обзор','#oc-info']]){
+  await expect(card.locator('#oc-management')).toBeVisible();
+  for(const [tab,section] of [['Расчёт','#oc-calculation'],['Финансы','#oc-full'],['Обзор','#oc-management']]){
    const button=card.getByRole('tab',{name:tab,exact:true});
    await button.click();
    await expect(card.locator(section)).toBeVisible();
@@ -302,7 +302,6 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
  await stages.getByRole('button',{name:'КП',exact:true}).click();
  const openQuote=async()=>{
   await constructor.getByRole('button',{name:/Коммерческое предложение/}).click();
-  await editor.getByRole('button',{name:'Простое и расширенное КП'}).click();
   await expect(editor.getByRole('heading',{name:'Просчёт и коммерческие предложения'})).toBeVisible();
  };
  await openQuote();
@@ -366,6 +365,73 @@ for(const width of [320,360,375,390,412,430,1024]){
    }
    expect(await snapshot()).toEqual(before);
   }
+  expect(errors).toEqual([]);
+ });
+}
+
+for(const width of [320,390,430]){
+ test('UX-03 opens saved quote directly and restores the card at '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:580});
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  const rows=[['Синтетические откосы','п.м.',2,1000]];
+  const version={rows,version:1,total:2000,mode:'simple',vat:0,fee:16};
+  const order={id:'ux03-quote',name:'Контрольный заказ',parent:null,status:'В работе',date:'2026-12-05',
+   quoteVersionsV1:[version],quoteDraftsV1:{mode:'simple',simple:rows,extended:[],vat:0,fee:16},
+   importedCostsV1:[['Материал','шт.',1,850]],importedTermsV1:{fee:16,vat:0}};
+  await page.addInitScript(order=>{
+   const key='otkos31_orders_alzex_one_journal_v1';
+   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+  },order);
+  await page.goto('http://127.0.0.1:8080/');
+  await page.locator('[data-orders-open="ux03-quote"]').click();
+  const card=page.locator('#ot-order-card');
+  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+  const before=await read();
+  const primary=card.getByRole('button',{name:'Открыть КП №1',exact:true});
+  await expect(primary).toBeInViewport({ratio:1});
+  await expect(card.getByText('План затрат',{exact:false})).toBeInViewport();
+  await expect(card.locator('#oc-management')).not.toHaveAttribute('open','');
+  await expect(card.locator('[data-oc-section="measure"]')).toBeHidden();
+  await primary.click();
+  const dialog=page.getByRole('dialog',{name:'Коммерческое предложение',exact:true});
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  const state=dialog.locator('[data-quote-state]');
+  await expect(state).toContainText('изменений нет');
+  await expect(state.getByText(/Черновик КП/)).toHaveCount(0);
+  await expect(dialog.getByText('Позиции КП №1',{exact:true})).toBeVisible();
+  await dialog.locator('[data-quote-draft] summary').filter({hasText:'Синтетические откосы'}).click();
+  await dialog.getByLabel('Название',{exact:true}).fill('Другие синтетические откосы');
+  await expect(state).toContainText('Черновик отличается, сумма не изменилась');
+  await dialog.getByLabel('Цена, ₽',{exact:true}).fill('1250');
+  await expect(state).toContainText('Разница к КП №1 · +500,00 ₽');
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(primary).toBeFocused();
+  expect(await read()).toEqual(before);
+  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+  await expect(card.locator('[data-oc-section="measure"]')).toBeVisible();
+  const commercial=card.locator('[data-oc-section="commercial"] [data-oc-route="kp"]');
+  await card.evaluate(e=>{e.scrollTop=150;});
+  await commercial.scrollIntoViewIfNeeded();
+  const position=await card.evaluate(e=>e.scrollTop);
+  expect(position).toBeGreaterThan(0);
+  await commercial.click();
+  await expect(dialog).toBeVisible();
+  await expect(state).toContainText('изменений нет');
+  await dialog.locator('[data-quote-draft] summary').filter({hasText:'Синтетические откосы'}).click();
+  await dialog.getByLabel('Цена, ₽',{exact:true}).fill('1100');
+  await dialog.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+  await expect(dialog.getByRole('status')).toHaveText('Черновик сохранён');
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await expect(dialog).toBeHidden();
+  await expect(card.getByRole('tab',{name:'Расчёт',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(commercial).toBeFocused();
+  expect(await card.evaluate(e=>e.scrollTop)).toBe(position);
+  const after=await read();
+  expect(after.journal).toEqual(before.journal);
+  expect(after.orders[0].quoteVersionsV1).toEqual(before.orders[0].quoteVersionsV1);
+  expect(after.orders[0].quoteDraftsV1.simple[0][3]).toBe(1100);
   expect(errors).toEqual([]);
  });
 }
