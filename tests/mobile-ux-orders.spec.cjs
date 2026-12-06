@@ -729,7 +729,7 @@ test('resume measurements from the overview without changing the saved catalog o
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="resume"]').click();
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
- const before=await read();
+ const before=await read(),cardUrl=page.url();
  const add=page.getByRole('button',{name:'Добавить окно',exact:true});
  const dlg=page.getByRole('dialog',{name:'Окна и размеры'});
  await add.click();
@@ -743,7 +743,8 @@ test('resume measurements from the overview without changing the saved catalog o
   await dlg.getByLabel(label,{exact:true}).fill(value);
  await expect(dlg.getByRole('status')).toHaveText('Всего с этим окном · 5,8 п.м.');
  await dlg.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
- await expect(dlg).toHaveCount(0);await page.reload();
+ await expect(dlg).toHaveCount(0);await expect(page).toHaveURL(cardUrl);
+ await expect(add).toBeFocused();await page.reload();
  await expect(page.locator('#oc-volume')).toContainText('5,8 п.м.');
  const data=await read(),order=data.orders[0];
  expect(order.windowTypes).toHaveLength(2);expect(order.windowTypes[0]).toEqual(before.orders[0].windowTypes[0]);
