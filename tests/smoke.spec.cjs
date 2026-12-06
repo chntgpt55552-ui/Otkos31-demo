@@ -577,8 +577,7 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await page.locator('[data-oc-section="cutting"] > summary').click();
- const openCut = () => page.getByRole('button',{name:'Карты листов',exact:true}).click();
+ const openCut = () => page.getByRole('button',{name:'Раскрой',exact:true}).click();
  const dialog = page.locator('dialog[open]');
  const map = dialog.getByRole('img',{name:'Карта раскроя · лист 1'});
  const outline = map.locator('rect[data-cutting-remnant]');
@@ -615,6 +614,7 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await dialog.getByText('Список деталей · 1 шт.').click();
  await expect(dialog.getByRole('row',{name:/Окно 1.*Верхняя/})).toContainText('600 × 200');
  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(page).toHaveURL(/#order-cutting-map-order$/);
 
  await page.evaluate(orderId=>{
   const parts = [{windowId:'Окно 1',side:'Верхняя',segment:1,length:600,depth:200,count:1}];
@@ -658,11 +658,9 @@ test('saved catalog geometry drives cutting for an allocated subproject',async({
   ]}));
  },{key,root,floor});
  await page.goto('http://127.0.0.1:8080/');
- const openMeasure = () => page.locator('[data-oc-section="measure"] > summary').click();
  await page.locator('[data-orders-open="'+root+'"]').click();
  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await openMeasure();
- await page.getByRole('button',{name:'Типы окон и размеры',exact:true}).click();
+ await page.getByRole('button',{name:/^Замеры и виды работ/}).click();
  const dialog=page.locator('dialog[open]');
  await dialog.locator('summary').filter({hasText:'Тип А · типовое окно'}).click();
  for(const [i,length] of [700,700,900].entries()){
@@ -680,13 +678,13 @@ test('saved catalog geometry drives cutting for an allocated subproject',async({
  expect(saved.windowTypes[1]).toMatchObject({geometry:null,revision:1});
  expect(saved.windowAllocations.map(a=>a.quantity)).toEqual([2,3]);
 
+ await expect(page).toHaveURL(/#order-catalog-project$/);
  await page.goBack();
  const child=page.locator('[data-orders-open="'+floor+'"]');
  if(!await child.isVisible())await page.locator('[data-orders-kids="'+root+'"]').click();
  await child.click();
  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await page.locator('[data-oc-section="cutting"] .oc-expand').click();
- await page.getByRole('button',{name:'Карты листов',exact:true}).click();
+ await page.getByRole('button',{name:'Раскрой',exact:true}).click();
  await expect(dialog.getByText(/Размещено: 7 · Не размещено: 0/)).toBeVisible();
  const list=dialog.locator('[data-cutting-parts]');
  await list.getByText('Список деталей · 7 шт.').click();
@@ -715,8 +713,7 @@ test('cutting part list counts copies, finishes, segments and unplaced parts',as
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+orderId+'"]').click();
  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await page.locator('[data-oc-section="cutting"] > summary').click();
- await page.getByRole('button',{name:'Карты листов',exact:true}).click();
+ await page.getByRole('button',{name:'Раскрой',exact:true}).click();
  const dialog = page.locator('dialog[open]');
  await expect(dialog.getByText(/Размещено: 10 · Не размещено: 3/)).toBeVisible();
  const list = dialog.locator('[data-cutting-parts]');

@@ -435,3 +435,81 @@ for(const width of [320,390,430]){
   expect(errors).toEqual([]);
  });
 }
+
+for(const width of [320,390,430]){
+ test('UX-03 mobile production routes open directly and restore the card at '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:580});
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.addInitScript(()=>{
+   const key='otkos31_orders_alzex_one_journal_v1';
+   if(localStorage.getItem(key))return;
+   const order={id:'ux03-production',name:'Контрольный заказ',parent:null,status:'В работе',date:'2026-12-05',
+    cuttingSettings:{width:1000,height:700},
+    windowTypes:[{id:'one',name:'Контрольное окно',count:1,mode:'advanced',geometry:'rectangle',
+     parts:[{side:'Верхняя',length:600,depth:200}]}],
+   };
+   localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+  });
+  await page.goto('http://127.0.0.1:8080/');
+  await page.locator('[data-orders-open="ux03-production"]').click();
+  const card=page.locator('#ot-order-card');
+  const calculation=card.getByRole('tab',{name:'Расчёт',exact:true});
+  await calculation.click();
+  const read=()=>page.evaluate(()=>({db:window.otDatabaseSnapshot(),stock:window.otStorage.getItem('otRemnantsV1')}));
+  const before=await read();
+  const measurements=card.getByRole('button',{name:/^Замеры и виды работ/});
+  const cutting=card.getByRole('button',{name:'Раскрой',exact:true});
+  const measureExtras=card.getByRole('button',{name:'Дополнительно к замерам'});
+  const cutExtras=card.getByRole('button',{name:'Дополнительно к раскрою'});
+  for(const entry of [measurements,cutting,measureExtras,cutExtras]){
+   const bounds=await entry.boundingBox();
+   expect(bounds.height).toBeGreaterThanOrEqual(48);
+   expect(bounds.width).toBeGreaterThanOrEqual(48);
+  }
+  await expect(measureExtras).toHaveAttribute('aria-expanded','false');
+  await measureExtras.click();
+  await expect(measureExtras).toHaveAttribute('aria-expanded','true');
+  await expect(card.getByRole('button',{name:'Подоконники',exact:true})).toBeVisible();
+  await measureExtras.click();
+  await expect(cutExtras).toHaveAttribute('aria-expanded','false');
+  await cutExtras.click();
+  await expect(cutExtras).toHaveAttribute('aria-expanded','true');
+  await expect(card.getByRole('button',{name:'Сравнение форматов',exact:true})).toBeVisible();
+  await cutExtras.click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+  await measurements.click();
+  const measure=page.getByRole('dialog',{name:'Окна и размеры',exact:true});
+  await expect(measure).toBeVisible();
+  await expect(page).toHaveURL(/#order-ux03-production\/measurements$/);
+  await measure.getByLabel('Длина детали, мм',{exact:true}).fill('700');
+  await measure.getByRole('button',{name:'Импорт замеров JSON',exact:true}).click();
+  const imported=page.getByRole('dialog',{name:'Импорт замеров',exact:true});
+  await expect(imported).toBeVisible();
+  await expect(measure).toBeHidden();
+  await page.goBack();
+  await expect(imported).toBeHidden();
+  await expect(measurements).toBeFocused();
+  await expect(calculation).toHaveAttribute('aria-selected','true');
+  expect(await read()).toEqual(before);
+
+  await card.evaluate(e=>{e.scrollTop=135;});
+  await cutting.scrollIntoViewIfNeeded();
+  const position=await card.evaluate(e=>e.scrollTop);
+  expect(position).toBeGreaterThan(0);
+  await cutting.click();
+  const cut=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+  await expect(cut).toBeVisible();
+  await expect(cut.getByText('Предварительный расчёт · без списания со склада')).toBeVisible();
+  await expect(cut.getByText(/Размещено: 1 · Не размещено: 0/)).toBeVisible();
+  await cut.getByRole('button',{name:'Сравнение форматов и себестоимости',exact:true}).click();
+  const comparison=page.getByRole('dialog',{name:'Листы и затраты',exact:true});
+  await expect(comparison).toBeVisible();
+  await comparison.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await expect(page).toHaveURL(/#order-ux03-production$/);
+  await expect(cutting).toBeFocused();
+  expect(await card.evaluate(e=>e.scrollTop)).toBe(position);
+  expect(await read()).toEqual(before);
+  expect(errors).toEqual([]);
+ });
+}
