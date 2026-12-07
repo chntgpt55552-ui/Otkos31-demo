@@ -1,11 +1,13 @@
 const {test,expect}=require('@playwright/test');
 const {fixtures,source}=require('./ua04-reference-fixtures.cjs');
+const {prometeyQuote}=require('./ua04-prometey-recalculation.cjs');
 const url='http://127.0.0.1:8080/';
 const key='otkos31_orders_alzex_one_journal_v1';
 
 // Offline deterministic responder. Inputs come only from the actual exported task,
-// never from the fixture or browser storage. The production app validates the result.
-function reply(task,name){
+// never from browser storage. Where supplied, the case's agreed tariff allocation
+// is explicit, and the production app validates and prices the resulting draft.
+function reply(task,name,quoteRows){
  const {measurements:m,norms:n,cutting,finance,purchasePrices,commercialPrices,documents,importSchema}=task.sections;
  const proj=finance.quoteForecast;
  const mode=proj.mode==='extended'?'Расширенное':'Простое';
@@ -18,7 +20,7 @@ function reply(task,name){
   const match=groups.findIndex(g=>g[kind].includes(idx+1));
   return match>=0?'Помещение '+(match+1):'Тип '+(idx+1);
  };
- const rows=lines(doc.rowsFrom==='commercialPrices'?commercialPrices:doc.rows);
+ const rows=quoteRows??lines(doc.rowsFrom==='commercialPrices'?commercialPrices:doc.rows);
  return {format:importSchema.format,version:importSchema.version,intent:importSchema.intent,payload:{version:1,
   data:[{name,w:windows,windowLabels:m.windows.map((_,i)=>label(i,'windowRows')),windowSegments:m.windows.map(w=>
    w.parts.map(p=>p.pieces?.map(({length,depth})=>[length,depth])??null)),
@@ -84,7 +86,38 @@ for(const [index,f] of fixtures.entries()){
   expect(finance.paidWorks).toHaveLength(f.historical.length);
   validateLayout(task.sections.cutting,f);
   const name='Контроль UA04 '+f.key;
-  const result=reply(task,name);
+  let rebuiltRows;
+  if(f.key==='prometey'){
+   const doc=task.sections.documents.find(d=>d.kind==='quote'&&d.state==='saved'&&d.version===2);
+   const rows=(doc.rowsFrom==='commercialPrices'?task.sections.commercialPrices:doc.rows)
+    .map(r=>[r.label??r.itemId,r.unit,r.quantity,r.unitPrice]);
+   const terms={premiumSlopeMm:60600}; // Approved aggregate, not a per-window assignment.
+   const rebuilt=prometeyQuote(task.sections,rows,terms);
+   expect(rebuilt).toMatchObject({measuredSlopeMm:117300,historicalSlopeMm:15300,billableSlopeMm:102000,
+    measuredSillMm:17700,billableSillMm:16200,quantities:{regularSlope:41.4,premiumSlope:60.6,
+     sillLabour:16.2,sillArea:7.3575,panels:10,profiles:15}});
+   // An incorrect prefilled length/area/quantity cannot drive the regenerated rows.
+   const wrongQuantities=rows.map(r=>r[1]==='п.м.'||r[1]==='м²'||r[0]==='F-профиль'||r[1]==='лист'
+    ?[r[0],r[1],1,r[3]]:r);
+   expect(prometeyQuote(task.sections,wrongQuantities,terms)).toEqual(rebuilt);
+   // More paid scope changes measured metres, but must not be billed again.
+   const changed=structuredClone(task.sections);
+   const materialsOnly=changed.measurements.labelGroups[2];
+   const oldSlope=changed.measurements.windows[materialsOnly.windowRows.at(-1)-1];
+   oldSlope.parts[0].length+=1000;
+   changed.finance.paidWorks[0].quantity+=oldSlope.count;
+   changed.finance.paidWorks[0].amount+=100;
+   const changedQuote=prometeyQuote(changed,rows,terms);
+   expect(changedQuote.measuredSlopeMm).toBe(118300);
+   expect(changedQuote.historicalSlopeMm).toBe(16300);
+   expect(changedQuote.rows).toEqual(rebuilt.rows);
+   // The same change in billable geometry must change labour even if the old quote stays fixed.
+   const newSlope=changed.measurements.windows[1];
+   newSlope.parts[0].length+=1000;
+   expect(prometeyQuote(changed,rows,terms).quantities.regularSlope).toBe(42.4);
+   rebuiltRows=rebuilt.rows;
+  }
+  const result=reply(task,name,rebuiltRows);
   const alternate=structuredClone(result);
   const alt=alternate.payload.data[0];
   alt.name+=' Б';alt.cost[0][3]+=10;
