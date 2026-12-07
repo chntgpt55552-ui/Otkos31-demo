@@ -7,6 +7,8 @@ const {createServer}=require('node:http');
 const {join,resolve}=require('node:path');
 const {buildTestPwa}=require('../scripts/package-test-pwa.cjs');
 const previousSha='d19313deb74706fd500309fd6a27b080b5bce0b9';
+const publishedTestSha='ac906a7742f28f58996627a905fde519415fcdc3';
+const sameVersionFixSha='61add4d553f7193c971ee875d2077a3da2498323';
 const root=resolve(__dirname,'..');
 const previousDir=process.env.OTKOS_CANDIDATE_PREVIOUS_DIR;
 const readPrevious=name=>previousDir?readFileSync(join(previousDir,name)):
@@ -140,6 +142,107 @@ test('release candidate upgrades the exact published PWA, restores a snapshot an
   expect(errors).toEqual([]);
  } finally {
   await context.close();
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test('TEST updates at the same displayed version and keeps the added window after an offline relaunch',async({browser})=>{
+ test.setTimeout(55000);
+ const orderId='test-resume';
+ const saved={...fixture,orders:[...fixture.orders,{
+  id:orderId,name:'Учебный замер',parent:null,status:'В работе',
+  windowTypes:[{id:'type-a',name:'Окно 1',planned:4,revision:1,geometry:{mode:'advanced',geometry:'rectangle',
+   parts:[{side:'Верхняя',length:1200,depth:200}]}}],
+  windowAllocations:[{typeId:'type-a',projectId:orderId,quantity:2}]
+ }]};
+ let served,context;
+ const server=createServer((req,res)=>{
+  const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
+  if(!served?.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});
+  res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const origin='http://127.0.0.1:'+server.address().port;
+ try{
+  const readGit=(sha,name)=>execFileSync('git',['show',sha+':'+name],{cwd:root});
+  served=buildTestPwa(name=>readGit(publishedTestSha,name),{origin,sha:publishedTestSha});
+  // Pin both revisions so a later version bump does not change this scenario.
+  const fixed=buildTestPwa(name=>readGit(sameVersionFixSha,name),{origin,sha:sameVersionFixSha});
+  const cache=files=>String(files.get('sw.js')).match(/^const CACHE='([^']+)'/)[1];
+  const oldCache=cache(served),updatedCache=cache(fixed);
+  const displayed='127-preview31.34.0';
+  expect(oldCache).not.toBe(updatedCache);
+
+  context=await browser.newContext({viewport:{width:320,height:740},isMobile:true,hasTouch:true});
+  const errors=[];
+  const open=async()=>{
+   const page=await context.newPage();
+   page.on('pageerror',error=>errors.push(error.message));
+   return page;
+  };
+  const checkActive=async(page,expectedCache)=>{
+   await expect(page.locator('#ot-release-label span')).toHaveText('ТЕСТ · v'+displayed);
+   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+   await expect.poll(()=>page.evaluate(()=>caches.keys())).toEqual([expectedCache]);
+  };
+  const page=await open();
+  await page.goto(origin);
+  await checkActive(page,oldCache);
+  await page.evaluate(([k,value])=>localStorage.setItem(k,value),[key,JSON.stringify(saved)]);
+  await page.reload();
+  await checkActive(page,oldCache);
+  const read=target=>target.evaluate(()=>window.otDatabaseSnapshot());
+  const before=await read(page);
+  const oldRaw=(await storageState(page)).primary;
+
+  served=fixed;
+  const accepted=page.waitForEvent('dialog').then(async dialog=>{
+   expect(dialog.type()).toBe('confirm');
+   expect(dialog.message()).toContain('Применить обновление');
+   await dialog.accept();
+  });
+  await Promise.all([page.waitForNavigation(),accepted,page.locator('#ot-update-button').click()]);
+  await checkActive(page,updatedCache);
+  expect(await read(page)).toEqual(before);
+  const snapshot=(await storageState(page)).snapshot;
+  expect(snapshot.version).toBe(displayed);
+  expect(new Map(snapshot.entries).get(key)).toBe(oldRaw);
+
+  const openOrder=target=>target.locator('[data-orders-open="'+orderId+'"]').click();
+  await openOrder(page);
+  const cardUrl=page.url();
+  const add=page.getByRole('button',{name:'Добавить окно',exact:true});
+  await add.click();
+  const dlg=page.getByRole('dialog',{name:'Окна и размеры'});
+  await expect(dlg.getByRole('status')).toHaveText('Сохранено в заказе · 2,4 п.м.');
+  for(const [label,value] of [['Высота, мм','1200'],['Ширина, мм','1000'],['Глубина откоса, мм','200']])
+   await dlg.getByLabel(label,{exact:true}).fill(value);
+  await expect(dlg.getByRole('status')).toHaveText('Всего с этим окном · 5,8 п.м.');
+  await dlg.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page).toHaveURL(cardUrl);
+  await expect(add).toBeFocused();
+  await page.close();
+
+  await context.setOffline(true);
+  const offline=await open();
+  await offline.goto(origin);
+  await checkActive(offline,updatedCache);
+  await openOrder(offline);
+  await expect(offline.locator('#oc-volume')).toContainText('5,8 п.м.');
+  const after=await read(offline);
+  const priorOrder=before.orders.find(order=>order.id===orderId);
+  const order=after.orders.find(order=>order.id===orderId);
+  expect(order.windowTypes).toHaveLength(2);
+  expect(order.windowTypes[0]).toEqual(priorOrder.windowTypes[0]);
+  expect(order.windowTypes[1]).toMatchObject({name:'Окно 2',height:1200,count:1});
+  expect(order.windowAllocations).toEqual(priorOrder.windowAllocations);
+  expect(after.journal).toEqual(before.journal);
+  expect(errors).toEqual([]);
+ } finally {
+  if(context)await context.close();
   server.closeAllConnections();
   await new Promise(resolve=>server.close(resolve));
  }
