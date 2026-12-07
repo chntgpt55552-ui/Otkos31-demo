@@ -1241,11 +1241,11 @@ function otCardPlanVariant(order,spec){
  return variant?.sheets?variant:null;
 }
 function otCardPlan(order){
- if(Array.isArray(order.importedCostsV1))return window.OtOrderPlanning.productionCostSource({order}).total;
+ if(Array.isArray(order.importedCostsV1))return order.importedCostsV1.length?window.OtOrderPlanning.productionCostSource({order}).total:null;
  return otCardPlanVariant(order)?.total??null;
 }
 // Read-only handoff from measurements to the existing calculation and document editors.
-function otFillCalculationOverview(host,{order,spec,openings,metres,offer,quoteAmount,approvedPrice,planCents,forecast,actualProfit,numbers,fmt}){
+function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approvedPrice,planCents,forecast,actualProfit,numbers,fmt}){
  const model=window.OtOrderPlanning, details=document.createDocumentFragment();
  const add=(tag,label,parent=host)=>{const el=document.createElement(tag);el.textContent=label;parent.append(el);return el};
  const row=(label,value,parent=host)=>{const line=add('div','',parent);line.className='oc-metric';add('span',label,line);add('b',value,line);return line};
@@ -1253,7 +1253,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,quoteA
  const heading=add('h3','Сводка расчёта');heading.id='oc-calculation-heading';
  const imported=Array.isArray(order.importedCostsV1), saved=order.calculationV1;
  const stale=!!saved&&!!spec&&saved.measurements!==JSON.stringify(spec);
- const draftCost=imported&&order.importedCostsV1.length===0?null:planCents;
+ const draftCost=planCents;
  const state=!spec?'Проверьте замеры':stale?'Нужен пересчёт':!openings?'Нет замеров':draftCost===null?'Черновик · нет сохранённой сметы':approvedPrice===null?'Черновик · КП не утверждено':'Текущий план · КП отдельно';
  add('p',state).className='oc-muted';
  const n=spec?.rows.length??0, plural=new Intl.PluralRules('ru').select(n);
@@ -1330,8 +1330,31 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,quoteA
   }
  }
  link('Открыть раскрой и плановые затраты','plan',costBlock);
- row(approvedPrice!==null?'Утверждённое КП':'Черновик КП',fmt(quoteAmount));
- row('Плановая прибыль по КП',draftCost===null? '—':fmt(forecast?.profit));
+ if(approvedPrice!==null){
+  row('Утверждённое КП',fmt(approvedPrice));
+  row('Плановая прибыль по КП',fmt(forecast?.profit));
+ }
+ try{
+  const draft=model.draftQuote(order);
+  const defaultFee=model.terms(order.importedTermsV1??order.calculationV1?.terms).fee;
+  const savedForm=order.quoteDraftsV1;
+  const paid=draft?.pricingVolumeV1;
+  const volumeChanged=offer?.pricingVolumeV1
+   ? paid?.metres!==offer.pricingVolumeV1.metres||paid?.openings!==offer.pricingVolumeV1.openings
+   : Object.values(savedForm?.pricingVolumeV1?.[draft?.mode]??{}).some(v=>v!=null);
+  if(draft&&(!offer||draft.mode!==offer.mode||draft.vat!==offer.vat||
+    (draft.fee??defaultFee)!==(offer.fee??defaultFee)||volumeChanged||
+    (draft.mode==='extended'&&JSON.stringify(savedForm.customerFormV1)!==JSON.stringify(offer.customerFormV1))||
+    JSON.stringify(draft.rows)!==JSON.stringify(offer.rows))){
+   const section=add('div','');section.dataset.commercialDraft='';
+   row('Черновик продажной сметы',fmt(draft.total),section);
+   if(paid?.metres>0)row('Цена за оплачиваемый п.м. по черновику',fmt(draft.total/paid.metres),section);
+   if(paid?.openings>0)row('Средняя цена за окно по черновику',fmt(draft.total/paid.openings),section);
+   const estimate=draftCost===null?null:model.savedQuoteFinance(order,draft,draftCost);
+   row('Плановая прибыль по черновику',fmt(estimate?.profit),section);
+   row('Маржинальность по черновику',estimate?.margin==null?'—':numbers(estimate.margin)+' %',section);
+  }else if(!draft&&approvedPrice===null)row('Черновик КП','—');
+ }catch(e){add('p','Проверьте черновик продажной сметы: '+e.message).className='oc-muted';}
  row('Фактическая прибыль по журналу',fmt(actualProfit));
  const manual=order.materialsDraftV1;
  if(Array.isArray(manual)&&manual.some(x=>x.price==null))add('p','В ручных материалах есть строки без цены. Черновик ручных материалов не включён в смету.').className='oc-muted';
@@ -1428,7 +1451,7 @@ function showOrderCard({id}, captureScroll = true){
   }
  }catch(e){console.warn('Объём заказа:',e.message);}
  const plannedCost=planCents===null?null:planCents/100;
- const quoteVolume=offer?.measurementVolume??{openings,metres};
+ const quoteVolume=offer?.pricingVolumeV1??offer?.measurementVolume??{openings,metres};
  const financeMetrics=[
   ['Плановая себестоимость',fmt(plannedCost)],
   ['Фактическая себестоимость',fmt(actualCost)],
@@ -1458,7 +1481,7 @@ function showOrderCard({id}, captureScroll = true){
  otRenderCalculationOverview=()=>{
   if(overview.childElementCount)return;
   otFillCalculationOverview(overview,{order:o,spec:measureSpec,openings,metres,offer,
-   quoteAmount,approvedPrice,planCents,forecast,actualProfit,numbers,fmt});
+   approvedPrice,planCents,forecast,actualProfit,numbers,fmt});
  };
  calculation.replaceChildren();
  const metricFold=document.createElement('details');metricFold.className='oc-finance-details';

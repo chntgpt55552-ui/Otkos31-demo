@@ -882,3 +882,121 @@ test('resume measurements from the overview without changing the saved catalog o
  expect(order.windowTypes[1]).toMatchObject({name:'Окно 2',height:1200,count:1});
  expect(order.windowAllocations).toEqual(before.orders[0].windowAllocations);expect(data.journal).toEqual(before.journal);
 });
+
+test('internal PDF uses the saved purchase rows without requiring a cutting plan',async({page})=>{
+ await page.addInitScript(()=>{
+  const order={id:'pdf-cost',name:'Проверка двух смет',status:'В работе',parent:null,
+   importedCostsV1:[['Внутренняя пена','балл.',4,550]],
+   importedTermsV1:{fee:16},calculationV1:{terms:{fee:4}},
+   quoteDraftsV1:{mode:'extended',extended:[['Пена по новому КП','балл.',5,650]],vat:0},
+   quoteVersionsV1:[{project:'Проверка двух смет',version:1,mode:'extended',vat:0,total:3250,
+    rows:[['Пена по КП','балл.',5,650]]}]};
+  localStorage.setItem('otkos31_orders_alzex_one_journal_v1',JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="pdf-cost"]').click();
+ const card=page.locator('#ot-order-card');
+ await card.locator('[data-oc-section="docs"] [data-oc-route="docs"]').click();
+ const dialog=page.getByRole('dialog',{name:'Предпросмотр PDF'});
+ await dialog.getByLabel('Документ PDF',{exact:true}).selectOption('2');
+ await page.evaluate(()=>{
+  window.testInternalDocumentLines=[];
+  const draw=CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+   window.testInternalDocumentLines.push(text);
+   return draw.call(this,text,...args);
+  };
+ });
+ await dialog.getByRole('button',{name:'Открыть предпросмотр',exact:true}).click();
+ await expect(dialog.getByAltText('Страница документа')).toBeVisible();
+ const printed=await page.evaluate(()=>window.testInternalDocumentLines.join('\n'));
+ expect(printed).toContain('Внутренняя пена | 4 | балл. | 550 | 2200.00');
+ expect(printed).toContain('Выручка: 3250.00 ₽');
+ expect(printed).toContain('Расходы плана: 2200.00 ₽');
+ expect(printed).toContain('Комиссия: 520.00 ₽');
+ expect(printed).toContain('Прогноз прибыли: 530.00 ₽');
+ await dialog.getByLabel('Версия КП для PDF',{exact:true}).selectOption('draft');
+ await page.evaluate(()=>window.testInternalDocumentLines=[]);
+ await dialog.getByRole('button',{name:'Открыть предпросмотр',exact:true}).click();
+ await expect(dialog.getByAltText('Страница документа')).toBeVisible();
+ const draft=await page.evaluate(()=>window.testInternalDocumentLines.join('\n'));
+ expect(draft).toContain('Комиссия: 130.00 ₽');
+ expect(draft).toContain('Прогноз прибыли: 920.00 ₽');
+});
+
+test('simple and extended customer PDF use the same explicitly grouped sales version',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const priorSimple=[['Самостоятельный черновик','усл.',1,666]];
+ const sales=[['Монтаж','п/м',10,500],['Пена по КП','балл.',5,650],['Установка доски','м',4,800],['Доставка','усл.',1,1000]];
+ const initialSales=[sales[0],['Убираемая позиция','шт.',1,70],...sales.slice(1)];
+ const order={id:'both-forms',name:'Проверка форм',status:'В работе',parent:null,
+  importedCostsV1:[['Внутренняя пена','балл.',3,550]],
+  quoteDraftsV1:{mode:'extended',extended:initialSales,simple:priorSimple,vat:0,pricingVolumeV1:{extended:{metres:12.45,openings:5}}}};
+ await page.addInitScript(([k,initial])=>{if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify(initial));},[key,{schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}]);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="both-forms"]').click();
+ const card=page.locator('#ot-order-card');
+ await card.locator('[data-oc-section=docs] [data-oc-route=docs]').click();
+ const dialog=page.locator('dialog[data-order-planning][open]');
+ await dialog.getByRole('button',{name:'Коммерческое предложение',exact:true}).click();
+ await dialog.getByText('Две формы из продажной сметы',{exact:true}).click();
+ const paired=dialog.getByRole('checkbox',{name:/Подготовить простое и расширенное КП/});
+ await paired.check();
+ for(const [i,role] of ['slopes:metres','slopes','sills:metres','separate'].entries()){
+  await dialog.getByRole('combobox',{name:'В простом КП: '+sales[i][0],exact:true}).selectOption(role);
+ }
+ await expect(dialog.locator('[data-customer-simple]')).toContainText('Выберите представление строки «Убираемая позиция»');
+ await dialog.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
+ await expect(dialog.getByRole('button',{name:'Подтвердить новую версию КП',exact:true})).toHaveCount(0);
+ const removable=dialog.locator('[data-quote-draft] > details').filter({hasText:'Убираемая позиция'});
+ await removable.locator('summary').click();
+ await removable.getByRole('button',{name:'Убрать строку'}).click();
+ await dialog.getByText('Две формы из продажной сметы',{exact:true}).click();
+ await expect(dialog.locator('[data-customer-simple]')).toContainText('Откосы под ключ · 10 п.м.');
+ await expect(dialog.locator('[data-customer-simple]')).toContainText('Подоконники под ключ · 4 п.м.');
+ await paired.uncheck();await paired.check();
+ await expect(dialog.getByLabel('В простом КП: Пена по КП')).toHaveValue('slopes');
+ await dialog.getByRole('button',{name:'Простое КП',exact:true}).click();
+ await dialog.getByRole('button',{name:'Расширенное КП',exact:true}).click();
+ await dialog.getByText('Две формы из продажной сметы',{exact:true}).click();
+ await expect(dialog.getByLabel('В простом КП: Установка доски')).toHaveValue('sills:metres');
+ await dialog.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
+ await dialog.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
+ const saved=await page.evaluate(()=>window.otDatabaseSnapshot().orders.find(x=>x.id==='both-forms'));
+ expect(saved.quoteDraftsV1.simple).toEqual(priorSimple);
+ expect(saved.quoteVersionsV1[0].rows).toEqual(sales);
+ expect(saved.quoteVersionsV1[0].pricingVolumeV1).toEqual({metres:12.45,openings:5});
+ await dialog.getByText('Объём для сравнения цены',{exact:true}).click();
+ await dialog.getByLabel('Оплачиваемый объём всего КП, п.м.',{exact:true}).fill('24.9');
+ await dialog.getByLabel('Окон в этом КП, шт.',{exact:true}).fill('10');
+ await dialog.getByRole('button',{name:'Предпросмотр PDF',exact:true}).click();
+ const form=dialog.getByRole('combobox',{name:'Форма из продажной сметы'});
+ await expect(form).toBeVisible();
+ await page.evaluate(()=>{
+  window.formPrint=[];const draw=CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText=function(text,...args){window.formPrint.push(text);return draw.call(this,text,...args);};
+ });
+ for(const [version,windows,metres,perMetre,perWindow] of [
+  ['1',5,'12,45','1 000,00','2 490,00'],['draft',10,'24,90','500,00','1 245,00'],
+ ]){
+  await dialog.getByLabel('Версия КП для PDF').selectOption(version);
+  for(const view of ['simple','extended']){
+   await form.selectOption(view);
+   await page.evaluate(()=>window.formPrint=[]);
+   await dialog.getByRole('button',{name:'Открыть предпросмотр',exact:true}).click();
+   await expect(dialog.getByAltText('Страница документа')).toBeVisible();
+   const printed=await page.evaluate(()=>window.formPrint.join('\n').replace(/[\u00a0\u202f]/g,' '));
+   expect(printed).toContain('Итого: 12450.00 ₽');
+   expect(printed).toContain('Окон в КП: '+windows);
+   expect(printed).toContain('Оплачиваемый объём: '+metres+' п.м.');
+   expect(printed).toContain('Цена за п.м.: '+perMetre+' ₽');
+   expect(printed).toContain('Средняя цена за окно: '+perWindow+' ₽');
+   expect(printed).toContain('Доставка');
+   expect(printed).not.toContain('Внутренняя пена');
+   if(view==='simple'){
+    expect(printed).toContain('Откосы под ключ');expect(printed).toContain('Подоконники под ключ');
+    expect(printed).not.toContain('Пена по КП');
+   }else expect(printed).toContain('Пена по КП');
+  }
+ }
+});

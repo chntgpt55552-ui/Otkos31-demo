@@ -155,3 +155,64 @@ test('imported forecast uses confirmed quote, not advances or inactive drafts',(
   assert.equal(importedOrderFinance({...order,quoteVersionsV1:[]}),null);
  }
 });
+
+test('imported forecast distinguishes missing cost lines from a known zero cost',()=>{
+ const offer=quote([['Монтаж','п.м.',10,800]],{project:'Контроль',version:1,mode:'simple',vat:0});
+ const order={quoteVersionsV1:[offer],importedTermsV1:{fee:0,vat:0}};
+ const forecast=costs=>context.OtOrderPlanning.importedOrderFinance({...order,importedCostsV1:costs});
+ assert.equal(forecast([]),null);
+ assert.equal(forecast([['Материал заказчика','шт.',1,0]]).profit,8000);
+});
+
+test('draft commission uses current order terms while a legacy quote retains its imported terms',()=>{
+ const {draftQuote,orderQuote,importedOrderFinance}=context.OtOrderPlanning;
+ const rows=[['Монтаж','п.м.',10,100]];
+ const order={name:'Контроль',importedCostsV1:[['Материал','шт.',1,200]],importedTermsV1:{fee:12},
+  calculationV1:{terms:{fee:5}},quoteDraftsV1:{mode:'simple',simple:rows,vat:0}};
+ assert.equal(draftQuote(order).fee,5);
+ assert.equal(importedOrderFinance(order).profit,750);
+ const original=quote(rows,{project:order.name,version:1,mode:'simple',vat:0});
+ order.quoteVersionsV1=[original];
+ assert.equal(orderQuote(order).fee,12);
+ assert.equal(importedOrderFinance(order).profit,680);
+ order.quoteDraftsV1.fee=0;
+ assert.equal(draftQuote(order).fee,0);
+ assert.equal(original.fee,undefined);
+});
+
+test('two customer forms use each explicit sale once and reconcile group totals in kopecks',()=>{
+ const rows=[['Стороны','п/м',35.3,600],['Панель','лист',2,3400],['Установка','п.м.',4,810.01],['Доска','м²',2,1000],['Доставка','усл.',1,499.99]];
+ const roles=['slopes:metres','slopes','sills:metres','sills','separate'];
+ const assignments=roles.map((role,i)=>({name:rows[i][0],unit:rows[i][1],role}));
+ const offer=quote(rows,{project:'Тест',version:1,mode:'extended',vat:20});
+ const before=JSON.stringify({offer,assignments});
+ const forms=context.OtOrderPlanning.customerQuoteForms(offer,assignments);
+ assert.equal(forms.simple.total,offer.total);
+ assert.equal(forms.extended.total,offer.total);
+ assert.equal(JSON.stringify(forms.extended.rows),JSON.stringify(rows));
+ assert.deepEqual(Array.from(forms.simple.rows,r=>[r[0],r[2],context.OtOrderShared.lineCents(r[2],r[3])]),[
+  ['Откосы под ключ',35.3,2798000],['Подоконники под ключ',4,524004],['Доставка',1,49999],
+ ]);
+ assert.equal(JSON.stringify({offer,assignments}),before);
+});
+test('incomplete or stale sales grouping and ambiguous or non-metre quantities are rejected',()=>{
+ const rows=[['Монтаж','п.м.',2,220],['Панель','шт.',1,300]], base=quote(rows,{mode:'extended',vat:0});
+ const form=(roles,offer=base)=>context.OtOrderPlanning.customerQuoteForms(offer,roles.map((role,i)=>({name:rows[i][0],unit:rows[i][1],role})));
+ assert.throws(()=>form(['slopes']),/каждой продажной строки/);
+ assert.throws(()=>form(['slopes','slopes']),/строку оплачиваемого метража/);
+ assert.throws(()=>form(['slopes:metres','slopes:metres']),/одну строку/);
+ assert.throws(()=>form(['separate','sills:metres']),/единица/);
+ assert.throws(()=>form(['slopes:metres','slopes'],{...base,rows:[...rows].reverse()}),/Выберите представление/);
+ assert.throws(()=>form(['separate','separate'],{...base,total:99}),/расходится/);
+ assert.equal(form(['separate','separate']).simple.total,base.total);
+});
+
+test('zero plan cost supports manual prices but supplies no price for a target margin',()=>{
+ const {proposedQuotePrice}=context.OtOrderPlanning;
+ const config={fee:10,vat:0};
+ for(const target of [0,50,90,100]){
+  assert.throws(()=>proposedQuotePrice(0,config,{mode:'margin',value:target}),/нулевой себестоимости/);
+ }
+ assert.equal(proposedQuotePrice(0,config,{mode:'manual',value:123.45}),123.45);
+ assert.equal(proposedQuotePrice(0,config,{mode:'manual',value:0}),0);
+});

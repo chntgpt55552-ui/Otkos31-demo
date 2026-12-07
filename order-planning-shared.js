@@ -306,13 +306,19 @@ var OtOrderShared = (() => {
       line("Итого: " + s.quote.total.toFixed(2) + " ₽");
       ctx.font = "24px Arial";
       if (s.quote.vat) line("Включая НДС " + s.quote.vat + "%");
-      const { openings, metres } = s.quote.measurementVolume ?? {};
-      if (Number.isSafeInteger(openings) && openings > 0 && Number.isFinite(metres) && metres > 0) {
-        const fmt = (n) => n.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const paid = s.quote.pricingVolumeV1;
+      const { openings, metres } = paid ?? s.quote.measurementVolume ?? {};
+      const hasOpenings = Number.isSafeInteger(openings) && openings > 0;
+      const hasMetres = Number.isFinite(metres) && metres > 0;
+      const fmt = (n) => n.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (paid) {
+        if (hasOpenings) line("Окон в КП: " + openings);
+        if (hasMetres) line("Оплачиваемый объём: " + fmt(metres) + " п.м.");
+      } else if (hasOpenings && hasMetres) {
         line("Окон: " + openings + " · Объём: " + fmt(metres) + " п.м.");
-        line("Цена за п.м.: " + fmt(s.quote.total / metres) + " ₽");
-        line("Средняя цена за окно: " + fmt(s.quote.total / openings) + " ₽");
       }
+      if (hasMetres && (paid || hasOpenings)) line("Цена за п.м.: " + fmt(s.quote.total / metres) + " ₽");
+      if (hasOpenings && (paid || hasMetres)) line("Средняя цена за окно: " + fmt(s.quote.total / openings) + " ₽");
     }
     page();
     const rows = (a) => a.forEach((r) => line(r.join(" | ")));

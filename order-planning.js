@@ -180,13 +180,71 @@ function finance(revenue,cost,config,shared=root.OtOrderShared){
  const profit=(net-cost-fee-vat)/100;
  return {revenue,cost:cost/100,fee:fee/100,vat:vat/100,profit,margin:net?profit/net*10000:null,perDay:config.days?profit/config.days:null};
 }
+// A simple customer view aggregates only the explicitly assigned sales rows.
+function customerQuoteForms(offer,assignments,shared=root.OtOrderShared){
+ if(offer.mode!=='extended')throw Error('Для двух форм нужен расширенный коммерческий черновик');
+ const extended=quote(offer.rows,offer,shared);
+ if(extended.total!==offer.total)throw Error('Итог коммерческих строк расходится с ценой КП');
+ if(!Array.isArray(assignments)||assignments.length!==extended.rows.length)throw Error('Укажите представление каждой продажной строки');
+ const bundles={slopes:{name:'Откосы под ключ',amount:0,metres:null},sills:{name:'Подоконники под ключ',amount:0,metres:null}};
+ const parts=[],meters={slopes:null,sills:null},packageAmounts={slopes:0,sills:0};
+ let separateCents=0;
+ for(const [i,row] of extended.rows.entries()){
+  const [name,unit,qty,price]=row, tag=assignments[i];
+  if(!tag||tag.name!==name||tag.unit!==unit)throw Error('Выберите представление строки «'+name+'»');
+  const amount=shared.lineCents(qty,price);
+  if(tag.role==='separate'){
+   parts.push(row);separateCents+=amount;continue;
+  }
+  const [type,basis]=String(tag.role).split(':');
+  if(!Object.hasOwn(bundles,type)||![type,type+':metres'].includes(tag.role))throw Error('Проверьте вид работ строки «'+name+'»');
+  const bundle=bundles[type];
+  // Keep the order of the first occurrence of each complex in the source.
+  if(!bundle.used){bundle.used=true;parts.push(bundle);}
+  bundle.amount+=amount;
+  if(basis==='metres'){
+   if(bundle.metres!==null)throw Error('Выберите одну строку оплачиваемого метража для «'+bundle.name+'»');
+   if(!['м','пм','мп','погм','погонныйметр'].includes(unit.toLowerCase().replace(/[\s\/.]/g,'')))throw Error('Для оплачиваемого метража нужна единица п.м.: '+name);
+   bundle.metres=qty;
+  }
+ }
+ for(const [type,bundle] of Object.entries(bundles)){
+  if(bundle.used&&bundle.metres===null)throw Error('Укажите строку оплачиваемого метража для «'+bundle.name+'»');
+  meters[type]=bundle.metres;packageAmounts[type]=bundle.amount/100;
+ }
+ const rows=parts.map(part=>{
+  if(Array.isArray(part))return part;
+  const exact=part.amount/100/part.metres;
+  let price=exact;
+  for(let digits=2;digits<=12;digits++){
+   const rounded=Number(exact.toFixed(digits));
+   if(shared.lineCents(part.metres,rounded)===part.amount){price=rounded;break;}
+  }
+  if(shared.lineCents(part.metres,price)!==part.amount)throw Error('Не удалось сохранить сумму комплекса до копейки');
+  return [part.name,'п.м.',part.metres,price];
+ });
+ const simple=quote(rows,{...offer,mode:'simple'},shared);
+ if(simple.total!==extended.total)throw Error('Округление изменяет итог простого КП');
+ if(offer.pricingVolumeV1){
+  simple.pricingVolumeV1=structuredClone(offer.pricingVolumeV1);
+  extended.pricingVolumeV1=structuredClone(offer.pricingVolumeV1);
+ }
+ return {simple,extended,meters,packageAmounts,separateTotal:separateCents/100};
+}
+
+function draftQuote(order,shared=root.OtOrderShared){
+ const draft=order.quoteDraftsV1;
+ if(!draft?.[draft.mode]?.length)return null;
+ const offer=quote(draft[draft.mode],{
+  project:order.name,version:'черновик',mode:draft.mode,vat:draft.vat,
+ },shared);
+ offer.fee=draft.fee??terms(order.calculationV1?.terms??order.importedTermsV1).fee;
+ offer.pricingVolumeV1=quotePricingVolume(offer,draft.pricingVolumeV1?.[draft.mode],draft.customerFormV1,shared);
+ return offer;
+}
 
 function orderQuote(order,shared=root.OtOrderShared){
- const draft=order.quoteDraftsV1;
- const saved=order.quoteVersionsV1?.at(-1);
- const offer=saved||(draft?.[draft.mode]?.length?{...quote(draft[draft.mode],{
-  project:order.name,version:'черновик',mode:draft.mode,vat:draft.vat,
- },shared),fee:draft.fee}:null);
+ const offer=order.quoteVersionsV1?.at(-1)??draftQuote(order,shared);
  if(!offer)return null;
  const fee=offer.fee??order.importedTermsV1?.fee??order.calculationV1?.terms?.fee;
  return {...offer,fee};
@@ -202,10 +260,28 @@ function savedQuoteFinance(order,offer,cost,shared=root.OtOrderShared){
 }
 
 function importedOrderFinance(order,shared=root.OtOrderShared){
+ if(!Array.isArray(order.importedCostsV1)||!order.importedCostsV1.length)return null;
  const offer=orderQuote(order,shared);
- if(!offer||!Array.isArray(order.importedCostsV1))return null;
+ if(!offer)return null;
  const cost=sumCents(order.importedCostsV1.map(a=>({amount:shared.lineCents(a[2],a[3])})));
  return savedQuoteFinance(order,offer,cost,shared);
+}
+
+function quotePricingVolume(offer,basis,assignments,shared=root.OtOrderShared){
+ const openings=Number.isSafeInteger(basis?.openings)&&basis.openings>0?basis.openings:null;
+ let metres=Number.isFinite(basis?.metres)&&basis.metres>0?basis.metres:null;
+ if(metres===null){
+  const row=offer.rows.length===1?offer.rows[0]:null;
+  if(row&&['м','пм','мп','погм','погонныйметр'].includes(row[1].toLowerCase().replace(/[\s\/.]/g,'')))metres=row[2];
+ }
+ if(metres===null&&offer.mode==='extended'&&assignments){
+  try{
+   const forms=customerQuoteForms(offer,assignments,shared);
+   const amounts=Object.values(forms.meters).filter(n=>n>0);
+   if(forms.separateTotal===0&&amounts.length===1)metres=amounts[0];
+  }catch{/* An incomplete grouping cannot establish a paid volume. */}
+ }
+ return {metres,openings};
 }
 
 function proposedQuotePrice(cost,config,{mode,value},shared=root.OtOrderShared){
@@ -215,6 +291,7 @@ function proposedQuotePrice(cost,config,{mode,value},shared=root.OtOrderShared){
  if(mode==='manual')return shared.lineCents(1,number(value,'договорная цена'))/100;
  if(mode!=='margin')throw Error('Выберите способ расчёта цены');
  const margin=number(value,'целевая маржинальность',false,100);
+ if(cost===0)throw Error('При нулевой себестоимости целевая маржинальность не определяет цену. Введите договорную цену.');
  const fraction=1-(margin+fee)/100-vat/(100+vat);
  if(fraction<=0)throw Error('Маржинальность и удержания должны в сумме быть меньше 100%');
  const price=Math.round(cost/fraction)/100;
@@ -579,5 +656,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,materialsOverview,materialsDraft,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,savedQuoteFinance,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,materialsOverview,materialsDraft,quote,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
 })(globalThis);
