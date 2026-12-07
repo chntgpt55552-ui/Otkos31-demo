@@ -462,12 +462,35 @@ function open(ctx,initial){
      rows.splice(0,rows.length,...b.next);wageKey='';wageChoices.replaceChildren();wageResult.replaceChildren();draw();showAudit();
     },wageResult);
    },wage);
-   button('Сохранить плановые затраты',()=>{
-    for(const a of rows){if(!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0)throw Error('Проверьте позиции затрат');}
-    if(JSON.stringify(current().importedCostsV1)!==originalKey||JSON.stringify(current().purchaseDraftAdjustmentsV1||[])!==historyKey)throw Error('Сохраненные затраты изменились. Откройте раздел заново.');
-    ctx.save({importedCostsV1:structuredClone(rows),purchaseDraftAdjustmentsV1:structuredClone(history)});
-    originalKey=JSON.stringify(current().importedCostsV1);historyKey=JSON.stringify(current().purchaseDraftAdjustmentsV1||[]);
-    status.textContent='Исходные затраты и история сохранены.';
+   const review=el('div','',group);
+   review.dataset.costSaveReview='';
+   group.addEventListener('input',()=>review.replaceChildren());
+   const sum=items=>model.productionCostSource({order:{importedCostsV1:items}}).total;
+   const proposal=()=>{
+    if(!rows.length||rows.some(a=>!a[0].trim()||!a[1].trim()||!Number.isFinite(a[2])||a[2]<=0||!Number.isFinite(a[3])||a[3]<0))throw Error('Проверьте позиции затрат');
+    const order=current();
+    if(JSON.stringify(order.importedCostsV1)!==originalKey||JSON.stringify(order.purchaseDraftAdjustmentsV1||[])!==historyKey)throw Error('Сохранённые затраты изменились. Откройте раздел заново.');
+    const offer=order.quoteVersionsV1?.at(-1), before=sum(order.importedCostsV1), after=sum(rows);
+    return {order,offer,before,after,key:JSON.stringify([rows,history,offer,order.importedTermsV1,order.calculationV1])};
+   };
+   button('Предпросмотр плановых затрат',()=>{
+    review.replaceChildren();
+    const p=proposal();
+    el('h4','Было → Стало',review);
+    el('p','Плановая себестоимость: '+(p.order.importedCostsV1.length?rub(p.before/100):'—')+' → '+rub(p.after/100),review);
+    if(p.offer){
+     const result=n=>model.savedQuoteFinance(p.order,p.offer,n).profit;
+     el('p','Плановая прибыль по КП: '+(p.order.importedCostsV1.length?rub(result(p.before)):'—')+' → '+rub(result(p.after)),review);
+     el('p','Утверждённое КП: '+rub(p.offer.total)+' · без изменений',review);
+    }else el('p','Утверждённого КП нет. Прибыль по КП не рассчитана.',review);
+    el('p','Фактические операции и склад не меняются.',review);
+    button('Сохранить плановые затраты',()=>{
+     const fresh=proposal();
+     if(fresh.key!==p.key)throw Error('Данные изменились. Повторите предпросмотр.');
+     ctx.save({importedCostsV1:structuredClone(rows),purchaseDraftAdjustmentsV1:structuredClone(history)});
+     originalKey=JSON.stringify(current().importedCostsV1);historyKey=JSON.stringify(current().purchaseDraftAdjustmentsV1||[]);
+     review.replaceChildren();status.textContent='Плановые затраты сохранены. КП и журнал не изменены.';
+    },review);
    },group);
    draw();showAudit();
   }
