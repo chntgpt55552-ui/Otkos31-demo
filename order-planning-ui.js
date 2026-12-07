@@ -336,7 +336,7 @@ function open(ctx,initial){
    },result);
   });
  }
- function normativeEditor(parent){
+ function normativeEditor(parent,onSaved){
   const group=fold(parent,'Внутренняя смета по нормам',true);group.dataset.normativeCosts='';
   const revision=()=>JSON.stringify([ctx.measure(),current().calculationV1,current().normCostOverridesV1,
    current().importedCostsV1,ctx.inheritedNorms?.(),ctx.cuttingSettings?.()]);
@@ -365,8 +365,10 @@ function open(ctx,initial){
     const value=field=>Object.hasOwn(working.changes[key]??{},field)?working.changes[key][field]:baseRow[field];
     const show=()=>{
      const qty=value('qty'),price=value('price');
-     amounts.textContent=Number.isFinite(qty)&&qty>=0&&Number.isFinite(price)&&price>=0
-      ? qty+' '+baseRow.unit+' × '+rub(price)+' = '+rub(shared.lineCents(qty,price)/100):'Проверьте количество и цену';
+     amounts.textContent='Проверьте количество и цену';
+     if(!Number.isFinite(qty)||qty<0||!Number.isFinite(price)||price<0)return;
+     try{amounts.textContent=qty+' '+baseRow.unit+' × '+rub(price)+' = '+rub(shared.lineCents(qty,price)/100);}
+     catch(e){amounts.textContent=e.message;}
     };
     for(const [field,label] of [['qty','Количество'],['price','Цена, ₽']]){
      const f=input(detail,label,value(field));
@@ -422,6 +424,7 @@ function open(ctx,initial){
     assertCurrent();if(JSON.stringify(working)!==key)throw Error('Данные изменились. Повторите предпросмотр.');
     calculated();ctx.save({normCostOverridesV1:structuredClone(working)});
     load();status.textContent='Ручные корректировки внутренней сметы сохранены.';
+    onSaved();
    },review);
   },group);
   group.append(review);
@@ -431,7 +434,9 @@ function open(ctx,initial){
  function renderPlan(){
   el('h3','Раскрой и плановая себестоимость',body);
   const imported=current().importedCostsV1;
-  const normative=Array.isArray(imported)?null:normativeEditor(body);
+  const normative=Array.isArray(imported)?null:normativeEditor(body,()=>{
+   if(result.childElementCount)show(estimates.result);
+  });
   if(Array.isArray(imported)){
    const group=fold(body,'Текущая плановая себестоимость',true);
    const rows=structuredClone(imported);
@@ -723,10 +728,16 @@ function open(ctx,initial){
   function show(plan){
    result.replaceChildren();
    el('p',plan.count+' окон · '+plan.items.length+' деталей · '+plan.meters.toFixed(2)+' п.м. · '+plan.area.toFixed(4)+' м²',result);
-   const valid=plan.variants.filter(x=>x.sheets).sort((a,b)=>a.total-b.total);
+   const overrides=normative?current().normCostOverridesV1:null;
+   const variants=plan.variants.map(v=>{
+    if(!v.sheets||!overrides)return v;
+    try{return model.applyMeasuredCostOverrides(v,overrides);}
+    catch(e){return {...v,sheets:null,error:e.message};}
+   });
+   const valid=variants.filter(x=>x.sheets).sort((a,b)=>a.total-b.total);
    if(valid.length)el('p','Минимальные плановые затраты: '+valid[0].title+' · '+rub(valid[0].total/100),result);
-   for(const v of plan.variants){
-    const row=fold(result,v.title+(v.error?' · не помещается':' · '+v.sheets.length+' лист. · '+rub(v.total/100)),false);
+   for(const v of variants){
+    const row=fold(result,v.title+(v.error?' · вариант недоступен':' · '+v.sheets.length+' лист. · '+rub(v.total/100)),false);
     if(v.error){el('p',v.error,row);continue;}
     el('p','Панели '+rub(v.panel/100)+' · остаток на последнем листе '+Math.round(v.largest.w)+'×'+Math.round(v.largest.h)+' мм',row);
     el('p',Object.entries(modes).map(([key,title])=>title+' · '+(v.modes[key]?.sheets??'—')).join(' / '),row);

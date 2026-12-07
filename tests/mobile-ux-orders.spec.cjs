@@ -1008,6 +1008,7 @@ test('simple and extended customer PDF use the same explicitly grouped sales ver
 
 test('measurement-driven costs preserve manual resource and wage edits while customer metres and margin stay independent',async({page})=>{
  await page.setViewportSize({width:390,height:844});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>{
   const key='otkos31_orders_alzex_one_journal_v1';
   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,
@@ -1046,6 +1047,9 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
  await expect(field(foam,'Количество')).toHaveValue('1');
  await expect(field(labour,'Количество')).toHaveValue('4');
  await expect(field(labour,'Количество')).toHaveJSProperty('readOnly',true);
+ await field(foam,'Цена, ₽').fill('100000000000000');
+ await expect(cost.getByText('Проверьте поле: цена в смете')).toBeVisible();
+ expect(errors).toEqual([]);
  await field(foam,'Количество').fill('3');await field(foam,'Цена, ₽').fill('560');
  await field(labour,'Цена, ₽').fill('350');
  await cost.getByRole('button',{name:'+ Позиция затрат',exact:true}).click();
@@ -1053,8 +1057,20 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
  await field(extra,'Вид затрат').selectOption('labour');
  await field(extra,'Название').fill('Подъём коробок');await field(extra,'Единица').fill('шт.');
  await field(extra,'Количество').fill('2');await field(extra,'Цена, ₽').fill('90');
+ const compare=planning.getByRole('button',{name:'Сравнить форматы и себестоимость',exact:true});
+ await compare.click();
+ const narrow=planning.locator('summary').filter({hasText:/^1500×3000 ·/});
+ const wide=planning.locator('summary').filter({hasText:/^2000×3000 ·/});
+ const initialWide=await wide.innerText();
  await cost.getByRole('button',{name:'Предпросмотр плановых затрат',exact:true}).click();
  await cost.getByRole('button',{name:'Сохранить плановые затраты',exact:true}).click();
+ const savedTotal=(await cost.getByText(/^Итого: /).textContent()).replace('Итого: ','');
+ await expect(narrow).toContainText(savedTotal);
+ expect(await wide.innerText()).not.toBe(initialWide);
+ await narrow.click();
+ await planning.getByRole('button',{name:'Сохранить вариант 1500×3000',exact:true}).click();
+ await expect(planning.getByText(/^Выбран формат 1500×3000/)).toContainText(savedTotal);
+ await expect(cost.getByText(/^Итого: /)).toContainText(savedTotal);
  await planning.getByRole('button',{name:'Коммерческое предложение',exact:true}).click();
  await planning.getByRole('button',{name:'+ Строка КП',exact:true}).click();
  const sale=planning.locator('[data-quote-draft] > details').first();await expand(sale);
@@ -1097,6 +1113,7 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
  expect(after.normCostOverridesV1).toEqual(before.normCostOverridesV1);
  expect(after.quoteVersionsV1).toEqual(before.quoteVersionsV1);
  expect(saved.journal).toEqual([]);
+ expect(errors).toEqual([]);
 });
 
 test('historical imported labour uses measured metres only after linking and keeps the original quantity',async({page})=>{
