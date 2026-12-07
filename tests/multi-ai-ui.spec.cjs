@@ -90,16 +90,14 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await expect(overview.getByRole('row')).toHaveCount(3);
  await expect(overview.getByRole('table')).toContainText(/1\s550 × 1\s800 × 280/);
  expect(find(await read())).toEqual(imported);
- await card.locator('[data-oc-section=analysis] [data-oc-route="section:analysis"]').click();
- await card.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
- await active.getByText('Подбор продажной цены',{exact:true}).click();
+ await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await active.getByLabel('Способ расчёта цены').selectOption('margin');
  await active.getByText('Объём для сравнения цены',{exact:true}).click();
  await active.getByLabel('Оплачиваемый объём всего КП, п.м.').fill('36.95');
  await active.getByLabel('Окон в этом КП, шт.').fill('7');
- await active.getByLabel('Маржинальность или договорная цена').fill('37');
- await active.getByRole('button',{name:'Сравнить предлагаемую цену'}).click();
- await expect(active).toContainText(/Текущий черновик 32\s496,03 ₽ → 32\s496,03 ₽/);
- await active.getByRole('button',{name:'Применить к черновику цены'}).click();
+ await active.getByLabel('Целевая маржинальность, %',{exact:true}).fill('37');
+ await expect(active.locator('[data-price-proposal]')).toContainText(/32\s496,03 ₽/);
+ await active.getByRole('button',{name:'Применить к черновику КП'}).click();
  await active.getByRole('button',{name:'Зафиксировать версию КП'}).click();
  expect(find(await read()).quoteVersionsV1).toEqual([]);
  await active.getByRole('button',{name:'Подтвердить новую версию КП'}).click();
@@ -132,21 +130,18 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await active.getByRole('button',{name:'Закрыть',exact:true}).click();
  await comparison.locator('summary').click();
  await expect(comparison).toContainText(/Экономия \/ перерасход\s+600 ₽/);
- await expect(card.locator('#oc-calculation')).toContainText(/Цена за п.м.\s+879,46 ₽/);
- await expect(card.locator('#oc-calculation')).toContainText(/Средняя цена за окно\s+4\s642,29 ₽/);
+ await expect(overview).toContainText(/Цена за п.м.\s+879,46 ₽/);
+ await expect(overview).toContainText(/Средняя цена за окно\s+4\s642,29 ₽/);
  expect(find(await read()).quoteVersionsV1).toEqual([saved]);
  expect((await read()).journal).toEqual(before.journal);
  await page.reload();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await expect(comparison).toContainText(/Текущая себестоимость\s+19\s872,5 ₽/);
- await card.locator('[data-oc-route="section:analysis"]').click();
- await card.getByRole('button',{name:'Просчёт и прибыль',exact:true}).click();
- await active.getByText('Подбор продажной цены',{exact:true}).click();
+ await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
  await active.getByLabel('Способ расчёта цены').selectOption('manual');
- await active.getByLabel('Маржинальность или договорная цена').fill('33000');
- await active.getByRole('button',{name:'Сравнить предлагаемую цену'}).click();
- await expect(active).toContainText(/32\s496,03 ₽ → 33\s000,00 ₽/);
- await active.getByRole('button',{name:'Применить к черновику цены'}).click();
+ await active.getByLabel('Договорная цена, ₽',{exact:true}).fill('33000');
+ await expect(active.locator('[data-price-proposal]')).toContainText(/33\s000,00 ₽/);
+ await active.getByRole('button',{name:'Применить к черновику КП'}).click();
  await active.getByRole('button',{name:'Зафиксировать версию КП'}).click();
  expect(find(await read()).quoteVersionsV1).toEqual([saved]);
  await active.getByRole('button',{name:'Подтвердить новую версию КП'}).click();
@@ -284,19 +279,20 @@ test('procurement and wages change planned profit while commercial drafts and ap
  const adjustment=dialog.locator('[data-quote-adjustment]');
  await expect(adjustment).toContainText(/Себестоимость · 3\s950,00 ₽ → 3\s950,00 ₽/);
  await expect(adjustment).toContainText(/Прогноз прибыли · 3\s300,00 ₽ → 3\s300,00 ₽/);
+ await dialog.getByRole('button',{name:'Подобрать цену',exact:true}).click();
+ await dialog.getByLabel('Способ расчёта цены').selectOption('margin');
  await dialog.getByText('Объём для сравнения цены',{exact:true}).click();
  await dialog.getByLabel('Оплачиваемый объём всего КП, п.м.').fill('5');
  await dialog.getByLabel('Окон в этом КП, шт.').fill('2');
- await dialog.getByText('Подбор продажной цены',{exact:true}).click();
- await dialog.getByLabel('Маржинальность или договорная цена').fill('50');
+ await dialog.getByLabel('Целевая маржинальность, %',{exact:true}).fill('50');
  const proposal=dialog.locator('[data-price-proposal]');
- await expect(proposal).toContainText(/Текущий черновик 7\s250,00 ₽ → 7\s900,00 ₽/);
- await expect(proposal).toContainText(/за оплачиваемый п.м. · 1\s450,00 ₽ → 1\s580,00 ₽/);
- await expect(proposal).toContainText(/за окно в КП · 3\s625,00 ₽ → 3\s950,00 ₽/);
+ await expect(proposal).toContainText(/7\s900,00 ₽/);
+ await expect(proposal).toContainText(/1\s580,00 ₽/);
+ await expect(proposal).toContainText(/3\s950,00 ₽/);
  const unchanged=await read();
  expect(unchanged.importedCostsV1).toEqual([['Зарплата монтажника','п.м.',5,350],['Пена закупка','балл.',4,550]]);
  expect(unchanged.quoteDraftsV1).toEqual(order.quoteDraftsV1);
- await dialog.getByRole('button',{name:'Применить к черновику цены'}).click();
+ await dialog.getByRole('button',{name:'Применить к черновику КП'}).click();
  await dialog.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  const stored=await read();
  expect(stored.importedCostsV1).toEqual(unchanged.importedCostsV1);
@@ -304,12 +300,13 @@ test('procurement and wages change planned profit while commercial drafts and ap
  expect(stored.quoteDraftsV1.simple).toEqual(order.quoteDraftsV1.simple);
  expect(stored.quoteDraftsV1.extended.map(r=>r.slice(0,3))).toEqual(order.quoteDraftsV1.extended.map(r=>r.slice(0,3)));
  expect(stored.quoteDraftsV1.extended.reduce((sum,row)=>sum+Math.round(row[2]*row[3]*100),0)).toBe(790000);
- await dialog.getByText('Подбор продажной цены',{exact:true}).click();
+ await dialog.getByRole('button',{name:'Подобрать цену',exact:true}).click();
  await dialog.getByLabel('Способ расчёта цены').selectOption('manual');
- await dialog.getByLabel('Маржинальность или договорная цена').fill('9000');
- await expect(proposal).toContainText(/Зафиксированное КП №1 · 7\s250,00 ₽/);
- await expect(proposal).toContainText(/Текущий черновик 7\s900,00 ₽ → 9\s000,00 ₽/);
+ await dialog.getByLabel('Договорная цена, ₽',{exact:true}).fill('9000');
+ await expect(proposal).toContainText(/9\s000,00 ₽/);
+ expect((await read()).quoteVersionsV1[0].total).toBe(7250);
  expect(await read()).toEqual(stored);
+ await dialog.getByRole('button',{name:'К позициям КП',exact:true}).click();
  await dialog.getByRole('button',{name:'Предпросмотр PDF',exact:true}).click();
  await dialog.getByLabel('Версия КП для PDF').selectOption('1');
  const customerDocument=await page.evaluate(()=>{
@@ -342,7 +339,7 @@ test('a generated simple quote can be edited independently of its source rows an
  const {card,dialog,read,order}=await openIndependentEstimates(page,{
   quoteDraftsV1:{mode:'extended',simple,extended,customerFormV1,vat:0}
  });
- await card.getByRole('button',{name:'Проверить позиции КП',exact:true}).click();
+ await card.locator('[data-oc-section=commercial] [data-oc-route=kp]').click();
  await dialog.getByText('Две формы из продажной сметы',{exact:true}).click();
  const edit=dialog.getByRole('button',{name:'Редактировать как отдельное простое КП'});
  page.once('dialog',d=>d.dismiss());await edit.click();
@@ -414,4 +411,165 @@ test('opening the other quote form on an older single-mode draft preserves its c
  await expect(dialog.locator('[data-quote-draft]')).toContainText('Историческая продажная строка');
  expect((await read()).quoteDraftsV1.extended).toEqual(priceRows);
  expect(errors).toEqual([]);
+});
+
+test('price preview before the first sales row supports touch, precision input and cancellation at 320px',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ const {fixtures}=require('./ua04-reference-fixtures.cjs');
+ const reference=fixtures.find(f=>f.key==='ternovka');
+ const {card,dialog,read}=await openIndependentEstimates(page,{
+  importedCostsV1:reference.cost,
+  quoteDraftsV1:{mode:'simple',simple:[],extended:[],fee:0,vat:0},quoteVersionsV1:[]
+ });
+ const before=await read();
+ const start=card.getByRole('button',{name:'Цена и маржинальность',exact:true});
+ await expect(start).toHaveCount(1);
+ await start.click();
+ await expect(dialog).toHaveAccessibleName('Цена и маржинальность');
+ await dialog.getByLabel('Способ расчёта цены').selectOption('margin');
+ const margin=dialog.getByRole('spinbutton',{name:'Целевая маржинальность, %',exact:true});
+ const slider=dialog.getByRole('slider',{name:'Изменить маржинальность',exact:true});
+ await margin.fill('37');
+ await expect(slider).toHaveValue('37');
+ const preview=dialog.locator('[data-price-proposal]');
+ await expect(preview).toContainText(/32\s496,03 ₽/);
+ await expect(preview).toContainText(/12\s023,53 ₽/);
+ const basis=dialog.getByText('Объём для сравнения цены',{exact:true});
+ await basis.click();
+ await dialog.getByRole('button',{name:/Взять метраж откосов из замеров/}).click();
+ await dialog.getByRole('button',{name:/Взять все окна из замеров/}).click();
+ await expect(dialog.getByLabel('Оплачиваемый объём всего КП, п.м.')).toHaveValue('36.95');
+ await expect(dialog.getByLabel('Окон в этом КП, шт.')).toHaveValue('7');
+ await expect(preview.locator('[data-price-row]').filter({hasText:'За оплачиваемый п.м.'})).toContainText('879,46 ₽');
+ await expect(preview.locator('[data-price-row]').filter({hasText:'За окно в КП'})).toContainText(/4\s642,29 ₽/);
+ await basis.click();
+ await slider.press('ArrowRight');
+ expect(Number(await margin.inputValue())).toBeGreaterThan(37);
+ await expect(preview).not.toContainText(/32\s496,03 ₽/);
+ await margin.fill('37.35');
+ await expect(margin).toHaveValue('37.35');
+ await expect(preview).toContainText(/32\s677,57 ₽/);
+ await expect(dialog.getByRole('button',{name:'Добавить позиции КП'})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Применить к черновику КП'})).toHaveCount(0);
+ expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ expect(await read()).toEqual(before);
+ await page.goBack();
+ await expect(dialog).toHaveCount(0);
+ await expect(card.getByRole('tab',{name:'Расчёт',exact:true})).toHaveAttribute('aria-selected','true');
+ expect(await read()).toEqual(before);
+});
+
+test('one pricing editor applies manual price, commission and inclusive VAT only to the sales draft',async({page})=>{
+ const {card,dialog,read}=await openIndependentEstimates(page);
+ const before=await read();
+ await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await dialog.getByLabel('Способ расчёта цены').selectOption('manual');
+ await dialog.getByRole('spinbutton',{name:'Договорная цена, ₽',exact:true}).fill('12000');
+ const commission=dialog.getByRole('spinbutton',{name:'Комиссия, %',exact:true});
+ await commission.fill('10');
+ await expect(dialog.getByRole('slider',{name:'Изменить комиссию',exact:true})).toHaveValue('10');
+ await dialog.getByRole('spinbutton',{name:'НДС, %',exact:true}).fill('20');
+ const preview=dialog.locator('[data-price-proposal]');
+ await expect(preview).toContainText(/Цена заказчику\s*12\s000,00 ₽/);
+ for(const [label,amount] of [['Комиссия',/1\s200,00 ₽/],['Включённый НДС',/2\s000,00 ₽/],['Прогноз прибыли',/5\s650,00 ₽/]]){
+  await expect(preview.locator('[data-price-row]').filter({has:page.getByText(label,{exact:true})})).toContainText(amount);
+ }
+ expect(await read()).toEqual(before);
+ await dialog.getByRole('button',{name:'Применить к черновику КП',exact:true}).click();
+ await expect(dialog).toHaveAccessibleName('Коммерческое предложение');
+ expect(await read()).toEqual(before);
+ await dialog.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ const saved=await read();
+ expect(saved.quoteDraftsV1).toMatchObject({fee:10,vat:20,mode:'extended',simple:before.quoteDraftsV1.simple});
+ expect(saved.quoteDraftsV1.extended.map(r=>r.slice(0,3))).toEqual(before.quoteDraftsV1.extended.map(r=>r.slice(0,3)));
+ expect(saved.quoteDraftsV1.extended.reduce((sum,r)=>sum+Math.round(r[2]*r[3]*100),0)).toBe(1200000);
+ expect(saved.quoteVersionsV1).toEqual(before.quoteVersionsV1);
+ expect(saved.importedCostsV1).toEqual(before.importedCostsV1);
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([]);
+ await dialog.getByRole('button',{name:'Подобрать цену',exact:true}).click();
+ await expect(dialog).toHaveAccessibleName('Цена и маржинальность');
+ await expect(commission).toHaveValue('10');
+ await expect(dialog.getByRole('spinbutton',{name:'НДС, %',exact:true})).toHaveValue('20');
+ await dialog.getByLabel('Способ расчёта цены').selectOption('margin');
+ await dialog.getByRole('spinbutton',{name:'Целевая маржинальность, %',exact:true}).fill('90');
+ await expect(preview).toContainText(/меньше 100%/);
+ expect(await read()).toEqual(saved);
+ await dialog.getByRole('button',{name:'К позициям КП',exact:true}).click();
+ await dialog.getByText('История корректировок · 1',{exact:true}).click();
+ page.once('dialog',d=>d.accept());
+ await dialog.getByRole('button',{name:'Отменить последнюю корректировку',exact:true}).click();
+ expect(await read()).toEqual(saved);
+ await dialog.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ const restored=await read();
+ expect(restored.quoteDraftsV1).toMatchObject(before.quoteDraftsV1);
+ expect(restored.quoteDraftsV1.adjustments[0].undone).toBe(true);
+ expect(restored.quoteVersionsV1).toEqual(before.quoteVersionsV1);
+});
+
+test('stale pricing preview refuses to apply after a second editor saves new internal costs',async({page})=>{
+ const {card,dialog,read}=await openIndependentEstimates(page);
+ await page.evaluate(()=>{
+  const api=window.OtOrderPlanningUI;
+  const open=api.open;
+  api.open=(ctx,tab)=>{
+   api.open=open;
+   window.openSecondCostEditor=()=>open(ctx,'plan');
+   return open(ctx,tab);
+  };
+ });
+ await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await dialog.getByLabel('Способ расчёта цены').selectOption('margin');
+ await dialog.getByLabel('Целевая маржинальность, %',{exact:true}).fill('50');
+ await expect(dialog.locator('[data-price-proposal]')).toContainText(/6\s300,00 ₽/);
+ await page.evaluate(()=>window.openSecondCostEditor());
+ await expect(dialog).toHaveCount(2);
+ const second=dialog.last();
+ const foam=second.locator('[data-cost-row]').filter({hasText:'Пена закупка'});
+ await foam.locator('summary').click();
+ await foam.getByLabel('Цена, ₽',{exact:true}).fill('600');
+ await second.getByRole('button',{name:'Предпросмотр плановых затрат'}).click();
+ await second.getByRole('button',{name:'Сохранить плановые затраты'}).click();
+ const saved=await read();
+ expect(saved.importedCostsV1[1]).toEqual(['Пена закупка','балл.',3,600]);
+ await second.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(dialog).toHaveCount(1);
+ await dialog.getByRole('button',{name:'Применить к черновику КП',exact:true}).click();
+ await expect(dialog).toHaveAccessibleName('Цена и маржинальность');
+ await expect(dialog.getByRole('status')).toContainText(/изменились/);
+ expect(await read()).toEqual(saved);
+});
+
+test('returning to pricing refreshes the inherited price and preserves an explicitly typed scenario',async({page})=>{
+ const {card,dialog,read}=await openIndependentEstimates(page);
+ const before=await read();
+ const manual=dialog.getByLabel('Договорная цена, ₽',{exact:true});
+ const returnToPricing=dialog.getByRole('button',{name:'Подобрать цену',exact:true});
+ async function changeSaleRate(rate){
+  await dialog.getByRole('button',{name:'К позициям КП',exact:true}).click();
+  const foam=dialog.locator('[data-quote-draft] > details').filter({hasText:'Пена по смете'});
+  await foam.locator('summary').click();
+  await foam.getByLabel('Цена, ₽',{exact:true}).fill(rate);
+  await returnToPricing.click();
+ }
+ await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await expect(manual).toHaveValue('7250');
+ await changeSaleRate('700');
+ await expect(manual).toHaveValue('7500');
+ await manual.fill('8500');
+ await changeSaleRate('720');
+ await expect(manual).toHaveValue('8500');
+ expect(await read()).toEqual(before);
+});
+
+test('an approved partial quote without a commercial quantity never uses the entire measured order for unit prices',async({page})=>{
+ const {card}=await openIndependentEstimates(page,{
+  quoteDraftsV1:{mode:'extended',simple:[],extended:[],fee:0,vat:0},
+  quoteVersionsV1:[{version:1,mode:'extended',rows:[['Панель по КП','шт.',3,1500]],total:4500,fee:0,vat:0}]
+ });
+ const overview=card.locator('#oc-calculation-overview');
+ await expect(overview).toContainText('7 шт. · 2 группы');
+ const pricing=overview.getByRole('button',{name:'Цена и маржинальность',exact:true});
+ await expect(pricing).toContainText(/Утверждённое КП\s*4\s500/);
+ await expect(pricing).not.toContainText('Цена за п.м.');
+ await expect(pricing).not.toContainText('Средняя цена за окно');
 });

@@ -246,6 +246,7 @@ function quote(rows,{project,version,mode,vat},shared=root.OtOrderShared){
 }
 function finance(revenue,cost,config,shared=root.OtOrderShared){
  const net=shared.lineCents(1,revenue),fee=Math.round(net*config.fee/100),vat=Math.round(net*config.vat/(100+config.vat));
+ if(cost===null)return {revenue,cost:null,fee:fee/100,vat:vat/100,profit:null,margin:null,perDay:null};
  const profit=(net-cost-fee-vat)/100;
  return {revenue,cost:cost/100,fee:fee/100,vat:vat/100,profit,margin:net?profit/net*10000:null,perDay:config.days?profit/config.days:null};
 }
@@ -354,17 +355,23 @@ function quotePricingVolume(offer,basis,assignments,shared=root.OtOrderShared){
 }
 
 function proposedQuotePrice(cost,config,{mode,value},shared=root.OtOrderShared){
- if(!Number.isSafeInteger(cost)||cost<0)throw Error('Проверьте плановую себестоимость');
+ if(cost!==null&&(!Number.isSafeInteger(cost)||cost<0))throw Error('Проверьте плановую себестоимость');
  const fee=number(config.fee,'комиссия',false,100);
  const vat=number(config.vat,'НДС',false,100);
  if(mode==='manual')return shared.lineCents(1,number(value,'договорная цена'))/100;
  if(mode!=='margin')throw Error('Выберите способ расчёта цены');
  const margin=number(value,'целевая маржинальность',false,100);
+ if(cost===null)throw Error('Для подбора по маржинальности укажите плановую себестоимость.');
  if(cost===0)throw Error('При нулевой себестоимости целевая маржинальность не определяет цену. Введите договорную цену.');
  const fraction=1-(margin+fee)/100-vat/(100+vat);
  if(fraction<=0)throw Error('Маржинальность и удержания должны в сумме быть меньше 100%');
  const price=Math.round(cost/fraction)/100;
  return number(price,'цена по целевой маржинальности');
+}
+
+function quotePricePreview(cost,config,scenario,shared=root.OtOrderShared){
+ const revenue=proposedQuotePrice(cost,config,scenario,shared);
+ return finance(revenue,cost,config,shared);
 }
 
 function quoteAtPrice(rows,offer,price,shared=root.OtOrderShared){
@@ -803,5 +810,5 @@ function adjustmentPreview(lines,rules){
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
 root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
-Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts});
+Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview});
 })(globalThis);

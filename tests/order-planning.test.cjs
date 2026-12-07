@@ -216,3 +216,35 @@ test('zero plan cost supports manual prices but supplies no price for a target m
  assert.equal(proposedQuotePrice(0,config,{mode:'manual',value:123.45}),123.45);
  assert.equal(proposedQuotePrice(0,config,{mode:'manual',value:0}),0);
 });
+
+test('price preview works before quote lines and reconciles with archived quote finance',()=>{
+ const {quotePricePreview,savedQuoteFinance,quotePricingVolume}=context.OtOrderPlanning;
+ const config=Object.freeze({fee:0,vat:0});
+ const empty={rows:[],mode:'extended'};
+ assert.deepEqual({...quotePricingVolume(empty)}, {metres:null,openings:null});
+ assert.deepEqual({...quotePricingVolume(empty,{metres:36.95,openings:7})}, {metres:36.95,openings:7});
+ const ternovka=quotePricePreview(2047250,config,{mode:'margin',value:37});
+ assert.equal(ternovka.revenue,32496.03);
+ assert.equal(ternovka.profit,12023.53);
+ const deductions=Object.freeze({fee:16,vat:20,days:2});
+ const manual=quotePricePreview(600000,deductions,{mode:'manual',value:15000});
+ const {margin,...amounts}=manual;
+ assert.deepEqual(amounts,{revenue:15000,cost:6000,fee:2400,vat:2500,profit:4100,perDay:2050});
+ assert.ok(Math.abs(margin-100*4100/15000)<1e-10);
+ const scenario=quotePricePreview(600000,deductions,{mode:'margin',value:manual.margin});
+ assert.deepEqual({...scenario},{...manual});
+ const archive=Object.freeze({total:15000,fee:16,vat:20});
+ assert.deepEqual({...savedQuoteFinance({importedTermsV1:deductions},archive,600000)},{...manual});
+ assert.throws(()=>quotePricePreview(600000,deductions,{mode:'margin',value:80}),/меньше 100%/);
+});
+
+test('missing cost leaves profit unknown while a manual offer still shows fee and included VAT',()=>{
+ const {quotePricePreview}=context.OtOrderPlanning;
+ const config={fee:10,vat:20,days:1};
+ const scenario={mode:'manual',value:120};
+ const missing=quotePricePreview(null,config,scenario);
+ assert.deepEqual({...missing},{revenue:120,cost:null,fee:12,vat:20,profit:null,margin:null,perDay:null});
+ assert.equal(quotePricePreview(0,config,scenario).profit,88);
+ assert.throws(()=>quotePricePreview(null,config,{mode:'margin',value:25}),/укажите плановую себестоимость/);
+ assert.throws(()=>quotePricePreview(-1,config,scenario),/Проверьте плановую себестоимость/);
+});

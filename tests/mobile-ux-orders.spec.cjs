@@ -32,7 +32,7 @@ for(const width of [320,375,390,430,1024]){
   await expect(tabs).toHaveCount(3);
   await expect(tabs.first()).toHaveAttribute('aria-selected','true');
   await expect(card.locator('#oc-management')).toBeVisible();
-  for(const [tab,section] of [['Расчёт','#oc-calculation'],['Финансы','#oc-full'],['Обзор','#oc-management']]){
+  for(const [tab,section] of [['Расчёт','#oc-calculation-overview'],['Финансы','#oc-full'],['Обзор','#oc-management']]){
    const button=card.getByRole('tab',{name:tab,exact:true});
    await button.click();
    await expect(card.locator(section)).toBeVisible();
@@ -971,9 +971,11 @@ test('simple and extended customer PDF use the same explicitly grouped sales ver
  expect(saved.quoteDraftsV1.simple).toEqual(priorSimple);
  expect(saved.quoteVersionsV1[0].rows).toEqual(sales);
  expect(saved.quoteVersionsV1[0].pricingVolumeV1).toEqual({metres:12.45,openings:5});
+ await dialog.getByRole('button',{name:'Подобрать цену',exact:true}).click();
  await dialog.getByText('Объём для сравнения цены',{exact:true}).click();
  await dialog.getByLabel('Оплачиваемый объём всего КП, п.м.',{exact:true}).fill('24.9');
  await dialog.getByLabel('Окон в этом КП, шт.',{exact:true}).fill('10');
+ await dialog.getByRole('button',{name:'Применить к черновику КП',exact:true}).click();
  await dialog.getByRole('button',{name:'Предпросмотр PDF',exact:true}).click();
  const form=dialog.getByRole('combobox',{name:'Форма из продажной сметы'});
  await expect(form).toBeVisible();
@@ -1101,10 +1103,10 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
  await field(sale,'Количество').fill('8');await field(sale,'Цена, ₽').fill('1000');
  await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  expect((await read()).orders[0].quoteDraftsV1.simple).toEqual([['Работы по договору','п.м.',8,1000]]);
- await planning.getByText('Подбор продажной цены',{exact:true}).click();
+ await planning.getByRole('button',{name:'Подобрать цену',exact:true}).click();
  await planning.getByLabel('Способ расчёта цены').selectOption('margin');
- await planning.getByLabel('Маржинальность или договорная цена').fill('50');
- await planning.getByRole('button',{name:'Применить к черновику цены',exact:true}).click();
+ await planning.getByLabel('Целевая маржинальность, %',{exact:true}).fill('50');
+ await planning.getByRole('button',{name:'Применить к черновику КП',exact:true}).click();
  await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  const saved=await read(),after=saved.orders[0];
  expect(after.quoteDraftsV1.simple[0].slice(0,3)).toEqual(['Работы по договору','п.м.',8]);

@@ -1259,11 +1259,11 @@ function otCardCostSource(order,spec){
 }
 function otCardPlan(order){return otCardCostSource(order)?.total??null;}
 // Read-only handoff from measurements to the existing calculation and document editors.
-function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approvedPrice,planCents,forecast,actualProfit,numbers,fmt}){
+function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approvedPrice,planCents,forecast,numbers,fmt}){
  const model=window.OtOrderPlanning, details=document.createDocumentFragment();
  const add=(tag,label,parent=host)=>{const el=document.createElement(tag);el.textContent=label;parent.append(el);return el};
  const row=(label,value,parent=host)=>{const line=add('div','',parent);line.className='oc-metric';add('span',label,line);add('b',value,line);return line};
- const link=(label,route,parent=host)=>{const b=add('button',label,parent);b.type='button';b.className='oc-tree-all';b.dataset.ocRoute=route};
+ const link=(label,route,parent=host)=>{const b=add('button',label,parent);b.type='button';b.className='oc-tree-all';b.dataset.ocRoute=route;return b};
  const heading=add('h3','Сводка расчёта');heading.id='oc-calculation-heading';
  const imported=Array.isArray(order.importedCostsV1), saved=order.calculationV1;
  const stale=!!saved&&!!spec&&saved.measurements!==JSON.stringify(spec);
@@ -1340,38 +1340,58 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
   }
  }
  link('Открыть раскрой и плановые затраты','plan',costBlock);
- if(approvedPrice!==null){
-  row('Утверждённое КП',fmt(approvedPrice));
-  row('Плановая прибыль по КП',fmt(forecast?.profit));
- }
+ const pricing=link('','pricing');
+ const title=add('span','Цена и маржинальность',pricing);title.className='oc-pricing-title';
+ pricing.setAttribute('aria-labelledby',title.id='oc-pricing-title');
+ const summary=add('span','',pricing);summary.id='oc-pricing-summary';
+ pricing.setAttribute('aria-describedby',summary.id);
+ let draft=null;
  try{
-  const draft=model.draftQuote(order);
-  const defaultFee=model.terms(order.importedTermsV1??order.calculationV1?.terms).fee;
-  const savedForm=order.quoteDraftsV1;
-  const paid=draft?.pricingVolumeV1;
-  const volumeChanged=offer?.pricingVolumeV1
-   ? paid?.metres!==offer.pricingVolumeV1.metres||paid?.openings!==offer.pricingVolumeV1.openings
-   : Object.values(savedForm?.pricingVolumeV1?.[draft?.mode]??{}).some(v=>v!=null);
-  if(draft&&(!offer||draft.mode!==offer.mode||draft.vat!==offer.vat||
-    (draft.fee??defaultFee)!==(offer.fee??defaultFee)||volumeChanged||
-    (draft.mode==='extended'&&JSON.stringify(savedForm.customerFormV1)!==JSON.stringify(offer.customerFormV1))||
-    JSON.stringify(draft.rows)!==JSON.stringify(offer.rows))){
-   const section=add('div','');section.dataset.commercialDraft='';
-   row('Черновик продажной сметы',fmt(draft.total),section);
-   if(paid?.metres>0)row('Цена за оплачиваемый п.м. по черновику',fmt(draft.total/paid.metres),section);
-   if(paid?.openings>0)row('Средняя цена за окно по черновику',fmt(draft.total/paid.openings),section);
-   const estimate=draftCost===null?null:model.savedQuoteFinance(order,draft,draftCost);
-   row('Плановая прибыль по черновику',fmt(estimate?.profit),section);
-   row('Маржинальность по черновику',estimate?.margin==null?'—':numbers(estimate.margin)+' %',section);
-  }else if(!draft&&approvedPrice===null)row('Черновик КП','—');
+  const candidate=model.draftQuote(order);
+  if(candidate){
+   const defaultFee=model.terms(order.importedTermsV1??order.calculationV1?.terms).fee;
+   const savedForm=order.quoteDraftsV1, paid=candidate.pricingVolumeV1;
+   const volumeChanged=offer?.pricingVolumeV1
+    ? paid?.metres!==offer.pricingVolumeV1.metres||paid?.openings!==offer.pricingVolumeV1.openings
+    : Object.values(savedForm?.pricingVolumeV1?.[candidate.mode]??{}).some(v=>v!=null);
+   if(!offer||candidate.mode!==offer.mode||candidate.vat!==offer.vat||
+    (candidate.fee??defaultFee)!==(offer.fee??defaultFee)||volumeChanged||
+    (candidate.mode==='extended'&&JSON.stringify(savedForm?.customerFormV1)!==JSON.stringify(offer.customerFormV1))||
+    JSON.stringify(candidate.rows)!==JSON.stringify(offer.rows))draft=candidate;
+  }
  }catch(e){add('p','Проверьте черновик продажной сметы: '+e.message).className='oc-muted';}
- row('Фактическая прибыль по журналу',fmt(actualProfit));
+ const priceMetrics=(parent,isDraft,total,volume,estimate)=>{
+  const metric=(label,value)=>{
+   const item=add('span','',parent);item.className='oc-metric';
+   add('span',label,item);item.append(' ');add('b',value,item);
+  };
+  metric(isDraft?'Черновик продажной сметы':'Утверждённое КП',fmt(total));
+  metric(isDraft?'Маржинальность по черновику':'Плановая маржинальность',estimate?.margin==null?'—':numbers(estimate.margin)+' %');
+  metric(isDraft?'Плановая прибыль по черновику':'Плановая прибыль по КП',fmt(estimate?.profit));
+  if(volume?.metres>0)metric(isDraft?'Цена за оплачиваемый п.м. по черновику':'Цена за п.м.',fmt(total/volume.metres));
+  if(volume?.openings>0)metric(isDraft?'Средняя цена за окно по черновику':'Средняя цена за окно',fmt(total/volume.openings));
+ };
+ if(draft){
+  summary.dataset.commercialDraft='';
+  let estimate=null;
+  try{if(draftCost!==null)estimate=model.savedQuoteFinance(order,draft,draftCost);}
+  catch(e){add('p','Проверьте расчёт прибыли: '+e.message).className='oc-muted';}
+  priceMetrics(summary,true,draft.total,draft.pricingVolumeV1,estimate);
+ }
+ if(approvedPrice!==null){
+  let target=summary;
+  if(draft){target=add('details','');add('summary','Сверить с утверждённым КП',target);}
+  let paid=null;
+  if(offer){
+   try{paid=model.quotePricingVolume(offer,offer.pricingVolumeV1,offer.customerFormV1);}
+   catch(e){add('p','Проверьте оплачиваемый объём в утверждённом КП.').className='oc-muted';}
+  }
+  priceMetrics(target,false,approvedPrice,paid,forecast);
+ }else if(!draft)add('span','Подобрать цену для заказчика',summary).className='oc-muted';
  const manual=order.materialsDraftV1;
  if(Array.isArray(manual)&&manual.some(x=>x.price==null))add('p','В ручных материалах есть строки без цены. Черновик ручных материалов не включён в смету.').className='oc-muted';
  if(imported)add('p',order.importedCostLinksV1?.length?'Метраж привязанных работ берётся из текущих замеров.':'Затраты из импорта не пересчитываются от замеров.').className='oc-muted';
  host.append(details);
-
- link('Проверить позиции КП','kp');
 }
 
 function showOrderCard({id}, captureScroll = true){
@@ -1461,12 +1481,6 @@ function showOrderCard({id}, captureScroll = true){
   }
  }catch(e){console.warn('Объём заказа:',e.message);}
  const plannedCost=planCents===null?null:planCents/100;
- const quoteVolume=offer?.pricingVolumeV1??offer?.measurementVolume??{openings,metres};
- const financeMetrics=[
-  ['Плановая себестоимость',fmt(plannedCost)],
-  ['Фактическая себестоимость',fmt(actualCost)],
-  ['Прогноз прибыли',fmt(predicted)],
- ];
  let quoteAmount=approvedPrice;
  if(quoteAmount===null){
   try{quoteAmount=model.orderQuote(o)?.total??null;}catch(_){}
@@ -1491,19 +1505,9 @@ function showOrderCard({id}, captureScroll = true){
  otRenderCalculationOverview=()=>{
   if(overview.childElementCount)return;
   otFillCalculationOverview(overview,{order:o,spec:measureSpec,openings,metres,offer,
-   approvedPrice,planCents,forecast,actualProfit,numbers,fmt});
+   approvedPrice,planCents,forecast,numbers,fmt});
  };
  calculation.replaceChildren();
- const metricFold=document.createElement('details');metricFold.className='oc-finance-details';
- const metricTitle=document.createElement('summary');metricTitle.textContent='Показатели расчёта';
- const metricBody=document.createElement('div');metricFold.append(metricTitle,metricBody);calculation.append(metricFold);
- metrics(metricBody,[
-  ['Зафиксировано в КП',fmt(approvedPrice)],
-  ...financeMetrics,
-  ['Плановая маржинальность',forecast?.margin!=null?numbers(forecast.margin)+' %':'—'],
-  ['Цена за п.м.',fmt(approvedPrice!==null&&quoteVolume.metres>0?approvedPrice/quoteVolume.metres:null)],
-  ['Средняя цена за окно',fmt(approvedPrice!==null&&quoteVolume.openings>0?approvedPrice/quoteVolume.openings:null)],
- ]);
  if(offer&&forecast){
   const api=window.OtCostCompare, base=o.costCompareBaselineV1;
   const panel=document.createElement('details');panel.className='oc-panel';panel.dataset.costCompare='v1';
@@ -1538,7 +1542,7 @@ function showOrderCard({id}, captureScroll = true){
      ['Исходная себестоимость',fmt(cmp.initialCostCents/100)],['Текущая себестоимость',fmt(cmp.currentCostCents/100)],
      ['Экономия / перерасход',fmt(cmp.savingsCents/100)],
      ['Исходная плановая прибыль',fmt(cmp.initialProfitCents/100)],['Текущая плановая прибыль',fmt(cmp.currentProfitCents/100)],
-     ['Изменение плановой прибыли',fmt(cmp.profitChangeCents/100)],['Фактическая прибыль по журналу',fmt(actualProfit)],
+     ['Изменение плановой прибыли',fmt(cmp.profitChangeCents/100)],
     ]);
    }
   }catch(error){add([['Сравнение недоступно',error.message]]);}
@@ -1591,7 +1595,7 @@ function showOrderCard({id}, captureScroll = true){
   ['cutting','Раскрой','',[['cut','Карты листов'],['plan','Сравнение форматов']]],
   ['cost','Материалы и себестоимость',plannedCost===null?'':fmt(plannedCost),[['plan','Материалы и затраты']]],
   ['commercial','Коммерческое предложение',approvedQuote,[['kp','Редактор КП'],...(otProjectHierarchy(database.orders,o.id,x=>!x.archived&&!['Отказ','Отказан','Отказанные'].includes(x.status)).some(x=>String(x.id)!==String(o.id)&&x.quoteVersionsV1?.length)?[['jointQuote','Единое КП подпроектов']]:[])]],
-  ['analysis','Расчёт и аналитика',predicted===null?'':fmt(predicted),[['estimateCalc','Просчёт и прибыль'],['filter:profit','Детализация текущей прибыли']]],
+  ['analysis','Расчёт и аналитика',predicted===null?'':fmt(predicted),[...(o.quoteDraftsV1||o.importedCostsV1?[]:[['estimateCalc','Просчёт и прибыль']]),['filter:profit','Детализация текущей прибыли']]],
   ['finance','Единый журнал транзакций','',[['finance','Все транзакции']]],
   ['docs','Документы и PDF','',[['docs','Документы и PDF']]],
  ];
@@ -2032,6 +2036,7 @@ const otCardProductionRoutes=Object.freeze({
  addWindow:{slug:'add-window',section:'measure'},
  cut:{slug:'cutting',section:'cutting'},
  plan:{slug:'cost',section:'cost'},
+ pricing:{slug:'pricing',section:'pricing'},
  docs:{slug:'documents',section:'docs'},
 });
 let otCardProductionLayer=null;
@@ -2067,6 +2072,7 @@ otNavigation.register('cardProduction',{
   if(String(activeOrder)!==String(entry.id)||!card.classList.contains('open'))return;
   const section=entry.source||otCardProductionRoutes[entry.route].section;
   const opener=section==='overviewNext'?$('oc-next-action'):section==='addWindow'?$('oc-add-window'):section==='volume'?$('oc-volume'):section==='overviewCost'?$('oc-plan-link'):
+   section==='pricing'?card.querySelector('#oc-calculation-overview [data-oc-route="pricing"]'):
    card.querySelector('[data-oc-section="'+CSS.escape(section)+'"] [data-oc-route="'+entry.route+'"]');
   opener?.focus({preventScroll:true});
   card.scrollTop=entry.position;
@@ -2430,7 +2436,7 @@ function otQuickWindowEditor(order){
 }
 function otOpenProductionEditor(route,initialRows){
  if(route==='addWindow'){const order=currentOrder();if(order&&!order.archived)return otQuickWindowEditor(order);return;}
- if(route==='plan'||route==='docs')return otOpenOrderPlanning(route);
+ if(route==='plan'||route==='docs'||route==='pricing')return otOpenOrderPlanning(route);
 if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Раскрой заказа');const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}add('p','Предварительный расчёт · без списания со склада');
  const settings=add('details','');settings.className='ot-cut-settings';
  add('summary','Формат, припуски и склад',settings);
@@ -5131,6 +5137,41 @@ otNavigation.start();
 #oc-calculation-overview details[open]>.oc-cost-disclosure .oc-cost-chevron{transform:rotate(90deg)}
 #oc-calculation-overview [data-cost-group] .oc-metric{padding-inline:8px}
 #oc-calculation-overview [data-cost-group] .oc-metric small{display:block;color:#b5b8b8}
+</style>
+<style>
+#ot-order-card #oc-calculation-overview [data-oc-route="pricing"]{display:block;width:100%;margin:10px 0;padding:12px 14px;text-align:left;background:#232521;border:1px solid #827253;border-radius:12px}
+#oc-calculation-overview .oc-pricing-title{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#f1d4a0;font-size:16px;font-weight:650}
+#oc-calculation-overview .oc-pricing-title::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:3px}
+#oc-calculation-overview [data-oc-route="pricing"]:focus-visible{outline:2px solid #edc687;outline-offset:2px}
+#oc-pricing-summary{display:grid;gap:3px;margin-top:8px}
+#oc-pricing-summary .oc-metric{gap:12px;font-size:13px;font-weight:400}
+#oc-pricing-summary .oc-metric:first-child{padding-bottom:4px;font-size:15px}
+#oc-pricing-summary .oc-metric b{font-variant-numeric:tabular-nums}
+dialog[data-order-planning][data-planning-tab=pricing] .ot-planning-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+dialog[data-order-planning][data-planning-tab=pricing] .ot-planning-nav button{min-width:0;overflow-wrap:anywhere}
+dialog[data-order-planning] .ot-planning-nav button[hidden]{display:none!important}
+dialog.oc-picker [data-price-editor]{min-width:0;overflow-wrap:anywhere}
+dialog.oc-picker [data-price-editor] [hidden]{display:none!important}
+dialog.oc-picker [data-price-editor] h3{margin:8px 0}
+dialog.oc-picker .ot-price-controls{display:grid;gap:6px;margin:12px 0}
+dialog.oc-picker .ot-price-controls label{margin:0}
+dialog.oc-picker .ot-price-field label{display:grid;grid-template-columns:minmax(0,1fr) minmax(5em,30%);align-items:center;gap:8px}
+dialog.oc-picker .ot-price-field input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+dialog.oc-picker [data-price-editor] input[type=range]{accent-color:#e6ad55;min-height:44px;padding:0!important;margin:0;background:transparent;border:0;cursor:pointer}
+dialog.oc-picker [data-price-proposal]{margin-top:12px;padding:12px;background:#222522;border:1px solid #44483e;border-radius:10px}
+dialog.oc-picker [data-price-proposal]>p{margin:0 0 4px}
+dialog.oc-picker .ot-price-amount{display:block;font-size:clamp(20px,7vw,32px);font-variant-numeric:tabular-nums;line-height:1.2}
+dialog.oc-picker .ot-price-breakdown{display:grid;gap:6px;margin:12px 0}
+dialog.oc-picker .ot-price-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px}
+dialog.oc-picker .ot-price-row strong{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}
+dialog.oc-picker .ot-price-row[data-profit=positive] strong{color:#81dba3}
+dialog.oc-picker .ot-price-row[data-profit=negative] strong{color:#ff9797}
+dialog.oc-picker .ot-price-bar{display:flex;overflow:hidden;height:10px;border-radius:5px;margin:5px 0}
+dialog.oc-picker .ot-price-bar span{min-width:0;flex-basis:0}
+dialog.oc-picker .ot-price-bar [data-part=cost]{background:#78899d}
+dialog.oc-picker .ot-price-bar [data-part=fee]{background:#d7ac60}
+dialog.oc-picker .ot-price-bar [data-part=vat]{background:#af9abb}
+dialog.oc-picker .ot-price-bar [data-part=profit]{background:#5baf82}
 </style>
 </body></html><style>.ot-stock-section{background:#191919;border:1px solid #333;border-radius:12px;padding:12px;margin:10px 0}.ot-material-row{display:flex;align-items:center;border-bottom:1px solid #333;gap:4px}.ot-material-row>button{background:transparent;border:0;color:#aaa;min-height:39px}.ot-material-row>button[aria-expanded=true]{color:#e5ab53}.ot-material-row>.ot-material-name{flex:1;text-align:left;color:#eee}.ot-material-tree>div:not(.ot-material-row){padding-left:34px}.ot-stock-section>summary{color:#e6ad55;cursor:pointer;padding:6px}.ot-stock-section details{border-top:1px solid #333;padding:10px 0}</style>
 <style>.ot-material-tree button.ot-stock-journal-row,button.ot-finance-journal-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 8px;border:0;border-bottom:1px solid #343434;border-radius:0;background:transparent;color:#eee}.ot-stock-journal-mark{display:grid;place-items:center;flex:0 0 20px;height:20px;border:2px solid #b6a071;border-radius:4px;color:#171717}.ot-stock-journal-mark.is-done{background:#e4a94c;border-color:#e4a94c;font-weight:bold}.ot-stock-journal-info{flex:1;min-width:0}.ot-stock-journal-info strong,.ot-stock-journal-info small{display:block}.ot-stock-journal-info small{color:#999;font-size:12px;margin-top:3px}.ot-stock-journal-qty{font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}</style>
