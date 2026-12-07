@@ -1032,6 +1032,8 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
   await measurement.getByLabel('Глубина откоса, мм').fill('200');
   await measurement.getByLabel('Одинаковых окон, шт.').fill(count);
   await measurement.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+  await expect(page).toHaveURL(/#order-measured-costs$/);
+  await expect(measurement).toHaveCount(0);
  };
  await card.getByRole('button',{name:'Ввести замеры',exact:true}).click();
  await saveWindow('1500','1');
@@ -1149,6 +1151,9 @@ test('historical imported labour uses measured metres only after linking and kee
   await windowEditor.getByLabel(label,{exact:true}).fill(value);
  }
  await windowEditor.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+ await expect(page).toHaveURL(/#order-linked-estimate$/);
+ await expect(windowEditor).toHaveCount(0);
+ await expect(card.locator('#oc-volume')).toContainText('11 п.м.');
  await page.reload();await calculation.click();
  await expect(card.locator('#oc-volume')).toContainText('11 п.м.');
  await expect(costs).toHaveText(/4\s450 ₽/);
