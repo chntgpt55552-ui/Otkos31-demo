@@ -1096,13 +1096,14 @@ function otStatusIssues(db,o,target){const id=String(o.id),kids=db.orders.filter
 function otStatusGuard(before,after){for(const o of after.orders){const old=before.orders.find(x=>String(x.id)===String(o.id));if(!old)continue;if(old.status!==o.status){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};if(!allowed[old.status]?.includes(o.status))throw Error('Недопустимый переход статуса');const h=o.statusHistory?.at(-1);if(!h||h.from!==old.status||h.to!==o.status||!h.reason?.trim()||!h.date)throw Error('Требуется подтверждение и причина перехода');const issues=otStatusIssues(after,{...o,status:old.status},o.status);if(issues.length)throw Error(issues.join('\n'));}if(old.status==='Закрыто'&&o.status==='Закрыто'){const own=db=>db.journal.filter(t=>String(t.orderId)===String(o.id));if(JSON.stringify(own(before))!==JSON.stringify(own(after)))throw Error('Сначала повторно откройте закрытый объект');}}}
 function otStatusIcon(status){const paths={'Просчёт':'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 10h1m3 0h1m3 0h1M8 14h1m3 0h1m3 0h1M8 18h1m3 0h1m3 0h1"/>','Новый замер':'<path d="m3 16 13-13 5 5L8 21zM12 7l3 3M8 11l3 3M4 15l3 3"/>','Согласование':'<rect x="5" y="5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1"/><path d="m9 14 2 2 4-4"/>','В работе':'<path d="m14 4 6 6-4 4-3-3L5 21l-2-2 10-8-3-3z"/>','Исполнено':'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>','Закрыто':'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>','Отказ':'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'};return paths[status]?'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:4px">'+paths[status]+'</svg>':''}
 function otStatusDialog(o){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};const d=document.createElement('dialog');d.className='oc-picker';const h=document.createElement('h3');h.textContent='Статус · '+o.status;d.append(h);for(const target of allowed[o.status]||[]){let issues;try{issues=otStatusIssues(database,o,target)}catch(err){issues=['Ошибка проверки: '+err.message]}const b=document.createElement('button');b.textContent=target+(issues.length?' · Заблокировано':' · Доступно');b.disabled=!!issues.length;d.append(b);for(const issue of issues){const p=document.createElement('p');p.textContent='🔒 '+issue;d.append(p)}b.onclick=()=>{const reason=prompt('Подтвердите переход в «'+target+'». Причина / подтверждение:');if(!reason?.trim())return;try{otSavePassport({status:target,statusHistory:[...(o.statusHistory||[]),{from:o.status,to:target,reason:reason.trim(),date:new Date().toISOString()}]});d.close()}catch(e){alert(e.message)}}}const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal()}
-function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null} = {}){
+function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null, preserveJournal = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
  if (storageRecovery === 'blocked') throw Error('Сохранённые данные повреждены. Требуется восстановление.');
  const previous = window.otStorage.getItem(KEY);
  if (previous !== expectedPrimary) throw Error('База изменилась в другой вкладке. Перезагрузите страницу.');
  const candidate = JSON.parse(JSON.stringify(next));
  candidate.schemaVersion = 1;
+ if(preserveJournal&&(cuttingLedger||!otSameData(candidate.journal,database.journal)))throw Error('Сохранение черновика не может изменить журнал или склад.');
  for(const old of database.orders){const plan=old.jointEstimateV1;if(!plan?.postedAt&&!plan?.consumablesPostedAt)continue;const current=candidate.orders.find(o=>String(o.id)===String(old.id))?.jointEstimateV1;if(!current||current.id!==plan.id||current.status!==plan.status||current.postedAt!==plan.postedAt||current.cutId!==plan.cutId||(plan.consumablesPostedAt&&current.consumablesPostedAt!==plan.consumablesPostedAt))throw Error('История проведённого производственного плана защищена');for(const key of ['orderIds','snapshot','terms','format','sheets','costs','allocation'])if(JSON.stringify(current[key])!==JSON.stringify(plan[key]))throw Error('Проведённый производственный план нельзя изменять');}
 
  otProtectPosted(database.journal, candidate.journal, allowBrigadeMigration);
@@ -1125,7 +1126,8 @@ function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = nu
  const priorIssues = new Set(window.otJournalIntegrity(database));
  const newIssues = window.otJournalIntegrity(candidate).filter(issue => !priorIssues.has(issue));
  if (newIssues.length) throw Error(newIssues.slice(0, 5).join('; '));
- if (window.otStockReport && window.otMaterialCore) {
+ // A draft-only edit must not fill in legacy stock valuations as a side effect.
+ if (!preserveJournal && window.otStockReport && window.otMaterialCore) {
   const materials = window.otMaterialCore.read().items;
   window.otFreezeStockCosts(candidate.journal, database.journal, materials);
  }
@@ -1942,6 +1944,15 @@ const otConstructorSteps=[
  {id:'review',label:'Подтверждение',routes:['plan','kp']},
 ];
 const otConstructorPositions=new Map();
+const otCanEditMaterialsDraft=order=>!!order&&!order.archived&&order.status!=='Закрыто';
+function otSaveMaterialsDraft(orderId,expected,rows){
+ const order=currentOrder();
+ if(String(order?.id)!==String(orderId)||!otCanEditMaterialsDraft(order))throw Error('Карточка заказа изменилась. Откройте её заново.');
+ if(JSON.stringify(order.materialsDraftV1)!==expected)throw Error('Черновик изменился. Откройте ведомость заново.');
+ const {rows:materialsDraftV1}=window.OtOrderPlanning.materialsDraft(rows);
+ const next={...database,orders:database.orders.map(item=>item===order?{...item,materialsDraftV1}:item)};
+ commitDatabase(next,{preserveJournal:true});database=next;
+}
 function otOpenProjectConstructor(opener){
  const o=currentOrder();if(!o||o.archived)return;
  const card=$('ot-order-card');
@@ -1979,6 +1990,12 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
   .constructor-materials p{margin:6px 0 12px;color:#b9bec1}
   .constructor-materials .material-row{border-top:1px solid #353839}
   .constructor-materials .material-row>summary{padding:8px 0;overflow-wrap:anywhere}
+  .manual-material-fields{display:grid;min-width:0;gap:8px;padding:8px 0 12px}
+  .manual-material-fields h3{margin:0}
+  .manual-material-fields label{display:grid;gap:4px;min-width:0}
+  .manual-material-fields input,.manual-material-fields select{box-sizing:border-box;width:100%;min-width:0;min-height:48px;color:#eee;background:#191c1e;border:1px solid #515557;border-radius:8px;padding:8px;font-size:16px}
+  .manual-material-line{padding:8px 0;border-bottom:1px solid #353839}
+  [data-material-draft] button{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:#eee;background:#202425;border:1px solid #515557;border-radius:8px;padding:6px 12px}
  
   .constructor-row{display:flex;align-items:center;width:100%;text-align:left;color:#eee;gap:12px;padding:12px 2px;border-bottom:1px solid #333}
   .constructor-row:last-child{border-bottom:0}
@@ -2047,6 +2064,14 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
    add('p','Эти позиции не рассчитываются здесь автоматически. Уточните применимость и количество по заказу.',detail);
    const items=add('ul','',detail);for(const name of check)add('li',name,items);
   }
+  window.OtOrderPlanningUI.materialsDraftPanel(list,{
+   initial:o.materialsDraftV1,editable:otCanEditMaterialsDraft(o),
+   readCatalog:()=>{
+    const {d,items}=window.otMaterialCore.read();
+    return items.filter(m=>!otRefArchived(d,'material',m.id)).map(({name,unit})=>({name,unit}));
+   },
+   save:(rows,expected)=>otSaveMaterialsDraft(o.id,expected,rows),
+  });
  }
  if(step==='review'){
   const totals=add('dl','',body);totals.className='constructor-review';

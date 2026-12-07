@@ -35,6 +35,29 @@ test('materials overview reads the selected plan, separates sill geometry and ne
  assert.equal(materialsOverview({sills}).calculated.length,0);
  assert.equal(JSON.stringify(variant),original);
 });
+test('manual draft totals only known purchase prices with per-line kopeck rounding',()=>{
+ const {materialsDraft}=context.OtOrderPlanning;
+ const original=[{name:'  Грунтовка  ',unit:' л ',qty:1.5,price:123.45},
+  {name:'Очиститель',unit:'шт.',qty:2,price:null},{name:'Подкладки',unit:'шт.',qty:3,price:0}];
+ const snapshot=JSON.stringify(original);
+ const draft=materialsDraft(original);
+ assert.deepEqual(JSON.parse(JSON.stringify(draft.rows)),[
+  {name:'Грунтовка',unit:'л',qty:1.5,price:123.45},{name:'Очиститель',unit:'шт.',qty:2,price:null},
+  {name:'Подкладки',unit:'шт.',qty:3,price:0},
+ ]);
+ assert.equal(draft.lines[0].amount,18518);
+ assert.equal(draft.lines[1].amount,null);
+ assert.equal(draft.lines[2].amount,0);
+ assert.equal(draft.knownTotal,18518);
+ assert.equal(draft.missingPrices,1);
+ assert.equal(JSON.stringify(original),snapshot);
+ assert.throws(()=>materialsDraft([...original,{name:' ОЧИСТИТЕЛЬ ',unit:'шт',qty:1,price:0}]),/уже есть/);
+ for(const change of [{qty:0},{qty:Infinity},{qty:'2'},{unit:''},{price:-1},{price:undefined},{price:''}]){
+  assert.throws(()=>materialsDraft([{...original[0],...change}]));
+ }
+ assert.throws(()=>materialsDraft(null));
+ assert.equal(materialsDraft().lines.length,0);
+});
 test('23 windows: commercial rows are independent from purchase and plan',()=>{
  const spec=adapt([[1420,1200,210,13],[1420,2200,210,1],[1450,2200,450,1],[1420,1210,450,8]]);
  const cfg=terms();

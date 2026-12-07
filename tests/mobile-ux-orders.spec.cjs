@@ -385,6 +385,84 @@ test('constructor materials shows the chosen plan and flags extras without writi
  expect(errors).toEqual([]);
 });
 
+test('constructor manual materials persist, allow editing and leave legacy stock and quote untouched',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const data={schemaVersion:1,devProjectsV1:true,orders:[
+  {id:'manual-ux',name:'Учебный заказ с черновиком',parent:null,status:'В работе',
+   quoteDraftsV1:{mode:'simple',simple:[['Откосы','п.м.',3,800]],extended:[],vat:0},
+   quoteVersionsV1:[{mode:'simple',rows:[['Откосы','п.м.',3,800]],version:1,total:2400,vat:0}]},
+  {id:'another-ux',name:'Другой учебный заказ',parent:null,status:'В работе'}],journal:[
+  {id:'stock-in',name:'Пена',kind:'purchase',qty:10,unit:'баллон',price:100,amount:1000,done:true,paid:false,date:'2026-12-01',location:'Основной склад'},
+  {id:'stock-out',name:'Пена',kind:'stockOut',orderId:'manual-ux',qty:1,unit:'баллон',done:true,date:'2026-12-02',location:'Основной склад'}]};
+ await page.addInitScript(([k,initial])=>{if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify(initial));},[key,data]);
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="manual-ux"]').click();
+ await page.locator('[data-oc-route="constructor"]').click();
+ const step=page.locator('#ot-project-constructor');
+ const materials=step.locator('[data-material-draft]');
+ const openDraft=async()=>{
+  await step.getByRole('combobox',{name:'Этап конструктора'}).selectOption('cut');
+  await materials.locator('summary').click();
+ };
+ const button=name=>materials.getByRole('button',{name,exact:true});
+ const field=label=>materials.getByLabel(label,{exact:true});
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const stockState=()=>page.evaluate(()=>['otRemnantsV1','otkos31_tx_directories_v1'].map(key=>localStorage.getItem(key)));
+ const baseline=await read(), stock=await stockState();
+ expect(baseline.journal.find(x=>x.id==='stock-out').stockCost).toBeUndefined();
+ const checkUnchanged=async()=>{
+  const {materialsDraftV1,...order}=(await read()).orders[0];
+  expect(order).toEqual(baseline.orders[0]);
+  expect((await read()).orders[1]).toEqual(baseline.orders[1]);
+  expect((await read()).journal).toEqual(baseline.journal);
+  expect(await stockState()).toEqual(stock);
+  return materialsDraftV1;
+ };
+
+ await openDraft();
+ await button('+ Материал').click();
+ await field('Из справочника').selectOption({label:'Перлфикс'});
+ await expect(field('Название')).toHaveValue('Перлфикс');
+ await expect(field('Единица')).toHaveValue('мешок');
+ await expect(field('Закупочная цена за единицу, ₽')).toHaveValue('');
+ await field('Количество').fill('0');
+ await button('Сохранить позицию').click();
+ await expect(materials.getByRole('status')).toContainText('количество материала');
+ expect(await read()).toEqual(baseline);
+ await field('Количество').fill('1,5');
+ await button('Сохранить позицию').click();
+ await expect(materials.getByText('Без цены: 1. Эти строки не входят в указанную сумму.')).toBeVisible();
+ expect(await checkUnchanged()).toEqual([{name:'Перлфикс',unit:'мешок',qty:1.5,price:null}]);
+
+ await page.reload();
+ await openDraft();
+ await button('Изменить Перлфикс').click();
+ await field('Закупочная цена за единицу, ₽').fill('123,45');
+ await button('Сохранить позицию').click();
+ await expect(materials.locator('summary')).toContainText('185,18');
+ await button('+ Материал').click();
+ await field('Название').fill(' ПЕРЛФИКС ');
+ await field('Единица').fill('мешок');
+ await field('Количество').fill('1');
+ await field('Закупочная цена за единицу, ₽').fill('0');
+ await button('Сохранить позицию').click();
+ await expect(materials.getByRole('status')).toContainText('уже есть');
+ expect(await checkUnchanged()).toEqual([{name:'Перлфикс',unit:'мешок',qty:1.5,price:123.45}]);
+ await button('Отмена').click();
+ await button('Изменить Перлфикс').click();
+ await button('Удалить позицию').click();
+ await expect(materials.getByRole('status')).toContainText('удалена');
+ expect(await checkUnchanged()).toEqual([]);
+ await page.reload();
+ await openDraft();
+ await expect(button('Изменить Перлфикс')).toHaveCount(0);
+ expect(await checkUnchanged()).toEqual([]);
+ expect(await materials.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ expect(errors).toEqual([]);
+});
+
 for(const width of [320,360,375,390,412,430,1024]){
  test('UX-09 reference acceptance: order totals and navigation '+width+'px',async({page})=>{
   await page.setViewportSize({width,height:800});

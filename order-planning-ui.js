@@ -9,6 +9,95 @@ const number=(input,label)=>{
  if(input.value.trim()===''||!Number.isFinite(Number(input.value)))throw Error('Заполните поле: '+label);
  return Number(input.value);
 };
+
+function materialsDraftPanel(parent,{initial,save,readCatalog,editable}){
+ const add=(tag,label,host=parent)=>{
+  const el=document.createElement(tag);el.textContent=label;host.append(el);return el;
+ };
+ const panel=add('details','');panel.className='material-row';panel.dataset.materialDraft='';
+ const title=add('summary','Ручные материалы',panel);
+ const status=add('p','',panel);status.setAttribute('role','status');status.hidden=true;
+ const body=add('div','',panel);
+ const announce=value=>{status.hidden=false;status.textContent=value;};
+ const button=(label,fn,host=body)=>{
+  const b=add('button',label,host);b.type='button';b.onclick=fn;return b;
+ };
+ let draft,expected=JSON.stringify(initial);
+ try{draft=model.materialsDraft(initial);}catch(e){announce(e.message+' Сохранённые данные не изменены.');return panel;}
+ const qty=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:9});
+ function draw(){
+  body.replaceChildren();
+  const subtotal=draft.missingPrices===draft.lines.length?'цены не указаны':
+   (draft.missingPrices?'по указанным ценам ':'')+rub(draft.knownTotal/100);
+  title.textContent='Ручные материалы · '+draft.lines.length+(draft.lines.length?' · '+subtotal:'');
+  add('p','Черновик отдельно от сметы, КП и склада. Добавляйте материалы, которых нет в расчёте.',body);
+  if(draft.missingPrices)add('p','Без цены: '+draft.missingPrices+'. Эти строки не входят в указанную сумму.',body);
+  for(const [i,row] of draft.lines.entries()){
+   const line=add('div','',body);line.className='manual-material-line';
+   add('strong',row.name,line);
+   add('p',qty(row.qty)+' '+row.unit+' · '+(row.price===null?'Цена не указана':rub(row.price)+' за ед. · '+rub(row.amount/100)),line);
+   if(editable)button('Изменить '+row.name,()=>edit(i),line);
+  }
+  if(editable)button('+ Материал',()=>edit(-1));
+  else add('p','Редактирование недоступно для закрытого заказа.',body);
+ }
+ function persist(rows,message){
+  const next=model.materialsDraft(rows);
+  save(next.rows,expected);
+  expected=JSON.stringify(next.rows);
+  draft=next;draw();announce(message);title.focus();
+ }
+ function edit(index){
+  body.replaceChildren();status.hidden=true;
+  const row=draft.rows[index];
+  const form=add('form','',body);form.className='manual-material-fields';form.noValidate=true;
+  const heading=add('h3',row?'Изменить материал':'Добавить материал',form);
+  const input=(label,value,decimal=false)=>{
+   const f=add('input','',add('label',label,form));f.type='text';f.value=value??'';
+   if(decimal)f.inputMode='decimal';
+   else f.maxLength=200;
+   return f;
+  };
+  const name=input('Название',row?.name),unit=input('Единица',row?.unit);
+  const quantity=input('Количество',row?.qty,true),price=input('Закупочная цена за единицу, ₽',row?.price,true);
+  if(!row){
+   // The catalog only supplies the name and unit, never an assumed purchase price.
+   let catalog=[];
+   try{catalog=readCatalog();}catch(e){add('p','Справочник недоступен. Можно ввести материал вручную.',form);}
+   if(catalog.length){
+    const wrap=add('label','Из справочника',form);
+    const select=add('select','',wrap);select.setAttribute('aria-label','Из справочника');select.add(new Option('Выбрать материал',''));
+    catalog.forEach((item,i)=>select.add(new Option(item.name,String(i))));
+    select.onchange=()=>{const item=catalog[select.value];if(item){name.value=item.name;unit.value=item.unit;quantity.value='';price.value='';quantity.focus();}};
+    heading.after(wrap);
+   }
+  }
+  add('small','Если цена неизвестна, оставьте поле пустым.',form);
+  const decimal=(control,optional=false)=>{
+   const raw=control.value.trim();
+   if(optional&&!raw)return null;
+   if(!/^\d+(?:[,.]\d+)?$/u.test(raw))throw Error(optional?'Введите неотрицательную цену или оставьте поле пустым.':'Введите положительное количество.');
+   return Number(raw.replace(',','.'));
+  };
+  const apply=add('button','Сохранить позицию',form);apply.type='submit';
+  form.onsubmit=event=>{
+   event.preventDefault();
+   try{
+    const item={name:name.value,unit:unit.value,qty:decimal(quantity),price:decimal(price,true)};
+    const rows=draft.rows.slice();
+    if(index<0)rows.push(item);else rows[index]=item;
+    persist(rows,'Позиция сохранена в черновике.');
+   }catch(e){announce(e.message);}
+  };
+  button('Отмена',()=>{draw();status.hidden=true;title.focus();},form);
+  if(row)button('Удалить позицию',()=>{
+   try{persist(draft.rows.filter((_,i)=>i!==index),'Позиция удалена из черновика.');}catch(e){announce(e.message);}
+  },form);
+  name.focus();
+ }
+ draw();return panel;
+}
+
 function productionPanel(parent,load){
  const add=(tag,label,host=parent)=>{
   const el=document.createElement(tag);el.textContent=label;host.append(el);return el;
@@ -807,5 +896,5 @@ function open(ctx,initial){
  try{render();document.body.append(d);d.showModal();return d;}
  catch(e){d.remove();throw e;}
 }
-root.OtOrderPlanningUI={open,productionPanel};
+root.OtOrderPlanningUI={open,productionPanel,materialsDraftPanel};
 })(globalThis);

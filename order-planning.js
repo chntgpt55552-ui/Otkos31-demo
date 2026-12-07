@@ -138,6 +138,32 @@ function materialsOverview({variant=null,sills=[]}={}){
  if(sillGeometry.length)check.push('Заглушки','Соединители');
  return {calculated,sillGeometry,check};
 }
+
+function materialsDraft(rows=[],shared=root.OtOrderShared){
+ if(!Array.isArray(rows)||rows.length>300)throw Error('Допустимо не больше 300 ручных позиций.');
+ const seen=new Set(),normalized=[],lines=[];
+ const text=(value,label)=>{
+  if(typeof value!=='string'||!value.trim()||value.trim().length>200)throw Error('Укажите '+label+'.');
+  return value.trim().replace(/\s+/gu,' ');
+ };
+ const key=value=>value.toLocaleLowerCase('ru').replace(/ё/g,'е');
+ let missingPrices=0;
+ for(const row of rows){
+  if(!row||typeof row!=='object'||Array.isArray(row))throw Error('Некорректная позиция материала.');
+  const name=text(row.name,'название материала'),unit=text(row.unit,'единицу измерения');
+  const identity=JSON.stringify([key(name),key(unit).replace(/\.+$/u,'')]);
+  if(seen.has(identity))throw Error('Материал с такой единицей уже есть в черновике. Измените существующую строку.');
+  seen.add(identity);
+  const qty=number(row.qty,'количество материала',true);
+  const price=row.price===null?null:number(row.price,'закупочная цена материала');
+  const amount=price===null?null:shared.lineCents(qty,price);
+  if(amount===null)missingPrices++;
+  const item={name,unit,qty,price};
+  normalized.push(item);
+  lines.push({...item,amount});
+ }
+ return {rows:normalized,lines,knownTotal:sumCents(lines.filter(line=>line.amount!==null)),missingPrices};
+}
 function quote(rows,{project,version,mode,vat},shared=root.OtOrderShared){
  number(vat,'НДС в КП',false,100);
  if(!['simple','extended'].includes(mode)||!Array.isArray(rows)||!rows.length||rows.length>300)throw Error('Добавьте позиции КП');
@@ -524,5 +550,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,materialsOverview,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,savedQuoteFinance,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,materialsOverview,materialsDraft,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,savedQuoteFinance,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource};
 })(globalThis);
