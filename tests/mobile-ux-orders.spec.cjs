@@ -251,8 +251,10 @@ for(const width of [320,390,430]){
   await expect(panel.locator('#ot-backup-message')).toContainText('Импорт остановлен');
   expect(await read()).toEqual(original);
   const changed=structuredClone(payload);changed.database.orders[0].name='UX08 restored';
-  page.once('dialog',d=>d.dismiss());
-  await upload(changed);
+  await Promise.all([
+   page.waitForEvent('dialog').then(dialog=>dialog.dismiss()),
+   upload(changed),
+  ]);
   await expect.poll(read).toEqual(original);
   page.once('dialog',d=>d.accept());
   await Promise.all([page.waitForEvent('load'),upload(changed)]);
