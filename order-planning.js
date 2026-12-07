@@ -256,6 +256,35 @@ function productionCostSource({order,plan},shared=root.OtOrderShared){
  return {rows,total:sumCents(rows)};
 }
 
+// Presentation only: an imported row with an unclear name remains visible and ungrouped.
+function calculationCostGroups(source){
+ const groups=[
+  {id:'labour',label:'Зарплата',rows:[],total:null},
+  {id:'materials',label:'Материалы и сэндвич',rows:[],total:null},
+  {id:'extras',label:'Прочие расходы',rows:[],total:null},
+  {id:'unassigned',label:'Без категории',rows:[],total:null},
+ ];
+ const by=Object.fromEntries(groups.map(g=>[g.id,g]));
+ function group(row){
+  if(row.category==='labour'||row.category==='materials')return row.category;
+  if(row.category==='transport'||row.category==='extras')return 'extras';
+  if(row.category!=null&&row.category!=='')return 'unassigned';
+  const name=String(row.name??'').normalize('NFKC').trim().toLowerCase().replace(/ё/g,'е');
+  const end='(?=$|[\\s,.:;(/\\-])';
+  const matches=[
+   ['labour','зарплата|оплата труда|монтаж|демонтаж|монтажные работы|зарплата монтажников'],
+   ['materials','материалы|расходники|сэндвич(?:[- ]панель|[- ]панели)?|пен[аы]|монтажная пена|cosmofen|космофен|малярная лента|лента|f[-– ]?профиль|ф[-– ]?профиль|перлфикс|грунт|грунтовка|очиститель|мешки|подкладк[аи]|подоконник(?:и)?|соединител[ьи]|заглушк[аи]|стартовый профиль|жидкий пластик|герметик|саморезы'],
+   ['extras','транспорт|доставка|аренда|логистика|вывоз|парковка|прочие расходы|дополнительные расходы|доп\\. расходы'],
+  ];
+  return matches.find(([,p])=>new RegExp('^(?:'+p+')'+end,'u').test(name))?.[0]??'unassigned';
+ }
+ if(!source?.rows?.length)return {total:null,groups};
+ for(const row of source.rows)by[group(row)].rows.push({...row});
+ for(const g of groups)g.total=g.rows.length?sumCents(g.rows):null;
+ if(sumCents(groups.map(g=>({amount:g.total??0})))!==source.total)throw Error('Итог групп не совпадает со сметой');
+ return {total:source.total,groups};
+}
+
 // Each offer and cost line enters the plan once. Amounts and allocations are in kopecks.
 function productionFinance({offers,costs,expectedRevenue,expectedCost,metres={},allocation='none',weights={}},shared=root.OtOrderShared){
  const buckets=Object.fromEntries([...productionCentres,'unassigned'].map(
@@ -550,5 +579,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,materialsOverview,materialsDraft,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,savedQuoteFinance,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,materialsOverview,materialsDraft,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,savedQuoteFinance,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
 })(globalThis);

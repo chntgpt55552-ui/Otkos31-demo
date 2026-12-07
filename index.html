@@ -1300,12 +1300,36 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,quoteA
   }
   link('Открыть редактор замеров','windows',fold);
  }
- const entries=imported?order.importedCostsV1:variant?.costs?.filter(x=>x.category==='Материалы').map(x=>[x.name,x.unit,x.qty,x.price]);
- if(entries?.length){
-  const fold=add('details','',details);add('summary',imported?'Позиции плановых затрат · '+entries.length:'Материалы по раскрою · '+entries.length,fold);
-  for(const [name,unit,qty,price] of entries)row(name,numbers(qty)+' '+unit+' × '+fmt(price),fold);
+ let costs=null;
+ try{
+  // An imported plan and a layout preview are alternative sources, not additive.
+  if(draftCost!==null){
+   const source=model.productionCostSource(imported?{order}:{plan:variant});
+   if(source.total!==draftCost)throw Error('Сводка и смета не совпадают');
+   costs=model.calculationCostGroups(source);
+  }
+ }catch(_){}
+ const empty=model.calculationCostGroups(null);
+ const costBlock=add('details','');costBlock.dataset.calcCosts='';costBlock.open=true;
+ const foldTitle=(parent,label,value)=>{
+  const head=add('summary','',parent);head.className='oc-cost-disclosure';
+  add('span',label,head);add('b',value,head);
+  const mark=add('span','›',head);mark.className='oc-cost-chevron';mark.setAttribute('aria-hidden','true');
+ };
+ foldTitle(costBlock,'Затраты по плану',costs?fmt(costs.total/100):'—');
+ if(!costs)add('p',draftCost===null?'Нет доступной сметы.':'Проверьте сохранённую смету.',costBlock).className='oc-muted';
+ for(const group of (costs??empty).groups){
+  if(group.id==='unassigned'&&!group.rows.length)continue;
+  const fold=add('details','',costBlock);fold.dataset.costGroup=group.id;
+  foldTitle(fold,group.label,group.total==null?'—':fmt(group.total/100));
+  if(!group.rows.length)add('p','Нет позиций',fold).className='oc-muted';
+  if(group.id==='unassigned')add('p','Эти позиции учтены в итоге, но их вид не указан.',fold).className='oc-muted';
+  for(const entry of group.rows){
+   const item=row(entry.name,fmt(entry.amount/100),fold);
+   if(Number.isFinite(entry.qty)&&Number.isFinite(entry.price))add('small',numbers(entry.qty)+' '+entry.unit+' × '+fmt(entry.price),item.firstChild);
+  }
  }
- row('Плановая себестоимость',draftCost===null?'—':fmt(draftCost/100));
+ link('Открыть раскрой и плановые затраты','plan',costBlock);
  row(approvedPrice!==null?'Утверждённое КП':'Черновик КП',fmt(quoteAmount));
  row('Плановая прибыль по КП',draftCost===null? '—':fmt(forecast?.profit));
  row('Фактическая прибыль по журналу',fmt(actualProfit));
@@ -1313,7 +1337,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,quoteA
  if(Array.isArray(manual)&&manual.some(x=>x.price==null))add('p','В ручных материалах есть строки без цены. Черновик ручных материалов не включён в смету.').className='oc-muted';
  if(imported)add('p','Затраты из импорта не пересчитываются от замеров.').className='oc-muted';
  host.append(details);
- link('Открыть раскрой и плановые затраты','plan');
+
  link('Проверить позиции КП','kp');
 }
 
@@ -5043,6 +5067,16 @@ otNavigation.start();
 #oc-calculation-overview th,#oc-calculation-overview td{padding:6px 4px;text-align:left;border-bottom:1px solid #454545}
 #oc-calculation-overview th:first-child{width:44%}
 #oc-calculation-overview th:last-child{width:15%}
+</style>
+<style>
+#oc-calculation-overview [data-calc-costs]{border:1px solid #444;border-radius:12px;padding:4px}
+#oc-calculation-overview [data-cost-group]{margin:4px 0}
+#oc-calculation-overview .oc-cost-disclosure{display:grid;grid-template-columns:minmax(0,1fr) max-content 12px;gap:8px;align-items:center;padding:6px 9px;min-height:48px;box-sizing:border-box;background:#292d2e;border-radius:8px;cursor:pointer;list-style:none}
+#oc-calculation-overview .oc-cost-disclosure::-webkit-details-marker{display:none}
+#oc-calculation-overview .oc-cost-disclosure:focus-visible{outline:2px solid #deb47e;outline-offset:-2px}
+#oc-calculation-overview details[open]>.oc-cost-disclosure .oc-cost-chevron{transform:rotate(90deg)}
+#oc-calculation-overview [data-cost-group] .oc-metric{padding-inline:8px}
+#oc-calculation-overview [data-cost-group] .oc-metric small{display:block;color:#b5b8b8}
 </style>
 </body></html><style>.ot-stock-section{background:#191919;border:1px solid #333;border-radius:12px;padding:12px;margin:10px 0}.ot-material-row{display:flex;align-items:center;border-bottom:1px solid #333;gap:4px}.ot-material-row>button{background:transparent;border:0;color:#aaa;min-height:39px}.ot-material-row>button[aria-expanded=true]{color:#e5ab53}.ot-material-row>.ot-material-name{flex:1;text-align:left;color:#eee}.ot-material-tree>div:not(.ot-material-row){padding-left:34px}.ot-stock-section>summary{color:#e6ad55;cursor:pointer;padding:6px}.ot-stock-section details{border-top:1px solid #333;padding:10px 0}</style>
 <style>.ot-material-tree button.ot-stock-journal-row,button.ot-finance-journal-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 8px;border:0;border-bottom:1px solid #343434;border-radius:0;background:transparent;color:#eee}.ot-stock-journal-mark{display:grid;place-items:center;flex:0 0 20px;height:20px;border:2px solid #b6a071;border-radius:4px;color:#171717}.ot-stock-journal-mark.is-done{background:#e4a94c;border-color:#e4a94c;font-weight:bold}.ot-stock-journal-info{flex:1;min-width:0}.ot-stock-journal-info strong,.ot-stock-journal-info small{display:block}.ot-stock-journal-info small{color:#999;font-size:12px;margin-top:3px}.ot-stock-journal-qty{font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}</style>

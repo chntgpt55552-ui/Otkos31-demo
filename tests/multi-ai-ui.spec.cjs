@@ -201,6 +201,23 @@ test('calculation overview keeps Prometey geometry, quote and a hypothetical pur
  await expect(overview).toContainText('117,3 п.м.');
  await expect(overview).toContainText('17,7 п.м.');
  await expect(overview).toContainText('10 лист. · 60 дет.');
+ const costs=overview.locator('[data-calc-costs]');
+ await expect(costs.locator(':scope > summary > b')).toContainText(/86\s185,25 ₽/);
+ for(const [id,title,match] of [
+  ['labour','Зарплата','Монтаж откосов'],
+  ['materials','Материалы и сэндвич','Сэндвич 2000×3000'],
+  ['extras','Прочие расходы','Доставка'],
+ ]){
+  const group=costs.locator('[data-cost-group="'+id+'"]'), heading=group.locator('summary');
+  await expect(heading).toContainText(title);
+  expect(await heading.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(48);
+  await expect(group.getByText(match,{exact:false})).toBeHidden();
+  await heading.press('Enter');
+  await expect(group.getByText(match,{exact:false})).toBeVisible();
+  await heading.click();
+  await expect(group.getByText(match,{exact:false})).toBeHidden();
+ }
+ await expect(costs.locator('[data-cost-group=unassigned]')).toHaveCount(0);
  await overview.getByText('Линейные позиции утверждённого КП',{exact:true}).click();
  for(const volume of ['41,4 п.м.','60,6 п.м.','16,2 п.м.'])await expect(overview.getByText(volume,{exact:true})).toBeVisible();
  expect(await overview.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);

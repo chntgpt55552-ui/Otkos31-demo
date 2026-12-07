@@ -35,6 +35,27 @@ test('materials overview reads the selected plan, separates sill geometry and ne
  assert.equal(materialsOverview({sills}).calculated.length,0);
  assert.equal(JSON.stringify(variant),original);
 });
+test('calculation cost groups reconcile imported wages, sandwich, transport and rent',()=>{
+ const {calculationCostGroups,productionCostSource}=context.OtOrderPlanning;
+ const order={id:'synthetic',importedCostsV1:[
+  ['Монтаж','п.м.',2,500],['Сэндвич-панель 2000×3000','лист',3,2250],['Монтажная пена','шт.',2,500],
+  ['Оплата труда монтажников','час',2,500],['Транспорт','услуга',1,620.25],['Аренда лесов','сут.',1,400],['Услуга по акту','шт.',1,125.30],
+ ]};
+ const source=productionCostSource({order}), before=JSON.stringify(source);
+ const view=JSON.parse(JSON.stringify(calculationCostGroups(source)));
+ assert.deepEqual(view.groups.map(g=>[g.id,g.total,g.rows.map(r=>r.name)]),[
+  ['labour',200000,['Монтаж','Оплата труда монтажников']],
+  ['materials',775000,['Сэндвич-панель 2000×3000','Монтажная пена']],
+  ['extras',102025,['Транспорт','Аренда лесов']],
+  ['unassigned',12530,['Услуга по акту']],
+ ]);
+ assert.equal(view.total,source.total);
+ assert.equal(JSON.stringify(source),before);
+ assert.equal(calculationCostGroups(null).total,null);
+ assert.throws(()=>calculationCostGroups({...source,total:0}),/не совпадает/);
+ const names=calculationCostGroups({total:150,rows:[{name:'Работы по договору',category:'labour',amount:125},{name:'Аренда',category:'materials',amount:25}]});
+ assert.deepEqual(Array.from(names.groups,g=>g.total),[125,25,null,null]);
+});
 test('manual draft totals only known purchase prices with per-line kopeck rounding',()=>{
  const {materialsDraft}=context.OtOrderPlanning;
  const original=[{name:'  Грунтовка  ',unit:' л ',qty:1.5,price:123.45},
