@@ -11,6 +11,30 @@ const adapt=rows=>({
  parts:rows.flatMap(([h,w,d,count],i)=>[['Левая',h],['Правая',h],['Верхняя',w]].map(([side,length])=>
   ({windowId:'Тип '+(i+1),finish:'white',side,length,depth:d,count}))),
 });
+test('materials overview reads the selected plan, separates sill geometry and never supplies unchecked quantities',()=>{
+ const {materialsOverview,validateSills}=context.OtOrderPlanning;
+ const spec=adapt([[1500,1000,250,2]]);
+ spec.parts.forEach(p=>p.cutPlanningV1={useProfile:false});
+ const plan=compare(spec,terms());
+ const variant=plan.variants[1];
+ const original=JSON.stringify(variant);
+ const sills=validateSills([['Группа 1','Тестовый подоконник',1400,300,2],['Группа 2','Тестовый подоконник',1000,300,1],
+  ['Группа 3','Тестовый подоконник',1600,400,1]]);
+ const view=materialsOverview({variant,sills});
+ assert.deepEqual(JSON.parse(JSON.stringify(view.calculated)),JSON.parse(JSON.stringify(variant.costs.filter(row=>row.category==='Материалы')
+  .map(({name,qty,unit,price,amount})=>({name,qty,unit,price,amount})))));
+ assert.ok(view.calculated.some(row=>row.name==='Сэндвич 2000×3000'));
+ assert.ok(!view.calculated.some(row=>row.name==='F-профиль'||row.name==='Монтаж'));
+ assert.deepEqual(JSON.parse(JSON.stringify(view.sillGeometry)),[
+  {material:'Тестовый подоконник',depth:300,count:3,area:1.14},
+  {material:'Тестовый подоконник',depth:400,count:1,area:0.64},
+ ]);
+ assert.ok(view.check.includes('Перлфикс')&&view.check.includes('Заглушки'));
+ assert.ok(view.check.every(name=>typeof name==='string'&&!view.calculated.some(row=>row.name===name)));
+ assert.ok(!materialsOverview().check.includes('Заглушки'));
+ assert.equal(materialsOverview({sills}).calculated.length,0);
+ assert.equal(JSON.stringify(variant),original);
+});
 test('23 windows: commercial rows are independent from purchase and plan',()=>{
  const spec=adapt([[1420,1200,210,13],[1420,2200,210,1],[1450,2200,450,1],[1420,1210,450,8]]);
  const cfg=terms();

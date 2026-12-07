@@ -62,7 +62,7 @@ for(const width of [320,375,390,430,1024]){
   await expect(constructor).toBeVisible();
   const next=constructor.getByRole('button',{name:/^Далее ·/});
   const stages=constructor.getByRole('combobox',{name:'Этап конструктора'});
-  for(const name of ['Замеры','Виды работ','Раскрой','Себестоимость','КП','Подтверждение']){
+  for(const name of ['Замеры','Виды работ','Материалы и раскрой','Себестоимость','КП','Подтверждение']){
    await next.click();
    await expect(stages.locator('option:checked')).toHaveText(name);
    const bounds=await stages.boundingBox();
@@ -329,8 +329,61 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
  expect(saved.orders[0].quoteVersionsV1??[]).toEqual([]);
  expect(saved.journal).toEqual(before.journal);
 });
-
 }
+
+test('constructor materials shows the chosen plan and flags extras without writing to the journal',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const data={schemaVersion:1,devProjectsV1:true,journal:[],orders:[{
+  id:'materials-ux',name:'Учебный заказ материалов',parent:null,status:'В работе',
+  windowTypes:[{id:'one',name:'Окно 1',mode:'simple',geometry:'rectangle',width:1000,height:1200,depth:200,count:2,
+   parts:[{id:'l',side:'Левая',length:1200,depth:200,enabled:true},{id:'r',side:'Правая',length:1200,depth:200,enabled:true},
+    {id:'t',side:'Верхняя',length:1000,depth:200,enabled:true}],cutPlanningV1:{useProfile:false}}],
+  importedSillsV1:[{label:'Тест',material:'Тестовый подоконник',length:1400,depth:300,count:2}]
+ }]};
+ await page.addInitScript(([k,initial])=>{if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify(initial));},[key,data]);
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="materials-ux"]').click();
+ await page.locator('[data-oc-route="constructor"]').click();
+ const dialog=page.locator('dialog[data-order-planning][open]');
+ const step=page.locator('#ot-project-constructor');
+ await step.getByRole('combobox',{name:'Этап конструктора'}).selectOption('cut');
+ const region=step.getByRole('region',{name:'Потребность в материалах'});
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read();
+ await expect(region).toContainText('Сравните форматы и сохраните выбранный вариант');
+ await expect(region.getByText(/^Сэндвич/)).toHaveCount(0);
+ await region.getByText('Дополнительные материалы · проверить',{exact:true}).click();
+ await expect(region.getByText('Перлфикс',{exact:true})).toBeVisible();
+ await expect(region.getByText('Заглушки',{exact:true})).toBeVisible();
+ await expect(region).toContainText('Уточните применимость и количество');
+ await region.getByText('Подоконники · 2 шт. по замерам',{exact:true}).click();
+ await expect(region.getByText(/0,84 м²/)).toBeVisible();
+ await expect(region.getByText(/не объём закупки/)).toBeVisible();
+ expect(await read()).toEqual(before);
+
+ await step.getByRole('button',{name:'Сравнить форматы и нормы',exact:true}).click();
+ await expect(dialog).toBeVisible();
+ await dialog.getByRole('button',{name:'Сравнить форматы и себестоимость',exact:true}).click();
+ await dialog.getByText(/^1500×3000 · \d+ лист\./).click();
+ await dialog.getByRole('button',{name:'Сохранить вариант 1500×3000',exact:true}).click();
+ await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(region.getByText(/^Сэндвич 1500×3000 · \d+ лист/)).toBeVisible();
+ await expect(region.getByText(/^Пена SOUDAL · 1 шт\./)).toBeVisible();
+ await expect(region.getByText(/^F-профиль/)).toHaveCount(0);
+ await expect(region).toContainText('Склад не сверялся');
+ expect(await region.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ const after=await read();
+ expect(after.journal).toEqual(before.journal);
+ expect(after.orders[0].quoteVersionsV1).toEqual(before.orders[0].quoteVersionsV1);
+ expect(after.orders[0].calculationV1.chosen).toBe(0);
+ await page.reload();
+ await step.getByRole('combobox',{name:'Этап конструктора'}).selectOption('cut');
+ await expect(region.getByText(/^Сэндвич 1500×3000 · \d+ лист/)).toBeVisible();
+ expect(await read()).toEqual(after);
+ expect(errors).toEqual([]);
+});
 
 for(const width of [320,360,375,390,412,430,1024]){
  test('UX-09 reference acceptance: order totals and navigation '+width+'px',async({page})=>{

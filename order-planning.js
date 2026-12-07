@@ -120,6 +120,24 @@ function compare(input,saved,shared=root.OtOrderShared){
  });
  return {...spec,config,variants,bars};
 }
+
+// Read-only view: cut costs are not stock, and sill geometry is not a purchase quantity.
+function materialsOverview({variant=null,sills=[]}={}){
+ const calculated=(variant?.costs??[]).filter(row=>row.category==='Материалы')
+  .map(({name,qty,unit,price,amount})=>({name,qty,unit,price,amount}));
+ const bySill=new Map();
+ for(const {material,depth,length,count} of sills){
+  const key=JSON.stringify([material,depth]);
+  const group=bySill.get(key)??{material,depth,count:0,area:0};
+  group.count+=count;
+  group.area+=length*depth*count/1e6;
+  bySill.set(key,group);
+ }
+ const sillGeometry=[...bySill.values()].map(row=>({...row,area:round(row.area)}));
+ const check=['Перлфикс','Грунтовка','Очиститель','Подкладки','Стартовый профиль'];
+ if(sillGeometry.length)check.push('Заглушки','Соединители');
+ return {calculated,sillGeometry,check};
+}
 function quote(rows,{project,version,mode,vat},shared=root.OtOrderShared){
  number(vat,'НДС в КП',false,100);
  if(!['simple','extended'].includes(mode)||!Array.isArray(rows)||!rows.length||rows.length>300)throw Error('Добавьте позиции КП');
@@ -506,5 +524,5 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,savedQuoteFinance,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,materialsOverview,quote,finance,previewChatOrders,importedOrderFinance,orderQuote,savedQuoteFinance,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource};
 })(globalThis);

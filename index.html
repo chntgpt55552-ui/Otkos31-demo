@@ -1936,7 +1936,7 @@ const otConstructorSteps=[
  {id:'object',label:'Объект',routes:['passport:object','passport:contacts']},
  {id:'measure',label:'Замеры',routes:['measurementImport','windows','sills']},
  {id:'works',label:'Виды работ',routes:['windows','installation']},
- {id:'cut',label:'Раскрой',routes:['cut']},
+ {id:'cut',label:'Материалы и раскрой',routes:['plan','cut']},
  {id:'cost',label:'Себестоимость',routes:['plan','estimateCalc']},
  {id:'quote',label:'КП',routes:['kp','docs']},
  {id:'review',label:'Подтверждение',routes:['plan','kp']},
@@ -1973,8 +1973,12 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
   #ot-project-constructor .constructor-actions button:last-child{flex:1;background:#dcb477;color:#151515!important;font-weight:600}
   .constructor-review{margin:8px 0 16px}
   .constructor-review>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid #353839}
-  #ot-project-constructor details.constructor-group>summary{min-height:48px;align-content:center;cursor:pointer}
+  #ot-project-constructor details.constructor-group>summary,.constructor-materials details>summary{min-height:48px;align-content:center;cursor:pointer}
   .constructor-review dd{margin:0;text-align:right;font-weight:600}
+  .constructor-materials h2{margin:0;font-size:18px}
+  .constructor-materials p{margin:6px 0 12px;color:#b9bec1}
+  .constructor-materials .material-row{border-top:1px solid #353839}
+  .constructor-materials .material-row>summary{padding:8px 0;overflow-wrap:anywhere}
  
   .constructor-row{display:flex;align-items:center;width:100%;text-align:left;color:#eee;gap:12px;padding:12px 2px;border-bottom:1px solid #333}
   .constructor-row:last-child{border-bottom:0}
@@ -1987,7 +1991,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
  try{const spec=otProjectSpec(o.id);count=spec.rows.reduce((n,w)=>n+Number(w.count||0),0);length=spec.parts.reduce((n,p)=>n+p.length*p.count/1000,0);parts=spec.parts.reduce((n,p)=>n+Number(p.count||0),0);}catch(e){measureOK=false;}
  const model=window.OtOrderPlanning;
  const savedOffer=o.quoteVersionsV1?.at(-1);
- let quote=null,quoteLabel='Черновик КП',plan=null,forecast=null,costRows=[];
+ let quote=null,quoteLabel='Черновик КП',plan=null,forecast=null,costRows=[],materialVariant=null,materialPlanError=false;
  try{
   quote=model.orderQuote(o);
   if(savedOffer)quoteLabel='КП №'+savedOffer.version;
@@ -1997,7 +2001,8 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
   }
  }catch(e){console.warn('КП конструктора:',e.message);}
  try{
-  if(step==='review'){
+  if(step==='cut')materialVariant=otCardPlanVariant(o);
+  else if(step==='review'){
    const variant=Array.isArray(o.importedCostsV1)?null:otCardPlanVariant(o);
    if(variant||Array.isArray(o.importedCostsV1)){
     const source=model.productionCostSource({order:o,plan:variant});
@@ -2005,8 +2010,9 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
    }
   }else plan=otCardPlan(o);
   if(quote && plan!==null && (savedOffer || !o.commercialOffer))forecast=model.savedQuoteFinance(o,quote,plan);
- }catch(e){console.warn('План конструктора:',e.message);}
- let sillSummary='Проверьте замеры подоконников';try{const sills=otProjectSillSpec(database.orders,o.id,window.OtOrderPlanning.validateSills);sillSummary=sills.reduce((n,s)=>n+s.count,0)+' шт. · '+num(sills.reduce((n,s)=>n+s.length*s.count,0)/1000)+' п.м.';}catch(e){}
+ }catch(e){materialPlanError=step==='cut';console.warn('План конструктора:',e.message);}
+ let sillSummary='Проверьте замеры подоконников',sills=[];
+ try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);sillSummary=sills.reduce((n,s)=>n+s.count,0)+' шт. · '+num(sills.reduce((n,s)=>n+s.length*s.count,0)/1000)+' п.м.';}catch(e){}
  const effective=otEffective(o);
  const stageField=add('label','Шаг '+(index+1)+' из '+otConstructorSteps.length,body);
  stageField.className='constructor-stage';
@@ -2014,6 +2020,34 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
  for(const item of otConstructorSteps)stages.add(new Option(item.label,item.id));
  stages.value=step;
  stages.onchange=()=>{go(otConstructorSteps.find(item=>item.id===stages.value));root.querySelector('.constructor-stage select')?.focus();};
+ if(step==='cut'){
+  const {calculated,sillGeometry,check}=model.materialsOverview({variant:materialVariant,sills});
+  const list=add('section','',body);list.className='constructor-group constructor-materials';list.dataset.materialsOverview='';
+  const heading=add('h2','Потребность в материалах',list);
+  heading.id='ot-constructor-materials-title';list.setAttribute('aria-labelledby',heading.id);
+  add('p',materialVariant?'По выбранному формату '+materialVariant.title+' мм. Склад не сверялся.':
+   materialPlanError?'Выбранный расчёт недоступен. Проверьте замеры и настройки.':
+   !measureOK?'Проверьте замеры окон.':!parts?'Нет деталей откосов для расчёта.':o.calculationV1?
+   'Замеры или настройки изменились. Сравните форматы заново.':'Сравните форматы и сохраните выбранный вариант, чтобы увидеть количество.',list);
+  if(Array.isArray(o.importedCostsV1))add('p','Импортированная смета остаётся отдельной. Её строки доступны в расчёте затрат.',list);
+  for(const a of calculated){
+   const detail=add('details','',list);detail.className='material-row';
+   add('summary',a.name+' · '+num(a.qty)+' '+a.unit,detail);
+   add('p','Плановая закупочная цена '+money(a.price)+' за ед. · сумма '+money(a.amount/100),detail);
+  }
+  if(sillGeometry.length){
+   const detail=add('details','',list);detail.className='material-row';
+   add('summary','Подоконники · '+num(sillGeometry.reduce((n,s)=>n+s.count,0))+' шт. по замерам',detail);
+   for(const a of sillGeometry)add('p',a.material+' · глубина '+num(a.depth)+' мм · '+num(a.count)+' шт. · '+a.area.toLocaleString('ru-RU',{maximumFractionDigits:6})+' м²',detail);
+   add('p','Это площадь по замерам, не объём закупки.',detail);
+  }else if(sillSummary==='Проверьте замеры подоконников')add('p',sillSummary,list);
+  if(parts||sillGeometry.length){
+   const detail=add('details','',list);detail.className='material-row';
+   add('summary','Дополнительные материалы · проверить',detail);
+   add('p','Эти позиции не рассчитываются здесь автоматически. Уточните применимость и количество по заказу.',detail);
+   const items=add('ul','',detail);for(const name of check)add('li',name,items);
+  }
+ }
  if(step==='review'){
   const totals=add('dl','',body);totals.className='constructor-review';
   for(const [label,value] of [
@@ -2056,8 +2090,9 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
    const [,label,summary]=routes[route];
    const button=add('button','',group);button.type='button';button.className='constructor-row';
    const text=add('span','',button);text.className='constructor-text';
-   add('span',step==='works'&&route==='windows'?(count?'Изменить вид откосов':'Ввести замеры окон'):label,text);
-   if(summary && !(step==='review' || (route==='windows'&&count===0) || (route==='sills'&&sillSummary.startsWith('0 шт.'))))add('small',summary,text);
+   add('span',step==='works'&&route==='windows'?(count?'Изменить вид откосов':'Ввести замеры окон'):
+    step==='cut'&&route==='plan'?'Сравнить форматы и нормы':label,text);
+   if(summary && !(step==='review' || (step==='cut'&&route==='plan') || (route==='windows'&&count===0) || (route==='sills'&&sillSummary.startsWith('0 шт.'))))add('small',summary,text);
    const arrow=add('span','›',button);arrow.className='constructor-arrow';arrow.setAttribute('aria-hidden','true');
    button.onclick=()=>otNavigation.open('constructorEditor',{id:o.id,route});
   }
