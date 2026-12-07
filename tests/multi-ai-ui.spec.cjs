@@ -335,6 +335,32 @@ test('procurement and wages change planned profit while commercial drafts and ap
  expect((await read()).quoteVersionsV1).toEqual(stored.quoteVersionsV1);
 });
 
+test('a generated simple quote can be edited independently of its source rows and internal metres',async({page})=>{
+ const extended=[['Монтаж','п.м.',5,800],['Пена','шт.',2,500]];
+ const simple=[['Первый черновик','усл.',1,42]];
+ const customerFormV1=[{name:'Монтаж',unit:'п.м.',role:'slopes:metres'},{name:'Пена',unit:'шт.',role:'slopes'}];
+ const {card,dialog,read,order}=await openIndependentEstimates(page,{
+  quoteDraftsV1:{mode:'extended',simple,extended,customerFormV1,vat:0}
+ });
+ await card.getByRole('button',{name:'Проверить позиции КП',exact:true}).click();
+ await dialog.getByText('Две формы из продажной сметы',{exact:true}).click();
+ const edit=dialog.getByRole('button',{name:'Редактировать как отдельное простое КП'});
+ page.once('dialog',d=>d.dismiss());await edit.click();
+ expect((await read()).quoteDraftsV1.simple).toEqual(simple);
+ page.once('dialog',d=>d.accept());await edit.click();
+ const line=dialog.locator('[data-quote-draft] > details').first();
+ await line.locator('summary').click();
+ await line.getByLabel('Количество',{exact:true}).fill('8');
+ await line.getByLabel('Цена, ₽',{exact:true}).fill('900');
+ await dialog.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ const saved=await read();
+ expect(saved.quoteDraftsV1.simple).toEqual([['Откосы под ключ','п.м.',8,900]]);
+ expect(await page.evaluate(o=>window.OtOrderPlanning.draftQuote(o).pricingVolumeV1.metres,saved)).toBe(8);
+ expect(saved.quoteDraftsV1.extended).toEqual(extended);
+ expect(saved.quoteVersionsV1).toEqual(order.quoteVersionsV1);
+ expect(saved.importedCostsV1).toEqual(order.importedCostsV1);
+});
+
 test('commercial draft without approved version does not turn an unknown cost into full margin',async({page})=>{
  const {card}=await openIndependentEstimates(page,{importedCostsV1:[],quoteVersionsV1:[]});
  const draft=card.locator('[data-commercial-draft]');

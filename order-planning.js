@@ -98,11 +98,21 @@ function compare(input,saved,shared=root.OtOrderShared){
  const bars=profileBars(spec.items,norms);
  const demand=k=>Math.ceil(input.rows.reduce((n,r)=>n+Number(r.count)/number(r.planningNorms?.[k]??norms[k],k,true),0)-1e-10);
  const counts={foam:demand('foam'),glue:demand('glue'),tape:demand('tape'),bags:spec.count,profile:bars.length};
- const row=(name,unit,qty,price,category,sale=0)=>({name,unit,qty,price,category,sale,amount:shared.lineCents(qty,price)});
- const common=consumables.filter(([key])=>key!=='profile'||counts.profile>0).map(([k,name,unit,sale])=>row(name,unit,counts[k],prices[k],'Материалы',sale));
- const laborGroups=new Map();for(const p of input.parts){const rate=number(p.planningLabor??prices.labor,'ставка монтажа');const key=JSON.stringify([p.orderId??null,rate]);const g=laborGroups.get(key)||{orderId:p.orderId,rate,meters:0};g.meters+=p.length*p.count/1000;laborGroups.set(key,g);}for(const g of laborGroups.values())common.push({...row('Монтаж','п/м',round(g.meters),g.rate,'Зарплата'),orderId:g.orderId});
- if(prices.delivery)common.push(row('Доставка','услуга',1,prices.delivery,'Прочие расходы'));
- if(config.extras)common.push(row('Дополнительные расходы','услуга',1,config.extras,'Прочие расходы'));
+ const row=(costKey,name,unit,qty,price,category,sale=0)=>({costKey,name,unit,qty,price,category,sale,qtyLocked:false,amount:shared.lineCents(qty,price)});
+ const common=consumables.filter(([key])=>key!=='profile'||counts.profile>0).map(([k,name,unit,sale])=>row('material:'+k,name,unit,counts[k],prices[k],'Материалы',sale));
+ const laborGroups=new Map();
+ for(const p of input.parts){
+  const rate=number(p.planningLabor??prices.labor,'ставка монтажа'),key=JSON.stringify([p.orderId??null,rate]);
+  const g=laborGroups.get(key)??{orderId:p.orderId,rate,meters:0,usesDefault:false,usesExplicit:false};
+  if(p.planningLabor==null)g.usesDefault=true;else g.usesExplicit=true;
+  g.meters+=p.length*p.count/1000;laborGroups.set(key,g);
+ }
+ for(const g of laborGroups.values()){
+  const costKey='labor:'+JSON.stringify([g.orderId??null,g.usesDefault,g.usesExplicit?g.rate:null]);
+  common.push({...row(costKey,'Монтаж','п/м',round(g.meters),g.rate,'Зарплата'),orderId:g.orderId,qtyLocked:true});
+ }
+ if(prices.delivery)common.push(row('expense:delivery','Доставка','услуга',1,prices.delivery,'Прочие расходы'));
+ if(config.extras)common.push(row('expense:extras','Дополнительные расходы','услуга',1,config.extras,'Прочие расходы'));
  const variants=config.formats.map((f,index)=>{
   number(f.length,'длина листа',true,100000);number(f.width,'ширина листа',true,100000);
   number(f.cost,'закупочная цена');number(f.sale,'отпускная цена');number(f.discount,'скидка поставщика',false,100);
@@ -112,13 +122,72 @@ function compare(input,saved,shared=root.OtOrderShared){
   let result;
   try{result=shared.compareCuts(spec.items,f.length,f.width);}catch(e){return {index,format,title,error:e.message};}
   const last=result.sheets.at(-1), largest=last.free.reduce((a,b)=>b.w*b.h>a.w*a.h?b:a,{w:0,h:0});
-  const panel=row(format.material,'лист',result.sheets.length,price,'Материалы',f.sale);
+  const duplicate=config.formats.some((other,i)=>i!==index&&other.width===f.width&&other.length===f.length);
+  const panelKey='panel:'+title+(duplicate?':'+JSON.stringify([index,f.cost,f.discount,f.sale]):'');
+  const panel=row(panelKey,format.material,'лист',result.sheets.length,price,'Материалы',f.sale);
   const costs=[panel,...common];
   const source=new Map(spec.items.map(p=>[p.id,p]));
   const sheets=result.sheets.map(sheet=>({...sheet,width:f.length,height:f.width,parts:sheet.parts.map(p=>{const original=source.get(p.id);if(!original)throw Error('Не найдена исходная деталь');return {...p,orderId:original.orderId,label:original.label,finish:original.finish};})}));
   return {index,format,title,sheets,modes:result.modes,largest,panel:panel.amount,costs,total:sumCents(costs)};
  });
  return {...spec,config,variants,bars};
+}
+
+function isInternalMeterWork(row){
+ const unit=String(row.unit??'').normalize('NFKC').trim().toLowerCase().replace(/[\s./-]/g,'');
+ if(!['м','пм','мп','погм','мпог','погонныйметр','погонныхметров','метрпогонный','метр','метра','метры','метров'].includes(unit))return false;
+ const group=costGroupId(row);
+ return group==='labour'||group==='unassigned';
+}
+
+function applyMeasuredCostOverrides(variant,overrides,shared=root.OtOrderShared){
+ if(overrides==null)return variant;
+ const record=v=>v!=null&&typeof v==='object'&&!Array.isArray(v);
+ const changes=overrides.changes??{},added=overrides.added??[];
+ if(!record(overrides)||!record(changes)||!Array.isArray(added)||added.length>300)throw Error('Проверьте ручные поправки к нормативной смете');
+ for(const [key,change] of Object.entries(changes)){
+  if(!record(change)||Object.keys(change).some(k=>!['qty','price'].includes(k)))throw Error('Недопустимая поправка к строке затрат');
+  if(Object.hasOwn(change,'qty')){
+   if(key.startsWith('labor:'))throw Error('Метраж работы меняется только в замерах');
+   number(change.qty,'количество в смете');
+  }
+  if(Object.hasOwn(change,'price'))number(change.price,'цена в смете');
+ }
+ // A missing material or group can reappear when a measurement or format is restored.
+ // Ignore its stored override until its own stable key is present again.
+ const costs=variant.costs.map(row=>{
+  if(!Object.hasOwn(changes,row.costKey))return row;
+  const {qty=row.qty,price=row.price}=changes[row.costKey];
+  return {...row,qty,price,amount:shared.lineCents(qty,price)};
+ });
+ const ids=new Set();
+ for(const entry of added){
+  if(!record(entry)||typeof entry.id!=='string'||!entry.id.trim()||entry.id.length>200||ids.has(entry.id))throw Error('Проверьте идентификатор ручной позиции');
+  ids.add(entry.id);
+  const {name,unit,category,qty,price}=entry;
+  if([name,unit].some(s=>typeof s!=='string'||!s.trim()||s.length>200))throw Error('Укажите название и единицу ручной позиции');
+  if(!['Материалы','Зарплата','Прочие расходы'].includes(category))throw Error('Выберите категорию ручной позиции');
+  if(isInternalMeterWork(entry))throw Error('Метраж работы меняется только в замерах. Ставку укажите в строке монтажа по замерам.');
+  number(qty,'количество ручной позиции');number(price,'цена ручной позиции');
+  costs.push({costKey:'added:'+entry.id,qtyLocked:false,name:name.trim(),unit:unit.trim(),category,qty,price,amount:shared.lineCents(qty,price)});
+ }
+ return {...variant,costs,panel:costs[0].amount,total:sumCents(costs)};
+}
+
+// Calculate against the current measurements, including after a saved measurement changes.
+// Picking a format here is a preview and never writes a selected cutting layout.
+function measuredCostPlan({order,spec,terms:effectiveTerms,cuttingSettings=order.cuttingSettings},shared=root.OtOrderShared){
+ const saved=order.calculationV1;
+ const plan=compare(spec,effectiveTerms??saved?.terms??order.importedTermsV1,shared);
+ let selected;
+ if(saved!=null)selected=plan.variants[saved.chosen];
+ else if(order.importedTermsV1?.format!=null)selected=plan.variants.find(v=>v.format.width===order.importedTermsV1.format);
+ else {
+  const allowed=plan.variants.filter(v=>v.sheets);
+  selected=allowed.find(v=>v.format.length===Number(cuttingSettings?.width)&&v.format.width===Number(cuttingSettings?.height))??allowed[0];
+ }
+ if(!selected?.sheets)throw Error(selected?.error??'Нет допустимого формата для текущих замеров. Проверьте раскрой.');
+ return {plan,variant:applyMeasuredCostOverrides(selected,order.normCostOverridesV1,shared)};
 }
 
 // Read-only view: cut costs are not stock, and sill geometry is not a purchase quantity.
@@ -259,11 +328,11 @@ function savedQuoteFinance(order,offer,cost,shared=root.OtOrderShared){
  return finance(offer.total,cost,config,shared);
 }
 
-function importedOrderFinance(order,shared=root.OtOrderShared){
+function importedOrderFinance(order,shared=root.OtOrderShared,spec,sills){
  if(!Array.isArray(order.importedCostsV1)||!order.importedCostsV1.length)return null;
  const offer=orderQuote(order,shared);
  if(!offer)return null;
- const cost=sumCents(order.importedCostsV1.map(a=>({amount:shared.lineCents(a[2],a[3])})));
+ const {total:cost}=productionCostSource({order,spec,sills},shared);
  return savedQuoteFinance(order,offer,cost,shared);
 }
 
@@ -313,7 +382,80 @@ const productionCentres=['slopes','sills'];
 const productionCosts=['materials','labour','transport','extras'];
 const productionKeys=[...productionCosts,'revenue','fee','vat'];
 
-function productionCostSource({order,plan},shared=root.OtOrderShared){
+// A legacy imported quantity is a historical value until its owner chooses the measured work it represents.
+function importedCanSetMaterial(row){
+ if(!Array.isArray(row))return false;
+ const item={name:row[0],unit:row[1]};
+ return costGroupId(item)==='unassigned'&&isInternalMeterWork(item);
+}
+function taggedImportedMaterial(row,materialRows){
+ return Array.isArray(materialRows)&&materialRows.some(t=>t?.name===row[0]&&t?.unit===row[1]);
+}
+function importedMetreWork(row,materialRows){
+ return Array.isArray(row)&&isInternalMeterWork({name:row[0],unit:row[1]})&&
+  !(taggedImportedMaterial(row,materialRows)&&importedCanSetMaterial(row));
+}
+function checkImportedMaterialRows(rows,tags){
+ if(tags===undefined)return;
+ if(!Array.isArray(rows)||!Array.isArray(tags)||tags.length>rows.length)throw Error('Проверьте назначение материалов импортной сметы');
+ const assigned=new Set();
+ for(const tag of tags){
+  const matches=rows.filter(r=>r[0]===tag?.name&&r[1]===tag?.unit);
+  if(matches.length!==1||!importedCanSetMaterial(matches[0])||assigned.has(matches[0]))throw Error('Уточните назначение материала «'+(tag?.name??'')+'»');
+  assigned.add(matches[0]);
+ }
+}
+function costMeasurementGroups(order,spec,sills=order.importedSillsV1??[]){
+ const groups=new Map(), typesByPart=new Map();
+ for(const row of spec?.rows??[]){
+  if(row.id==null)continue;
+  for(const [i,part] of (row.parts??[]).entries()){
+   const id=String(part.id??row.id+':'+i);
+   typesByPart.set(id,typesByPart.has(id)?null:row);
+  }
+ }
+ function add(key,label,qty,member){
+  const id=JSON.stringify(key),group=groups.get(id)??{id,label,qty:0,members:[]};
+  group.qty+=qty;group.members.push(member);groups.set(id,group);
+ }
+ for(const [i,p] of (spec?.parts??[]).entries()){
+  const qty=number(p.length,'длина откоса',true)*number(p.count,'количество деталей',true)/1000;
+  const owner=String(p.orderId??order.id??''),rate=p.planningLabor??null;
+  const scope=p.orderName||((p.orderId!=null&&owner!==String(order.id))?owner:'');
+  const caption='Откосы'+(scope?' · '+scope:'');
+  const member='slope-'+i;
+  add(['slopes',owner,rate],caption+(rate===null?' · основная ставка':' · ставка '+rate+' ₽/п.м.'),qty,member);
+  const row=typesByPart.get(String(p.partId));
+  if(row)add(['type',owner,String(row.id)],caption+' · '+(row.name||'Тип '+row.id),qty,member);
+ }
+ for(const [i,s] of (sills??[]).entries()){
+  const owner=String(s.orderId??order.id??'');
+  const scope=s.orderName||((s.orderId!=null&&owner!==String(order.id))?owner:'');
+  const qty=number(s.length,'длина подоконника',true)*number(s.count,'количество подоконников',true)/1000;
+  add(['sills',owner],'Подоконники'+(scope?' · '+scope:''),qty,'sill-'+i);
+ }
+ return [...groups.values()].map(g=>({...g,qty:round(g.qty)}));
+}
+function linkedImportedCosts(order,spec,sills){
+ const rows=order.importedCostsV1,links=order.importedCostLinksV1;
+ checkImportedMaterialRows(rows,order.importedMaterialRowsV1);
+ if(links===undefined||Array.isArray(links)&&!links.length)return rows;
+ if(!Array.isArray(rows)||!Array.isArray(links)||links.length>rows.length)throw Error('Проверьте привязки импортной сметы к замерам');
+ const groups=new Map(costMeasurementGroups(order,spec,sills).map(g=>[g.id,g]));
+ const projected=rows.slice(),assignedRows=new Set(),usedParts=new Set();
+ for(const link of links){
+  const indices=rows.flatMap((r,i)=>r[0]===link?.name&&r[1]===link?.unit?[i]:[]);
+  if(indices.length!==1||!importedMetreWork(rows[indices[0]],order.importedMaterialRowsV1))throw Error('Уточните привязку строки к замерам: '+(link?.name??''));
+  const i=indices[0],g=groups.get(link.source);
+  if(!g)throw Error('Группа замеров недоступна для строки «'+link.name+'». Выберите актуальные замеры.');
+  if(assignedRows.has(i)||g.members.some(member=>usedParts.has(member)))throw Error('Один и тот же метраж назначен несколько раз');
+  assignedRows.add(i);for(const member of g.members)usedParts.add(member);
+  projected[i]=[...rows[i]];projected[i][2]=g.qty;
+ }
+ return projected;
+}
+
+function productionCostSource({order,plan,spec,sills},shared=root.OtOrderShared){
  if(plan){
   const rows=plan.costs.map((row,i)=>{
    const {name,unit,qty,price,amount,orderId}=row;
@@ -326,14 +468,30 @@ function productionCostSource({order,plan},shared=root.OtOrderShared){
   return {rows,total:plan.total};
  }
  if(!Array.isArray(order?.importedCostsV1))throw Error('Сохраните смету или импортируйте себестоимость');
- const rows=order.importedCostsV1.map(([name,unit,qty,price],id)=>{
+ const rows=linkedImportedCosts(order,spec,sills).map(([name,unit,qty,price],id)=>{
   number(qty,'закупочное количество');number(price,'закупочная цена');
-  return {id,name,unit,qty,price,amount:shared.lineCents(qty,price),orderId:order.id};
+  return {id,name,unit,qty,price,amount:shared.lineCents(qty,price),orderId:order.id,
+   ...(taggedImportedMaterial([name,unit],order.importedMaterialRowsV1)?{category:'materials'}:{})};
  });
  return {rows,total:sumCents(rows)};
 }
 
-// Presentation only: an imported row with an unclear name remains visible and ungrouped.
+function costGroupId(row){
+ if(row.category==='labour'||row.category==='Зарплата')return 'labour';
+ if(row.category==='materials'||row.category==='Материалы')return 'materials';
+ if(row.category==='transport'||row.category==='extras'||row.category==='Прочие расходы')return 'extras';
+ if(row.category!=null&&row.category!=='')return 'unassigned';
+ const name=String(row.name??'').normalize('NFKC').trim().toLowerCase().replace(/ё/g,'е');
+ const end='(?=$|[\\s,.:;(/\\-])';
+ const matches=[
+  ['labour','зарплата|оплата труда|монтаж|демонтаж|монтажные работы|зарплата монтажников'],
+  ['materials','материалы|расходники|сэндвич(?:[- ]панель|[- ]панели)?|пен[аы]|монтажная пена|cosmofen|космофен|малярная лента|лента|f[-– ]?профиль|ф[-– ]?профиль|перлфикс|грунт|грунтовка|очиститель|мешки|подкладк[аи]|подоконник(?:и)?|соединител[ьи]|заглушк[аи]|стартовый профиль|жидкий пластик|герметик|саморезы|плинтус'],
+  ['extras','транспорт|доставка|аренда|логистика|вывоз|парковка|прочие расходы|дополнительные расходы|доп\\. расходы'],
+ ];
+ return matches.find(([,p])=>new RegExp('^(?:'+p+')'+end,'u').test(name))?.[0]??'unassigned';
+}
+
+// An imported row with an unclear name remains visible and ungrouped.
 function calculationCostGroups(source){
  const groups=[
   {id:'labour',label:'Зарплата',rows:[],total:null},
@@ -342,21 +500,9 @@ function calculationCostGroups(source){
   {id:'unassigned',label:'Без категории',rows:[],total:null},
  ];
  const by=Object.fromEntries(groups.map(g=>[g.id,g]));
- function group(row){
-  if(row.category==='labour'||row.category==='materials')return row.category;
-  if(row.category==='transport'||row.category==='extras')return 'extras';
-  if(row.category!=null&&row.category!=='')return 'unassigned';
-  const name=String(row.name??'').normalize('NFKC').trim().toLowerCase().replace(/ё/g,'е');
-  const end='(?=$|[\\s,.:;(/\\-])';
-  const matches=[
-   ['labour','зарплата|оплата труда|монтаж|демонтаж|монтажные работы|зарплата монтажников'],
-   ['materials','материалы|расходники|сэндвич(?:[- ]панель|[- ]панели)?|пен[аы]|монтажная пена|cosmofen|космофен|малярная лента|лента|f[-– ]?профиль|ф[-– ]?профиль|перлфикс|грунт|грунтовка|очиститель|мешки|подкладк[аи]|подоконник(?:и)?|соединител[ьи]|заглушк[аи]|стартовый профиль|жидкий пластик|герметик|саморезы'],
-   ['extras','транспорт|доставка|аренда|логистика|вывоз|парковка|прочие расходы|дополнительные расходы|доп\\. расходы'],
-  ];
-  return matches.find(([,p])=>new RegExp('^(?:'+p+')'+end,'u').test(name))?.[0]??'unassigned';
- }
+
  if(!source?.rows?.length)return {total:null,groups};
- for(const row of source.rows)by[group(row)].rows.push({...row});
+ for(const row of source.rows)by[costGroupId(row)].rows.push({...row});
  for(const g of groups)g.total=g.rows.length?sumCents(g.rows):null;
  if(sumCents(groups.map(g=>({amount:g.total??0})))!==source.total)throw Error('Итог групп не совпадает со сметой');
  return {total:source.total,groups};
@@ -656,5 +802,6 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,materialsOverview,materialsDraft,quote,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts});
 })(globalThis);

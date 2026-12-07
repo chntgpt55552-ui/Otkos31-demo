@@ -74,3 +74,14 @@ test('UA-04 history is shared as validated anonymous references only when financ
  assert.equal(fromOrder(order,['norms']).sections.finance,undefined);
  assert.ok(fromOrder({importedPaidWorksV1:[{id:'secret-id'}]},['finance']).missing.includes('finance'));
 });
+
+test('a chat task uses current internal quantities without changing the commercial metres',()=>{
+ const {fromOrder}=require('../universal-ai-task.js');
+ const order={quoteDraftsV1:{mode:'simple',simple:[['Монтаж','п.м.',8,900]]}};
+ const getCostSource=()=>({rows:[{name:'Монтаж',unit:'п/м',qty:5,price:300},{name:'Пена',unit:'шт.',qty:0,price:480}]});
+ const {sections}=fromOrder(order,['purchasePrices','commercialPrices'],{getCostSource});
+ assert.deepEqual(sections.purchasePrices.map(x=>[x.quantity,x.unitPrice]),[[5,300],[0,480]]);
+ assert.deepEqual(sections.commercialPrices.map(x=>[x.quantity,x.unitPrice]),[[8,900]]);
+ const old={...order,importedCostsV1:[['Монтаж','п.м.',1,300]]};
+ assert.deepEqual(fromOrder(old,['purchasePrices'],{getCostSource:()=>null}).missing,['purchasePrices']);
+});

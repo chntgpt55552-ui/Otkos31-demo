@@ -352,8 +352,9 @@ test('constructor materials shows the chosen plan and flags extras without writi
  const region=step.getByRole('region',{name:'Потребность в материалах'});
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const before=await read();
- await expect(region).toContainText('Сравните форматы и сохраните выбранный вариант');
- await expect(region.getByText(/^Сэндвич/)).toHaveCount(0);
+ await expect(region).toContainText('Предварительный расчёт по нормам');
+ await expect(region.getByText(/^Сэндвич 1500×3000 · \d+ лист/)).toBeVisible();
+ expect(before.orders[0].calculationV1).toBeUndefined();
  await region.getByText('Дополнительные материалы · проверить',{exact:true}).click();
  await expect(region.getByText('Перлфикс',{exact:true})).toBeVisible();
  await expect(region.getByText('Заглушки',{exact:true})).toBeVisible();
@@ -369,6 +370,7 @@ test('constructor materials shows the chosen plan and flags extras without writi
  await dialog.getByText(/^1500×3000 · \d+ лист\./).click();
  await dialog.getByRole('button',{name:'Сохранить вариант 1500×3000',exact:true}).click();
  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(region).toContainText('По выбранному формату');
  await expect(region.getByText(/^Сэндвич 1500×3000 · \d+ лист/)).toBeVisible();
  await expect(region.getByText(/^Пена SOUDAL · 1 шт\./)).toBeVisible();
  await expect(region.getByText(/^F-профиль/)).toHaveCount(0);
@@ -806,6 +808,7 @@ test('first window previews measured length, preserves draft on advanced entry a
  await editor.getByLabel('Глубина откоса, мм').fill('200');
  await editor.getByLabel('Одинаковых окон, шт.').fill('2');
  await expect(editor.getByRole('status')).toHaveText('Откосы · 8 п.м.');
+ await expect(editor.locator('[data-measured-cost-preview]')).toContainText(/Плановые затраты по заказу.+₽/);
  expect(await read()).toEqual(before);
  await editor.getByRole('button',{name:'Сохранить замеры'}).click();
  await expect(editor).toHaveCount(0);
@@ -999,4 +1002,158 @@ test('simple and extended customer PDF use the same explicitly grouped sales ver
    }else expect(printed).toContain('Пена по КП');
   }
  }
+});
+
+test('measurement-driven costs preserve manual resource and wage edits while customer metres and margin stay independent',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,
+   orders:[{id:'measured-costs',name:'Расчёт по нормам',parent:null,status:'В работе'}],journal:[]}));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="measured-costs"]').click();
+ const card=page.locator('#ot-order-card');
+ const measurement=page.getByRole('dialog',{name:'Окна и размеры'});
+ const planning=page.locator('dialog[open][data-order-planning]');
+ const cost=planning.locator('[data-normative-costs]');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const row=name=>cost.locator('[data-cost-row]').filter({has:page.locator('summary').filter({hasText:name})});
+ const field=(line,name)=>line.getByLabel(name,{exact:true});
+ const expand=async line=>{if(!await line.evaluate(el=>el.open))await line.locator(':scope > summary').click();};
+ const openPlan=async()=>{
+  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+  await card.getByRole('button',{name:'Открыть раскрой и плановые затраты',exact:true}).click();
+  if(await cost.evaluate(el=>el.tagName==='DETAILS'))await expand(cost);
+ };
+ const saveWindow=async(height,count)=>{
+  await field(measurement,'Высота, мм').fill(height);
+  await field(measurement,'Ширина, мм').fill('1000');
+  await measurement.getByLabel('Глубина откоса, мм').fill('200');
+  await measurement.getByLabel('Одинаковых окон, шт.').fill(count);
+  await measurement.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+ };
+ await card.getByRole('button',{name:'Ввести замеры',exact:true}).click();
+ await saveWindow('1500','1');
+ await expect(card.locator('#oc-volume')).toContainText('4 п.м.');
+ await openPlan();
+ const foam=row('Пена SOUDAL'),labour=row('Монтаж');
+ await expand(foam);await expand(labour);
+ await expect(field(foam,'Количество')).toHaveValue('1');
+ await expect(field(labour,'Количество')).toHaveValue('4');
+ await expect(field(labour,'Количество')).toHaveJSProperty('readOnly',true);
+ await field(foam,'Количество').fill('3');await field(foam,'Цена, ₽').fill('560');
+ await field(labour,'Цена, ₽').fill('350');
+ await cost.getByRole('button',{name:'+ Позиция затрат',exact:true}).click();
+ const extra=cost.locator('[data-cost-row]').last();await expand(extra);
+ await field(extra,'Вид затрат').selectOption('labour');
+ await field(extra,'Название').fill('Подъём коробок');await field(extra,'Единица').fill('шт.');
+ await field(extra,'Количество').fill('2');await field(extra,'Цена, ₽').fill('90');
+ await cost.getByRole('button',{name:'Предпросмотр плановых затрат',exact:true}).click();
+ await cost.getByRole('button',{name:'Сохранить плановые затраты',exact:true}).click();
+ await planning.getByRole('button',{name:'Коммерческое предложение',exact:true}).click();
+ await planning.getByRole('button',{name:'+ Строка КП',exact:true}).click();
+ const sale=planning.locator('[data-quote-draft] > details').first();await expand(sale);
+ await field(sale,'Название').fill('Работы по договору');await field(sale,'Единица').fill('п.м.');
+ await field(sale,'Количество').fill('10');await field(sale,'Цена, ₽').fill('950');
+ await planning.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
+ await planning.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
+ const before=(await read()).orders[0];
+ expect(before.quoteVersionsV1[0]).toMatchObject({total:9500,rows:[['Работы по договору','п.м.',10,950]]});
+ await planning.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
+ await card.getByRole('button',{name:'Добавить окно',exact:true}).click();
+ await saveWindow('1000','5');
+ await expect(card.locator('#oc-volume')).toContainText('19 п.м.');
+ await page.reload();await openPlan();
+ await expect(field(row('Cosmofen Plus'),'Количество')).toHaveValue('2');
+ await expect(field(foam,'Количество')).toHaveValue('3');await expect(field(foam,'Цена, ₽')).toHaveValue('560');
+ await expect(field(labour,'Количество')).toHaveValue('19');await expect(field(labour,'Цена, ₽')).toHaveValue('350');
+ await expect(field(labour,'Количество')).toHaveJSProperty('readOnly',true);
+ await expect(field(row('Подъём коробок'),'Количество')).toHaveValue('2');
+ const totalCents=await cost.locator('[data-cost-row]').evaluateAll(lines=>lines.reduce((sum,line)=>{
+  const qty=line.querySelector('[aria-label="Количество"]').valueAsNumber;
+  const price=line.querySelector('[aria-label="Цена, ₽"]').valueAsNumber;
+  return sum+Math.round(qty*price*100);
+ },0));
+ expect(totalCents).toBeGreaterThan((19*350+3*560+2*90)*100);
+ await planning.getByRole('button',{name:'Коммерческое предложение',exact:true}).click();await expand(sale);
+ await field(sale,'Количество').fill('8');await field(sale,'Цена, ₽').fill('1000');
+ await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ expect((await read()).orders[0].quoteDraftsV1.simple).toEqual([['Работы по договору','п.м.',8,1000]]);
+ await planning.getByText('Подбор продажной цены',{exact:true}).click();
+ await planning.getByLabel('Способ расчёта цены').selectOption('margin');
+ await planning.getByLabel('Маржинальность или договорная цена').fill('50');
+ await planning.getByRole('button',{name:'Применить к черновику цены',exact:true}).click();
+ await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ const saved=await read(),after=saved.orders[0];
+ expect(after.quoteDraftsV1.simple[0].slice(0,3)).toEqual(['Работы по договору','п.м.',8]);
+ expect(Math.round(8*after.quoteDraftsV1.simple[0][3]*100)).toBe(totalCents*2);
+ expect(after.windowTypes.map(w=>[w.height,w.count])).toEqual([[1500,1],[1000,5]]);
+ expect(after.normCostOverridesV1).toEqual(before.normCostOverridesV1);
+ expect(after.quoteVersionsV1).toEqual(before.quoteVersionsV1);
+ expect(saved.journal).toEqual([]);
+});
+
+test('historical imported labour uses measured metres only after linking and keeps the original quantity',async({page})=>{
+ const imported=[['Монтаж откосов','п.м.',3,300],['F-профиль','м',12,40],['Контур Р-19','м',12,10]];
+ await page.addInitScript(rows=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,journal:[],orders:[{
+   id:'linked-estimate',name:'Сверка импорта',status:'В работе',parent:null,importedCostsV1:rows,
+   windowTypes:[{id:'one',name:'Первое окно',mode:'simple',geometry:'rectangle',width:1000,height:1500,depth:200,count:2,
+    parts:[{id:'l',side:'Левая',length:1500,depth:200,enabled:true},{id:'r',side:'Правая',length:1500,depth:200,enabled:true},
+     {id:'t',side:'Верхняя',length:1000,depth:200,enabled:true}]}]
+  }]}));
+ },imported);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="linked-estimate"]').click();
+ const card=page.locator('#ot-order-card');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const costs=card.locator('[data-calc-costs] > summary > b');
+ const calculation=card.getByRole('tab',{name:'Расчёт',exact:true});
+ await calculation.click();await expect(costs).toHaveText(/1\s500 ₽/);
+ await card.getByRole('button',{name:'Открыть раскрой и плановые затраты',exact:true}).click();
+ const dialog=page.locator('dialog[open][data-order-planning]');
+ const labour=dialog.locator('[data-cost-row]').filter({hasText:'Монтаж откосов'});
+ const profile=dialog.locator('[data-cost-row]').filter({hasText:'F-профиль'});
+ const unclassified=dialog.locator('[data-cost-row]').filter({hasText:'Контур Р-19'});
+ await labour.locator('summary').click();
+ await expect(labour.getByLabel('Количество',{exact:true})).toHaveValue('3');
+ await expect(labour.getByLabel('Количество',{exact:true})).toHaveJSProperty('readOnly',true);
+ await expect(labour.getByLabel('Единица',{exact:true})).toHaveJSProperty('readOnly',true);
+ await expect(labour.getByRole('button',{name:'Убрать строку'})).toHaveCount(0);
+ const source=labour.getByLabel('Источник метража');
+ await expect(source).toHaveValue('');
+ await source.selectOption({label:'Откосы · основная ставка · 8 п.м.'});
+ await expect(labour.getByLabel('Количество',{exact:true})).toHaveValue('8');
+ await labour.getByLabel('Цена, ₽',{exact:true}).fill('350');
+ await profile.locator('summary').click();
+ await profile.getByLabel('Количество',{exact:true}).fill('10');
+ await unclassified.locator('summary').click();
+ const resourceQty=unclassified.getByLabel('Количество',{exact:true});
+ await expect(resourceQty).toHaveJSProperty('readOnly',true);
+ await unclassified.getByRole('checkbox',{name:'Материал · расход вручную'}).check();
+ await resourceQty.fill('20');
+ await expect(labour.getByRole('checkbox',{name:'Материал · расход вручную'})).toHaveCount(0);
+ await dialog.getByRole('button',{name:'Предпросмотр плановых затрат',exact:true}).click();
+ await expect(dialog.locator('[data-cost-save-review]')).toContainText(/1\s500,00 ₽ → 3\s400,00 ₽/);
+ expect((await read()).orders[0].importedCostsV1).toEqual(imported);
+ await dialog.getByRole('button',{name:'Сохранить плановые затраты',exact:true}).click();
+ await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(costs).toHaveText(/3\s400 ₽/);
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
+ await card.getByRole('button',{name:'Добавить окно',exact:true}).click();
+ const windowEditor=page.getByRole('dialog',{name:'Окна и размеры'});
+ for(const [label,value] of [['Высота, мм','1000'],['Ширина, мм','1000'],['Глубина откоса, мм','200']]){
+  await windowEditor.getByLabel(label,{exact:true}).fill(value);
+ }
+ await windowEditor.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+ await page.reload();await calculation.click();
+ await expect(card.locator('#oc-volume')).toContainText('11 п.м.');
+ await expect(costs).toHaveText(/4\s450 ₽/);
+ const saved=await read();
+ expect(saved.orders[0].importedCostsV1).toEqual([['Монтаж откосов','п.м.',3,350],['F-профиль','м',10,40],['Контур Р-19','м',20,10]]);
+ expect(saved.orders[0].importedCostLinksV1).toHaveLength(1);
+ expect(saved.journal).toEqual([]);
 });

@@ -14,12 +14,12 @@
   ['мешок','мешок'],['баллон','баллон'],['рулон','рулон']
  ]);
  const knownMode=mode=>mode==='simple'||mode==='extended';
- const validRows=rows=>Array.isArray(rows)&&rows.length>0&&rows.every(row=>
+ const validRows=(rows,allowZero=false)=>Array.isArray(rows)&&rows.length>0&&rows.every(row=>
   Array.isArray(row)&&row.length===4&&typeof row[0]==='string'&&row[0].trim()&&
-  typeof row[1]==='string'&&row[1].trim()&&Number.isFinite(row[2])&&row[2]>0&&
+  typeof row[1]==='string'&&row[1].trim()&&Number.isFinite(row[2])&&(row[2]>0||allowZero&&row[2]===0)&&
   Number.isFinite(row[3])&&row[3]>=0);
  function emitPrices(rows,source,items){
-  if(!validRows(rows))return;
+  if(!validRows(rows,source==='estimate'||source==='import'))return;
   return rows.map(([rawName,rawUnit,quantity,unitPrice],i)=>{
    const name=rawName.trim(),localUnit=rawUnit.trim(),unit=units.get(localUnit);
    const key=JSON.stringify([name,unit||localUnit]);
@@ -71,12 +71,13 @@
   }
   return records;
  }
- function orderSections(order,selected,variant,cutting){
+ function orderSections(order,selected,variant,cutting,costs){
   const result={},items=new Map();
   if(selected.includes('purchasePrices')){
    const imported=Array.isArray(order.importedCostsV1);
    let rows=order.importedCostsV1;
-   if(!imported&&Array.isArray(variant?.costs))rows=variant.costs.map(r=>[r?.name,r?.unit,r?.qty,r?.price]);
+   if(costs!==undefined)rows=costs?.rows?.map(r=>[r.name,r.unit,r.qty,r.price]);
+   else if(!imported&&Array.isArray(variant?.costs))rows=variant.costs.map(r=>[r?.name,r?.unit,r?.qty,r?.price]);
    const prices=emitPrices(rows,imported?'import':'estimate',items);
    if(prices)result.purchasePrices=prices;
   }

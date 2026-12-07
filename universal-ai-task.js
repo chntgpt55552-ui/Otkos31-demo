@@ -98,11 +98,14 @@ function fromOrder(order, selected, context = {}) {
  if (has('measurements')) put('measurements', measurements.fromOrder(order, context.rows));
  if (has('norms')) put('norms', planning.normsFor(order, context.spec, context.inheritedNorms, context.cutAllowance));
 
- const needsVariant = has('cutting') || has('documents') || (has('purchasePrices') && !Array.isArray(order.importedCostsV1));
+ const projectCosts = has('purchasePrices') && typeof context.getCostSource === 'function';
+ const needsVariant = has('cutting') || has('documents') || (has('purchasePrices') && !projectCosts && !Array.isArray(order.importedCostsV1));
  const variant = needsVariant && (order.calculationV1 || order.importedTermsV1)
   ? planning.resolvePlan(order, context.spec) : undefined;
  if (has('cutting')) put('cutting', planning.cuttingFor(order, context.spec, context.cutting, context.cuts, variant));
- Object.assign(task.sections, commercial.orderSections(order, selected, variant, task.sections.cutting));
+ // A revised estimate can be available before a cutting layout is confirmed.
+ const costs = projectCosts ? context.getCostSource() ?? null : undefined;
+ Object.assign(task.sections, commercial.orderSections(order, selected, variant, task.sections.cutting, costs));
  if (has('finance')) {
   const entries = context.entries;
   const projection = journalFinance(entries, context.lineCents);

@@ -1232,18 +1232,32 @@ otCardTabs.addEventListener('keydown',event=>{
  otSelectCardTab(buttons[next].dataset.ocTab);
  buttons[next].focus();
 });
+const otCardPlanCache=new WeakMap();
 function otCardPlanVariant(order,spec){
- const saved=order.calculationV1;
- if(!saved)return null;
  spec??=otProjectSpec(order.id);
- if(saved.measurements!==JSON.stringify(spec))return null;
- const variant=window.OtOrderPlanning.compare(spec,saved.terms).variants[saved.chosen];
- return variant?.sheets?variant:null;
+ if(!spec.parts.length)return null;
+ const terms=order.calculationV1?.terms??order.importedTermsV1??{norms:otParentPlanningNorms(order)};
+ const cuttingSettings=otEffectiveCuttingSettings(database,order.id);
+ const key=JSON.stringify([spec,terms,cuttingSettings,order.calculationV1?.chosen,
+  order.importedTermsV1?.format,order.normCostOverridesV1]);
+ const cached=otCardPlanCache.get(order);
+ if(cached?.key===key)return cached.variant;
+ const {variant}=window.OtOrderPlanning.measuredCostPlan({order,spec,terms,cuttingSettings});
+ otCardPlanCache.set(order,{key,variant});
+ return variant;
 }
-function otCardPlan(order){
- if(Array.isArray(order.importedCostsV1))return order.importedCostsV1.length?window.OtOrderPlanning.productionCostSource({order}).total:null;
- return otCardPlanVariant(order)?.total??null;
+function otCardCostSource(order,spec){
+ const model=window.OtOrderPlanning;
+ if(Array.isArray(order.importedCostsV1)){
+  if(!order.importedCostsV1.length)return null;
+  if(!order.importedCostLinksV1?.length)return model.productionCostSource({order});
+  const sills=otProjectSillSpec(database.orders,order.id,model.validateSills);
+  return model.productionCostSource({order,spec:spec??otProjectSpec(order.id),sills});
+ }
+ const variant=otCardPlanVariant(order,spec);
+ return variant?model.productionCostSource({plan:variant}):null;
 }
+function otCardPlan(order){return otCardCostSource(order)?.total??null;}
 // Read-only handoff from measurements to the existing calculation and document editors.
 function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approvedPrice,planCents,forecast,actualProfit,numbers,fmt}){
  const model=window.OtOrderPlanning, details=document.createDocumentFragment();
@@ -1254,7 +1268,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  const imported=Array.isArray(order.importedCostsV1), saved=order.calculationV1;
  const stale=!!saved&&!!spec&&saved.measurements!==JSON.stringify(spec);
  const draftCost=planCents;
- const state=!spec?'Проверьте замеры':stale?'Нужен пересчёт':!openings?'Нет замеров':draftCost===null?'Черновик · нет сохранённой сметы':approvedPrice===null?'Черновик · КП не утверждено':'Текущий план · КП отдельно';
+ const state=!spec?'Проверьте замеры':!openings?'Нет замеров':draftCost===null?'Проверьте плановые затраты':imported?'Внутренняя смета из импорта':'Плановые затраты по текущим замерам';
  add('p',state).className='oc-muted';
  const n=spec?.rows.length??0, plural=new Intl.PluralRules('ru').select(n);
  row('Окна и группы',spec?numbers(openings)+' шт. · '+numbers(n)+' '+(plural==='one'?'группа':plural==='few'?'группы':'групп'):'—');
@@ -1273,19 +1287,15 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
   }
   else add('p','Оплачиваемый объём проверяйте по позициям КП.',details).className='oc-muted';
  }
- const format=(!stale&&saved?.terms?.formats?.[saved.chosen])||null;
  let variant=null;
- if(spec&&openings&&!stale){
-  try{
-   if(saved)variant=otCardPlanVariant(order,spec);
-   else if(order.importedTermsV1){
-    const width=order.importedTermsV1.format;
-    variant=model.compare(spec,order.importedTermsV1).variants.find(v=>v.sheets&&v.format.width===width)??null;
-   }
-  }catch(_){}
+ if(spec&&openings){
+  try{variant=otCardPlanVariant(order,spec);}catch(_){}
  }
- row('Раскрой откосов',variant?variant.title+' мм · '+variant.sheets.length+' лист. · '+variant.sheets.reduce((n,s)=>n+s.parts.length,0)+' дет.':stale?'Нужен пересчёт':format?'Вариант недоступен':'Не выбран');
- if(variant&&!saved)add('p','Раскрой по формату из импорта.',details).className='oc-muted';
+ row('Раскрой откосов',variant?variant.title+' мм · '+variant.sheets.length+' лист. · '+variant.sheets.reduce((n,s)=>n+s.parts.length,0)+' дет.':openings?'Вариант недоступен':'Не выбран');
+ if(variant){
+  if(stale)add('p','Предварительный раскрой пересчитан по текущим замерам. Для карты раскроя сохраните новый вариант.',details).className='oc-muted';
+  else if(!saved)add('p',order.importedTermsV1?.format?'Раскрой по формату из импорта.':'Предварительный расчёт по нормам · '+variant.title+' мм.',details).className='oc-muted';
+ }
  if(spec?.rows.length){
   const fold=add('details','',details);add('summary','Сверить все группы окон',fold);
   const table=add('table','',fold),thead=add('thead','',table),tr=add('tr','',thead);
@@ -1304,7 +1314,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  try{
   // An imported plan and a layout preview are alternative sources, not additive.
   if(draftCost!==null){
-   const source=model.productionCostSource(imported?{order}:{plan:variant});
+   const source=otCardCostSource(order,spec);
    if(source.total!==draftCost)throw Error('Сводка и смета не совпадают');
    costs=model.calculationCostGroups(source);
   }
@@ -1358,7 +1368,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  row('Фактическая прибыль по журналу',fmt(actualProfit));
  const manual=order.materialsDraftV1;
  if(Array.isArray(manual)&&manual.some(x=>x.price==null))add('p','В ручных материалах есть строки без цены. Черновик ручных материалов не включён в смету.').className='oc-muted';
- if(imported)add('p','Затраты из импорта не пересчитываются от замеров.').className='oc-muted';
+ if(imported)add('p',order.importedCostLinksV1?.length?'Метраж привязанных работ берётся из текущих замеров.':'Затраты из импорта не пересчитываются от замеров.').className='oc-muted';
  host.append(details);
 
  link('Проверить позиции КП','kp');
@@ -1655,12 +1665,9 @@ function otJointProductionInput(rootOrder,offer){
   label='Единое КП и сохранённая совместная смета';
  }else{
   const sources=orders.map(order=>{
-   if(Array.isArray(order.importedCostsV1))return model.productionCostSource({order});
-   const saved=order.calculationV1,spec=otProjectSpec(order.id);
-   if(!saved||saved.measurements!==JSON.stringify(spec))throw Error('Сохраните актуальную смету: '+order.name);
-   const variant=model.compare(spec,saved.terms).variants[saved.chosen];
-   if(!variant?.sheets)throw Error('Сохранённая смета недоступна: '+order.name);
-   return model.productionCostSource({plan:variant});
+   const source=otCardCostSource(order);
+   if(!source)throw Error('Для сверки добавьте плановые затраты: '+order.name);
+   return source;
   });
   rows=sources.flatMap(source=>source.rows).map((row,id)=>({...row,id}));
   total=sources.reduce((sum,source)=>sum+source.total,0);
@@ -1833,6 +1840,8 @@ function otOpenOrderPlanning(initial,onClose){
   brigades:()=>structuredClone((otReadDirectories().brigadesV1||[]).filter(b=>!b.archived&&(load().brigadeIds||[]).map(String).includes(String(b.id)))),
 
   inheritedNorms:()=>otParentPlanningNorms(load()),
+  cuttingSettings:()=>otEffectiveCuttingSettings(database,order.id),
+  sills:()=>otProjectSillSpec(database.orders,order.id,window.OtOrderPlanning.validateSills),
   profit:()=>orderProfitFor(database.journal.filter(t=>String(t.orderId)===String(order.id)),order),
   legacy:()=>window.OtEstimatePricing.verifyOffer(load().commercialOffer),
   mountLegacyQuote:host=>otMountLegacyQuote(host,load,save),
@@ -2134,11 +2143,11 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
  `;
  add('strong',o.name,header);
  const num=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});const money=n=>n==null||!Number.isFinite(Number(n))?'—':num(n)+' ₽';
- let count=0,length=0,parts=0,measureOK=true;
- try{const spec=otProjectSpec(o.id);count=spec.rows.reduce((n,w)=>n+Number(w.count||0),0);length=spec.parts.reduce((n,p)=>n+p.length*p.count/1000,0);parts=spec.parts.reduce((n,p)=>n+Number(p.count||0),0);}catch(e){measureOK=false;}
+ let count=0,length=0,parts=0,measureOK=true,measureSpec=null;
+ try{const spec=measureSpec=otProjectSpec(o.id);count=spec.rows.reduce((n,w)=>n+Number(w.count||0),0);length=spec.parts.reduce((n,p)=>n+p.length*p.count/1000,0);parts=spec.parts.reduce((n,p)=>n+Number(p.count||0),0);}catch(e){measureOK=false;}
  const model=window.OtOrderPlanning;
  const savedOffer=o.quoteVersionsV1?.at(-1);
- let quote=null,quoteLabel='Черновик КП',plan=null,forecast=null,costRows=[],materialVariant=null,materialPlanError=false;
+ let quote=null,quoteLabel='Черновик КП',plan=null,forecast=null,costRows=[],materialVariant=null;
  try{
   quote=model.orderQuote(o);
   if(savedOffer)quoteLabel='КП №'+savedOffer.version;
@@ -2148,16 +2157,13 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
   }
  }catch(e){console.warn('КП конструктора:',e.message);}
  try{
-  if(step==='cut')materialVariant=otCardPlanVariant(o);
+  if(step==='cut')materialVariant=otCardPlanVariant(o,measureSpec);
   else if(step==='review'){
-   const variant=Array.isArray(o.importedCostsV1)?null:otCardPlanVariant(o);
-   if(variant||Array.isArray(o.importedCostsV1)){
-    const source=model.productionCostSource({order:o,plan:variant});
-    plan=source.total;costRows=source.rows;
-   }
+   const source=otCardCostSource(o);
+   if(source){plan=source.total;costRows=source.rows;}
   }else plan=otCardPlan(o);
   if(quote && plan!==null && (savedOffer || !o.commercialOffer))forecast=model.savedQuoteFinance(o,quote,plan);
- }catch(e){materialPlanError=step==='cut';console.warn('План конструктора:',e.message);}
+ }catch(e){console.warn('План конструктора:',e.message);}
  let sillSummary='Проверьте замеры подоконников',sills=[];
  try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);sillSummary=sills.reduce((n,s)=>n+s.count,0)+' шт. · '+num(sills.reduce((n,s)=>n+s.length*s.count,0)/1000)+' п.м.';}catch(e){}
  const effective=otEffective(o);
@@ -2172,10 +2178,10 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
   const list=add('section','',body);list.className='constructor-group constructor-materials';list.dataset.materialsOverview='';
   const heading=add('h2','Потребность в материалах',list);
   heading.id='ot-constructor-materials-title';list.setAttribute('aria-labelledby',heading.id);
-  add('p',materialVariant?'По выбранному формату '+materialVariant.title+' мм. Склад не сверялся.':
-   materialPlanError?'Выбранный расчёт недоступен. Проверьте замеры и настройки.':
-   !measureOK?'Проверьте замеры окон.':!parts?'Нет деталей откосов для расчёта.':o.calculationV1?
-   'Замеры или настройки изменились. Сравните форматы заново.':'Сравните форматы и сохраните выбранный вариант, чтобы увидеть количество.',list);
+  const selected=measureSpec&&o.calculationV1?.measurements===JSON.stringify(measureSpec);
+  add('p',materialVariant?(selected?'По выбранному формату ':'Предварительный расчёт по нормам · ')+materialVariant.title+' мм. Склад не сверялся.':
+   !measureOK?'Проверьте замеры окон.':!parts?'Нет деталей откосов для расчёта.':
+   'Расчёт недоступен. Проверьте замеры и настройки.',list);
   if(Array.isArray(o.importedCostsV1))add('p','Импортированная смета остаётся отдельной. Её строки доступны в расчёте затрат.',list);
   for(const a of calculated){
    const detail=add('details','',list);detail.className='material-row';
@@ -2354,6 +2360,10 @@ function otQuickWindowEditor(order){
  const height=numberField('Высота, мм'),width=numberField('Ширина, мм');
  const depth=numberField('Глубина откоса, мм'),quantity=numberField('Одинаковых окон, шт.',true);
  const preview=add('p','',form);preview.setAttribute('role','status');
+ const costPreview=add('p','',form);costPreview.dataset.measuredCostPreview='';
+ costPreview.setAttribute('aria-live','polite');
+ let costTimer;
+ dialog.addEventListener('close',()=>clearTimeout(costTimer),{once:true});
  let id=crypto.randomUUID();
  function draft(){
   const w=Number(width.value),h=Number(height.value),d=Number(depth.value);
@@ -2370,11 +2380,24 @@ function otQuickWindowEditor(order){
   return metres.toLocaleString('ru-RU',{maximumFractionDigits:3})+' п.м.';
  };
  function refresh(){
+  clearTimeout(costTimer);costPreview.textContent='';
   try{
    const measured=projectMeasurementRows(database,order.id);
    if(!height.value||!width.value||!depth.value){preview.textContent=measured.length?'Сохранено в заказе · '+lengthText(measured):'';return;}
    const row=checkedRow();
    preview.textContent=measured.length?'Всего с этим окном · '+lengthText([...measured,row]):'Откосы · '+lengthText([row]);
+   costTimer=setTimeout(()=>{
+    if(!dialog.open)return;
+    try{
+     const active=currentOrder();
+     if(!active||active.id!==order.id)return;
+     const next={...active,windowTypes:[...savedRows,...otSaveMeasurementRows([row],new Map())]};
+     const projection={...database,orders:database.orders.map(o=>o===active?next:o)};
+     const spec=otProjectSpec(next.id,projectMeasurementRows(projection,next.id));
+     const source=otCardCostSource(next,spec);
+     if(source)costPreview.textContent='Плановые затраты по заказу · '+(source.total/100).toLocaleString('ru-RU',{style:'currency',currency:'RUB'});
+    }catch(error){costPreview.textContent='Плановые затраты: '+error.message;}
+   },180);
   }catch(error){preview.textContent=error.message;}
  }
  form.oninput=refresh;
@@ -3091,13 +3114,20 @@ function renderOrders(){
  const grossContract=scopedSummary.accrued;
  // Forecast uses the full contract value, not cash advances. Future unmeasured
  // materials, taxes and other unentered costs are not silently treated as zero.
- const importedForecasts=shown.filter(o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)&&!scopedTx.some(t=>String(t.orderId)===String(o.id)&&['accrual','orderDiscount','salaryPlan','stockOut','stockReturn','expense','tax'].includes(t.kind))).map(o=>{try{return window.OtOrderPlanning?.importedOrderFinance(o)}catch(e){return null}}).filter(Boolean);
- const importedProfit=importedForecasts.reduce((n,f)=>n+f.profit,0);
- const forecast=grossContract-salariesPlanned-materialsUsed-otherCosts+importedProfit;
+ const forecasts=shown.filter(o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)&&!scopedTx.some(t=>String(t.orderId)===String(o.id)&&['accrual','orderDiscount','salaryPlan','stockOut','stockReturn','expense','tax'].includes(t.kind))).map(o=>{
+  try{
+   const model=window.OtOrderPlanning,offer=model.orderQuote(o);
+   if(!offer)return null;
+   const cost=otCardPlan(o);
+   return cost===null?null:model.savedQuoteFinance(o,offer,cost);
+  }catch{return null;}
+ }).filter(Boolean);
+ const plannedProfit=forecasts.reduce((n,f)=>n+f.profit,0);
+ const forecast=grossContract-salariesPlanned-materialsUsed-otherCosts+plannedProfit;
  const incomplete=scopedTx.some(t=>t.kind==='stockOut'&&!txSettled(t))||direct.length>0;
  const positive=n=>n>=0?'az-green':'az-red';
  const summaryBox=(label,value,klass,wide=false,note='')=>`<div class="ot-v62-box ${wide?'wide':''}"><small>${label}</small><strong class="${klass}">${money(value)}</strong>${note?`<div class="ot-v62-note">${note}</div>`:''}</div>`;
- $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green')+summaryBox('Я должен',myDebt,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,positive(forecast),true,(importedForecasts.length?'Включён план '+importedForecasts.length+' импортированных заказов без начислений и затрат. ':'')+(incomplete?'Неполный расчёт по журналу':''));
+ $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green')+summaryBox('Я должен',myDebt,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,positive(forecast),true,(forecasts.length?'Учтены плановые сметы заказов без начислений и затрат: '+forecasts.length+'. ':'')+(incomplete?'Неполный расчёт по журналу':''));
 
  for(const o of shown){let parent=o.parent,guard=0;while(parent&&guard++<100&&!visible.has(parent)){visible.add(parent);parent=database.orders.find(x=>String(x.id)===String(parent))?.parent}}
  const stats=database.orders;const count=st=>stats.filter(o=>o.status===st).length;
@@ -3744,6 +3774,7 @@ function otBuildAITask(orderId, selected){
    return spec;
   },
   get inheritedNorms(){return otParentPlanningNorms(order);},
+  getCostSource:()=>otCardCostSource(order),
   get cutAllowance(){return otInheritedCutAllowance(database,order.id);},
   get cutting(){return otEffectiveCuttingSettings(database,order.id);},
   get cuts(){
