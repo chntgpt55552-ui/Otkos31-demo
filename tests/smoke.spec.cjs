@@ -1257,6 +1257,57 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
 
+test('orders use the same journal forecast as the card after cancelling unfinished work',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1',date='2026-12-01';
+ const orders=[
+  {id:'forecast-ledger',name:'Сверка · журнал',parent:null,status:'В работе'},
+  {id:'forecast-plan',name:'Сверка · план',parent:null,status:'В работе',
+   quoteVersionsV1:[{rows:[['Откосы','п.м.',10,200]],version:1,total:2000,mode:'simple',vat:0,fee:16}],
+   importedCostsV1:[['Панели','шт.',1,700]]},
+  {id:'forecast-unknown',name:'Требует сверки',parent:null,status:'В работе'},
+ ];
+ const work={id:'forecast-work',orderId:'forecast-ledger',kind:'accrual',name:'Откосы',financeCentre:'slopes',unit:'п.м.',qty:10,amount:1000,done:false,date};
+ const wage={id:'forecast-wage',orderId:work.orderId,kind:'salaryPlan',workId:work.id,stageId:'forecast-stage',qty:4,amount:80,done:true,date};
+ const uncertain={...work,id:'unresolved-work',orderId:'forecast-unknown'};
+ const uncertainWage={...wage,id:'unresolved-wage',workId:uncertain.id,orderId:uncertain.orderId};
+ const journal=[work,wage,
+  {id:'forecast-wage-planned',orderId:work.orderId,kind:'salaryPlan',workId:work.id,amount:100,done:false,date},
+  {id:'forecast-tax',orderId:work.orderId,kind:'tax',amount:35.25,done:false,date},
+  {id:'forecast-cancel',orderId:work.orderId,kind:'orderAdjustment',workId:work.id,amount:0,remainingWorkQty:4,done:true,comment:'Отмена невыполненного остатка',date},
+  uncertain,uncertainWage,{...uncertainWage,id:'unresolved-duplicate'},
+ ];
+ await page.addInitScript(({key,orders,journal})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,orders,journal}));
+ },{key,orders,journal});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read();
+ const list=page.locator('#ot-v62-summary .ot-v62-box').filter({hasText:'Прогноз чистой прибыли'});
+ const filters=page.locator('#ot-filter-caption');
+ if(await filters.locator('..').getAttribute('open')===null)await filters.click();
+ const query=page.locator('#ot-orders-query');
+ await query.fill('Сверка · журнал');
+ const forecast=()=>list.locator('strong');
+ expect(await page.evaluate(()=>window.otFinancialSummary('forecast-ledger'))).toMatchObject({accrued:400,performed:400,finalMargin:244.75});
+ await expect(forecast()).toHaveText('244,75 ₽');
+ await page.locator('[data-orders-open="forecast-ledger"]').click();
+ const card=page.locator('#ot-order-card');
+ await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await expect(card.locator('#oc-full')).toContainText('Прогноз прибыли 244,75 ₽');
+ await page.locator('#oc-back').click();
+ await query.fill('Сверка · план');
+ await expect(forecast()).toHaveText('980 ₽');
+ await query.fill('Сверка ·');
+ await expect(forecast()).toHaveText(/1\s224,75 ₽/);
+ await query.fill('');
+ await expect(forecast()).toHaveText('—');
+ await expect(list).toContainText('Проверьте этапы работ и стоимость складских списаний');
+ await expect(page.locator('#ot-v62-summary .ot-v62-box').filter({hasText:'Мне должны'}).locator('strong')).toHaveText(/1\s400 ₽/);
+ expect(await read()).toEqual(before);
+ expect(errors).toEqual([]);
+});
+
 test('a cash refund changes settlement but leaves the approved plan and partial work intact',async({page})=>{
  await page.setViewportSize({width:320,height:844});
  const key='otkos31_orders_alzex_one_journal_v1',id='plan-fact-refund',date='2026-12-01',account='Наличные';

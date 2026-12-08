@@ -3186,19 +3186,9 @@ function renderOrders(){
  // v62: top summary is scoped to directly matched orders, not navigation ancestors.
  const scopedIds=new Set(shown.map(o=>String(o.id)));
  const scopedTx=database.journal.filter(t=>t.orderId!=null&&scopedIds.has(String(t.orderId)));
- const scopedSum=(kind,settledOnly=false)=>scopedTx.filter(t=>(t.kind===kind||(kind==='stockOut'&&t.kind==='stockReturn'))&&(!settledOnly||txSettled(t))).reduce((n,t)=>n+sum(t),0);
  const scopedSummary=financialSummary(scopedTx,database.orders);
- const customerDebt=scopedSummary.receivable;
- const wageDebt=wageDebtFor(scopedTx);
- // Only confirmed, unpaid obligations are debts; a draft supplier order is not a debt.
- const otherDebt=otUnpaidOther(scopedTx);
- const myDebt=wageDebt+otherDebt;
- const materialsUsed=scopedSum('stockOut',true);
- const salariesPlanned=scopedSum('salaryPlan');
- const otherCosts=scopedSum('expense');
- const grossContract=scopedSummary.accrued;
- // Forecast uses the full contract value, not cash advances. Future unmeasured
- // materials, taxes and other unentered costs are not silently treated as zero.
+ // Use the journal forecast shared with the order card. Only orders without
+ // financial plan rows can contribute a saved quote and estimate instead.
  const forecasts=shown.filter(o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)&&!scopedTx.some(t=>String(t.orderId)===String(o.id)&&['accrual','orderDiscount','salaryPlan','stockOut','stockReturn','expense','tax'].includes(t.kind))).map(o=>{
   try{
    const model=window.OtOrderPlanning,offer=model.orderQuote(o);
@@ -3207,12 +3197,14 @@ function renderOrders(){
    return cost===null?null:model.savedQuoteFinance(o,offer,cost);
   }catch{return null;}
  }).filter(Boolean);
- const plannedProfit=forecasts.reduce((n,f)=>n+f.profit,0);
- const forecast=grossContract-salariesPlanned-materialsUsed-otherCosts+plannedProfit;
+ const forecast=scopedSummary.finalMargin===null?null:
+  forecasts.reduce((cents,f)=>cents+otScaled(2,f.profit),otScaled(2,scopedSummary.finalMargin))/100;
  const incomplete=scopedTx.some(t=>t.kind==='stockOut'&&!txSettled(t))||direct.length>0;
+ const forecastNote=forecast===null?'Проверьте этапы работ и стоимость складских списаний.':
+  (forecasts.length?'Учтены плановые сметы заказов без начислений и затрат: '+forecasts.length+'. ':'')+(incomplete?'Неполный расчёт по журналу':'');
  const positive=n=>n>=0?'az-green':'az-red';
  const summaryBox=(label,value,klass,wide=false,note='')=>`<div class="ot-v62-box ${wide?'wide':''}"><small>${label}</small><strong class="${klass}">${money(value)}</strong>${note?`<div class="ot-v62-note">${note}</div>`:''}</div>`;
- $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green')+summaryBox('Я должен',myDebt,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,positive(forecast),true,(forecasts.length?'Учтены плановые сметы заказов без начислений и затрат: '+forecasts.length+'. ':'')+(incomplete?'Неполный расчёт по журналу':''));
+ $('ot-v62-summary').innerHTML=summaryBox('Мне должны',scopedSummary.receivable,'az-green')+summaryBox('Я должен',scopedSummary.obligations,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,forecast===null?'':positive(forecast),true,forecastNote);
 
  for(const o of shown){let parent=o.parent,guard=0;while(parent&&guard++<100&&!visible.has(parent)){visible.add(parent);parent=database.orders.find(x=>String(x.id)===String(parent))?.parent}}
  const stats=database.orders;const count=st=>stats.filter(o=>o.status===st).length;
