@@ -1257,6 +1257,70 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
 
+test('project debt includes earlier payments without clearing the journal date filter',async({page})=>{
+ await page.setViewportSize({width:320,height:844});
+ const key='otkos31_orders_alzex_one_journal_v1', oldDate='2026-10-10', date='2026-11-02', account='Наличные';
+ const order=(id,name,parent=null)=>({id,name,parent,status:'В работе',date:oldDate});
+ const root=order('dated-root','Проект с историей');
+ const first={...order('dated-floor-a','Текущий этаж',root.id),date};
+ const second=order('dated-floor-b','Предыдущий этаж',root.id);
+ const work=(orderId,amount)=>({id:orderId+'-work',orderId,kind:'accrual',name:'Откосы',amount,qty:10,unit:'п.м.',financeCentre:'slopes',done:true,date:oldDate});
+ const advance={id:'dated-advance',orderId:root.id,kind:'payment',name:'Аванс за октябрь',amount:900,done:true,paid:true,account,date:oldDate};
+ const journal=[work(first.id,600),work(second.id,400),advance,
+  {...advance,id:'dated-refund',kind:'customerRefund',name:'Возврат в ноябре',paymentId:advance.id,amount:125.25,comment:'Часть аванса возвращена',date},
+  {...advance,id:'dated-draft',name:'Неподтверждённая оплата',amount:300,done:false,paid:false,date},
+  {id:'dated-expense',orderId:first.id,kind:'expense',name:'Текущая доставка',amount:50,done:true,paid:true,account,date},
+ ];
+ await page.addInitScript(({key,orders,journal})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,orders,journal}));
+ },{key,orders:[root,first,second],journal});
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read();
+ const period=page.locator('#orders-screen [data-ot-datebar]');
+ await period.locator('[data-date-open]').click();
+ await period.locator('[data-date-mode="custom"]').click();
+ await period.locator('[data-date-start]').fill(date);
+ await period.locator('[data-date-end]').fill(date);
+ await period.locator('[data-date-apply]').click();
+ const selectedPeriod=await period.locator('[data-date-open]').textContent();
+ expect(selectedPeriod).toContain('02.11.2026');
+ await page.locator('[data-orders-open="'+root.id+'"]').click();
+ const debtCard=page.locator('#oc-summary [data-oc-fin="receivable"]');
+ const finance=page.locator('#az-app'), content=finance.locator('#az-content');
+ const rows=id=>content.locator('[data-edit="'+id+'"]');
+ await expect(debtCard.locator('b')).toHaveText('225,25 ₽');
+ await debtCard.click();
+ await expect(finance.locator('#az-stats strong')).toHaveText('225,25 ₽');
+ await expect(finance).toContainText('Долг за всё время');
+ await expect(finance.locator('[data-ot-datebar]')).toBeHidden();
+ await expect(finance.getByRole('button',{name:'Просчёт',exact:true})).toBeHidden();
+ await finance.getByRole('button',{name:'Все операции',exact:true}).click();
+ for(const id of ['dated-floor-a-work','dated-floor-b-work','dated-advance','dated-refund'])await expect(rows(id).first()).toBeVisible();
+ await expect(rows('dated-draft')).toHaveCount(0);
+ await expect(rows('dated-expense')).toHaveCount(0);
+ await finance.getByRole('button',{name:'Все транзакции ›'}).click();
+ await expect(finance.locator('[data-date-open]')).toHaveText(selectedPeriod);
+ await expect(rows('dated-refund').first()).toBeVisible();
+ await expect(rows('dated-draft').first()).toBeVisible();
+ await expect(rows('dated-advance')).toHaveCount(0);
+ await finance.locator('#az-back').click();
+ await expect(debtCard.locator('b')).toHaveText('225,25 ₽');
+ await page.locator('#oc-back').click();
+ await expect(period.locator('[data-date-open]')).toHaveText(selectedPeriod);
+ const child=page.locator('[data-orders-open="'+first.id+'"]');
+ if(!await child.isVisible())await page.locator('[data-orders-kids="'+root.id+'"]').click();
+ await child.click();
+ await expect(debtCard).toContainText('По проекту целиком');
+ await expect(debtCard.locator('b')).toHaveText('225,25 ₽');
+ await debtCard.click();
+ await expect(finance.locator('#az-stats strong')).toHaveText('225,25 ₽');
+ await expect(finance).toContainText(root.name);
+ expect(await read()).toEqual(before);
+ expect(errors).toEqual([]);
+});
+
 test('payment filters settle a parent advance and refund once for the whole project',async({page})=>{
  const key='otkos31_orders_alzex_one_journal_v1',date='2026-12-01',account='Наличные';
  const orders=[

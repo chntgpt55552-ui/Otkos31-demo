@@ -345,6 +345,9 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #az-modal #az-modal-content .az-checked{padding:6px 0!important}
 @media(max-width:390px){#az-modal #az-modal-content{padding-left:17px!important;padding-right:17px!important}}
 </style>
+<style id="ot-date-debt-visibility">
+#az-app [data-ot-datebar][hidden],#az-app [data-mode="calc"][hidden]{display:none}
+</style>
 <style id="ot-date-alzex-v70">
 .ot-datebar{position:relative;display:flex;align-items:center;justify-content:space-between;background:#101010;color:#eee;min-height:39px;margin:9px 0 12px;border-bottom:1px solid #292929;font-size:12px}
 .ot-datebar button{border:0;background:transparent;color:#ddd;cursor:pointer}.ot-datebar .ot-date-nav{width:42px;height:39px;font-size:23px;color:#ddd}.ot-datebar .ot-date-title{flex:1;height:39px;font-size:12px;font-weight:500}.ot-date-pop{position:absolute;z-index:60;top:39px;left:38px;width:min(230px,calc(100vw - 85px));background:#292929;box-shadow:0 9px 30px #000b;border:1px solid #353535;padding:3px 0}.ot-date-pop[hidden]{display:none!important}.ot-date-pop button{display:block;width:100%;padding:11px 12px;text-align:left;font-size:13px;color:#eee}.ot-date-pop button.active{color:#edb55e;background:#383838}.ot-date-custom{padding:9px 12px;border-top:1px solid #444;display:grid;gap:8px}.ot-date-custom label{font-size:11px;color:#bbb}.ot-date-custom input{width:100%;box-sizing:border-box;background:#161616;color:white;border:1px solid #555;border-radius:4px;padding:7px;font-size:13px}.ot-date-custom .ot-date-apply{background:#e5ac56;color:#141414;text-align:center;border-radius:5px;font-weight:700}
@@ -1464,6 +1467,8 @@ function showOrderCard({id}, captureScroll = true){
  const tx=database.journal.filter(t=>ids.has(String(t.orderId)));
  const summary=financialSummary(tx,database.orders);
  const {accrued,performed,received,cashIncome,customerRefunds,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=summary;
+ const childOrder=o.parent!=null&&o.parent!=='';
+ const projectDebt=childOrder?financialSummary(otReceivableScope(o.id).entries,database.orders):summary;
  const fmt=n=>n==null?'—':money(n);
  const offers=Array.isArray(o.quoteVersionsV1)?o.quoteVersionsV1:[];
  const offer=offers.at(-1), model=window.OtOrderPlanning;
@@ -1497,7 +1502,7 @@ function showOrderCard({id}, captureScroll = true){
  const blocks=[
   ['contract',children.length?'Стоимость проекта':'Стоимость заказа',hasWork?accrued:approvedPrice,'#eee',!hasWork&&approvedPrice!==null?'По КП, без начислений':''],
   ['contract','Получено',hasWork||hasPayment?received:null,'#65d59a'],
-  ['receivable','Мне должны',hasWork?receivable:null,'#e6ad55'],
+  ['receivable','Мне должны',hasWork||projectDebt.accrued>0?projectDebt.receivable:null,'#e6ad55',childOrder?'По проекту целиком':''],
   ['obligations','Я должен',tx.length?summary.obligations:null,'#ed7777'],
  ];
  $('oc-summary').innerHTML=blocks.map(([key,label,n,color,note])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b>'+(note?'<small>'+safe(note)+'</small>':'')+'</button>').join('');
@@ -2407,7 +2412,11 @@ function openOrderCard(id) {
 $('oc-back').addEventListener('click', () => otNavigation.back('card'));
 function otCardBranch(entries,key){
  const kinds={contract:['accrual','orderDiscount','orderAdjustment','payment','customerRefund'],profit:['accrual','orderDiscount','orderAdjustment','executionReversal','salaryPlan','stockOut','stockReturn','expense','tax'],receivable:['accrual','orderDiscount','orderAdjustment','payment','customerRefund'],obligations:['salaryPlan','salaryPay','expense','purchase']};
- return entries.filter(t=>kinds[key]?.includes(t.kind)&&(key!=='obligations'||['salaryPlan','salaryPay'].includes(t.kind)||(!txSettled(t)&&(t.liabilityConfirmed===true||t.confirmedDebt===true))));
+ return entries.filter(t=>{
+  if(!kinds[key]?.includes(t.kind))return false;
+  if(key==='receivable'&&['orderDiscount','payment','customerRefund'].includes(t.kind))return txSettled(t);
+  return key!=='obligations'||['salaryPlan','salaryPay'].includes(t.kind)||(!txSettled(t)&&(t.liabilityConfirmed===true||t.confirmedDebt===true));
+ });
 }
 $('ot-order-card').addEventListener('click',e=>{
  const button=e.target.closest('[data-oc-fin]');if(!button)return;
@@ -2766,6 +2775,12 @@ if(route==='installation'){const o=currentOrder();if(!o)return;const d=document.
 let otFinanceBranch='finance',otFinanceSubtree=false;
 const otBranchLabels={contract:'Стоимость и оплаты',profit:'Прибыль',receivable:'Мне должны',obligations:'Я должен',work:'Работы',materials:'Материалы',salary:'Зарплата',payments:'Оплаты'};
 function otScopedEntries(orders,journal,id,subtree){const ids=new Set([String(id)]);if(subtree)for(let i=0;i<orders.length;i++)for(const o of orders)if(ids.has(String(o.parent)))ids.add(String(o.id));return journal.filter(t=>ids.has(String(t.orderId)));}
+function otReceivableScope(id){
+ const {orders,journal}=database;
+ const byId=new Map(orders.map(o=>[String(o.id),o]));
+ const root=otSettlementProject(String(id),byId);
+ return {name:byId.get(root)?.name??'',entries:otScopedEntries(orders,journal,root,true)};
+}
 function otFilteredEntries(entries,branch){const kinds={work:['accrual','orderDiscount','orderAdjustment','executionReversal'],materials:['stockOut','stockReturn','purchase'],salary:['salaryPlan','salaryPay'],payments:['payment','customerRefund']};return kinds[branch]?entries.filter(t=>kinds[branch].includes(t.kind)):otBranchLabels[branch]?otCardBranch(entries,branch):entries;}
 function loadOrder(id, entry, branch='finance', opener=null) {
  if (!knownOrderRoute({id})) return;
@@ -3382,8 +3397,12 @@ function flatOperations(){
 }
 function treeTotalFooter(){const {balance}=cashTotalsFor(state.tx,{orderScope:true});return `<div class="az-total-footer"><div>Итог<small>Получено − оплаченные расходы заказа, без общих закупок склада</small></div><strong class="${balance>=0?'az-green':'az-red'}">${money(balance)}</strong></div>`}
 function render(){
- const scoped=$('az-app').classList.contains('az-on');
- if(scoped)state.tx=otScopedEntries(database.orders,database.journal,activeOrder,otFinanceSubtree).filter(otTxInPeriod);
+ const app=$('az-app'),scoped=app.classList.contains('az-on');
+ const debtScope=scoped&&otFinanceBranch==='receivable'?otReceivableScope(activeOrder):null;
+ app.querySelector('[data-ot-datebar]').hidden=!!debtScope;
+ app.querySelector('[data-mode="calc"]').hidden=!!debtScope;
+ if(debtScope&&state.mode==='calc')state.mode='tree';
+ if(scoped)state.tx=debtScope?.entries??otScopedEntries(database.orders,database.journal,activeOrder,otFinanceSubtree).filter(otTxInPeriod);
  const filtered=scoped&&otFinanceBranch!=='finance';
  const full=state.tx;
  const f=financialSummary(full,database.orders);
@@ -3395,10 +3414,20 @@ function render(){
  if(filtered){const values={profit:f.currentProfit,contract:f.accrued,receivable:f.receivable,obligations:f.obligations,work:f.accrued,payments:f.received,salary:f.salaryOwed};const value=Object.prototype.hasOwnProperty.call(values,otFinanceBranch)?values[otFinanceBranch]:state.tx.reduce((n,t)=>n+sum(t),0);$('az-stats').innerHTML='<div class="az-stat"><span class="az-muted">'+escape(otBranchLabels[otFinanceBranch])+'</span><strong>'+(value==null?'Не рассчитано':money(value))+'</strong></div>';}
  document.querySelectorAll('#az-app [data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===state.mode));
  let html='';
- if(state.mode==='tree'){const all=state.tx;state.tx=all.filter(t=>!window.otTxInPeriod||window.otTxInPeriod(t));try{html=projectTransactions(state.tx)}finally{state.tx=all}if(!filtered)html+=orderTotalsFooter(all)}
- else if(state.mode==='list'){const all=state.tx;state.tx=all.filter(t=>!window.otTxInPeriod||window.otTxInPeriod(t));try{html=flatOperations()}finally{state.tx=all}if(!filtered)html+=orderTotalsFooter(all)}
+ if(state.mode==='tree'||state.mode==='list'){
+  const all=state.tx;
+  if(!scoped)state.tx=all.filter(otTxInPeriod);
+  try{html=state.mode==='tree'?projectTransactions(state.tx):flatOperations()}
+  finally{state.tx=all}
+  if(!filtered)html+=orderTotalsFooter(all);
+ }
  else{state.tx=full;html=calcView()}
-state.tx=full;$('az-content').innerHTML=(filtered?'<button id="ot-clear-branch" class="az-branch-clear">Все транзакции ›</button>':'')+html;if(filtered)$('ot-clear-branch').onclick=()=>{otFinanceBranch='finance';$('az-project-subtitle').textContent='Заказы / '+currentOrder().name;render()};renderEditor()}
+ const debtNote=debtScope?'<p class="az-hint">Долг за всё время · '+escape(debtScope.name)+'. Фильтр дат действует в общем журнале.</p>':'';
+ state.tx=full;
+ $('az-content').innerHTML=debtNote+(filtered?'<button id="ot-clear-branch" class="az-branch-clear">Все транзакции ›</button>':'')+html;
+ if(filtered)$('ot-clear-branch').onclick=()=>{otFinanceBranch='finance';$('az-project-subtitle').textContent='Заказы / '+currentOrder().name;render()};
+ renderEditor();
+}
 function rebalance(kind){return true} // Legacy auto-generated payment balances disabled.
 function openTransaction(){otNavigation.open('transaction', {order:activeOrder, id:editor.id ?? null});}
 let warehouseCardActive=false;
