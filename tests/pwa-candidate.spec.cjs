@@ -401,3 +401,156 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('Q-001 backup and rollback keep distinct purchase receipt and payment',async({browser})=>{
+ test.setTimeout(50000);
+ const old=load(readPrevious), candidate=load(name=>readFileSync(join(root,name)));
+ const compatible=new Map(candidate);
+ compatible.set('sw.js',Buffer.from(String(candidate.get('sw.js'))+'\n// Second compatible build.\n'));
+ let served=candidate;
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(scope)?path.slice(scope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});
+  res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext();
+ const page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+scope;
+ const raw=()=>page.evaluate(k=>localStorage.getItem(k),key);
+ const showVersion=async v=>{
+  await expect(page.locator('#ot-release-label span')).toHaveText('v'+v);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ };
+ const report=()=>page.evaluate(()=>{
+  const journal=window.otStockJournal(), materials=window.otMaterialCore.read().items;
+  const t=journal.find(row=>row.id==='q001-receipt');
+  const account=window.otAccountReport().balances['Наличные'];
+  const stock=window.otStockReport(journal,materials);
+  return {account,qty:stock.rows.find(x=>x.id===t.materialId).locations[t.location],issues:stock.issues};
+ });
+ async function waitForUpdate() {
+  await page.evaluate(async()=>{ const reg=await navigator.serviceWorker.getRegistration(); await reg.update(); });
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
+ }
+ async function forceExistingWorker() {
+  // Exercise an activation outside the current app's button, e.g. after all app windows close.
+  await page.evaluate(async()=>{
+   window.q001WaitingWorker=(await navigator.serviceWorker.getRegistration()).waiting;
+   window.q001WaitingWorker.postMessage('ACTIVATE_UPDATE');
+  });
+  await page.waitForFunction(()=>navigator.serviceWorker.controller===window.q001WaitingWorker &&
+    window.q001WaitingWorker.state==='activated');
+ }
+ try {
+  await page.addInitScript(([k,initial,origin])=>{
+   if(location.origin===origin&&localStorage.getItem(k)===null)localStorage.setItem(k,initial);
+  },[key,bytes,new URL(url).origin]);
+  await page.goto(url);await showVersion(newVersion);
+  // An earlier DEV snapshot already contains explicit receipts under schema 1.
+  await page.evaluate(k=>{
+   const db=JSON.parse(localStorage.getItem(k)), m=window.otMaterialCore.read().items[0];
+   const t={id:'q001-receipt',kind:'purchase',qty:3,unit:m.unit,price:50,amount:150,location:'Склад проверки',
+    counterparty:'Синтетический поставщик',account:'Наличные',date:'2026-03-01',
+    paid:false,done:false,stockReceived:true,stockReceivedOn:'2026-03-02'};
+   db.journal.push({...t,...window.otMaterialCore.bind(t,m.id,null)});
+   localStorage.setItem(k,JSON.stringify(db));
+  },key);
+  await page.reload();await showVersion(newVersion);
+  expect(JSON.parse(await raw()).schemaVersion).toBe(2);
+  await page.evaluate(()=>{
+   const {id,stockReceivedOn,...t}=window.otStockJournal().find(row=>row.id==='q001-receipt');
+   window.otAddStockPurchase({...t,id:'q001-prepayment',qty:7,amount:350,paid:true,done:true,stockReceived:false});
+  });
+  const guarded=await raw();
+  const totals=await report();
+  expect(totals).toEqual({account:67.05,qty:3,issues:[]});
+
+  await page.locator('#ot-backup-button').click();
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#ot-export').click()]);
+  const chunks=[];
+  for await (const chunk of await download.createReadStream())chunks.push(chunk);
+  const external=Buffer.concat(chunks);
+  expect(JSON.parse(String(external)).database).toEqual(JSON.parse(guarded));
+  await page.evaluate(([k,legacy])=>localStorage.setItem(k,legacy),[key,bytes]);
+  page.once('dialog',dialog=>dialog.accept());
+  await Promise.all([
+   page.waitForEvent('load',{timeout:8000}),
+   page.locator('#ot-import-file').setInputFiles({name:'q001.json',mimeType:'application/json',buffer:external}),
+  ]);
+  await showVersion(newVersion);
+  expect(await raw()).toBe(guarded);
+  expect(await report()).toEqual(totals);
+
+  served=compatible;
+  await waitForUpdate();
+  const updated=page.waitForNavigation();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#ot-update-button').click();
+  await updated;await showVersion(newVersion);
+  expect(await raw()).toBe(guarded);
+  const snapshot=(await storageState(page)).snapshot;
+  expect(new Map(snapshot.entries).get(key)).toBe(guarded);
+  await page.evaluate(([k,legacy])=>localStorage.setItem(k,legacy),[key,bytes]);
+  await page.locator('#ot-backup-button').click();
+  const recovered=page.waitForNavigation();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#ot-update-restore').click();
+  await recovered;await showVersion(newVersion);
+  expect(await report()).toEqual(totals);
+  await page.locator('#ot-backup-close').click();
+
+  served=old;
+  await waitForUpdate();
+  async function expectBlocked() {
+   const warning=page.waitForEvent('dialog');
+   const click=page.locator('#ot-update-button').click();
+   const dialog=await warning;
+   const notice={type:dialog.type(),message:dialog.message()};
+   await dialog.dismiss();await click;
+   expect(notice.type).toBe('alert');
+   expect(notice.message).toMatch(/несовместим.*схем/i);
+   await showVersion(newVersion);
+  }
+  await expectBlocked();
+  // A damaged primary must not make a protected fallback look safe for legacy code.
+  await page.evaluate(([k,lastGood])=>{
+   localStorage.setItem(k+'-previous-good',lastGood);
+   localStorage.setItem(k,'broken primary');
+  },[key,guarded]);
+  await expectBlocked();
+  expect(await raw()).toBe('broken primary');
+  await page.evaluate(([k,lastGood])=>localStorage.setItem(k,lastGood),[key,guarded]);
+  expect(await raw()).toBe(guarded);
+  expect((await storageState(page)).snapshot).toEqual(snapshot);
+
+  await forceExistingWorker();
+  const blocked=page.waitForEvent('dialog');
+  const reload=page.reload();
+  const block=await blocked;
+  const blockText=block.message();
+  await block.accept();await reload;await showVersion(oldVersion);
+  expect(blockText).toMatch(/Запись заблокирована/);
+  expect(await raw()).toBe(guarded);
+  expect(await page.evaluate(()=>window.otStockJournal())).toEqual([]);
+  const rejected=await page.evaluate(k=>{
+   const t=JSON.parse(localStorage.getItem(k)).journal.find(x=>x.id==='q001-receipt');
+   try { window.otAddStockPurchase({...t,id:'legacy-write'}); return ''; }
+   catch(error) { return error.message; }
+  },key);
+  expect(rejected).toMatch(/Требуется восстановление/);
+  expect(await raw()).toBe(guarded);
+
+  served=candidate;
+  await waitForUpdate();await forceExistingWorker();
+  await page.reload();await showVersion(newVersion);
+  expect(await raw()).toBe(guarded);
+  expect(await report()).toEqual(totals);
+ } finally {
+  await context.close();
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+ }
+});

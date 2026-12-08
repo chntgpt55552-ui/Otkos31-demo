@@ -979,7 +979,24 @@ const validDatabase = d => otRecord(d) && Array.isArray(d.orders) && Array.isArr
  new Set(d.orders.map(o => String(o.id))).size === d.orders.length &&
  new Set(d.journal.map(t => String(t.id))).size === d.journal.length;
 function readDatabase(raw){if(raw===null)return null;try{const value=JSON.parse(raw);return validDatabase(value)&&!window.otJournalIntegrity(value).length?otNormalizeOrderParents(value):null}catch(_){return null}}
-const supportedSchema = db => db.schemaVersion === undefined || db.schemaVersion === 1;
+// Older builds reject schema 2 instead of treating explicit receipts as payments.
+const otReceiptSchema = 2;
+const supportedSchema = db => db.schemaVersion === undefined || [1,otReceiptSchema].includes(db.schemaVersion);
+const otRequiredDatabaseSchema = db => db.schemaVersion === otReceiptSchema ||
+ db.journal.some(t => t.kind === 'purchase' && typeof t.stockReceived === 'boolean') ? otReceiptSchema : 1;
+window.otUpdateDataSchema = raw => {
+ try {
+  const db = JSON.parse(raw);
+  if (!db) return 1;
+  if (!supportedSchema(db)) return Infinity;
+  return Array.isArray(db.journal) ? otRequiredDatabaseSchema(db) : 1;
+ } catch (_) { return 1; }
+};
+window.otNormalizeBackupSchema = db => {
+ if (!supportedSchema(db)) throw Error('Неподдерживаемая схема базы в копии');
+ if (otRequiredDatabaseSchema(db) === otReceiptSchema) db.schemaVersion = otReceiptSchema;
+ return db;
+};
 window.otValidUpdateDatabase = raw => {
  const db = readDatabase(raw);
  return !!db && supportedSchema(db);
@@ -993,16 +1010,18 @@ let expectedPrimary = primaryRaw;
 let database=readDatabase(primaryRaw);
 let storageRecovery=storageReadable ? null : 'blocked';
 if (database && !supportedSchema(database)) storageRecovery='blocked';
-if (database && database.schemaVersion === undefined) {
- // Keep the original bytes until an update or import is explicitly restored.
+if (database && storageRecovery === null &&
+    (database.schemaVersion === undefined || database.schemaVersion !== otRequiredDatabaseSchema(database))) {
+ // Preserve the exact source before atomically migrating the primary.
+ const legacy = database.schemaVersion === undefined;
  try {
-  for (const tx of database.journal) {
+  for (const tx of legacy ? database.journal : []) {
    if (otCashKinds.has(tx.kind) && tx.paid == null && typeof tx.done === 'boolean') tx.paid = tx.done;
   }
-  database.schemaVersion = 1;
+  database.schemaVersion = otRequiredDatabaseSchema(database);
   const migrated = JSON.stringify(database);
   if (!window.otValidUpdateDatabase(migrated) || window.otStorage.getItem(KEY) !== primaryRaw) throw Error('База изменилась');
-  otWriteStorage([[window.otStorage, KEY+'-before-schema-1',primaryRaw],[window.otStorage,KEY,migrated]],true);
+  otWriteStorage([[window.otStorage,KEY+(legacy?'-before-schema-1':'-before-receipt-schema'),primaryRaw],[window.otStorage,KEY,migrated]],true);
   expectedPrimary = migrated;
  } catch { storageRecovery='blocked'; }
 }
@@ -1201,7 +1220,8 @@ function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = nu
  const previous = window.otStorage.getItem(KEY);
  if (previous !== expectedPrimary) throw Error('База изменилась в другой вкладке. Перезагрузите страницу.');
  const candidate = JSON.parse(JSON.stringify(next));
- candidate.schemaVersion = 1;
+ candidate.schemaVersion = database.schemaVersion === otReceiptSchema ?
+  otReceiptSchema : otRequiredDatabaseSchema(candidate);
  if(preserveJournal&&(cuttingLedger||!otSameData(candidate.journal,database.journal)))throw Error('Сохранение черновика не может изменить журнал или склад.');
  for(const old of database.orders){const plan=old.jointEstimateV1;if(!plan?.postedAt&&!plan?.consumablesPostedAt)continue;const current=candidate.orders.find(o=>String(o.id)===String(old.id))?.jointEstimateV1;if(!current||current.id!==plan.id||current.status!==plan.status||current.postedAt!==plan.postedAt||current.cutId!==plan.cutId||(plan.consumablesPostedAt&&current.consumablesPostedAt!==plan.consumablesPostedAt))throw Error('История проведённого производственного плана защищена');for(const key of ['orderIds','snapshot','terms','format','sheets','costs','allocation'])if(JSON.stringify(current[key])!==JSON.stringify(plan[key]))throw Error('Проведённый производственный план нельзя изменять');}
 
@@ -1244,6 +1264,7 @@ function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = nu
  otWriteStorage(changes);
  expectedPrimary = json;
  storageRecovery = null;
+ next.schemaVersion = candidate.schemaVersion;
  for (let i = 0; i < next.journal.length; i++) next.journal[i] = candidate.journal[i];
  return true;
 }
@@ -4871,7 +4892,7 @@ function otValidateDirectoryData(d) {
 }
 
 function otPrepareBackup(payload) {
- if (payload?.format !== 'otkos31-backup' || ![1,2].includes(payload.version) || (!valid(payload.database) || (payload.database.schemaVersion !== undefined && payload.database.schemaVersion !== 1))) {
+ if (payload?.format !== 'otkos31-backup' || ![1,2].includes(payload.version) || !valid(payload.database)) {
   throw Error('Это не резервная копия ОТКОС31 или структура данных повреждена');
  }
  const directories = payload.directories ?? {}, treeUI = payload.treeUI ?? {};
@@ -4883,7 +4904,7 @@ function otPrepareBackup(payload) {
  if (!Array.isArray(wageTariffs) || !wageTariffs.every(t => otRecord(t) && otText(t.work) &&
      otText(t.person) && otText(t.unit) && (typeof t.rate === 'number' || otText(t.rate)) &&
      Number.isFinite(Number(t.rate)) && Number(t.rate) >= 0)) throw Error('Некорректные тарифы');
- const db = structuredClone(payload.database);
+ const db = window.otNormalizeBackupSchema(structuredClone(payload.database));
  const issues = window.otJournalIntegrity(db);
  const materials = window.otMaterialCore.fromDirectories(directories);
  const stock = otStockReport(db.journal, materials);

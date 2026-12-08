@@ -91,6 +91,21 @@
    onChange();
   });
  }
+ function queryDataSchema(worker) {
+  return new Promise(resolve => {
+   if (!worker) { resolve(1); return; }
+   const channel = new MessageChannel();
+   const finish = value => {
+    clearTimeout(timer);
+    channel.port1.close();
+    resolve(Number.isSafeInteger(value) && value >= 1 ? value : 1);
+   };
+   const timer = setTimeout(() => finish(1),1500);
+   channel.port1.onmessage = ({data}) => finish(data?.schema);
+   try { worker.postMessage('OT_QUERY_DATA_SCHEMA',[channel.port2]); }
+   catch (_) { finish(1); }
+  });
+ }
  button.onclick = async () => {
   button.disabled = true;
   try {
@@ -103,7 +118,21 @@
    }
    const waiting = reg.waiting;
    if (!waiting && !changed) { alert('Установлена актуальная версия'); return; }
+   let targetSchema = 1;
+   const requiredSchema = () => Math.max(
+    window.otUpdateDataSchema(localStorage.getItem(primary)),
+    window.otUpdateDataSchema(localStorage.getItem(primary+'-previous-good'))
+   );
+   const incompatible = () => Error('Сборка несовместима со схемой журнала. Оставьте текущую версию и установите совместимую сборку.');
+   const verifyTarget = async () => {
+    if (requiredSchema() <= targetSchema) return;
+    targetSchema = await queryDataSchema(waiting || sw.controller);
+    if (requiredSchema() > targetSchema) throw incompatible();
+   };
+   await verifyTarget();
    if (!confirm('Сохраните открытые изменения. Применить обновление?')) return;
+   await verifyTarget();
+   if (requiredSchema() > targetSchema) throw incompatible();
    snapshot();
    if (changed && !waiting) { location.reload(); return; }
    requested = waiting;

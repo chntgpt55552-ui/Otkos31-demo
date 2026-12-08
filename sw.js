@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.34.0-cbb1118b14338767';
+const CACHE='otkos31-demo-v127-preview31.34.0-9ec513211ac9f0cb';
 const ASSETS=[
  [
   "./",
-  "sha256-sbvmUw5eY6PpzHrqCNGTn5qVwUiLv2EbwSo9nlDqd6s="
+  "sha256-+5I1uQa1BW899WEI9tDHEyeZLZJIR7XdB9d/zaV1no0="
  ],
  [
   "icon-512.png",
@@ -198,7 +198,7 @@ const ASSETS=[
  ],
  [
   "pwa-update.js",
-  "sha256-GNAU5CuyYut+w2LQ/a83AP3nQNJb0nE673DZt3EFDy0="
+  "sha256-DDdHfM/ySomX/1t18a1O9vbzWvcZMfxRx8jEDb/dIYk="
  ]
 ];
 const ROOT=new URL('./',self.registration.scope).href;
@@ -243,7 +243,10 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
   throw error;
  }
 })()));
-self.addEventListener('message',e=>{if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());});
+self.addEventListener('message',e=>{
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:2});
+ if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
+});
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  await Promise.all((await caches.keys()).filter(k=>k.startsWith('otkos31-demo-')&&k!==CACHE).map(k=>caches.delete(k)));
  await self.clients.claim();
