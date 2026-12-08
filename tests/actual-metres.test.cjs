@@ -196,4 +196,18 @@ test('the status write guard checks the whole project in the candidate journal',
  const stillActive={...child,status:'Исполнено'};
  assert.throws(()=>guard({...before,orders:[root,stillActive,grandchild,other]},
   {...after,orders:[closed,stillActive,grandchild,other]}),/Не завершены подпроекты/);
+
+ // Historically recorded payment in a descendant that is not itself closed.
+ const rejected={id:'rejected',parent:grandchild.id,status:'Отказ'};
+ const historical={...after,orders:[...after.orders,rejected],journal:[...after.journal,
+  {...payment,id:'old-descendant-payment',orderId:rejected.id,amount:200},
+ ]};
+ const descendantRefund={...refund,id:'descendant-refund',paymentId:'old-descendant-payment',orderId:rejected.id};
+ const changed={...historical,journal:[...historical.journal,descendantRefund]};
+ assert.throws(()=>guard(historical,changed),/Сначала повторно откройте закрытый проект для возврата/);
+ const reopen=o=>({...o,status:'Исполнено',statusHistory:[{from:'Закрыто',to:'Исполнено',reason:'Возврат',date:'2026-12-01'}]});
+ assert.throws(()=>guard(historical,{...changed,orders:[reopen(closed),child,grandchild,other,rejected]}),
+  /Сначала повторно откройте закрытый проект для возврата/);
+ assert.doesNotThrow(()=>guard(historical,{...changed,orders:[...[closed,child,grandchild].map(reopen),other,rejected]}));
+ assert.doesNotThrow(()=>guard(changed,{...changed,orders:[...changed.orders,{id:'unrelated',status:'В работе'}]}));
 });

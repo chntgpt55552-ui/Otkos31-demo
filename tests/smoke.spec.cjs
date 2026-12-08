@@ -1257,6 +1257,89 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
 
+test('a descendant refund requires reopening the closed project first',async({page})=>{
+ await page.setViewportSize({width:320,height:844});
+ const key='otkos31_orders_alzex_one_journal_v1',date='2026-10-10',account='Наличные';
+ const root={id:'reopen-root',name:'Закрытый проект',parent:null,status:'Закрыто',
+  statusHistory:[{from:'Исполнено',to:'Закрыто',reason:'Первичная приёмка',date}]};
+ const workOrder={id:'reopen-work-order',name:'Сданный этаж',parent:root.id,status:'Закрыто'};
+ const refundOrder={id:'reopen-old-order',name:'Прежний подпроект',parent:root.id,status:'Отказ'};
+ const journal=[
+  {id:'reopen-work',kind:'accrual',name:'Откосы',orderId:workOrder.id,qty:10,unit:'п.м.',amount:1000,done:true,date},
+  {id:'reopen-receipt',kind:'payment',name:'Историческая оплата',orderId:refundOrder.id,amount:1000,done:true,paid:true,account,date},
+ ];
+ await page.addInitScript(({key,orders,journal})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders,journal}));
+ },{key,orders:[root,workOrder,refundOrder],journal});
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const original=await read();
+ const summary=()=>page.evaluate(id=>window.otJointAnalytics(id).summary,root.id);
+ const status=page.locator('#oc-status'), modal=page.getByRole('dialog',{name:'Операция по заказу'});
+ const statusMenu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус ·'});
+ const changeStatus=async(to,reason)=>{
+  await status.click();
+  page.once('dialog',d=>d.accept(reason));
+  await statusMenu.getByRole('button',{name:to+' · Доступно',exact:true}).click();
+  await expect(status).toHaveText(to);
+ };
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips button[data-value="all"]').click();
+ const journalButton=page.locator('[data-orders-finance="'+refundOrder.id+'"]');
+ if(!await journalButton.isVisible())await page.locator('[data-orders-kids="'+root.id+'"]').click();
+ await journalButton.click();
+ await page.getByRole('button',{name:'Корректировка и возврат'}).click();
+ await modal.getByLabel('Тип операции').selectOption('customerRefund');
+ await expect(modal.getByRole('button',{name:'Предпросмотр'})).toBeDisabled();
+ await expect(modal).toContainText('Сначала повторно откройте закрытый проект');
+ expect(await read()).toEqual(original);
+ await modal.getByRole('button',{name:'Отмена',exact:true}).click();
+ await page.locator('#az-back').click();
+ await page.locator('[data-orders-open="'+root.id+'"]').click();
+ await changeStatus('Исполнено','Повторно открыт для возврата');
+ expect((await read()).journal).toEqual(original.journal);
+ expect(await summary()).toMatchObject({accrued:1000,received:1000,receivable:0});
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await page.getByRole('button',{name:'Операция по заказу',exact:true}).click();
+ await modal.getByLabel('Тип операции').selectOption('customerRefund');
+ await expect(modal.getByLabel('Исходная запись')).toHaveValue('reopen-receipt');
+ await modal.getByLabel('Сумма, ₽').fill('125.25');
+ await modal.getByLabel('Причина').fill('Частичный возврат после повторного открытия');
+ await modal.getByRole('button',{name:'Предпросмотр'}).click();
+ await expect(modal).toContainText('0 ₽ → 125,25 ₽');
+ await modal.getByRole('button',{name:'Провести'}).click();
+ await expect(modal).toHaveCount(0);
+ expect(await summary()).toMatchObject({accrued:1000,received:874.75,receivable:125.25});
+ await status.click();
+ await expect(statusMenu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
+ await statusMenu.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await page.locator('[data-oc-route="quick:payment"]').click();
+ await page.locator('#az-name').selectOption({index:1});
+ await page.locator('#az-amount').fill('125.25');
+ await page.locator('#az-save').click();
+ await expect(page.locator('#az-modal')).not.toHaveClass(/az-visible/);
+ const payment=(await read()).journal.at(-1);
+ await page.locator('#az-app [data-mode=list]').click();
+ await page.locator('#az-app input[data-check="'+payment.id+'"]').check();
+ await page.locator('#az-back').click();
+ await changeStatus('Закрыто','Расчёт завершён');
+ const final=await read();
+ expect(final.orders[0].statusHistory.map(h=>[h.from,h.to,h.reason])).toEqual([
+  ['Исполнено','Закрыто','Первичная приёмка'],['Закрыто','Исполнено','Повторно открыт для возврата'],
+  ['Исполнено','Закрыто','Расчёт завершён'],
+ ]);
+ expect(final.orders.slice(1)).toEqual(original.orders.slice(1));
+ expect(final.journal.slice(0,2)).toEqual(original.journal);
+ expect(final.journal).toHaveLength(4);
+ expect(final.journal[2]).toMatchObject({kind:'customerRefund',orderId:refundOrder.id,paymentId:'reopen-receipt',amount:125.25});
+ expect(final.journal[3]).toMatchObject({kind:'payment',orderId:root.id,amount:125.25,paid:true});
+ expect(await summary()).toMatchObject({accrued:1000,received:1000,receivable:0});
+ await page.reload();
+ expect(await read()).toEqual(final);
+ expect(errors).toEqual([]);
+});
+
 test('closing a project respects parent payments and blocks reopened debt after a refund',async({page})=>{
  await page.setViewportSize({width:320,height:844});
  const key='otkos31_orders_alzex_one_journal_v1', date='2026-10-10',account='Наличные';

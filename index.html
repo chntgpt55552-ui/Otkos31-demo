@@ -1124,7 +1124,46 @@ function otStatusIssues(db,o,target){
  }
  return issues;
 }
-function otStatusGuard(before,after){for(const o of after.orders){const old=before.orders.find(x=>String(x.id)===String(o.id));if(!old)continue;if(old.status!==o.status){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};if(!allowed[old.status]?.includes(o.status))throw Error('Недопустимый переход статуса');const h=o.statusHistory?.at(-1);if(!h||h.from!==old.status||h.to!==o.status||!h.reason?.trim()||!h.date)throw Error('Требуется подтверждение и причина перехода');const issues=otStatusIssues(after,{...o,status:old.status},o.status);if(issues.length)throw Error(issues.join('\n'));}if(old.status==='Закрыто'&&o.status==='Закрыто'){const own=db=>db.journal.filter(t=>String(t.orderId)===String(o.id));if(JSON.stringify(own(before))!==JSON.stringify(own(after)))throw Error('Сначала повторно откройте закрытый объект');}}}
+const otReopenBeforeRefund='Сначала повторно откройте закрытый проект для возврата.';
+function otClosedOrderInPath(orderId,ordersById,applies=()=>true){
+ const visited=new Set();
+ for(let id=String(orderId??'');id&&!visited.has(id);){
+  visited.add(id);
+  const order=ordersById.get(id);
+  if(!order)break;
+  if(order.status==='Закрыто'&&applies(id))return true;
+  id=String(order.parent??'');
+ }
+ return false;
+}
+function otStatusGuard(before,after){
+ const oldById=new Map(before.orders.map(o=>[String(o.id),o]));
+ for(const o of after.orders){
+  const old=oldById.get(String(o.id));
+  if(!old)continue;
+  if(old.status!==o.status){
+   const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};
+   if(!allowed[old.status]?.includes(o.status))throw Error('Недопустимый переход статуса');
+   const h=o.statusHistory?.at(-1);
+   if(!h||h.from!==old.status||h.to!==o.status||!h.reason?.trim()||!h.date)throw Error('Требуется подтверждение и причина перехода');
+   const issues=otStatusIssues(after,{...o,status:old.status},o.status);
+   if(issues.length)throw Error(issues.join('\n'));
+  }
+  if(old.status==='Закрыто'&&o.status==='Закрыто'){
+   const own=db=>db.journal.filter(t=>String(t.orderId)===String(o.id));
+   if(JSON.stringify(own(before))!==JSON.stringify(own(after)))throw Error('Сначала повторно откройте закрытый объект');
+  }
+ }
+ // A refund on a descendant can reopen the debt without touching its ancestor's own rows.
+ // Only new refunds are checked, so old journal history is not invalidated on load or unrelated writes.
+ const priorRefundIds=new Set(before.journal.filter(t=>t.kind==='customerRefund').map(t=>String(t.id)));
+ const newRefunds=after.journal.filter(t=>t.kind==='customerRefund'&&!priorRefundIds.has(String(t.id)));
+ if(newRefunds.length){
+  const afterById=new Map(after.orders.map(o=>[String(o.id),o]));
+  if(newRefunds.some(t=>otClosedOrderInPath(t.orderId,afterById,id=>oldById.get(id)?.status==='Закрыто')))
+   throw Error(otReopenBeforeRefund);
+ }
+}
 function otStatusIcon(status){const paths={'Просчёт':'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 10h1m3 0h1m3 0h1M8 14h1m3 0h1m3 0h1M8 18h1m3 0h1m3 0h1"/>','Новый замер':'<path d="m3 16 13-13 5 5L8 21zM12 7l3 3M8 11l3 3M4 15l3 3"/>','Согласование':'<rect x="5" y="5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1"/><path d="m9 14 2 2 4-4"/>','В работе':'<path d="m14 4 6 6-4 4-3-3L5 21l-2-2 10-8-3-3z"/>','Исполнено':'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>','Закрыто':'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>','Отказ':'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'};return paths[status]?'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:4px">'+paths[status]+'</svg>':''}
 function otStatusDialog(o){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};const d=document.createElement('dialog');d.className='oc-picker';const h=document.createElement('h3');h.textContent='Статус · '+o.status;d.append(h);for(const target of allowed[o.status]||[]){let issues;try{issues=otStatusIssues(database,o,target)}catch(err){issues=['Ошибка проверки: '+err.message]}const b=document.createElement('button');b.textContent=target+(issues.length?' · Заблокировано':' · Доступно');b.disabled=!!issues.length;d.append(b);for(const issue of issues){const p=document.createElement('p');p.textContent='🔒 '+issue;d.append(p)}b.onclick=()=>{const reason=prompt('Подтвердите переход в «'+target+'». Причина / подтверждение:');if(!reason?.trim())return;try{otSavePassport({status:target,statusHistory:[...(o.statusHistory||[]),{from:o.status,to:target,reason:reason.trim(),date:new Date().toISOString()}]});d.close()}catch(e){alert(e.message)}}}const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal()}
 function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null, preserveJournal = false} = {}){
@@ -4250,7 +4289,9 @@ const otOrderOperations={
 };
 
 function otOrderOperationOptions(orderId, kind){
- const rows=otScopedEntries(database.orders,database.journal,orderId,kind==='customerRefund');
+ const refund=kind==='customerRefund',byId=new Map(database.orders.map(o=>[String(o.id),o]));
+ if(refund&&otClosedOrderInPath(orderId,byId))return [];
+ const rows=otScopedEntries(database.orders,database.journal,orderId,refund);
  const {workProgress,isStageWage}=globalThis.OtOrderFinanceBreakdown;
  const progress=workProgress(rows);
  const reversed=new Set(rows.filter(t=>t.kind==='executionReversal').map(t=>String(t.executionId)));
@@ -4261,13 +4302,13 @@ function otOrderOperationOptions(orderId, kind){
  }
  const options=[];
  for(const t of rows){
-  const owner=database.orders.find(o=>String(o.id)===String(t.orderId));
+  const owner=byId.get(String(t.orderId));
   if(!owner||owner.archived||owner.status==='Закрыто')continue;
   const item=progress.get(t);
   if(kind==='orderAdjustment'&&item?.valid&&item.performed!==null&&item.planned-item.performed>1e-8){
    options.push({entry:t,item});
   }
-  if(kind==='customerRefund'&&t.kind==='payment'&&txSettled(t)&&otDateValid(t.date)&&!t.correctionOf){
+  if(refund&&t.kind==='payment'&&txSettled(t)&&otDateValid(t.date)&&!t.correctionOf&&!otClosedOrderInPath(t.orderId,byId)){
    const available=otLineCents(t)-(refunded.get(String(t.id))||0);
    if(available>0)options.push({entry:t,available});
   }
@@ -4287,6 +4328,8 @@ function otPrepareOrderOperation(request){
  const {id, orderId, kind, sourceId, date, reason, account, replacement}=request;
  if(!otHasId(id)||!database.orders.some(o=>String(o.id)===String(orderId)&&!o.archived))
   throw Error('Заказ недоступен для этой операции.');
+ if(kind==='customerRefund'&&otClosedOrderInPath(orderId,new Map(database.orders.map(o=>[String(o.id),o]))))
+  throw Error(otReopenBeforeRefund);
  if(!otDateValid(date))throw Error('Укажите дату операции.');
  if(!otText(reason))throw Error('Укажите причину операции.');
  const option=otOrderOperationOptions(orderId,kind).find(o=>String(o.entry.id)===String(sourceId));
@@ -4424,7 +4467,10 @@ function otOpenOrderOperation(orderId){
  function showSource(){
   invalidate();detail.replaceChildren();fields={};date.min='';
   const item=options.find(o=>String(o.entry.id)===source.value);
-  if(!item){add('p','Нет подходящих записей в журнале.',detail);return;}
+  if(!item){
+   const closed=type.value==='customerRefund'&&otClosedOrderInPath(orderId,new Map(database.orders.map(o=>[String(o.id),o])));
+   add('p',closed?otReopenBeforeRefund:'Нет подходящих записей в журнале.',detail);return;
+  }
   const entry=item.entry;
   const info=add('div','',detail);info.className='ot-operation-source';
   add('p',sourceName(entry),info);
