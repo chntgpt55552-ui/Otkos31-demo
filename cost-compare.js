@@ -11,13 +11,16 @@ function snapshot({quote,cost,profit,sourceId}){
 function compare(base,{quote,cost,actualProfit=null,initialQuote=quote,initialProfit,currentProfit}){
  if(!base)return {available:false,reason:'Исходный снимок отсутствует'};
  if(base.schema!==1||!Number.isSafeInteger(base.quoteCents)||base.quoteCents<0||!Number.isSafeInteger(base.costCents)||base.costCents<0||typeof base.sourceId!=='string'||!base.sourceId)throw Error('Повреждён исходный снимок');
- const q=kopecks(quote,'КП'),c=kopecks(cost,'текущая себестоимость');
+ const q=kopecks(quote,'КП'),c=cost===null?null:kopecks(cost,'текущая себестоимость');
  if(kopecks(initialQuote,'исходное КП')!==base.quoteCents)throw Error('Зафиксированное КП изменилось: сравнение запрещено');
  if(base.profitCents!==undefined&&!Number.isSafeInteger(base.profitCents))throw Error('Повреждён исходный снимок');
- const before=base.profitCents??(initialProfit===undefined?base.quoteCents-base.costCents:kopecks(initialProfit,'исходная прибыль',true));
- const after=currentProfit===undefined?q-c:kopecks(currentProfit,'текущая прибыль',true);
- const saving=base.costCents-c;
- return {available:true,quoteCents:q,initialQuoteCents:base.quoteCents,initialCostCents:base.costCents,currentCostCents:c,savingsCents:saving,initialProfitCents:before,currentProfitCents:after,profitChangeCents:after-before,actualProfitCents:actualProfit===null?null:kopecks(actualProfit,'фактическая прибыль',true),sourceId:base.sourceId};
+ const before=base.profitCents??(initialProfit===undefined?base.quoteCents-base.costCents:
+  initialProfit===null?null:kopecks(initialProfit,'исходная прибыль',true));
+ const after=currentProfit===undefined?(c===null?null:q-c):
+  currentProfit===null?null:kopecks(currentProfit,'текущая прибыль',true);
+ const saving=c===null?null:base.costCents-c;
+ const profitChange=before===null||after===null?null:after-before;
+ return {available:true,quoteCents:q,initialQuoteCents:base.quoteCents,initialCostCents:base.costCents,currentCostCents:c,savingsCents:saving,initialProfitCents:before,currentProfitCents:after,profitChangeCents:profitChange,actualProfitCents:actualProfit===null?null:kopecks(actualProfit,'фактическая прибыль',true),sourceId:base.sourceId};
 }
 return Object.freeze({snapshot,compare});
 });

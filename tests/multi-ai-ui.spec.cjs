@@ -261,6 +261,59 @@ async function openIndependentEstimates(page,changes={}){
   read:()=>page.evaluate(()=>window.otDatabaseSnapshot().orders.find(o=>o.id==='independent-estimates'))};
 }
 
+for(const [title,versions,message] of [
+ ['lost quote history',[],'Исходная версия КП отсутствует'],
+ ['missing original quote',[2],'Исходная версия КП отсутствует'],
+ ['ambiguous original quote',[1,1,2],'Номер исходной версии КП повторяется'],
+]){
+ test(`cost comparison rejects a ${title} even when the totals match`,async({page})=>{
+  const {order,card,read}=await openIndependentEstimates(page,{
+   costCompareBaselineV1:{schema:1,quoteCents:725000,costCents:315000,profitCents:410000,sourceId:'quote:1'},
+   quoteVersionsV1:versions.map(version=>({version,rows:[['Монтаж','заказ',1,7250]],total:7250,mode:'simple',vat:0,fee:0})),
+  });
+  const before=await read();
+  const comparison=card.locator('[data-cost-compare]');
+  await comparison.locator('summary').click();
+  await expect(comparison).toContainText(message);
+  await expect(comparison).not.toContainText('Экономия / перерасход');
+  expect(before.costCompareBaselineV1).toEqual(order.costCompareBaselineV1);
+  expect(await read()).toEqual(before);
+ });
+}
+
+test('cost comparison keeps the saved baseline when the current estimate is unavailable',async({page})=>{
+ const {card,read}=await openIndependentEstimates(page,{
+  importedCostsV1:[],
+  costCompareBaselineV1:{schema:1,quoteCents:725000,costCents:315000,profitCents:410000,sourceId:'quote:1'},
+ });
+ const before=await read();
+ const comparison=card.locator('[data-cost-compare]');
+ await expect(comparison).toBeVisible();
+ await comparison.locator('summary').click();
+ await expect(comparison).toContainText(/Исходная себестоимость\s+3\s150 ₽/);
+ await expect(comparison).toContainText(/Исходная плановая прибыль\s+4\s100 ₽/);
+ await expect(comparison).toContainText(/Текущая себестоимость\s+—/);
+ await expect(comparison).toContainText(/Изменение плановой прибыли\s+—/);
+ expect(await read()).toEqual(before);
+});
+
+for(const fee of [undefined,16]){
+ test(`historical comparison uses the original commission only if it exists in the original quote (${fee})`,async({page})=>{
+  const original={version:1,rows:[['Монтаж','заказ',1,7250]],total:7250,mode:'simple',vat:20,fee};
+  const {card,read}=await openIndependentEstimates(page,{
+   importedTermsV1:{fee:5,vat:0},
+   quoteVersionsV1:[original,{...original,version:2,vat:0,fee:5}],
+   costCompareBaselineV1:{schema:1,quoteCents:725000,costCents:315000,sourceId:'quote:1'},
+  });
+  const before=await read();
+  const comparison=card.locator('[data-cost-compare]');
+  await comparison.locator('summary').click();
+  await expect(comparison).toContainText(/Текущая плановая прибыль\s+3\s737,5 ₽/);
+  await expect(comparison).toContainText(fee===undefined?/Исходная плановая прибыль\s+—/:/Исходная плановая прибыль\s+1\s731,67 ₽/);
+  expect(await read()).toEqual(before);
+ });
+}
+
 test('procurement and wages change planned profit while commercial drafts and approved rows stay independent',async({page})=>{
  const {order,card,dialog,read}=await openIndependentEstimates(page);
  await card.locator('[data-oc-section=cost] [data-oc-route=plan]').first().click();

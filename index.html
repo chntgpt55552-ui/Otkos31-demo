@@ -1550,8 +1550,9 @@ function showOrderCard({id}, captureScroll = true){
    approvedPrice,planCents,forecast,savedPricing,pricingError,numbers,fmt});
  };
  calculation.replaceChildren();
- if(offer&&forecast){
-  const api=window.OtCostCompare, base=o.costCompareBaselineV1;
+ const base=o.costCompareBaselineV1;
+ if(base||(offer&&forecast)){
+  const api=window.OtCostCompare;
   const panel=document.createElement('details');panel.className='oc-panel';panel.dataset.costCompare='v1';
   const head=document.createElement('summary');head.textContent='Сравнение себестоимости и прибыли';panel.append(head);
   const rows=document.createElement('div');panel.append(rows);calculation.append(panel);
@@ -1573,19 +1574,33 @@ function showOrderCard({id}, captureScroll = true){
      panel.append(btn);
     }
    }else{
-    const original=offers.find((q,i)=>'quote:'+String(q.version??i+1)===base.sourceId);
-    const originalPlan=original&&base.profitCents===undefined?model.savedQuoteFinance(o,original,base.costCents):null;
+    const originals=offers.filter((q,i)=>'quote:'+String(q.version??i+1)===base.sourceId);
+    if(!originals.length)throw Error('Исходная версия КП отсутствует');
+    if(originals.length>1)throw Error('Номер исходной версии КП повторяется');
+    const original=originals[0];
+    const validRate=n=>Number.isFinite(n)&&n>=0&&n<=100;
+    const originalPlan=base.profitCents===undefined&&validRate(original.fee)&&validRate(original.vat)
+     ?model.savedQuoteFinance(o,original,base.costCents):null;
     const cmp=api.compare(base,{
-     quote:offer.total,cost:forecast.cost,actualProfit,
-     initialQuote:original?.total,initialProfit:originalPlan?.profit,currentProfit:forecast.profit,
+     quote:offer.total,cost:plannedCost,actualProfit,
+     initialQuote:original.total??null,initialProfit:originalPlan?.profit??null,currentProfit:forecast?.profit??null,
     });
+    const fmtCents=cents=>fmt(cents===null?null:cents/100);
     add([
-     ['Исходное КП',fmt(cmp.initialQuoteCents/100)],['Текущее КП',fmt(cmp.quoteCents/100)],
-     ['Исходная себестоимость',fmt(cmp.initialCostCents/100)],['Текущая себестоимость',fmt(cmp.currentCostCents/100)],
-     ['Экономия / перерасход',fmt(cmp.savingsCents/100)],
-     ['Исходная плановая прибыль',fmt(cmp.initialProfitCents/100)],['Текущая плановая прибыль',fmt(cmp.currentProfitCents/100)],
-     ['Изменение плановой прибыли',fmt(cmp.profitChangeCents/100)],
+     ['Исходное КП',fmtCents(cmp.initialQuoteCents)],['Текущее КП',fmtCents(cmp.quoteCents)],
+     ['Исходная себестоимость',fmtCents(cmp.initialCostCents)],['Текущая себестоимость',fmtCents(cmp.currentCostCents)],
+     ['Экономия / перерасход',fmtCents(cmp.savingsCents)],
+     ['Исходная плановая прибыль',fmtCents(cmp.initialProfitCents)],['Текущая плановая прибыль',fmtCents(cmp.currentProfitCents)],
+     ['Изменение плановой прибыли',fmtCents(cmp.profitChangeCents)],
     ]);
+    const notes=[
+     cmp.initialProfitCents===null?'В исходном КП не сохранены все условия для расчёта прибыли.':'',
+     cmp.currentCostCents===null?'Текущая плановая себестоимость пока недоступна.':
+      cmp.currentProfitCents===null?'Проверьте условия текущего КП для расчёта прибыли.':'',
+    ].filter(Boolean);
+    if(notes.length){
+     const note=document.createElement('p');note.className='oc-muted';note.textContent=notes.join(' ');rows.append(note);
+    }
    }
   }catch(error){add([['Сравнение недоступно',error.message]]);}
  }
