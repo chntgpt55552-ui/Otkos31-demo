@@ -175,7 +175,7 @@ test('joint stock journal freezes actual costs and preserves warehouse balance',
  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
  const start=html.indexOf('function otPostedStock('),end=html.indexOf('window.otFreezeStockCosts = otFreezeStockCosts;',start);
  assert.ok(start>=0&&end>start);
- const context={window:{},otWarehouseKinds:new Set(['purchase','stockOut','stockMove','stockReturn']),otSupplierKinds:new Set(),otSettled:t=>t.done===true,otScaled:(n,...v)=>Math.round(v.reduce((a,b)=>a*b,1)*10**n),otLineCents:t=>Math.round(t.amount*100),otExactCents:x=>Math.round(x*100),otDateValid:x=>/^\d{4}-\d{2}-\d{2}$/.test(x),otText:x=>typeof x==='string'&&!!x.trim(),otHasId:x=>x!=null,otSameData:(a,b)=>JSON.stringify(a)===JSON.stringify(b),otLedgerAccounts:['cash']};
+ const context={window:{},otPurchaseReceived:globalThis.OtCutStock.purchaseReceived,otWarehouseKinds:new Set(['purchase','stockOut','stockMove','stockReturn']),otSupplierKinds:new Set(),otSettled:t=>t.done===true,otScaled:(n,...v)=>Math.round(v.reduce((a,b)=>a*b,1)*10**n),otLineCents:t=>Math.round(t.amount*100),otExactCents:x=>Math.round(x*100),otDateValid:x=>/^\d{4}-\d{2}-\d{2}$/.test(x),otText:x=>typeof x==='string'&&!!x.trim(),otHasId:x=>x!=null,otSameData:(a,b)=>JSON.stringify(a)===JSON.stringify(b),otLedgerAccounts:['cash']};
  const stock=vm.runInNewContext(html.slice(start,end)+'\n({otFreezeStockCosts,otStockReport});',context);
  const materials=[{id:'m',name:'Material',unit:'pack'}],prior=[{id:'p',kind:'purchase',materialId:'m',qty:1,unit:'pack',materialBaseUnit:'pack',materialFactor:1,amount:15000,location:'main',date:'2026-12-01',done:true}];
  const entries=[2.439394,4.560606].map((qty,i)=>({id:'s'+i,kind:'stockOut',orderId:'o'+i,materialId:'m',qty,unit:'kg',materialBaseUnit:'pack',materialFactor:30,location:'main',date:'2026-12-02',done:true}));
@@ -190,6 +190,13 @@ test('joint stock journal freezes actual costs and preserves warehouse balance',
  const excess={...entries[0],id:'excess',qty:24};
  assert.throws(()=>stock.otFreezeStockCosts([...journal,excess],journal,materials));
  assert.equal(stock.otStockReport(journal,materials).rows[0].value,11500);
+ const legacyUnpaid={...prior[0],id:'legacy-unpaid',paid:false};
+ const prepaid={...prior[0],id:'prepaid',paid:true,stockReceived:false};
+ const unpaidReceipt={...prior[0],id:'receipt',paid:false,done:false,stockReceived:true,stockReceivedOn:'2026-12-03'};
+ const issue={...entries[0],id:'between'};
+ assert.equal(stock.otStockReport([legacyUnpaid,prepaid,unpaidReceipt],materials).rows[0].qty,1);
+ assert.match(stock.otStockReport([legacyUnpaid,prepaid,unpaidReceipt,issue],materials).issues[0],/Недостаток материала/);
+ assert.equal(stock.otStockReport([legacyUnpaid,prepaid,unpaidReceipt,{...issue,date:'2026-12-04'}],materials).issues.length,0);
 });
 
 test('SIMPLE-001 R2 uses the common measurement, cutting, costing and quote modules',()=>{

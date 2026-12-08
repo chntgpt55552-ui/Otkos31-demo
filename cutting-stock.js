@@ -1,5 +1,7 @@
 (function(root){
 'use strict';
+// Preserve balances from before the receipt flag was introduced.
+const purchaseReceived=t=>t.stockReceived??((t.paid??t.done)===true);
 function resolve({materials,report,bindings,ledger,location,width,height}){
  if(report.issues.length)throw Error('Исправьте ошибки складского журнала');
  if(!location||![width,height].every(n=>Number.isFinite(n)&&n>0))throw Error('Укажите склад и размер листа');
@@ -39,7 +41,7 @@ function allocate({available,incoming=0,demands}){
  });
 }
 function pendingSheets({journal,material,location,baseQuantity}){
- return journal.filter(t=>t.kind==='purchase'&&!t.done&&t.materialId===material.id&&t.location===location).reduce((n,t)=>{
+ return journal.filter(t=>t.kind==='purchase'&&!purchaseReceived(t)&&t.materialId===material.id&&t.location===location).reduce((n,t)=>{
  const q=baseQuantity(t,material);
  if(!Number.isFinite(q)||q<=0)throw Error('Некорректная ожидаемая закупка');
  return n+(Math.abs(q-Math.round(q))<1e-8?Math.round(q):0);
@@ -52,11 +54,11 @@ function purchaseGroup({journal,needs,requestId,supplier,lines,baseQuantity}){
  const seen=new Set(), ids=new Set(journal.map(t=>String(t.id)));
  const additions=lines.map(t=>{
  const key=String(t.materialId),need=needs.rows.find(n=>String(n.id)===key);
- if(t.id==null||!String(t.id).trim()||t.materialId==null||!String(t.materialId).trim()||ids.has(String(t.id))||seen.has(key)||!need||t.kind!=='purchase'||t.orderId!=null||t.done!==false||t.paid!==false||t.counterparty!==supplier||!t.location||!t.date||!Number.isFinite(t.amount)||t.amount<0)throw Error('Некорректная позиция заявки');
+ if(t.id==null||!String(t.id).trim()||t.materialId==null||!String(t.materialId).trim()||ids.has(String(t.id))||seen.has(key)||!need||t.kind!=='purchase'||t.orderId!=null||t.done!==false||t.paid!==false||purchaseReceived(t)||t.counterparty!==supplier||!t.location||!t.date||!Number.isFinite(t.amount)||t.amount<0)throw Error('Некорректная позиция заявки');
  const q=baseQuantity(t,need);
  if(!Number.isFinite(need.deficit)||need.deficit<=0||!Number.isFinite(q)||q<=0||q>need.deficit+1e-9)throw Error('Потребность изменилась');
  seen.add(key);ids.add(String(t.id));
- return {...t,purchaseGroupId:requestId};
+ return {...t,stockReceived:false,purchaseGroupId:requestId};
  });
  return [...journal,...additions];
 }
@@ -91,8 +93,8 @@ function appendJointPurchases({journal,planId,groups,makeLine}){
  for(const l of g.lines){
  const key=String(l.materialId);if(materials.has(key)||l.materialId==null||!Number.isFinite(l.qty)||l.qty<=0||!Number.isSafeInteger(l.amount)||l.amount<0)throw Error('Некорректная позиция');
  const t=makeLine(l,g);
- if(!t||t.id==null||ids.has(String(t.id))||t.kind!=='purchase'||t.done!==false||t.paid!==false||t.orderId!=null||String(t.materialId)!==key||t.counterparty!==g.supplier||t.location!==l.location||!Number.isFinite(t.amount)||Math.round(t.amount*100)!==l.amount)throw Error('Некорректная транзакция закупки');
- ids.add(String(t.id));materials.add(key);additions.push({...t,purchaseGroupId:g.requestId,jointEstimateId:planId});
+ if(!t||t.id==null||ids.has(String(t.id))||t.kind!=='purchase'||t.done!==false||t.paid!==false||purchaseReceived(t)||t.orderId!=null||String(t.materialId)!==key||t.counterparty!==g.supplier||t.location!==l.location||!Number.isFinite(t.amount)||Math.round(t.amount*100)!==l.amount)throw Error('Некорректная транзакция закупки');
+ ids.add(String(t.id));materials.add(key);additions.push({...t,stockReceived:false,purchaseGroupId:g.requestId,jointEstimateId:planId});
  }
  }
  return [...journal,...additions];
@@ -111,5 +113,5 @@ function splitConsumable({required,weights,average,factor,available}){
  positive.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);for(const p of positive)p.amount=(Math.floor(p.raw)+(left-->0?1:0))/100;
  return positive.sort((a,b)=>a.i-b.i).map(({orderId,qty,amount})=>({orderId,qty,amount}));
 }
-root.OtCutStock={splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
+root.OtCutStock={purchaseReceived,splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
 })(globalThis);

@@ -2048,3 +2048,64 @@ test('mobile order operations independently revise, reverse and refund through t
  expect(await snapshot()).toEqual(saved);
  expect(errors).toEqual([]);
 });
+
+test('warehouse purchase receipt and payment are independent persisted operations',async({page})=>{
+ await page.addInitScript(()=>sessionStorage.setItem('devProjectsV1','true'));
+ await page.goto('http://127.0.0.1:8080/');
+ const fixture=await page.evaluate(()=>{
+  const m=window.otMaterialCore.read().items[0], account=window.otAccountRegistry.options()[0].id;
+  const purchase={kind:'purchase',qty:4,unit:m.unit,price:25,amount:100,account,location:'Регрессия Q-001',
+   counterparty:'Синтетический поставщик',date:'2026-01-01',paid:false,done:false,stockReceived:false,origin:'Вручную'};
+  Object.assign(purchase,window.otMaterialCore.bind(purchase,m.id,null));
+  const baseline=window.otAccountReport().balances[account];
+  window.otAddStockPurchase({...purchase,id:'q001-paid-first',qty:7,amount:175,paid:true,done:true});
+  window.otAddStockPurchase({...purchase,id:'q001-received-first',stockReceived:true,stockReceivedOn:'2026-01-02'});
+  return {id:m.id,account,baseline,location:purchase.location};
+ });
+ const snapshot=()=>page.evaluate(({id,account,location,baseline})=>{
+  const journal=window.otStockJournal(), materials=window.otMaterialCore.read().items;
+  const stock=window.otStockReport(journal,materials);
+  const {name,unit,materialId,materialBaseUnit,materialFactor}=journal.find(t=>t.id==='q001-paid-first');
+  const needs=window.otPurchaseNeeds([...journal,{id:'q001-demand',kind:'stockOut',name,unit,materialId,materialBaseUnit,materialFactor,qty:50,done:false}],materials);
+  return {stock:stock.rows.find(x=>x.id===id)?.locations[location]||0,issues:stock.issues,
+   paid:baseline-window.otAccountReport().balances[account],
+   pending:window.OtCutStock.pendingSheets({journal,material:{id},location,baseQuantity:t=>t.qty}),
+   incoming:needs.rows.find(x=>x.id===id)?.incoming,
+   rows:journal.filter(t=>String(t.id).startsWith('q001-')).map(t=>[t.paid,t.stockReceived,t.stockReceivedOn])};
+ },fixture);
+ const first=await snapshot();
+ expect(first).toMatchObject({stock:4,paid:175,pending:7,incoming:7,issues:[]});
+ expect(await page.evaluate(()=>{
+  const before=JSON.stringify(window.otStockJournal());
+  const attempts=[
+   ()=>window.otEditWarehouseEntry('q001-paid-first',{qty:9},{receive:true,receiveOn:'2026-01-03'}),
+   ()=>window.otEditWarehouseEntry('q001-paid-first',{},{receive:true,receiveOn:'2025-12-31'}),
+   ()=>window.otEditWarehouseEntry('q001-received-first',{price:30},{pay:true}),
+   ()=>window.otReversePurchase({id:'invalid-reversal',purchaseId:'q001-received-first',date:'2026-01-04',location:'Регрессия Q-001',reason:'Проверка'}),
+  ];
+  const rejected=attempts.map(run=>{try{run();return false;}catch(_){return true;}});
+  return {rejected,unchanged:JSON.stringify(window.otStockJournal())===before};
+ })).toEqual({rejected:[true,true,true,true],unchanged:true});
+ const purchaseCard=id=>page.evaluate(id=>window.otOpenWarehouseCard(id),id);
+ await purchaseCard('q001-paid-first');
+ const card=page.locator('#az-modal');
+ await expect(card.getByLabel('Оплачено',{exact:true})).toBeDisabled();
+ await card.getByLabel('Получено на склад',{exact:true}).check();
+ await card.getByLabel('Дата получения',{exact:true}).fill('2026-01-03');
+ await card.locator('#ot-warehouse-save').click();
+ expect(await snapshot()).toMatchObject({stock:11,paid:175,pending:0,incoming:0,issues:[]});
+ await purchaseCard('q001-received-first');
+ await expect(card.getByLabel('Получено на склад',{exact:true})).toBeDisabled();
+ await card.getByLabel('Оплачено',{exact:true}).check();
+ await card.locator('#ot-warehouse-save').click();
+ const last=await snapshot();
+ expect(last).toMatchObject({stock:11,paid:275,pending:0,incoming:0,issues:[],rows:[[true,true,'2026-01-03'],[true,true,'2026-01-02']]});
+ expect(await page.evaluate(()=>{
+  const before=JSON.stringify(window.otStockJournal());
+  let rejected=false;
+  try{window.otEditWarehouseEntry('q001-paid-first',{},{receive:true,receiveOn:'2026-01-03'});}catch(_){rejected=true;}
+  return rejected&&JSON.stringify(window.otStockJournal())===before;
+ })).toBe(true);
+ await page.reload();
+ expect(await snapshot()).toEqual(last);
+});
