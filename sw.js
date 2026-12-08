@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.34.0-9ec513211ac9f0cb';
+const CACHE='otkos31-demo-v127-preview31.34.0-06121a2ced6fed3b';
 const ASSETS=[
  [
   "./",
-  "sha256-+5I1uQa1BW899WEI9tDHEyeZLZJIR7XdB9d/zaV1no0="
+  "sha256-OoqjshLKD9buk0P3E1DWkaiLywmPNeOQCT9+uOEtco4="
  ],
  [
   "icon-512.png",
@@ -22,7 +22,7 @@ const ASSETS=[
  ],
  [
   "assistant-rules.js",
-  "sha256-9GJmX2qVZMx4LIMdMmtHSeg9ZUPSBZmX+UoSqWMHHJw="
+  "sha256-ERNSmlr4oE/5lYVlFzj2lnvnHziek1nLa7V2YHlMD2E="
  ],
  [
   "lamination-plan.js",
@@ -82,7 +82,7 @@ const ASSETS=[
  ],
  [
   "cutting-stock.js",
-  "sha256-OYwPy4Ra1zWFYVW998Dr39SeQESErFqz9Hu0rOrBbVM="
+  "sha256-iwZtjqi/cnFbQca+FY/JSZMwkZJrood/jBwwmFKfVrM="
  ],
  [
   "cutting-engine.js",
@@ -244,7 +244,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',e=>{
- if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:2});
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:3});
  if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

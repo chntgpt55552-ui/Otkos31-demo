@@ -2109,3 +2109,96 @@ test('warehouse purchase receipt and payment are independent persisted operation
  await page.reload();
  expect(await snapshot()).toEqual(last);
 });
+
+test('DEV-006 receives grouped supplier lines in parts without duplicating cash or stock',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const supplier='Поставщик CI DEV-006';
+ await page.goto('http://127.0.0.1:8080/');
+ const fixture=await page.evaluate(({key,supplier})=>{
+  const [a,b]=window.otMaterialCore.read().items.filter(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
+  const d=window.otDirectoryAPI.read(),account=window.otAccountRegistry.options()[0].id;
+  d.counterparty=[...(d.counterparty??[]),supplier];
+  d.purchaseOffers=[{materialId:a.id,unit:a.unit,supplier,price:25,discount:20,mode:'percent',account},
+   {materialId:b.id,unit:b.unit,supplier,price:12,discount:1,mode:'fixed',account}];
+  window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify(d));
+  const orderId='dev006-synthetic',today=new Date().toLocaleDateString('sv-SE'),location='Основной склад';
+  const order={id:orderId,name:'Синтетический заказ DEV-006',status:'В работе',parent:null};
+  const make=(m,data)=>{const entry={qty:1,unit:m.unit,location,date:today,done:false,paid:false,...data};return {...entry,...window.otMaterialCore.bind(entry,m.id,null)};};
+  const seed=make(a,{id:'opening-purchase',kind:'purchase',qty:2,price:10,amount:20,paid:true,done:true,account,counterparty:supplier});
+  const journal=[seed,...[[a,6],[b,3]].map(([m,qty],i)=>make(m,{id:'need-'+i,kind:'stockOut',orderId,qty,price:0,amount:0,origin:'Спецификация'}))];
+  window.otStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal}));
+  return {a,b,today,location,orderId,account};
+ },{key,supplier});
+ await page.reload();
+ const showStock=()=>page.locator('#ot-module-nav [data-module=stock]').click();
+ await showStock();
+ await page.getByText(/^Потребность в закупках · 2/).click();
+ await page.getByRole('button',{name:'+ Групповая закупка',exact:true}).click();
+ await page.getByLabel('Поставщик',{exact:true}).selectOption(supplier);
+ await expect(page.getByLabel('Цена за единицу, ₽',{exact:true})).toHaveCount(2);
+ await page.getByRole('button',{name:'✓ Создать заявку'}).click();
+ const rows=await page.evaluate(()=>window.otStockJournal().filter(t=>t.purchaseGroupId));
+ const a=rows.find(t=>t.materialId===fixture.a.id),b=rows.find(t=>t.materialId===fixture.b.id);
+ expect(rows).toHaveLength(2);
+ expect(a).toMatchObject({qty:4,amount:80,paid:false,stockReceived:false,purchaseGroupId:b.purchaseGroupId});
+ expect(b).toMatchObject({qty:3,amount:35,paid:false,stockReceived:false});
+ const stockView=()=>page.evaluate(({a,b,location,key})=>{
+  const j=window.otStockJournal(),m=window.otMaterialCore.read().items,s=window.otStockReport(j,m),n=window.otPurchaseNeeds(j,m);
+  return {j,issues:[...s.issues,...n.issues],cash:window.otCompanyCash(),a:s.rows.find(x=>x.id===a.id),b:s.rows.find(x=>x.id===b.id),
+   local:s.rows.find(x=>x.id===a.id)?.locations[location],needs:n.rows,schema:JSON.parse(window.otStorage.getItem(key)).schemaVersion};
+ },{...fixture,key});
+ const confirmEntry=(id,step)=>page.evaluate(([id,step])=>window.otConfirmWarehouseEntry(id,step),[id,step]);
+ await confirmEntry(a.id,{pay:true});
+ expect((await stockView()).cash.purchases).toBe(100);
+ await page.reload();
+ await showStock();
+ await page.locator('#ot-module-page summary').filter({hasText:/^Закупки$/}).click();
+ await page.getByText(/^Заявки поставщикам · 1/).click();
+ await page.locator('#ot-module-page summary').filter({hasText:new RegExp('^'+supplier)}).click();
+ await page.getByRole('button',{name:/осталось 4.*Ожидает получения.*Оплачено/}).click();
+ const modal=page.locator('#az-modal');
+ await modal.getByLabel('Получено на склад',{exact:true}).check();
+ await modal.getByLabel('Количество к получению',{exact:true}).fill('1');
+ await modal.getByRole('button',{name:'Сохранить',exact:true}).click();
+ await expect(modal).not.toHaveClass(/az-visible/);
+ const partial=await stockView();
+ expect(partial.issues).toEqual([]);
+ expect(partial.schema).toBe(3);
+ expect(partial.a).toMatchObject({qty:3,value:40});
+ expect(partial.a.average).toBeCloseTo(40/3);
+ expect(partial.b).toBeUndefined();
+ expect(partial.needs.find(n=>n.id===fixture.a.id)).toMatchObject({available:3,incoming:3,deficit:0});
+ expect(partial.needs.find(n=>n.id===fixture.b.id)).toMatchObject({available:0,incoming:3,deficit:0});
+ expect(partial.cash.purchases).toBe(100);
+ const part=partial.j.find(t=>t.id===a.id).stockReceiptsV1[0];
+ await expect(confirmEntry(a.id,{receive:true,receiveQty:1,expectedReceived:0,receiptId:'stale-form',receiveOn:fixture.today})).rejects.toThrow(/остаток изменился/);
+ await expect(confirmEntry(a.id,{receive:true,receiveQty:1,expectedReceived:1,receiptId:part.id,receiveOn:fixture.today})).rejects.toThrow(/уже проведено/);
+ await expect(confirmEntry(a.id,{receive:true,receiveQty:4,expectedReceived:1,receiptId:'over-limit',receiveOn:fixture.today})).rejects.toThrow(/не превышать остаток/);
+ await expect(confirmEntry(a.id,{pay:true})).rejects.toThrow(/уже проведён/);
+ await expect(page.evaluate(({a,b})=>window.otAddPurchaseGroup({requestId:'another-group',supplier:a.counterparty,
+  lines:[{...a,id:'repeat-a'},{...b,id:'repeat-b'}]}),{a,b})).rejects.toThrow(/Потребность изменилась/);
+ expect(await stockView()).toEqual(partial);
+ const move=await page.evaluate(({a,location,today,orderId})=>{
+  const t={id:'dev006-move',kind:'stockMove',qty:1,unit:a.unit,location,toLocation:'Тестовый склад Б',date:today,done:true,paid:false,amount:0};
+  window.otAddStockMove({...t,...window.otMaterialCore.bind(t,a.id,null)});
+  const s=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items).rows.find(r=>r.id===a.id);
+  const issue=window.otPostStockOut({id:'dev006-issue',orderId,materialId:a.id,qty:1,unit:a.unit,location:t.toLocation,date:today});
+  return {s,issue};
+ },fixture);
+ expect(move.s).toMatchObject({qty:3,value:40,locations:{[fixture.location]:2,'Тестовый склад Б':1}});
+ expect(move.issue).toMatchObject({stockCost:13.33,orderId:fixture.orderId});
+ await confirmEntry(a.id,{receive:true,receiveOn:fixture.today,receiptId:'last-a',expectedReceived:1});
+ await confirmEntry(b.id,{receive:true,receiveOn:fixture.today});
+ const received=await stockView();
+ expect(received.a).toMatchObject({qty:5,value:86.67});
+ expect(received.b).toMatchObject({qty:3,value:35});
+ expect(received.cash.purchases).toBe(100);
+ expect(received.j.filter(t=>t.purchaseGroupId)).toHaveLength(2);
+ await confirmEntry(b.id,{pay:true});
+ const done=await stockView();
+ expect(done.cash.purchases).toBe(135);
+ expect(done.issues).toEqual([]);
+ expect(done.j.find(t=>t.id==='dev006-issue').stockCost).toBe(13.33);
+ await page.reload();
+ expect(await stockView()).toEqual(done);
+});

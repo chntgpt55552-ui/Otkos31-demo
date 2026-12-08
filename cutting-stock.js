@@ -2,6 +2,31 @@
 'use strict';
 // Preserve balances from before the receipt flag was introduced.
 const purchaseReceived=t=>t.stockReceived??((t.paid??t.done)===true);
+const quantityTolerance=(a,b)=>Math.max(1e-12,8*Number.EPSILON*Math.max(a,b));
+const quantityExceeds=(a,b)=>a-b>quantityTolerance(a,b);
+const quantityEqual=(a,b)=>Math.abs(a-b)<=quantityTolerance(a,b);
+const receivedQuantity=t=>purchaseReceived(t)?Number(t.qty):
+ (t.stockReceiptsV1??[]).reduce((total,part)=>total+part.qty,0);
+const pendingQuantity=t=>purchaseReceived(t)?0:Number(t.qty)-receivedQuantity(t);
+
+function validateReceipts(t,{validDate,validId,ids=new Set()}){
+ const parts=t.stockReceiptsV1;
+ if(parts===undefined)return;
+ if(t.kind!=='purchase'||typeof t.stockReceived!=='boolean'||typeof t.paid!=='boolean'||
+    !Array.isArray(parts)||!parts.length||!validDate(t.date)||!Number.isFinite(t.qty)||t.qty<=0)
+  throw Error('Некорректная история получения закупки');
+ let date=t.date,received=0;
+ for(const p of parts){
+  if(!p||typeof p.id!=='string'||!validId(p.id)||ids.has(p.id)||
+     !validDate(p.date)||p.date<date||!Number.isFinite(p.qty)||p.qty<=0||
+     received+p.qty===received||quantityEqual(received,t.qty))
+   throw Error('Некорректное или повторное получение закупки');
+  ids.add(p.id);date=p.date;received+=p.qty;
+ }
+ if(quantityExceeds(received,t.qty)||t.stockReceived!==quantityEqual(received,t.qty)||
+    (t.stockReceived?t.stockReceivedOn!==date:t.stockReceivedOn!==undefined))
+  throw Error('Объём получения не соответствует закупке');
+}
 function resolve({materials,report,bindings,ledger,location,width,height}){
  if(report.issues.length)throw Error('Исправьте ошибки складского журнала');
  if(!location||![width,height].every(n=>Number.isFinite(n)&&n>0))throw Error('Укажите склад и размер листа');
@@ -42,7 +67,8 @@ function allocate({available,incoming=0,demands}){
 }
 function pendingSheets({journal,material,location,baseQuantity}){
  return journal.filter(t=>t.kind==='purchase'&&!purchaseReceived(t)&&t.materialId===material.id&&t.location===location).reduce((n,t)=>{
- const q=baseQuantity(t,material);
+ const full=baseQuantity(t,material);
+ const q=t.stockReceiptsV1?full*pendingQuantity(t)/Number(t.qty):full;
  if(!Number.isFinite(q)||q<=0)throw Error('Некорректная ожидаемая закупка');
  return n+(Math.abs(q-Math.round(q))<1e-8?Math.round(q):0);
  },0);
@@ -54,7 +80,7 @@ function purchaseGroup({journal,needs,requestId,supplier,lines,baseQuantity}){
  const seen=new Set(), ids=new Set(journal.map(t=>String(t.id)));
  const additions=lines.map(t=>{
  const key=String(t.materialId),need=needs.rows.find(n=>String(n.id)===key);
- if(t.id==null||!String(t.id).trim()||t.materialId==null||!String(t.materialId).trim()||ids.has(String(t.id))||seen.has(key)||!need||t.kind!=='purchase'||t.orderId!=null||t.done!==false||t.paid!==false||purchaseReceived(t)||t.counterparty!==supplier||!t.location||!t.date||!Number.isFinite(t.amount)||t.amount<0)throw Error('Некорректная позиция заявки');
+ if(t.id==null||!String(t.id).trim()||t.materialId==null||!String(t.materialId).trim()||ids.has(String(t.id))||seen.has(key)||!need||t.kind!=='purchase'||t.orderId!=null||t.done!==false||t.paid!==false||purchaseReceived(t)||t.stockReceiptsV1!==undefined||t.counterparty!==supplier||!t.location||!t.date||!Number.isFinite(t.amount)||t.amount<0)throw Error('Некорректная позиция заявки');
  const q=baseQuantity(t,need);
  if(!Number.isFinite(need.deficit)||need.deficit<=0||!Number.isFinite(q)||q<=0||q>need.deficit+1e-9)throw Error('Потребность изменилась');
  seen.add(key);ids.add(String(t.id));
@@ -93,7 +119,7 @@ function appendJointPurchases({journal,planId,groups,makeLine}){
  for(const l of g.lines){
  const key=String(l.materialId);if(materials.has(key)||l.materialId==null||!Number.isFinite(l.qty)||l.qty<=0||!Number.isSafeInteger(l.amount)||l.amount<0)throw Error('Некорректная позиция');
  const t=makeLine(l,g);
- if(!t||t.id==null||ids.has(String(t.id))||t.kind!=='purchase'||t.done!==false||t.paid!==false||purchaseReceived(t)||t.orderId!=null||String(t.materialId)!==key||t.counterparty!==g.supplier||t.location!==l.location||!Number.isFinite(t.amount)||Math.round(t.amount*100)!==l.amount)throw Error('Некорректная транзакция закупки');
+ if(!t||t.id==null||ids.has(String(t.id))||t.kind!=='purchase'||t.done!==false||t.paid!==false||purchaseReceived(t)||t.stockReceiptsV1!==undefined||t.orderId!=null||String(t.materialId)!==key||t.counterparty!==g.supplier||t.location!==l.location||!Number.isFinite(t.amount)||Math.round(t.amount*100)!==l.amount)throw Error('Некорректная транзакция закупки');
  ids.add(String(t.id));materials.add(key);additions.push({...t,stockReceived:false,purchaseGroupId:g.requestId,jointEstimateId:planId});
  }
  }
@@ -113,5 +139,5 @@ function splitConsumable({required,weights,average,factor,available}){
  positive.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);for(const p of positive)p.amount=(Math.floor(p.raw)+(left-->0?1:0))/100;
  return positive.sort((a,b)=>a.i-b.i).map(({orderId,qty,amount})=>({orderId,qty,amount}));
 }
-root.OtCutStock={purchaseReceived,splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
+root.OtCutStock={purchaseReceived,receivedQuantity,pendingQuantity,validateReceipts,quantityEqual,quantityExceeds,splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
 })(globalThis);

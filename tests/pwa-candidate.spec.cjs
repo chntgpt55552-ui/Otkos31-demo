@@ -554,3 +554,91 @@ test('Q-001 backup and rollback keep distinct purchase receipt and payment',asyn
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('partial receipts survive backup and block downgrade to the exact schema-2 DEV build',async({browser})=>{
+ test.setTimeout(50000);
+ const schema2='13162913371b9ff9815c803c3cd679ca2c441712';
+ const old=load(name=>execFileSync('git',['show',schema2+':'+name],{cwd:root}));
+ const candidate=load(name=>readFileSync(join(root,name)));
+ let served=candidate;
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(scope)?path.slice(scope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});
+  res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext(), page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+scope;
+ const raw=()=>page.evaluate(k=>localStorage.getItem(k),key);
+ const waiting=async()=>{
+  await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
+ };
+ const activate=async()=>{
+  await page.evaluate(async()=>{
+   window.dev006Worker=(await navigator.serviceWorker.getRegistration()).waiting;
+   window.dev006Worker.postMessage('ACTIVATE_UPDATE');
+  });
+  await page.waitForFunction(()=>navigator.serviceWorker.controller===window.dev006Worker);
+ };
+ try {
+  await page.addInitScript(([k,initial,origin])=>{
+   if(location.origin===origin&&localStorage.getItem(k)===null)localStorage.setItem(k,initial);
+  },[key,bytes,new URL(url).origin]);
+  await page.goto(url);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await page.evaluate(()=>{
+   const m=window.otMaterialCore.read().items[0];
+   const t={id:'dev006-backup',kind:'purchase',qty:3,unit:m.unit,price:50,amount:150,location:'Склад проверки',
+    counterparty:'Синтетический поставщик',account:'Наличные',date:'2026-03-01',paid:false,done:false,stockReceived:false};
+   window.otAddStockPurchase({...t,...window.otMaterialCore.bind(t,m.id,null)});
+  });
+  const schema2Data=await raw();
+  expect(JSON.parse(schema2Data).schemaVersion).toBe(2);
+  await page.evaluate(()=>window.otConfirmWarehouseEntry('dev006-backup',{receive:true,receiveQty:1,
+   receiveOn:'2026-03-02',receiptId:'dev006-arrival',expectedReceived:0}));
+  const saved=await raw();
+  expect(JSON.parse(saved).schemaVersion).toBe(3);
+  await page.locator('#ot-backup-button').click();
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#ot-export').click()]);
+  const chunks=[];
+  for await(const chunk of await download.createReadStream())chunks.push(chunk);
+  const external=Buffer.concat(chunks);
+  expect(JSON.parse(String(external)).database).toEqual(JSON.parse(saved));
+  await page.evaluate(([k,previous])=>localStorage.setItem(k,previous),[key,schema2Data]);
+  page.once('dialog',dialog=>dialog.accept());
+  await Promise.all([page.waitForEvent('load',{timeout:8000}),
+   page.locator('#ot-import-file').setInputFiles({name:'dev006.json',mimeType:'application/json',buffer:external})]);
+  expect(await raw()).toBe(saved);
+  served=old;
+  await waiting();
+  const message=page.waitForEvent('dialog');
+  const click=page.locator('#ot-update-button').click();
+  const dialog=await message;
+  const reason=dialog.message();
+  await dialog.dismiss();await click;
+  expect(reason).toMatch(/несовместим.*схем/i);
+  expect(await raw()).toBe(saved);
+  await activate();
+  const alert=page.waitForEvent('dialog'),reload=page.reload();
+  const blocked=await alert;
+  const blockReason=blocked.message();
+  await blocked.dismiss();await reload;
+  expect(blockReason).toMatch(/Запись заблокирована/);
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(()=>window.otStockJournal())).toEqual([]);
+  served=candidate;
+  await waiting();await activate();await page.reload();
+  expect(await raw()).toBe(saved);
+  const result=await page.evaluate(()=>{
+   const journal=window.otStockJournal(), purchase=journal.find(t=>t.id==='dev006-backup');
+   const stock=window.otStockReport(journal,window.otMaterialCore.read().items);
+   return {issues:stock.issues,qty:stock.rows.find(x=>x.id===purchase.materialId).locations[purchase.location],paid:purchase.paid};
+  });
+  expect(result).toEqual({issues:[],qty:1,paid:false});
+ }finally{
+  await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+ }
+});

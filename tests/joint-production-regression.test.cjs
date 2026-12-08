@@ -171,12 +171,15 @@ test('joint consumables convert base package units without losing quantity or ce
  assert.throws(()=>globalThis.OtCutStock.splitConsumable({...input,available:0.2}));
 });
 
-test('joint stock journal freezes actual costs and preserves warehouse balance',()=>{
+function loadStock(){
  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
  const start=html.indexOf('function otPostedStock('),end=html.indexOf('window.otFreezeStockCosts = otFreezeStockCosts;',start);
  assert.ok(start>=0&&end>start);
- const context={window:{},otPurchaseReceived:globalThis.OtCutStock.purchaseReceived,otWarehouseKinds:new Set(['purchase','stockOut','stockMove','stockReturn']),otSupplierKinds:new Set(),otSettled:t=>t.done===true,otScaled:(n,...v)=>Math.round(v.reduce((a,b)=>a*b,1)*10**n),otLineCents:t=>Math.round(t.amount*100),otExactCents:x=>Math.round(x*100),otDateValid:x=>/^\d{4}-\d{2}-\d{2}$/.test(x),otText:x=>typeof x==='string'&&!!x.trim(),otHasId:x=>x!=null,otSameData:(a,b)=>JSON.stringify(a)===JSON.stringify(b),otLedgerAccounts:['cash']};
- const stock=vm.runInNewContext(html.slice(start,end)+'\n({otFreezeStockCosts,otStockReport});',context);
+ const context={window:{},otPurchaseReceived:globalThis.OtCutStock.purchaseReceived,otPendingQuantity:globalThis.OtCutStock.pendingQuantity,otQtyEqual:globalThis.OtCutStock.quantityEqual,otQtyExceeds:globalThis.OtCutStock.quantityExceeds,otWarehouseKinds:new Set(['purchase','stockOut','stockMove','stockReturn']),otSupplierKinds:new Set(['supplierReturn','supplierRefund','purchaseReversal','purchasePaymentReversal']),otSettled:t=>(t.paid??t.done)===true||t.done===true&&t.kind!=='purchase',otScaled:(n,...v)=>Math.round(v.reduce((a,b)=>a*b,1)*10**n),otLineCents:t=>Math.round(t.amount*100),otExactCents:x=>Math.round(x*100),otDateValid:x=>/^\d{4}-\d{2}-\d{2}$/.test(x),otText:x=>typeof x==='string'&&!!x.trim(),otHasId:x=>x!=null,otSameData:(a,b)=>JSON.stringify(a)===JSON.stringify(b),otLedgerAccounts:['cash']};
+ return vm.runInNewContext(html.slice(start,end)+'\n({otFreezeStockCosts,otStockReport,needs:window.otPurchaseNeeds});',context);
+}
+test('joint stock journal freezes actual costs and preserves warehouse balance',()=>{
+ const stock=loadStock();
  const materials=[{id:'m',name:'Material',unit:'pack'}],prior=[{id:'p',kind:'purchase',materialId:'m',qty:1,unit:'pack',materialBaseUnit:'pack',materialFactor:1,amount:15000,location:'main',date:'2026-12-01',done:true}];
  const entries=[2.439394,4.560606].map((qty,i)=>({id:'s'+i,kind:'stockOut',orderId:'o'+i,materialId:'m',qty,unit:'kg',materialBaseUnit:'pack',materialFactor:30,location:'main',date:'2026-12-02',done:true}));
  const journal=[...prior,...entries];
@@ -197,6 +200,48 @@ test('joint stock journal freezes actual costs and preserves warehouse balance',
  assert.equal(stock.otStockReport([legacyUnpaid,prepaid,unpaidReceipt],materials).rows[0].qty,1);
  assert.match(stock.otStockReport([legacyUnpaid,prepaid,unpaidReceipt,issue],materials).issues[0],/Недостаток материала/);
  assert.equal(stock.otStockReport([legacyUnpaid,prepaid,unpaidReceipt,{...issue,date:'2026-12-04'}],materials).issues.length,0);
+});
+
+test('dated receipts prorate discounted purchase cents and reject movements against a future part',()=>{
+ const {otFreezeStockCosts,otStockReport,needs}=loadStock();
+ const materials=[{id:'m',name:'Material',unit:'box'}];
+ const base={materialId:'m',unit:'pcs',materialBaseUnit:'box',materialFactor:10,location:'main'};
+ const p={...base,id:'p',kind:'purchase',qty:3,date:'2026-12-01',price:1,amount:2,
+  grossAmount:3,discountAmount:1,account:'cash',paid:true,done:true,stockReceived:false,
+  stockReceiptsV1:[{id:'first',date:'2026-12-02',qty:1}]};
+ const demand={...base,id:'d',kind:'stockOut',orderId:'o',qty:3,date:'2026-12-01',done:false,amount:0};
+ const hold=needs([p,demand],materials).rows[0];
+ assert.ok(Math.abs(hold.incoming-.2)<1e-12);
+ assert.ok(Math.abs(hold.available-.1)<1e-12);
+ assert.equal(hold.deficit,0);
+ const move={...base,id:'move',kind:'stockMove',toLocation:'branch',qty:1,date:'2026-12-03',done:true,amount:0};
+ const issue={...demand,id:'use',location:'branch',qty:1,date:'2026-12-03',done:true};
+ const complete={...p,stockReceived:true,stockReceivedOn:'2026-12-06',stockReceiptsV1:[...p.stockReceiptsV1,
+  {id:'second',date:'2026-12-04',qty:1},{id:'third',date:'2026-12-06',qty:1}]};
+ assert.equal(otStockReport([complete],materials).rows[0].value,2);
+ assert.match(otStockReport([complete,{...move,qty:2}],materials).issues[0],/Недостаток/);
+ otFreezeStockCosts([complete,move,issue],[p],materials);
+ assert.equal(issue.stockCost,.67);
+ const final=otStockReport([complete,move,issue],materials);
+ assert.equal(final.issues.length,0);
+ assert.ok(Math.abs(final.rows[0].qty-.2)<1e-12);
+ assert.equal(final.rows[0].value,1.33);
+ assert.equal(final.rows[0].locations.branch,0);
+});
+
+test('receipt history rejects repeated IDs, invalid dates, over-receipt and false completion',()=>{
+ const {validateReceipts}=globalThis.OtCutStock;
+ const opts={validDate:s=>typeof s==='string'&&/^2026-12-0[1-9]$/.test(s),validId:s=>!!s};
+ const first={id:'a',date:'2026-12-02',qty:1};
+ const p={kind:'purchase',qty:3,date:'2026-12-01',stockReceived:false,paid:false,stockReceiptsV1:[first]};
+ assert.doesNotThrow(()=>validateReceipts(p,opts));
+ for(const part of [{...first},{id:'b',date:'2026-12-01',qty:1},{id:'b',date:'2026-12-03',qty:3},
+  {id:'b',date:'2026-12-03',qty:2},{id:'b',date:'2026-12-03',qty:0}])
+  assert.throws(()=>validateReceipts({...p,stockReceiptsV1:[first,part]},opts));
+ assert.throws(()=>validateReceipts({...p,stockReceived:true,stockReceivedOn:first.date},opts));
+ const ids=new Set();
+ validateReceipts(p,{...opts,ids});
+ assert.throws(()=>validateReceipts(p,{...opts,ids}),/повторное/);
 });
 
 test('SIMPLE-001 R2 uses the common measurement, cutting, costing and quote modules',()=>{
