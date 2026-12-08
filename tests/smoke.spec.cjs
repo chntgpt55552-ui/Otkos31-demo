@@ -1257,6 +1257,82 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
 
+test('closing a project respects parent payments and blocks reopened debt after a refund',async({page})=>{
+ await page.setViewportSize({width:320,height:844});
+ const key='otkos31_orders_alzex_one_journal_v1', date='2026-10-10',account='Наличные';
+ const root={id:'close-root',name:'Проект для закрытия',parent:null,status:'Исполнено'},
+  child={id:'close-floor',name:'Закрытый этаж',parent:root.id,status:'Закрыто'},
+  paidRoot={id:'close-paid',name:'Полностью оплаченный проект',parent:null,status:'Исполнено'},
+  paidChild={id:'close-paid-floor',name:'Исполненный этаж',parent:paidRoot.id,status:'Исполнено'};
+ const work={id:'close-work',orderId:child.id,kind:'accrual',name:'Откосы',amount:1000,qty:10,unit:'п.м.',financeCentre:'slopes',done:true,date};
+ const advance={id:'close-advance',orderId:root.id,kind:'payment',name:'Аванс родителя',amount:1000,done:true,paid:true,account,date};
+ await page.addInitScript(({key,orders,journal})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders,journal}));
+ },{key,orders:[root,child,paidRoot,paidChild],journal:[work,advance,
+  {...work,id:'paid-floor-work',orderId:paidChild.id}, {...advance,id:'paid-root-advance',orderId:paidRoot.id},
+ ]});
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const original=await read();
+ const status=page.locator('#oc-status'), menu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус · Исполнено'});
+ const open=id=>page.locator('[data-orders-open="'+id+'"]').click();
+ const setClosed=async()=>{
+  const action=menu.getByRole('button',{name:'Закрыто · Доступно',exact:true});
+  await expect(action).toBeEnabled();
+  page.once('dialog',d=>d.accept('Расчёт подтверждён'));
+  await action.click();
+  await expect(status).toHaveText('Закрыто');
+ };
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips button[data-value="Исполнено"]').click();
+ await open(root.id);
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await page.getByRole('button',{name:'Операция по заказу',exact:true}).click();
+ const refund=page.getByRole('dialog',{name:'Операция по заказу'});
+ await refund.getByLabel('Тип операции').selectOption('customerRefund');
+ await refund.getByLabel('Сумма, ₽').fill('125.25');
+ await refund.getByLabel('Причина').fill('Возвращена часть аванса');
+ await refund.getByRole('button',{name:'Предпросмотр'}).click();
+ await refund.getByRole('button',{name:'Провести'}).click();
+ await expect(refund).toHaveCount(0);
+ const beforeClose=await read();
+ await status.click();
+ await expect(menu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
+ await expect(menu).toContainText('Долг заказчика по проекту: 125,25 ₽');
+ expect(await read()).toEqual(beforeClose);
+ await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await page.locator('[data-oc-route="quick:payment"]').click();
+ await page.locator('#az-name').selectOption({index:1});
+ await page.locator('#az-amount').fill('125.25');
+ await page.locator('#az-save').click();
+ await expect(page.locator('#az-modal')).not.toHaveClass(/az-visible/);
+ const payment=(await read()).journal.at(-1);
+ expect(payment).toMatchObject({kind:'payment',orderId:root.id,amount:125.25});
+ await page.locator('#az-app [data-mode=list]').click();
+ await page.locator('#az-app input[data-check="'+payment.id+'"]').check();
+ await page.locator('#az-back').click();
+ const settled=await read();
+ await status.click();
+ await setClosed();
+ await page.locator('#oc-back').click();
+ const childRow=page.locator('[data-orders-open="'+paidChild.id+'"]');
+ if(!await childRow.isVisible())await page.locator('[data-orders-kids="'+paidRoot.id+'"]').click();
+ await open(paidChild.id);
+ await status.click();
+ await setClosed();
+ const closed=await read();
+ expect(closed.orders.map(o=>o.status)).toEqual(['Закрыто','Закрыто','Исполнено','Закрыто']);
+ expect(closed.journal).toEqual(settled.journal);
+ expect(closed.journal.slice(0,original.journal.length)).toEqual(original.journal);
+ expect(closed.journal.slice(original.journal.length).map(t=>[t.orderId,t.kind,t.amount,t.paid])).toEqual([
+  [root.id,'customerRefund',125.25,true],[root.id,'payment',125.25,true],
+ ]);
+ await page.reload();
+ expect(await read()).toEqual(closed);
+ expect(errors).toEqual([]);
+});
+
 test('project debt includes earlier payments without clearing the journal date filter',async({page})=>{
  await page.setViewportSize({width:320,height:844});
  const key='otkos31_orders_alzex_one_journal_v1', oldDate='2026-10-10', date='2026-11-02', account='Наличные';

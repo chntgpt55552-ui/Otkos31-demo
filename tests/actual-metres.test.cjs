@@ -165,3 +165,35 @@ test('reversing a stage from a completed line changes work fact and leaves actua
  assert.equal(profitFor(resumed).earned,1000);
  assert.equal(api.workProgress(resumed).get(closed).complete,true);
 });
+
+test('the status write guard checks the whole project in the candidate journal', () => {
+ const guard=vm.runInNewContext([
+  section('const otCashKinds =', 'function otSameData('),
+  section('function txSettled(', '\n'),
+  section('function otStatusIssues(', 'function otStatusIcon('),
+  section('function otScopedEntries(', 'function otFilteredEntries('),
+  section('function cashTotalsFor(', 'function otWagePaymentWarning('),
+  section('function brigadeMemberBalances(', 'function freezeBrigadePayment('),
+  section('function orderProfitFor(', 'window.otWorkAnalytics ='),
+  section('function otUnpaidOther(', 'function otJointAnalytics('),
+  'otStatusGuard',
+ ].join('\n'),{OtOrderFinanceBreakdown:api,money:n=>String(n).replace('.',',')+' ₽'});
+ const root={id:'parent',status:'Исполнено'}, child={id:'child',parent:root.id,status:'Закрыто'},
+  grandchild={id:'grandchild',parent:child.id,status:'Закрыто'}, other={id:'other',status:'Исполнено'};
+ const payment={kind:'payment',id:'advance',orderId:root.id,amount:1000,done:true,paid:true};
+ const before={orders:[root,child,grandchild,other],journal:[
+  {...slope,id:'nested-work',orderId:grandchild.id,done:true},payment,
+  {...payment,id:'foreign-overpayment',orderId:other.id},
+ ]};
+ const closed={...root,status:'Закрыто',statusHistory:[{from:'Исполнено',to:'Закрыто',reason:'Расчёт подтверждён',date:'2026-12-01'}]};
+ const after={...before,orders:[closed,child,grandchild,other]};
+ assert.doesNotThrow(()=>guard(before,after));
+ const refund={...payment,id:'refund',kind:'customerRefund',paymentId:payment.id,amount:125.25};
+ const reopenedDebt={...after,journal:[...before.journal,refund]};
+ assert.throws(()=>guard(before,reopenedDebt),/Долг заказчика по проекту: 125,25 ₽/);
+ const repayment={...payment,id:'repayment',amount:125.25};
+ assert.doesNotThrow(()=>guard(before,{...reopenedDebt,journal:[...reopenedDebt.journal,repayment]}));
+ const stillActive={...child,status:'Исполнено'};
+ assert.throws(()=>guard({...before,orders:[root,stillActive,grandchild,other]},
+  {...after,orders:[closed,stillActive,grandchild,other]}),/Не завершены подпроекты/);
+});

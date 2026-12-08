@@ -1095,7 +1095,35 @@ function otArchivePlan(db,id,restore,reason,stamp=new Date().toISOString()){
  return {...o,archived:!restore,archiveHistory:[...(o.archiveHistory||[]),{action:restore?'restore':'archive',reason:reason.trim(),date:stamp,batch:restore?batch:newBatch}]};
  })};
 }
-function otStatusIssues(db,o,target){const id=String(o.id),kids=db.orders.filter(x=>String(x.parent)===id),tx=db.journal.filter(t=>String(t.orderId)===id),f=financialSummary(tx),issues=[];const work=tx.filter(t=>t.kind==='accrual');if(target==='В работе'&&['Просчёт','Новый замер','Согласование'].includes(o.status)){if(!o.customer&&!o.counterparty&&!o.party)issues.push('Не указан заказчик');if(!work.length&&!kids.length||work.length&&f.accrued<=0)issues.push('Не определена стоимость работ');}if(target==='Исполнено'||target==='Закрыто'){if(!work.length&&!kids.length)issues.push('Нет согласованных работ');if([...globalThis.OtOrderFinanceBreakdown.workProgress(tx).values()].some(t=>!t.complete))issues.push('Не выполнены работы');if(tx.some(t=>t.kind==='stockOut'&&!t.done))issues.push('Не списаны материалы');if(f.unresolvedStockCosts?.length)issues.push('Не определена себестоимость материалов');if(kids.some(k=>!((target==='Закрыто'?['Закрыто','Отказ']:['Исполнено','Закрыто','Отказ']).includes(k.status))))issues.push('Не завершены подпроекты');}if(target==='Закрыто'||target==='Отказ'){if(f.receivable>0&&target==='Закрыто')issues.push('Долг заказчика: '+money(f.receivable));if(f.obligations>0)issues.push('Не оплачены обязательства: '+money(f.obligations));const progress=globalThis.OtOrderFinanceBreakdown.workProgress(tx);if(tx.some(t=>t.kind==='accrual'?!progress.get(t).complete:t.kind!=='salaryPlan'&&!txSettled(t)))issues.push('Есть незавершённые транзакции');if(target==='Отказ'&&f.received>0)issues.push('Требуется урегулировать полученные оплаты');if(target==='Отказ'&&kids.some(k=>!['Отказ','Закрыто'].includes(k.status)))issues.push('Есть активные подпроекты');}return issues}
+function otStatusIssues(db,o,target){
+ const id=String(o.id),kids=db.orders.filter(x=>String(x.parent)===id),tx=db.journal.filter(t=>String(t.orderId)===id);
+ const f=financialSummary(tx),issues=[],work=tx.filter(t=>t.kind==='accrual');
+ if(target==='В работе'&&['Просчёт','Новый замер','Согласование'].includes(o.status)){
+  if(!o.customer&&!o.counterparty&&!o.party)issues.push('Не указан заказчик');
+  if(!work.length&&!kids.length||work.length&&f.accrued<=0)issues.push('Не определена стоимость работ');
+ }
+ if(target==='Исполнено'||target==='Закрыто'){
+  if(!work.length&&!kids.length)issues.push('Нет согласованных работ');
+  if([...globalThis.OtOrderFinanceBreakdown.workProgress(tx).values()].some(t=>!t.complete))issues.push('Не выполнены работы');
+  if(tx.some(t=>t.kind==='stockOut'&&!t.done))issues.push('Не списаны материалы');
+  if(f.unresolvedStockCosts?.length)issues.push('Не определена себестоимость материалов');
+  const allowed=target==='Закрыто'?['Закрыто','Отказ']:['Исполнено','Закрыто','Отказ'];
+  if(kids.some(k=>!allowed.includes(k.status)))issues.push('Не завершены подпроекты');
+ }
+ if(target==='Закрыто'||target==='Отказ'){
+  // Use the candidate database in the write guard, not the current screen or period.
+  if(target==='Закрыто'){
+   const debt=financialSummary(otReceivableScope(id,db).entries,db.orders).receivable;
+   if(debt>0)issues.push('Долг заказчика по проекту: '+money(debt));
+  }
+  if(f.obligations>0)issues.push('Не оплачены обязательства: '+money(f.obligations));
+  const progress=globalThis.OtOrderFinanceBreakdown.workProgress(tx);
+  if(tx.some(t=>t.kind==='accrual'?!progress.get(t).complete:t.kind!=='salaryPlan'&&!txSettled(t)))issues.push('Есть незавершённые транзакции');
+  if(target==='Отказ'&&f.received>0)issues.push('Требуется урегулировать полученные оплаты');
+  if(target==='Отказ'&&kids.some(k=>!['Отказ','Закрыто'].includes(k.status)))issues.push('Есть активные подпроекты');
+ }
+ return issues;
+}
 function otStatusGuard(before,after){for(const o of after.orders){const old=before.orders.find(x=>String(x.id)===String(o.id));if(!old)continue;if(old.status!==o.status){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};if(!allowed[old.status]?.includes(o.status))throw Error('Недопустимый переход статуса');const h=o.statusHistory?.at(-1);if(!h||h.from!==old.status||h.to!==o.status||!h.reason?.trim()||!h.date)throw Error('Требуется подтверждение и причина перехода');const issues=otStatusIssues(after,{...o,status:old.status},o.status);if(issues.length)throw Error(issues.join('\n'));}if(old.status==='Закрыто'&&o.status==='Закрыто'){const own=db=>db.journal.filter(t=>String(t.orderId)===String(o.id));if(JSON.stringify(own(before))!==JSON.stringify(own(after)))throw Error('Сначала повторно откройте закрытый объект');}}}
 function otStatusIcon(status){const paths={'Просчёт':'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 10h1m3 0h1m3 0h1M8 14h1m3 0h1m3 0h1M8 18h1m3 0h1m3 0h1"/>','Новый замер':'<path d="m3 16 13-13 5 5L8 21zM12 7l3 3M8 11l3 3M4 15l3 3"/>','Согласование':'<rect x="5" y="5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1"/><path d="m9 14 2 2 4-4"/>','В работе':'<path d="m14 4 6 6-4 4-3-3L5 21l-2-2 10-8-3-3z"/>','Исполнено':'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>','Закрыто':'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>','Отказ':'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'};return paths[status]?'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:4px">'+paths[status]+'</svg>':''}
 function otStatusDialog(o){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};const d=document.createElement('dialog');d.className='oc-picker';const h=document.createElement('h3');h.textContent='Статус · '+o.status;d.append(h);for(const target of allowed[o.status]||[]){let issues;try{issues=otStatusIssues(database,o,target)}catch(err){issues=['Ошибка проверки: '+err.message]}const b=document.createElement('button');b.textContent=target+(issues.length?' · Заблокировано':' · Доступно');b.disabled=!!issues.length;d.append(b);for(const issue of issues){const p=document.createElement('p');p.textContent='🔒 '+issue;d.append(p)}b.onclick=()=>{const reason=prompt('Подтвердите переход в «'+target+'». Причина / подтверждение:');if(!reason?.trim())return;try{otSavePassport({status:target,statusHistory:[...(o.statusHistory||[]),{from:o.status,to:target,reason:reason.trim(),date:new Date().toISOString()}]});d.close()}catch(e){alert(e.message)}}}const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal()}
@@ -2775,8 +2803,8 @@ if(route==='installation'){const o=currentOrder();if(!o)return;const d=document.
 let otFinanceBranch='finance',otFinanceSubtree=false;
 const otBranchLabels={contract:'Стоимость и оплаты',profit:'Прибыль',receivable:'Мне должны',obligations:'Я должен',work:'Работы',materials:'Материалы',salary:'Зарплата',payments:'Оплаты'};
 function otScopedEntries(orders,journal,id,subtree){const ids=new Set([String(id)]);if(subtree)for(let i=0;i<orders.length;i++)for(const o of orders)if(ids.has(String(o.parent)))ids.add(String(o.id));return journal.filter(t=>ids.has(String(t.orderId)));}
-function otReceivableScope(id){
- const {orders,journal}=database;
+function otReceivableScope(id,db=database){
+ const {orders,journal}=db;
  const byId=new Map(orders.map(o=>[String(o.id),o]));
  const root=otSettlementProject(String(id),byId);
  return {name:byId.get(root)?.name??'',entries:otScopedEntries(orders,journal,root,true)};
