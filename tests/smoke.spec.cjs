@@ -1257,6 +1257,94 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
 
+test('payment filters settle a parent advance and refund once for the whole project',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1',date='2026-12-01',account='Наличные';
+ const orders=[
+  {id:'payment-root',name:'Проект с авансом',parent:null,status:'В работе'},
+  {id:'payment-floor-a',name:'Этаж А',parent:'payment-root',status:'В работе'},
+  {id:'payment-floor-b',name:'Этаж Б',parent:'payment-root',status:'В работе'},
+  {id:'payment-peer-debt',name:'Самостоятельный непогашенный заказ',parent:null,status:'В работе'},
+  {id:'payment-peer-extra',name:'Самостоятельная переплата',parent:null,status:'В работе'},
+ ];
+ const accrual=(orderId,amount)=>({id:orderId+'-work',orderId,kind:'accrual',name:'Откосы',financeCentre:'slopes',unit:'п.м.',qty:10,amount,done:true,date});
+ const paid=(orderId,amount)=>({id:orderId+'-advance',orderId,kind:'payment',name:'Аванс',amount,done:true,paid:true,account,date});
+ const journal=[accrual('payment-floor-a',600),accrual('payment-floor-b',400),paid('payment-root',1000),
+  accrual('payment-peer-debt',300),accrual('payment-peer-extra',100),paid('payment-peer-extra',250)];
+ await page.addInitScript(({key,orders,journal})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,orders,journal}));
+ },{key,orders,journal});
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read();
+ const root=page.locator('[data-orders-open="payment-root"]');
+ const unpaid=page.locator('[data-orders-open="payment-peer-debt"]');
+ const overpaid=page.locator('[data-orders-open="payment-peer-extra"]');
+ const debt=page.locator('#ot-v62-summary .ot-v62-box').filter({hasText:'Мне должны'});
+ const summary=()=>page.evaluate(()=>window.otJointAnalytics('payment-root').summary);
+ const filter=page.locator('#ot-orders-payment');
+ const heading=page.locator('#ot-filter-caption');
+ if(await heading.locator('..').getAttribute('open')===null)await heading.click();
+ expect(await summary()).toMatchObject({accrued:1000,received:1000,receivable:0});
+ await filter.selectOption('paid');
+ await expect(root).toBeVisible();
+ await expect(unpaid).toHaveCount(0);
+ await expect(overpaid).toBeVisible();
+ await expect(debt.locator('strong')).toHaveText('0 ₽');
+ await filter.selectOption('unpaid');
+ await expect(root).toHaveCount(0);
+ await expect(unpaid).toBeVisible();
+ await expect(debt.locator('strong')).toHaveText('300 ₽');
+ await filter.selectOption('all');
+ const execution=value=>page.locator('#ot-orders-execution').evaluate((select,value)=>{
+  select.value=value;
+  select.dispatchEvent(new Event('change',{bubbles:true}));
+ },value);
+ await execution('attention');
+ await expect(root).toHaveCount(0);
+ await expect(unpaid).toBeVisible();
+ await execution('all');
+ expect(await read()).toEqual(before);
+
+ await filter.selectOption('paid');
+ await page.locator('[data-orders-finance="payment-root"]').click();
+ await page.getByRole('button',{name:'Корректировка и возврат'}).click();
+ const dialog=page.getByRole('dialog',{name:'Операция по заказу'});
+ await dialog.getByLabel('Тип операции').selectOption('customerRefund');
+ await dialog.getByLabel('Причина').fill('Возвращена часть аванса');
+ await dialog.getByLabel('Сумма, ₽').fill('125.25');
+ await dialog.getByRole('button',{name:'Предпросмотр'}).click();
+ await expect(dialog).toContainText('0 ₽ → 125,25 ₽');
+ expect(await read()).toEqual(before);
+ await dialog.getByRole('button',{name:'Провести'}).click();
+ await expect(dialog).toHaveCount(0);
+ expect(await summary()).toMatchObject({accrued:1000,received:874.75,receivable:125.25});
+ await page.locator('#az-back').click();
+ await expect(root).toHaveCount(0);
+ await expect(overpaid).toBeVisible();
+ await filter.selectOption('unpaid');
+ await expect(root).toBeVisible();
+ await expect(unpaid).toBeVisible();
+ await expect(overpaid).toHaveCount(0);
+ await expect(debt.locator('strong')).toHaveText('425,25 ₽');
+ await page.locator('#ot-orders-query').fill('Этаж Б');
+ await expect(root).toBeVisible();
+ await expect(page.locator('[data-orders-open="payment-floor-a"]')).toHaveCount(0);
+ await expect(debt.locator('strong')).toHaveText('125,25 ₽');
+ await expect(debt).toContainText('По проектам целиком');
+ await filter.selectOption('paid');
+ await expect(root).toHaveCount(0);
+ await filter.selectOption('all');
+ await execution('attention');
+ await expect(root).toBeVisible();
+ await expect(debt.locator('strong')).toHaveText('125,25 ₽');
+ const after=await read();
+ expect(after.orders).toEqual(before.orders);
+ expect(after.journal.slice(0,-1)).toEqual(before.journal);
+ expect(after.journal.at(-1)).toMatchObject({kind:'customerRefund',orderId:'payment-root',paymentId:'payment-root-advance',amount:125.25});
+ expect(errors).toEqual([]);
+});
+
 test('orders use the same journal forecast as the card after cancelling unfinished work',async({page})=>{
  const key='otkos31_orders_alzex_one_journal_v1',date='2026-12-01';
  const orders=[

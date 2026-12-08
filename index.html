@@ -3179,14 +3179,59 @@ function financePreview(id){
 }
 function otOrderPartyMatches(o,q,d,contains){if(!q)return true;const g=(d.partyGroups||[]).find(g=>g.id===o.customerGroupId);const p=(d.partyProfiles||[]).find(p=>p.id===o.contractPartyId);return [o.counterparty||o.party,g?.name,p?.name].some(v=>contains(v,q))}
 function otStatusMatches(value,filter){return filter==='all'||(filter==='measure'?['Просчёт','Новый замер','Согласование'].includes(value):filter==='orders'?['В работе','Исполнено','Закрыто'].includes(value):value===filter||(filter==='Отказ'&&['Отказанные','Отказан'].includes(value)))}
+function otOrderPaymentIndex(orders,journal){
+ const ordersById=new Map(orders.map(o=>[String(o.id),o])),groups=new Map(),byOrder=new Map();
+ for(const [id,order] of ordersById){
+  const root=otSettlementProject(id,ordersById);
+  if(!groups.has(root))groups.set(root,{orders:[],journal:[]});
+  const group=groups.get(root);
+  group.orders.push(order);
+  byOrder.set(id,{group,journal:[]});
+ }
+ for(const t of journal){
+  if(t.orderId==null)continue;
+  const entry=byOrder.get(String(t.orderId));
+  if(entry){entry.journal.push(t);entry.group.journal.push(t);}
+ }
+ return {
+  rows:id=>byOrder.get(String(id)).journal,
+  summary:id=>{
+   const group=byOrder.get(String(id)).group;
+   return group.summary??=financialSummary(group.journal,group.orders);
+  }
+ };
+}
 function renderOrders(){
  const view=document.getElementById('ot-orders-view')?.value||'projects', execution=document.getElementById('ot-orders-execution')?.value||'all', month=document.getElementById('ot-orders-month')?.value||'', status=document.getElementById('ot-orders-status')?.value||'all', query=(document.getElementById('ot-orders-query')?.value||'').trim().toLocaleLowerCase('ru');
- const readFilter=id=>($('ot-orders-'+id)?.value||'').trim().toLocaleLowerCase('ru');const pay=readFilter('payment')||'all',party=readFilter('party'),worker=readFilter('worker'),category=readFilter('category');const contains=(v,q)=>!q||String(v||'').toLocaleLowerCase('ru').includes(q);$('ot-filter-caption').textContent='Фильтры и поиск '+[execution==='all'?'':execution==='done'?'Исполнено':execution==='pending'?'Не исполнено':'Требует внимания',pay==='all'?'':pay==='paid'?'Оплачено':'Есть долг',party,worker,category,query].filter(Boolean).join(' · '); const matches=o=>{const tx=database.journal.filter(t=>String(t.orderId)===String(o.id));const actionable=tx.filter(t=>CASH_KINDS.has(t.kind)||t.kind==='accrual');const hasDone=actionable.some(txSettled),hasPending=actionable.some(t=>!txSettled(t)),hasPayment=tx.some(t=>t.kind==='payment'&&txSettled(t));const f=financialSummary(tx);return (pay==='all'||(pay==='paid'?f.accrued>0&&f.receivable<=0:f.receivable>0))&&otOrderPartyMatches(otEffective(o),party,otReadDirectories(),contains)&&contains((o.installers||[o.installer]).join(' '),worker)&&contains(o.category,category)&&otStatusMatches(o.status,status)&&(!query||[o.name,o.category,o.counterparty,o.installer,o.address,o.customer].some(x=>String(x||'').toLocaleLowerCase('ru').includes(query)))&&(execution==='all'||(execution==='attention'?(()=>{const f=financialSummary(tx);return f.receivable>0||f.obligations>0||hasPending||tx.some(t=>t.kind==='stockOut'&&!txSettled(t))})():execution==='done'?hasDone:hasPending))&&(!month||String(o.date||o.created||'').startsWith(month)||tx.some(t=>String(t.date||'').startsWith(month)))};
+ const readFilter=id=>($('ot-orders-'+id)?.value||'').trim().toLocaleLowerCase('ru');
+ const pay=readFilter('payment')||'all',party=readFilter('party'),worker=readFilter('worker'),category=readFilter('category');
+ const contains=(v,q)=>!q||String(v||'').toLocaleLowerCase('ru').includes(q);
+ $('ot-filter-caption').textContent='Фильтры и поиск '+[execution==='all'?'':execution==='done'?'Исполнено':execution==='pending'?'Не исполнено':'Требует внимания',pay==='all'?'':pay==='paid'?'Оплачено':'Есть долг',party,worker,category,query].filter(Boolean).join(' · ');
+ const payments=otOrderPaymentIndex(database.orders,database.journal);
+ const matches=o=>{
+  if(!otStatusMatches(o.status,status)||!contains((o.installers||[o.installer]).join(' '),worker)||!contains(o.category,category)||
+   (query&&![o.name,o.category,o.counterparty,o.installer,o.address,o.customer].some(x=>contains(x,query))))return false;
+  if(party&&!otOrderPartyMatches(otEffective(o),party,otReadDirectories(),contains))return false;
+  const tx=payments.rows(o.id);
+  if(month&&!String(o.date||o.created||'').startsWith(month)&&!tx.some(t=>String(t.date||'').startsWith(month)))return false;
+  const project=pay!=='all'||execution==='attention'?payments.summary(o.id):null;
+  if(pay==='paid'){
+   if(project.accrued<=0||project.receivable!==0)return false;
+  }else if(pay!=='all'&&project.receivable<=0)return false;
+  if(execution==='all')return true;
+  const actionable=tx.filter(t=>CASH_KINDS.has(t.kind)||t.kind==='accrual');
+  if(execution==='done')return actionable.some(txSettled);
+  const pending=actionable.some(t=>!txSettled(t));
+  return execution!=='attention'?pending:pending||project.receivable>0||financialSummary(tx).obligations>0||tx.some(t=>t.kind==='stockOut'&&!txSettled(t));
+ };
  const direct=database.orders.filter(o=>matches(o)&&(!window.otOrderInPeriod||window.otOrderInPeriod(o,database.journal)));const archiveMode=document.getElementById('ot-archive-filter')?.value||'active';const shown=direct.filter(o=>archiveMode==='all'||(archiveMode==='archived'?!!o.archived:!o.archived));const visible=new Set(shown.map(o=>o.id));
- // v62: top summary is scoped to directly matched orders, not navigation ancestors.
+ // Costs and forecasts use directly matched orders. A customer balance belongs
+ // to the whole project and is counted once, even when only one floor matches.
  const scopedIds=new Set(shown.map(o=>String(o.id)));
  const scopedTx=database.journal.filter(t=>t.orderId!=null&&scopedIds.has(String(t.orderId)));
  const scopedSummary=financialSummary(scopedTx,database.orders);
+ const projects=new Set(shown.map(o=>payments.summary(o.id)));
+ const customerDebt=Array.from(projects).reduce((cents,project)=>cents+otScaled(2,project.receivable),0)/100;
  // Use the journal forecast shared with the order card. Only orders without
  // financial plan rows can contribute a saved quote and estimate instead.
  const forecasts=shown.filter(o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)&&!scopedTx.some(t=>String(t.orderId)===String(o.id)&&['accrual','orderDiscount','salaryPlan','stockOut','stockReturn','expense','tax'].includes(t.kind))).map(o=>{
@@ -3204,7 +3249,7 @@ function renderOrders(){
   (forecasts.length?'Учтены плановые сметы заказов без начислений и затрат: '+forecasts.length+'. ':'')+(incomplete?'Неполный расчёт по журналу':'');
  const positive=n=>n>=0?'az-green':'az-red';
  const summaryBox=(label,value,klass,wide=false,note='')=>`<div class="ot-v62-box ${wide?'wide':''}"><small>${label}</small><strong class="${klass}">${money(value)}</strong>${note?`<div class="ot-v62-note">${note}</div>`:''}</div>`;
- $('ot-v62-summary').innerHTML=summaryBox('Мне должны',scopedSummary.receivable,'az-green')+summaryBox('Я должен',scopedSummary.obligations,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,forecast===null?'':positive(forecast),true,forecastNote);
+ $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green',false,'По проектам целиком')+summaryBox('Я должен',scopedSummary.obligations,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,forecast===null?'':positive(forecast),true,forecastNote);
 
  for(const o of shown){let parent=o.parent,guard=0;while(parent&&guard++<100&&!visible.has(parent)){visible.add(parent);parent=database.orders.find(x=>String(x.id)===String(parent))?.parent}}
  const stats=database.orders;const count=st=>stats.filter(o=>o.status===st).length;
