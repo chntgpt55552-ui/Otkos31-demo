@@ -1257,6 +1257,87 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([...fixture.journal,duplicate]);
 });
 
+test('a cash refund changes settlement but leaves the approved plan and partial work intact',async({page})=>{
+ await page.setViewportSize({width:320,height:844});
+ const key='otkos31_orders_alzex_one_journal_v1',id='plan-fact-refund',date='2026-12-01',account='Наличные';
+ const order={id,name:'План, факт и возврат',parent:null,status:'В работе',
+  quoteVersionsV1:[{rows:[['Откосы','п.м.',10,200]],version:1,total:2000,mode:'simple',vat:0,fee:16}],
+  importedCostsV1:[['Панели','шт.',1,700]],
+  costCompareBaselineV1:{schema:1,sourceId:'quote:1',quoteCents:200000,costCents:70000,profitCents:98000}};
+ const journal=[
+  {id:'work',orderId:id,kind:'accrual',name:'Откосы',financeCentre:'slopes',unit:'п.м.',qty:10,amount:1000,done:false,date},
+  {id:'wage',orderId:id,kind:'salaryPlan',workId:'work',stageId:'stage',qty:4,amount:80,done:true,date},
+  {id:'advance',orderId:id,kind:'payment',name:'Аванс',amount:500,done:true,paid:true,account,date},
+  {id:'transport',orderId:id,kind:'expense',name:'Доставка',amount:40,account,paid:true,done:true,date},
+ ];
+ await page.addInitScript(({key,order,journal})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal}));
+ },{key,order,journal});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await page.goto('http://127.0.0.1:8080/');
+ const read=()=>page.evaluate(id=>({db:window.otDatabaseSnapshot(),summary:window.otFinancialSummary(id),
+  cash:window.otAccountReport().balances['Наличные']}),id);
+ const before=await read();
+ const unchanged={accrued:1000,performed:400,salaryAccrued:80,actualCost:120,currentProfit:280,finalMargin:880};
+ expect(before.summary).toMatchObject({...unchanged,received:500,receivable:500,customerAdvances:100,cashIncome:500,
+  customerRefunds:0,expensesPaid:40,actualMargin:460});
+ const card=page.locator('#ot-order-card');
+ const tab=name=>card.getByRole('tab',{name,exact:true}).click();
+ const metric=(scope,label)=>scope.locator('.oc-metric').filter({hasText:new RegExp('^'+label+' ')}).locator('b');
+ const checkPlan=async()=>{
+  await tab('Расчёт');
+  const comparison=card.locator('[data-cost-compare]');
+  if(await comparison.getAttribute('open')===null)await comparison.locator('summary').click();
+  for(const [label,value] of [['Исходное КП',/2\s000 ₽/],['Текущее КП',/2\s000 ₽/],
+   ['Текущая себестоимость','700 ₽'],['Текущая плановая прибыль','980 ₽'],['Изменение плановой прибыли','0 ₽']])
+   await expect(metric(comparison,label)).toHaveText(value);
+  await tab('Финансы');
+  const finance=card.locator('#oc-full');
+  for(const [label,value] of [['Фактическая себестоимость','120 ₽'],['Фактическая прибыль','280 ₽'],
+   ['Прогноз прибыли','980 ₽'],['Прогноз по начислениям','880 ₽']])await expect(metric(finance,label)).toHaveText(value);
+  const details=finance.locator('.oc-finance-details').first();
+  if(await details.getAttribute('open')===null)await details.locator('summary').click();
+  await expect(metric(details,'Исполнено работ')).toHaveText('400 ₽');
+  await expect(metric(details,'Доля исполненных работ')).toHaveText('40 %');
+  return details;
+ };
+ await page.locator('[data-orders-open="'+id+'"]').click();
+ await checkPlan();
+ await card.getByRole('button',{name:'Операция по заказу',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Операция по заказу'});
+ await dialog.getByLabel('Тип операции').selectOption('customerRefund');
+ await dialog.getByLabel('Сумма, ₽').fill('125.25');
+ await dialog.getByLabel('Причина').fill('Возврат части аванса');
+ await dialog.getByRole('button',{name:'Предпросмотр'}).click();
+ await expect(dialog).toContainText('500 ₽ → 374,75 ₽');
+ expect(await read()).toEqual(before);
+ await dialog.getByRole('button',{name:'Провести'}).click();
+ await expect(dialog).toHaveCount(0);
+ const after=await read();
+ expect(after.summary).toMatchObject({...unchanged,received:374.75,receivable:625.25,customerAdvances:0,
+  cashIncome:500,customerRefunds:125.25,expensesPaid:165.25,actualMargin:334.75});
+ expect(after.cash).toBe(334.75);
+ expect(after.db.orders).toEqual(before.db.orders);
+ expect(after.db.journal.slice(0,-1)).toEqual(before.db.journal);
+ expect(after.db.journal.at(-1)).toMatchObject({kind:'customerRefund',orderId:id,paymentId:'advance',amount:125.25});
+ const details=await checkPlan();
+ await expect(card.locator('#oc-summary').getByRole('button',{name:/Получено/})).toContainText('374,75 ₽');
+ await expect(metric(details,'Оплаченные расходы')).toHaveText('165,25 ₽');
+ await expect(metric(details,'В том числе возвраты заказчику')).toHaveText('125,25 ₽');
+ await page.locator('#oc-back').click();
+ await page.locator('[data-orders-finance="'+id+'"]').click();
+ const footer=page.locator('#az-content .az-total-footer').filter({hasText:'Денежный остаток'});
+ for(const mode of ['Дерево','Все операции']){
+  await page.getByRole('button',{name:mode,exact:true}).click();
+  await expect(footer.locator('strong')).toHaveText('334,75 ₽');
+  await expect(footer).toContainText('Поступления 500 ₽ − оплаченные расходы 165,25 ₽');
+  await expect(footer).toContainText('В расходах учтены возвраты заказчику: 125,25 ₽');
+ }
+ await page.reload();
+ expect(await read()).toEqual(after);
+ expect(errors).toEqual([]);
+});
+
 test('a project reconciles partial work, parent payments and returns in the same journal',async({page})=>{
  const key='otkos31_orders_alzex_one_journal_v1';
  const order=(id,parent=null)=>({id,parent,name:id,status:'В работе'});

@@ -1463,7 +1463,7 @@ function showOrderCard({id}, captureScroll = true){
  const ids=new Set([String(o.id)]);for(let i=0;i<database.orders.length;i++)for(const child of database.orders)if(ids.has(String(child.parent)))ids.add(String(child.id));
  const tx=database.journal.filter(t=>ids.has(String(t.orderId)));
  const summary=financialSummary(tx,database.orders);
- const {accrued,performed,received,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=summary;
+ const {accrued,performed,received,cashIncome,customerRefunds,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=summary;
  const fmt=n=>n==null?'—':money(n);
  const offers=Array.isArray(o.quoteVersionsV1)?o.quoteVersionsV1:[];
  const offer=offers.at(-1), model=window.OtOrderPlanning;
@@ -1617,6 +1617,7 @@ function showOrderCard({id}, captureScroll = true){
   ['Доля исполненных работ',progress===null?'—':progress+' %'],
   ['Зарплата начислена',fmt(salaryAccrued)],['Зарплата выплачена',fmt(salaryPaid)],
   ['Прочие обязательства',fmt(summary.unpaidOther)],['Оплаченные расходы',fmt(expensesPaid)],
+  ...(customerRefunds>0?[['В том числе возвраты заказчику',fmt(customerRefunds)]]:[]),
  ]);
  // Read-only forecast by work centre; never replace the canonical order totals.
  try{
@@ -1642,7 +1643,7 @@ function showOrderCard({id}, captureScroll = true){
   }
  }catch(e){const warning=document.createElement('div');warning.className='oc-muted';warning.textContent='Раздельный прогноз требует проверки журнала';$('oc-full').append(warning);}
  const statHtml=([label,n,color])=>'<div class="oc-stat"><small>'+label+'</small><b style="color:'+color+'">'+fmt(n)+'</b></div>';
- $('oc-stats').innerHTML=[['Приходы',received,'#65d59a'],['Расходы',expensesPaid,'#ed7777'],['Из них закупки на склад',warehousePurchasesPaid,'#ed7777'],['Денежный остаток',actualMargin,actualMargin>=0?'#65d59a':'#ed7777']].map(statHtml).join('');
+ $('oc-stats').innerHTML=[['Приходы',cashIncome,'#65d59a'],['Расходы',expensesPaid,'#ed7777'],['Из них закупки на склад',warehousePurchasesPaid,'#ed7777'],['Денежный остаток',actualMargin,actualMargin>=0?'#65d59a':'#ed7777']].map(statHtml).join('');
  $('oc-extra-stats').innerHTML=[['После моих выплат',afterPayouts,'#e6ad55'],['Прогноз прибыли',finalMargin,'#e6ad55'],['Выполнено работ',performed,'#ddd'],['Стоимость заказов',accrued,'#e6ad55'],['Долг заказчиков',receivable,'#ddd'],['Зарплата начислена',salaryAccrued,'#ddd'],['Зарплата выплачена',salaryPaid,'#ed7777'],['Остаток зарплаты',salaryOwed,'#e6ad55']].map(statHtml).join('');
 
  const accRow=(label,n,tone='')=>'<div class="ot-acc-row"><span>'+label+'</span><strong class="'+tone+'">'+fmt(n)+'</strong></div>';
@@ -3148,7 +3149,8 @@ function otJointAnalyticsOpen(rootId){
 function orderTotalsFooter(arr){
  const t=cashTotalsFor(arr,{orderScope:true});
  const p=orderProfitFor(arr);
- return `<div class="az-total-footer"><div>Денежный остаток<small>Получено − оплаченные расходы заказа; общие закупки склада исключены</small><small>Списано со склада: ${money(p.stockUsed)} (не денежный расход)</small></div><strong class="${t.balance>=0?'az-green':'az-red'}">${money(t.balance)}</strong></div><div class="az-total-footer"><div>Прибыль сейчас<small>Только подтверждённые выполненные работы, без авансов${p.current===null?'; затраты пока не распределены по работам':''}</small></div><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong></div>`;
+ const refunds=t.customerRefunds>0?`<small>В расходах учтены возвраты заказчику: ${money(t.customerRefunds)}</small>`:'';
+ return `<div class="az-total-footer"><div>Денежный остаток<small>Поступления ${money(t.income)} − оплаченные расходы ${money(t.expenses)}</small>${refunds}<small>Общие закупки склада исключены. Списано со склада: ${money(p.stockUsed)} (не денежный расход)</small></div><strong class="${t.balance>=0?'az-green':'az-red'}">${money(t.balance)}</strong></div><div class="az-total-footer"><div>Прибыль сейчас<small>Только подтверждённые выполненные работы, без авансов${p.current===null?'; затраты пока не распределены по работам':''}</small></div><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong></div>`;
 }
 function calcDetails(label,value,detail){return `<details><summary><span>${escape(label)}</span><strong>${money(value)}</strong></summary><div class="az-calc-detail">${detail}</div></details>`}
 function calcView(){
@@ -3267,7 +3269,7 @@ document.querySelectorAll('#orders-screen [data-finance-mode]').forEach(b=>b.cla
  const summary=document.createElement('div');
  summary.className='az-orders-grand-total';
  summary.innerHTML=`<div class="az-orders-grand-title">Итог по выбранным заказам <small>${direct.length} объектов · текущие фильтры</small></div>
- <div class="az-orders-grand-row"><span>Получено</span><strong class="az-green">${money(cash.income)}</strong></div>
+ <div class="az-orders-grand-row"><span>Поступления</span><strong class="az-green">${money(cash.income)}</strong></div>
  <div class="az-orders-grand-row"><span>Оплаченные расходы заказов</span><strong class="az-red">${money(cash.expenses)}</strong></div>
  <div class="az-orders-grand-row"><span>Списано со склада</span><strong class="az-gold">${money(stockUsed)}</strong></div>
  <div class="az-orders-grand-row az-orders-grand-main"><span>Денежный остаток</span><strong class="${tone(cash.balance)}">${money(cash.balance)}</strong></div>
