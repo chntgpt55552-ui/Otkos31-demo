@@ -467,6 +467,120 @@ test('constructor manual materials persist, allow editing and leave legacy stock
  expect(errors).toEqual([]);
 });
 
+const previewDraft={mode:'simple',simple:[['Откосы','п.м.',10,900]],extended:[],fee:0,vat:0};
+const previewVersion={mode:'simple',version:1,rows:[['Откосы','п.м.',10,720]],total:7200,fee:10,vat:20};
+const previewLegacy={gross:650000,discount:0,total:650000,lines:[{name:'Откосы',unit:'п.м.',quantity:10,amount:650000}]};
+
+async function openManualPreviewOrder(page,fields,width){
+ await page.setViewportSize({width,height:740});
+ const order={id:'preview-ux',name:'Учебный предпросмотр',parent:null,status:'В работе',
+  importedCostsV1:[['Монтаж откосов','п.м.',10,300],['Малярная лента','шт.',2,500]],
+  materialsDraftV1:[
+   {name:'Пена',unit:'баллон',qty:2,price:500},{name:'Грунт',unit:'канистра',qty:1,price:null},
+   {name:'Прокладка',unit:'шт.',qty:1,price:0},{name:'МАЛЯРНАЯ   ЛЕНТА',unit:'шт',qty:1,price:999},
+  ],...fields};
+ const journal=[{id:'preview-stock-in',kind:'purchase',name:'Пена',qty:10,unit:'баллон',price:100,
+  amount:1000,done:true,paid:false,date:'2026-12-01',location:'Основной склад'},
+  {id:'preview-stock-out',kind:'stockOut',orderId:order.id,name:'Пена',qty:1,unit:'баллон',
+   done:true,date:'2026-12-02',location:'Основной склад'}];
+ await page.addInitScript(data=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(data));
+ },{schemaVersion:1,devProjectsV1:true,orders:[order],journal});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="preview-ux"]').click();
+ const card=page.locator('#ot-order-card');
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ return card;
+}
+
+const previewStorage=page=>page.evaluate(()=>({
+ database:window.otDatabaseSnapshot(),
+ persisted:localStorage.getItem('otkos31_orders_alzex_one_journal_v1'),
+ remnants:localStorage.getItem('otRemnantsV1'),directories:localStorage.getItem('otkos31_tx_directories_v1'),
+}));
+
+async function expectPreviewTotals(preview,expected){
+ for(const [key,value] of Object.entries(expected)){
+  const text=value===null?'—':key.startsWith('margin')?value.toLocaleString('ru-RU')+' %':
+   value.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
+  await expect(preview.locator('[data-preview-metric="'+key+'"]')).toHaveText(text);
+ }
+}
+
+for(const width of [320,390])test('DEV-003 manual materials preview keeps the saved sale and the entire order intact at '+width+'px',async({page})=>{
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ const card=await openManualPreviewOrder(page,{quoteDraftsV1:previewDraft,quoteVersionsV1:[previewVersion],
+  pricingScenarioV1:{activeMode:'simple',simple:{method:'margin',value:40,fee:10,vat:20,metres:10,openings:2}}},width);
+ const snapshot=await previewStorage(page);
+ const costs=card.locator('[data-calc-costs]');
+ await costs.locator(':scope > summary').click();
+ await expect(costs.locator('[data-cost-group="labour"] > summary > b')).toHaveText('3 000 ₽');
+ await expect(costs.locator('[data-cost-group="materials"] > summary > b')).toHaveText('1 000 ₽');
+ const openPreview=card.getByRole('button',{name:'Сравнить ручные материалы',exact:true});
+ await openPreview.click();
+ const preview=page.locator('[data-material-preview]'),choice=index=>preview.locator('[data-preview-index="'+index+'"]');
+ await expect(preview).toContainText('сохранённый подбор');
+ await expect(choice(0)).not.toBeChecked();
+ await expect(choice(3)).toBeDisabled();
+ await expect(preview.getByText('1 шт · уже в смете')).toBeVisible();
+ const before={price:12000,baseCost:4000,knownAdded:0,nextCost:4000,profitBefore:4800,profitAfter:4800,marginBefore:40,marginAfter:40};
+ await expectPreviewTotals(preview,before);
+ await choice(0).check();
+ await choice(2).check();
+ // At a fixed ₽12,000 sale the commission is ₽1,200 and the included VAT is ₽2,000, both before and after selection.
+ await expectPreviewTotals(preview,{...before,knownAdded:1000,nextCost:5000,profitAfter:3800,marginAfter:31.67});
+ await choice(1).check();
+ await expect(preview).toContainText('Без цены: 1');
+ await expectPreviewTotals(preview,{price:12000,knownAdded:1000,nextCost:null,profitBefore:4800,profitAfter:null,marginAfter:null});
+ expect(await preview.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+ expect(await previewStorage(page)).toEqual(snapshot);
+ await preview.getByRole('button',{name:'Снять выбор',exact:true}).click();
+ await expectPreviewTotals(preview,before);
+ await choice(0).check();
+ await preview.getByRole('button',{name:'К списку материалов',exact:true}).click();
+ const materials=page.locator('[data-material-draft]');
+ await materials.getByRole('button',{name:'Сравнить со сметой',exact:true}).click();
+ await expect(choice(0)).not.toBeChecked();
+ await expectPreviewTotals(preview,before);
+ await choice(0).check();
+ await page.getByRole('button',{name:'Назад к карточке заказа',exact:true}).click();
+ await expect(card.getByRole('tab',{name:'Расчёт',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(openPreview).toBeFocused();
+ await openPreview.click();
+ await expect(choice(0)).not.toBeChecked();
+ await choice(0).check();
+ await page.reload();
+ expect(await previewStorage(page)).toEqual(snapshot);
+ expect(errors).toEqual([]);
+});
+
+for(const [title,fields,source,price,before,after] of [
+ ['approved',{quoteVersionsV1:[previewVersion],quoteDraftsV1:previewDraft,commercialOffer:previewLegacy},'утверждённое КП',7200,1280,280],
+ ['legacy',{quoteDraftsV1:previewDraft,commercialOffer:previewLegacy},'сохранённое КП',6500,null,null],
+ ['draft',{quoteDraftsV1:previewDraft},'черновик КП',9000,5000,4000],
+ ['missing sale',{},null,null,null,null],
+ ['missing cost',{quoteDraftsV1:previewDraft,importedCostsV1:[]},'черновик КП',9000,null,null],
+])test('DEV-003 manual materials preview resolves '+title+' via constructor',async({page})=>{
+ const card=await openManualPreviewOrder(page,fields,390);
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
+ await card.locator('[data-oc-route="constructor"]').click();
+ const step=page.locator('#ot-project-constructor');
+ await step.getByRole('combobox',{name:'Этап конструктора'}).selectOption('cut');
+ const snapshot=await previewStorage(page),materials=step.locator('[data-material-draft]');
+ await materials.locator(':scope > summary').click();
+ await materials.getByRole('button',{name:'Сравнить со сметой',exact:true}).click();
+ const preview=materials.locator('[data-material-preview]');
+ await preview.locator('[data-preview-index="0"]').check();
+ await expect(preview).toContainText(source??'Цена заказчику пока не определена');
+ const knownCost=title!=='missing cost';
+ await expectPreviewTotals(preview,{price,knownAdded:1000,baseCost:knownCost?4000:null,nextCost:knownCost?5000:null,
+  profitBefore:before,profitAfter:after});
+ if(after===null)await expectPreviewTotals(preview,{marginBefore:null,marginAfter:null});
+ expect(await previewStorage(page)).toEqual(snapshot);
+});
+
 for(const width of [320,360,375,390,412,430,1024]){
  test('UX-09 reference acceptance: order totals and navigation '+width+'px',async({page})=>{
   await page.setViewportSize({width,height:800});

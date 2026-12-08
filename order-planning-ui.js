@@ -10,7 +10,7 @@ const number=(input,label)=>{
  return Number(input.value);
 };
 
-function materialsDraftPanel(parent,{initial,save,readCatalog,editable}){
+function materialsDraftPanel(parent,{initial,save,readCatalog,editable,readPreview,startPreview=false}){
  const add=(tag,label,host=parent)=>{
   const el=document.createElement(tag);el.textContent=label;host.append(el);return el;
  };
@@ -25,12 +25,16 @@ function materialsDraftPanel(parent,{initial,save,readCatalog,editable}){
  let draft,expected=JSON.stringify(initial);
  try{draft=model.materialsDraft(initial);}catch(e){announce(e.message+' Сохранённые данные не изменены.');return panel;}
  const qty=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:9});
- function draw(){
+ function draw(focusPreview=false){
   body.replaceChildren();
   const subtotal=draft.missingPrices===draft.lines.length?'цены не указаны':
    (draft.missingPrices?'по указанным ценам ':'')+rub(draft.knownTotal/100);
   title.textContent='Ручные материалы · '+draft.lines.length+(draft.lines.length?' · '+subtotal:'');
   add('p','Черновик отдельно от сметы, КП и склада. Добавляйте материалы, которых нет в расчёте.',body);
+  if(readPreview&&draft.lines.length){
+   const compare=button('Сравнить со сметой',preview);
+   if(focusPreview)compare.focus();
+  }
   if(draft.missingPrices)add('p','Без цены: '+draft.missingPrices+'. Эти строки не входят в указанную сумму.',body);
   for(const [i,row] of draft.lines.entries()){
    const line=add('div','',body);line.className='manual-material-line';
@@ -40,6 +44,69 @@ function materialsDraftPanel(parent,{initial,save,readCatalog,editable}){
   }
   if(editable)button('+ Материал',()=>edit(-1));
   else add('p','Редактирование недоступно для закрытого заказа.',body);
+ }
+ function preview(){
+  body.replaceChildren();status.hidden=true;
+  const view=add('section','',body);view.dataset.materialPreview='';
+  const heading=add('h3','Сравнение со сметой',view);heading.tabIndex=-1;
+  add('p','Отметьте материалы, чтобы увидеть затраты и прибыль при той же цене заказчику. Выбор действует только в предпросмотре.',view);
+  const choices=add('div','',view),controls=[];
+  const totals=add('div','',view);totals.setAttribute('aria-live','polite');
+  const actions=add('div','',view);actions.className='manual-preview-actions';
+  const reset=button('Снять выбор',()=>{
+   refresh([]);choices.querySelector('input:not(:disabled)')?.focus();
+  },actions);
+  button('К списку материалов',()=>{status.hidden=true;draw(true);},actions);
+  const prices={saved:'сохранённый подбор',approved:'утверждённое КП',draft:'черновик КП',legacy:'сохранённое КП'};
+  const money=cents=>cents==null?'—':rub(cents/100);
+  const margin=value=>value==null?'—':qty(Math.round(value*100)/100)+' %';
+  function refresh(selected){
+   totals.replaceChildren();
+   let state;
+   try{state=readPreview(selected,expected);}
+   catch(error){
+    choices.replaceChildren();reset.disabled=true;
+    add('p','Сравнение недоступно. '+error.message,totals);return;
+   }
+   for(const row of state.lines){
+    let control=controls[row.index];
+    if(!control){
+     const label=add('label','',choices);label.className='manual-preview-choice';
+     const input=add('input','',label);input.type='checkbox';input.dataset.previewIndex=row.index;
+     const text=add('span','',label);add('strong',row.name,text);
+     control=controls[row.index]={input,note:add('small','',text)};
+     input.onchange=()=>refresh(controls.flatMap(({input},index)=>input.checked?[index]:[]));
+    }
+    control.input.checked=row.selected;
+    control.input.disabled=row.status==='duplicate'||row.status==='review';
+    const note=row.status==='duplicate'?'уже в смете':row.status==='review'?'сверьте название и единицу':
+     row.amount===null?'цена не указана':money(row.amount);
+    control.note.textContent=qty(row.qty)+' '+row.unit+' · '+note;
+   }
+   reset.disabled=state.selectedCount===0;
+   const fixed=add('p','Цена заказчику'+(state.priceSource?' ('+prices[state.priceSource]+')':'')+' · ',totals);
+   add('strong',rub(state.price),fixed).dataset.previewMetric='price';
+   if(state.priceError)add('p','Проверьте цену заказчику. '+state.priceError,totals);
+   else if(state.price===null)add('p','Цена заказчику пока не определена.',totals);
+   else if(state.priceSource==='legacy')add('p','В сохранённом КП нет условий для расчёта прибыли.',totals);
+   const subtotal=add('p','Выбрано: '+state.selectedCount+' · '+(state.missingPrices?'по известным ценам':'затраты на выбранное')+' ',totals);
+   add('strong',money(state.knownAdded),subtotal).dataset.previewMetric='knownAdded';
+   if(state.missingPrices)add('p','Без цены: '+state.missingPrices+'. Для полного итога укажите закупочные цены в черновике.',totals);
+   if(state.baseCost===null)add('p','Плановая себестоимость пока не определена.',totals);
+   const table=add('table','',totals);table.className='manual-preview-totals';table.setAttribute('aria-label','Влияние выбора на расчёт');
+   if(state.costSource)add('caption',state.costSource==='imported'?'Себестоимость по импортированной смете':'Себестоимость по замерам',table);
+   const head=add('tr','',add('thead','',table));
+   for(const label of ['Показатель','Сейчас','С выбором'])add('th',label,head).scope='col';
+   const rows=add('tbody','',table);
+   const metric=(label,beforeKey,before,afterKey,after)=>{
+    const line=add('tr','',rows);add('th',label,line).scope='row';
+    add('td',before,line).dataset.previewMetric=beforeKey;add('td',after,line).dataset.previewMetric=afterKey;
+   };
+   metric('Себестоимость','baseCost',money(state.baseCost),'nextCost',money(state.nextCost));
+   metric('Прибыль','profitBefore',rub(state.before?.profit??null),'profitAfter',rub(state.after?.profit??null));
+   metric('Маржинальность','marginBefore',margin(state.before?.margin),'marginAfter',margin(state.after?.margin));
+  }
+  refresh([]);heading.focus();
  }
  function persist(rows,message){
   const next=model.materialsDraft(rows);
@@ -95,7 +162,9 @@ function materialsDraftPanel(parent,{initial,save,readCatalog,editable}){
   },form);
   name.focus();
  }
- draw();return panel;
+ if(startPreview&&readPreview&&draft.lines.length){panel.open=true;preview();}
+ else draw();
+ return panel;
 }
 
 function productionPanel(parent,load){

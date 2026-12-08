@@ -79,6 +79,91 @@ test('manual draft totals only known purchase prices with per-line kopeck roundi
  assert.throws(()=>materialsDraft(null));
  assert.equal(materialsDraft().lines.length,0);
 });
+test('manual preview keeps the saved sale and its deductions fixed, including for a margin target',()=>{
+ const {manualMaterialsPreview,productionCostSource}=context.OtOrderPlanning;
+ const order={materialsDraftV1:[
+  {name:'Грунтовка',unit:'л',qty:1.5,price:123.45},{name:'Лента',unit:'шт.',qty:1,price:0},
+  {name:'Подкладки',unit:'шт.',qty:2,price:null}],
+  importedCostsV1:[['Монтаж','п.м.',1,1000]],pricingScenarioV1:{activeMode:'simple',
+   simple:{method:'margin',value:25,fee:10,vat:20}},
+  quoteVersionsV1:[quote([['КП','шт.',1,5000]],{mode:'simple',vat:0})]};
+ const source=productionCostSource({order}),selected=[0,0,1,25],snapshot=JSON.stringify([order,source,selected]);
+ const result=manualMaterialsPreview({order,source,selected});
+ assert.equal(result.priceSource,'saved');
+ assert.equal(result.costSource,'imported');
+ assert.equal(result.price,2068.97);
+ assert.deepEqual([result.selectedCount,result.baseCost,result.added,result.knownAdded,result.nextCost],[2,100000,18518,18518,118518]);
+ assert.deepEqual(Array.from(result.lines,r=>r.selected),[true,true,false]);
+ assert.equal(result.after.revenue,result.before.revenue);
+ assert.equal(result.after.fee,206.90);
+ assert.equal(result.after.vat,344.83);
+ assert.equal(result.after.profit,332.06);
+ assert.ok(Math.abs(result.after.margin-332.06/2068.97*100)<1e-10);
+ const incomplete=manualMaterialsPreview({order,source,selected:[0,1,2]});
+ assert.deepEqual([incomplete.selectedCount,incomplete.missingPrices,incomplete.knownAdded,incomplete.added,incomplete.nextCost],[3,1,18518,null,null]);
+ assert.equal(incomplete.after.profit,null);
+ assert.equal(incomplete.after.margin,null);
+ assert.equal(incomplete.price,result.price);
+ assert.equal(incomplete.before.profit,result.before.profit);
+ const empty=manualMaterialsPreview({order,source});
+ assert.equal(empty.selectedCount,0);
+ assert.equal(empty.added,0);
+ assert.deepEqual(empty.before,empty.after);
+ assert.equal(JSON.stringify([order,source,selected]),snapshot);
+});
+test('manual preview excludes actual materials and asks to reconcile ambiguous identities',()=>{
+ const {manualMaterialsPreview,productionCostSource}=context.OtOrderPlanning;
+ const order={materialsDraftV1:[
+  [' ГРУНТОВКА ','л.'],['Пена SOUDAL','баллон'],['Крепёж','шт.'],['Сэндвич 2000×3000','лист'],
+  ['Очиститель','шт.'],['Монтаж','п.м.'],['Пена','баллон'],['Cosmofen','шт.'],['Cosmofen Plus','шт.'],
+  ['Сэндвич','лист'],['Пена другого бренда','шт.'],['Сэндвич 1500 х 3000','лист'],['Космофен','тюбик']
+ ].map(([name,unit])=>({name,unit,price:10,qty:1})),importedCostsV1:[
+  ['Грунтовка','л',1,0],['Пена SOUDAL','шт.',1,50],['Крепеж','ШТ',2,3],['Сэндвич 1500×3000','лист',1,100],
+  ['Очиститель','шт.',0,18],['Монтаж','п.м.',2,30]]};
+ const source=productionCostSource({order});
+ const preview=selected=>manualMaterialsPreview({order,source,selected});
+ const view=preview([0,1,2,3,4,5,6,7,9,10]);
+ assert.deepEqual(Array.from(view.lines,row=>row.status),[
+  'duplicate','review','review','available','available','available','review','available','review','review','available','duplicate','review'
+ ]);
+ assert.deepEqual(Array.from(view.lines.filter(row=>row.selected),row=>row.index),[3,4,5,7,10]);
+ assert.equal(view.added,5000);
+ assert.equal(preview([8]).lines[7].status,'review');
+ assert.equal(preview([7,8]).selectedCount,0);
+ assert.equal(preview([]).lines[8].status,'available');
+});
+test('manual preview separates missing and zero economics and verifies the commercial source',()=>{
+ const {manualMaterialsPreview,productionCostSource}=context.OtOrderPlanning;
+ const order={materialsDraftV1:[{name:'Дюбели',unit:'шт.',qty:2,price:25}],
+  quoteDraftsV1:{mode:'simple',simple:[['Работы','шт.',1,120]],vat:20,fee:10}};
+ const preview=(source=null)=>manualMaterialsPreview({order,source,selected:[0]});
+ const missing=preview();
+ assert.deepEqual([missing.priceSource,missing.price,missing.baseCost,missing.added,missing.nextCost,missing.after.profit],['draft',120,null,5000,null,null]);
+ const source=productionCostSource({plan:{costs:[{name:'Монтаж',category:'Зарплата',unit:'п.м.',qty:2,price:0,amount:0}],total:0}});
+ const measured=preview(source);
+ assert.deepEqual([measured.costSource,measured.before.profit,measured.after.profit],['measured',88,38]);
+ order.quoteVersionsV1=[{...quote([['Работы','шт.',1,0]],{mode:'simple',vat:0}),fee:0}];
+ const free=preview(source);
+ assert.deepEqual([free.priceSource,free.price,free.baseCost,free.after.profit,free.after.margin],['approved',0,0,-50,null]);
+ order.quoteVersionsV1[0].total=1;
+ const invalid=preview(source);
+ assert.equal(invalid.price,null);
+ assert.equal(invalid.after,null);
+ assert.match(invalid.priceError,/расходится/);
+ delete order.quoteVersionsV1;
+ order.pricingScenarioV1={activeMode:'simple',simple:{method:'margin',value:25,fee:0,vat:0}};
+ assert.equal(preview().price,null);
+ assert.match(preview().priceError,/себестоимость/);
+ delete order.pricingScenarioV1;
+ runInNewContext(readFileSync('estimate-pricing.js','utf8'),context);
+ order.commercialOffer={gross:10100,discount:100,total:10000,lines:[{name:'КП',unit:'шт.',quantity:1,amount:10100}]};
+ const legacy=preview(source);
+ assert.deepEqual([legacy.priceSource,legacy.price,legacy.before,legacy.after],['legacy',100,null,null]);
+ delete order.quoteDraftsV1;delete order.commercialOffer;
+ const noPrice=preview(source);
+ assert.deepEqual([noPrice.priceSource,noPrice.price,noPrice.nextCost,noPrice.after],[null,null,5000,null]);
+ assert.throws(()=>preview({...source,total:1}),/не совпадает/);
+});
 test('23 windows: commercial rows are independent from purchase and plan',()=>{
  const spec=adapt([[1420,1200,210,13],[1420,2200,210,1],[1450,2200,450,1],[1420,1210,450,8]]);
  const cfg=terms();

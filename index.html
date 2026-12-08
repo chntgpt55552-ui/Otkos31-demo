@@ -1426,6 +1426,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  if(pricingError)add('small','Сохранённый подбор: '+pricingError,summary).className='oc-muted';
  const manual=order.materialsDraftV1;
  if(Array.isArray(manual)&&manual.some(x=>x.price==null))add('p','В ручных материалах есть строки без цены. Черновик ручных материалов не включён в смету.').className='oc-muted';
+ if(Array.isArray(manual)&&manual.length&&!order.archived)link('Сравнить ручные материалы','manualMaterials');
  host.append(details);
 }
 
@@ -1542,6 +1543,8 @@ function showOrderCard({id}, captureScroll = true){
  const overview=$('oc-calculation-overview');
  overview.replaceChildren();
  otRenderCalculationOverview=()=>{
+  const current=currentOrder();
+  if(current?.id===o.id&&current.materialsDraftV1!==o.materialsDraftV1){showOrderCard({id:o.id},false);return;}
   if(overview.childElementCount)return;
   otFillCalculationOverview(overview,{order:o,spec:measureSpec,openings,metres,offer,
    approvedPrice,planCents,forecast,savedPricing,pricingError,numbers,fmt});
@@ -2142,10 +2145,12 @@ function otSaveMaterialsDraft(orderId,expected,rows){
 function otOpenProjectConstructor(opener){
  const o=currentOrder();if(!o||o.archived)return;
  const card=$('ot-order-card');
- const origin=opener&&card.contains(opener)?{tab:card.dataset.cardTab,position:card.scrollTop}:undefined;
- otNavigation.open('constructor',{id:o.id,step:otConstructorPositions.get(String(o.id))??otConstructorSteps[0].id,origin});
+ const startPreview=opener?.dataset.ocRoute==='manualMaterials';
+ const origin=opener&&card.contains(opener)?{tab:card.dataset.cardTab,position:card.scrollTop,opener:startPreview?'manualMaterials':'constructor'}:undefined;
+ const step=startPreview?'cut':otConstructorPositions.get(String(o.id))??otConstructorSteps[0].id;
+ otNavigation.open('constructor',{id:o.id,step,origin,startPreview});
 }
-function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
+function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPreview=false}={}){
  const o=currentOrder();if(!o||o.archived)return;
  const index=otConstructorSteps.findIndex(item=>item.id===step);
  const selected=otConstructorSteps[index];
@@ -2181,6 +2186,15 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
   .manual-material-fields label{display:grid;gap:4px;min-width:0}
   .manual-material-fields input,.manual-material-fields select{box-sizing:border-box;width:100%;min-width:0;min-height:48px;color:#eee;background:#191c1e;border:1px solid #515557;border-radius:8px;padding:8px;font-size:16px}
   .manual-material-line{padding:8px 0;border-bottom:1px solid #353839}
+  [data-material-preview] h3{margin:8px 0}
+  .manual-preview-choice{display:flex;align-items:center;gap:10px;min-height:48px;padding:4px 0;border-bottom:1px solid #353839;cursor:pointer}
+  .manual-preview-choice input{width:20px;height:20px;flex:none;margin:0;accent-color:#dcb477}
+  .manual-preview-choice small{display:block;color:#b9bec1}
+  .manual-preview-totals{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
+  .manual-preview-totals caption{text-align:left;color:#b9bec1;font-size:14px}
+  .manual-preview-totals th,.manual-preview-totals td{padding:6px 2px;text-align:right;border-bottom:1px solid #353839;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+  .manual-preview-totals th:first-child{width:37%;text-align:left}
+  .manual-preview-actions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
   [data-material-draft] button{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:#eee;background:#202425;border:1px solid #515557;border-radius:8px;padding:6px 12px}
  
   .constructor-row{display:flex;align-items:center;width:100%;text-align:left;color:#eee;gap:12px;padding:12px 2px;border-bottom:1px solid #333}
@@ -2248,7 +2262,12 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
    const items=add('ul','',detail);for(const name of check)add('li',name,items);
   }
   window.OtOrderPlanningUI.materialsDraftPanel(list,{
-   initial:o.materialsDraftV1,editable:otCanEditMaterialsDraft(o),
+   initial:o.materialsDraftV1,editable:otCanEditMaterialsDraft(o),startPreview,
+   readPreview:(selected,expected)=>{
+    const order=currentOrder();
+    if(String(order?.id)!==String(o.id)||JSON.stringify(order.materialsDraftV1)!==expected)throw Error('Состав заказа изменился. Откройте этап заново.');
+    return model.manualMaterialsPreview({order,source:otCardCostSource(order),selected},window.OtOrderShared);
+   },
    readCatalog:()=>{
     const {d,items}=window.otMaterialCore.read();
     return items.filter(m=>!otRefArchived(d,'material',m.id)).map(({name,unit})=>({name,unit}));
@@ -2314,6 +2333,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin}={}){
  if(index<otConstructorSteps.length-1)move('Далее · '+otConstructorSteps[index+1].label,otConstructorSteps[index+1]);
  else add('button','Вернуться к заказу',actions).onclick=back.onclick;
  root.append(panel);root.classList.add('ot-section-open');window.scrollTo(0,0);
+ if(startPreview)panel.querySelector('[data-material-preview] h3')?.focus();
 
 }
 otNavigation.register('constructor',{
@@ -2324,7 +2344,8 @@ otNavigation.register('constructor',{
   const root=$('ot-order-card');root.querySelector('#ot-project-constructor')?.remove();root.classList.remove('ot-section-open');
   if(otNavigation.active('card')&&parent?.screen==='card'&&layer.origin){
    otSelectCardTab(layer.origin.tab);
-   root.querySelector('[data-oc-route="constructor"]')?.focus({preventScroll:true});
+   const route=layer.origin.opener==='manualMaterials'?'manualMaterials':'constructor';
+   (root.querySelector('[data-oc-route="'+route+'"]')??root.querySelector('[data-oc-tab][aria-selected="true"]'))?.focus({preventScroll:true});
    root.scrollTop=layer.origin.position;
   }
  }
@@ -2537,7 +2558,7 @@ $('ot-order-card').addEventListener('click',e=>{
  render();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;
 }
  if(route.startsWith('tab:')){otSelectCardTab(route.slice(4));otCardTabs.querySelector('[aria-selected="true"]').focus();$('ot-order-card').scrollTop=0;return;}
- if(route==='constructor'){otOpenProjectConstructor(b);return;}
+ if(route==='constructor'||route==='manualMaterials'){otOpenProjectConstructor(b);return;}
  if(route==='measurementImport'){otOpenOrderPlanning('import');return;}
  if(route==='kp'){
   try{

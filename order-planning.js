@@ -388,6 +388,92 @@ function savedPricingPreview(order,cost,shared=root.OtOrderShared){
  return {after,volume:quotePricingVolume(offer,{metres,openings},draft?.customerFormV1,shared),mode};
 }
 
+// The constructor supplies the same single internal cost source as the order card.
+// A generic catalogue name can flag a possible overlap, but never proves equivalence.
+function previewMaterialIdentity(row){
+ const text=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru').replace(/ё/g,'е');
+ const name=text(row.name).replace(/(\d)\s*[xх×]\s*(?=\d)/gu,'$1×'),unit=text(row.unit).replace(/\.+$/u,'');
+ const families=[/^(?:монтажная пена|пена монтажная|пена)(?= |$)/u,/^(?:cosmofen|космофен)(?= |$)/u,/^сэндвич(?:[- ]панель)?(?= |$)/u];
+ const family=families.findIndex(pattern=>pattern.test(name));
+ const generic=family>=0&&name.match(families[family])[0]===name;
+ return {name,unit,family,generic};
+}
+
+function materialOverlap(item,other){
+ if(item.name===other.name)return item.unit===other.unit?'duplicate':'review';
+ return item.family>=0&&item.family===other.family&&(item.generic||other.generic)?'review':null;
+}
+
+function fixedMaterialPricing(order,baseCost,nextCost,shared){
+ let priceSource=null,price=null,before=null,after=null,priceError=null;
+ try{
+  const book=order.pricingScenarioV1;
+  if(book?.activeMode!=null){
+   priceSource='saved';
+   const saved=savedPricingPreview(order,baseCost,shared);
+   if(!saved)throw Error('Проверьте сохранённый расчёт цены.');
+   before=saved.after;
+   price=before.revenue;
+   const {fee,vat}=book[saved.mode];
+   after=finance(price,nextCost,{...terms(order.calculationV1?.terms??order.importedTermsV1),fee,vat},shared);
+  }else if(!order.quoteVersionsV1?.length&&order.commercialOffer){
+   // A historical offer retains its discounted customer total, but has no fee/VAT basis.
+   priceSource='legacy';
+   price=root.OtEstimatePricing.verifyOffer(order.commercialOffer).total/100;
+  }else{
+   priceSource=order.quoteVersionsV1?.length?'approved':order.quoteDraftsV1?'draft':null;
+   const offer=orderQuote(order,shared);
+   if(offer){
+    const checked=quote(offer.rows,offer,shared);
+    if(checked.total!==offer.total)throw Error('Итог КП расходится с продажными строками.');
+    price=offer.total;
+    before=savedQuoteFinance(order,offer,baseCost,shared);
+    after=savedQuoteFinance(order,offer,nextCost,shared);
+   }else priceSource=null;
+  }
+ }catch(error){priceError=error.message;}
+ return {priceSource,price,before,after,priceError};
+}
+
+function manualMaterialsPreview({order,source,selected=[]},shared=root.OtOrderShared){
+ const draft=materialsDraft(order.materialsDraftV1,shared);
+ const {groups,total:baseCost}=calculationCostGroups(source);
+ const planned=[];
+ for(const group of groups){
+  if(group.id!=='materials'&&group.id!=='unassigned')continue;
+  for(const row of group.rows){
+   if(row.qty>0)planned.push({...previewMaterialIdentity(row),uncategorized:group.id==='unassigned'});
+  }
+ }
+ const requested=new Set(selected);
+ const identities=draft.lines.map(previewMaterialIdentity);
+ const lines=draft.lines.map((line,index)=>{
+  let status=line.price===null?'unpriced':'available';
+  for(const row of planned){
+   const match=materialOverlap(identities[index],row);
+   if(!match)continue;
+   if(match==='duplicate'&&!row.uncategorized){status='duplicate';break;}
+   status='review';
+  }
+  return {...line,index,status,selected:requested.has(index)&&(status==='available'||status==='unpriced')};
+ });
+ // A selected manual line also prevents counting a second ambiguous spelling or unit.
+ const candidates=lines.filter(line=>line.selected);
+ for(const line of lines){
+  if(line.status==='duplicate'||line.status==='review')continue;
+  if(candidates.some(other=>other.index!==line.index&&materialOverlap(identities[line.index],identities[other.index]))){
+   line.status='review';line.selected=false;
+  }
+ }
+ const included=lines.filter(line=>line.selected),missingPrices=included.filter(line=>line.price===null).length;
+ const knownAdded=sumCents(included.filter(line=>line.amount!==null));
+ const added=missingPrices?null:knownAdded;
+ const nextCost=baseCost===null||added===null?null:sumCents([{amount:baseCost},{amount:added}]);
+ const costSource=baseCost===null?null:Array.isArray(order.importedCostsV1)?'imported':'measured';
+ return {lines,selectedCount:included.length,missingPrices,knownAdded,added,baseCost,nextCost,costSource,
+  ...fixedMaterialPricing(order,baseCost,nextCost,shared)};
+}
+
 function quoteAtPrice(rows,offer,price,shared=root.OtOrderShared){
  const checked=quote(rows,offer,shared);
  const total=shared.lineCents(1,price);
@@ -824,5 +910,5 @@ function adjustmentPreview(lines,rules){
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
 root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
-Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview});
+Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview,manualMaterialsPreview});
 })(globalThis);
