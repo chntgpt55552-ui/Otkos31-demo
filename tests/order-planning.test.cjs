@@ -248,3 +248,24 @@ test('missing cost leaves profit unknown while a manual offer still shows fee an
  assert.throws(()=>quotePricePreview(null,config,{mode:'margin',value:25}),/укажите плановую себестоимость/);
  assert.throws(()=>quotePricePreview(-1,config,scenario),/Проверьте плановую себестоимость/);
 });
+
+test('a saved pricing goal recalculates on current costs while a fixed price keeps its kopecks',()=>{
+ const {savedPricingPreview}=context.OtOrderPlanning;
+ const order={quoteDraftsV1:{mode:'extended',simple:[],extended:[['Комплект','шт.',3,400]]}};
+ assert.equal(savedPricingPreview(order,315000),null);
+ const basis={fee:10,vat:20,metres:4.5,openings:2};
+ order.pricingScenarioV1={activeMode:'simple',simple:{method:'manual',value:1500.25,...basis},
+  extended:{method:'margin',value:50,...basis,fee:0,vat:0}};
+ const plan=savedPricingPreview(order,315000);
+ assert.equal(plan.mode,'simple');
+ assert.equal(plan.after.revenue,1500.25);
+ assert.equal(plan.after.fee,150.03);
+ assert.equal(plan.after.vat,250.04);
+ assert.equal(plan.after.profit,-2049.82);
+ assert.deepEqual({...plan.volume},{metres:4.5,openings:2});
+ assert.equal(savedPricingPreview(order,null).after.margin,null);
+ order.pricingScenarioV1.activeMode='extended';
+ assert.equal(savedPricingPreview(order,315000).after.revenue,6300);
+ assert.equal(savedPricingPreview(order,350000).after.revenue,7000);
+ assert.deepEqual(order.quoteDraftsV1.extended,[['Комплект','шт.',3,400]]);
+});

@@ -374,6 +374,20 @@ function quotePricePreview(cost,config,scenario,shared=root.OtOrderShared){
  return finance(revenue,cost,config,shared);
 }
 
+function savedPricingPreview(order,cost,shared=root.OtOrderShared){
+ const book=order.pricingScenarioV1,mode=book?.activeMode;
+ if(!['simple','extended'].includes(mode)||!book[mode])return null;
+ const {method,value,fee,vat,metres,openings}=book[mode];
+ const config={...terms(order.calculationV1?.terms??order.importedTermsV1),fee,vat};
+ const after=quotePricePreview(cost,config,{mode:method,value},shared);
+ const draft=order.quoteDraftsV1;
+ let offer={mode,rows:[]};
+ if(draft?.[mode]?.length){
+  try{offer=quote(draft[mode],{mode,vat},shared);}catch{/* Incomplete sales rows cannot supply a paid volume. */}
+ }
+ return {after,volume:quotePricingVolume(offer,{metres,openings},draft?.customerFormV1,shared),mode};
+}
+
 function quoteAtPrice(rows,offer,price,shared=root.OtOrderShared){
  const checked=quote(rows,offer,shared);
  const total=shared.lineCents(1,price);
@@ -810,5 +824,5 @@ function adjustmentPreview(lines,rules){
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
 root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
-Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview});
+Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview});
 })(globalThis);

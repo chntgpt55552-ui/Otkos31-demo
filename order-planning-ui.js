@@ -271,18 +271,35 @@ function open(ctx,initial){
  }
  function baseCost(){return currentCostSource()?.total??null;}
  function optionalCost(){try{return baseCost();}catch{return null;}}
- const draft=structuredClone(current().quoteDraftsV1||{mode:'simple',simple:[],extended:[]});
+ let draft=structuredClone(current().quoteDraftsV1||{mode:'simple',simple:[],extended:[]});
  draft.vat??=cfg.vat;
  const quoteRevision=()=>JSON.stringify([current().quoteDraftsV1??null,current().quoteVersionsV1??[]]);
  let originalQuote=quoteRevision();
- function saveQuote(patch={}){
+ const pricingRevision=()=>JSON.stringify(current().pricingScenarioV1??null);
+ let originalPricing=pricingRevision(),pricingBook=JSON.parse(originalPricing),undoPricing=false;
+ if(initial==='pricing'&&['simple','extended'].includes(pricingBook?.activeMode))draft.mode=pricingBook.activeMode;
+ function checkQuote(){
   if(quoteRevision()!==originalQuote)throw Error('Сохранённое КП или черновик изменились. Откройте раздел заново.');
-  ctx.save({...patch,quoteDraftsV1:structuredClone(draft)});
+ }
+ function checkPricing(){
+  if(pricingRevision()!==originalPricing)throw Error('Сохранённый расчёт изменился. Откройте раздел заново.');
+ }
+ function acceptPricing(book){
+  pricingBook=structuredClone(book);originalPricing=pricingRevision();undoPricing=false;
+ }
+ function saveQuote(patch={},nextDraft=draft){
+  checkQuote();
+  const withPricing=Object.hasOwn(patch,'pricingScenarioV1')||undoPricing;
+  if(withPricing)checkPricing();
+  if(undoPricing&&!Object.hasOwn(patch,'pricingScenarioV1'))patch={...patch,pricingScenarioV1:pricingBook};
+  ctx.save({...patch,quoteDraftsV1:structuredClone(nextDraft)});
+  draft=nextDraft;
   originalQuote=quoteRevision();
+  if(withPricing)acceptPricing(patch.pricingScenarioV1);
  }
  let previewUrl=null;
  let tab=initial;
- const priceScenarios={};
+ const priceScenarios={},pendingPriceSaves=new Map();
  function clearPreview(){if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}}
  function render(){
   clearPreview();
@@ -307,7 +324,17 @@ function open(ctx,initial){
   pricing:button('Цена и маржинальность',()=>select('pricing'),actions),
   docs:button('Предпросмотр PDF',()=>select('docs'),actions),
  };
- button('Закрыть',()=>d.close(),actions);
+ function finishPricing(){
+  for(const [form,save] of pendingPriceSaves){
+   const name=form==='extended'?'расширенного':'простого';
+   if(confirm('Сохранить расчёт цены для '+name+' КП перед выходом? Отмена — выйти без сохранения.'))save();
+   else pendingPriceSaves.delete(form);
+  }
+ }
+ button('Закрыть',()=>{finishPricing();d.close();},actions);
+ d.addEventListener('cancel',event=>{
+  try{finishPricing();}catch(e){event.preventDefault();fail(e);}
+ });
  function committedPlan(){
   const order=current(),saved=order.calculationV1;
   if(!saved&&!order.importedTermsV1)throw Error('Сохраните выбранный вариант в разделе «Листы и затраты»');
@@ -841,58 +868,69 @@ function open(ctx,initial){
   const editor=el('section','',body);editor.dataset.priceEditor='';
   el('h3','Цена и маржинальность',editor);
   const mode=draft.mode,lines=draft[mode]??[];
-  const storedBasis=draft.pricingVolumeV1?.[mode]??null;
-  const beforeFee=draft.fee??cfg.fee;
+  const storedBasis=draft.pricingVolumeV1?.[mode]??null,beforeFee=draft.fee??cfg.fee;
   let offer=null,invalidOffer='';
   if(lines.length){
    try{offer=model.quote(lines,{mode,vat:draft.vat});}catch(e){invalidOffer=e.message;}
   }
+  const saved=pricingBook?.[mode];
   const edits=priceScenarios[mode]??={};
-  const existingMargin=offer?model.finance(offer.total,optionalCost(),{...cfg,fee:beforeFee,vat:draft.vat}).margin:null;
-  const scenario={
-   method:offer?'manual':'margin',manual:offer?.total??'',margin:existingMargin>0?Number(existingMargin.toFixed(2)):0,
-   fee:beforeFee,vat:draft.vat,metres:storedBasis?.metres??'',openings:storedBasis?.openings??'',...edits,
-  };
+  const defaultScenario={method:offer?'manual':'margin',value:offer?.total??0,fee:beforeFee,vat:draft.vat,
+   metres:storedBasis?.metres??null,openings:storedBasis?.openings??null};
+  const scenario={...defaultScenario,...saved,...edits};
+  let method=scenario.method;
   const costsButton=button('',()=>select('plan'),editor);
+  costsButton.setAttribute('aria-label','Открыть затраты заказа');
   const controls=el('div','',editor);controls.className='ot-price-controls';
-  const method=el('select','',el('label','Способ расчёта цены',controls));
-  method.setAttribute('aria-label','Способ расчёта цены');
-  method.add(new Option('По маржинальности','margin'));method.add(new Option('По договорной цене','manual'));
-  method.value=scenario.method;
-  function remember(key,value){
-   edits.method=method.value;
-   edits[key]=value;
-  }
-  function percentage(label,sliderLabel,key){
-   const row=el('div','',controls);row.className='ot-price-field';
-   const field=input(row,label,scenario[key]);field.max='100';
+  const manual=input(controls,'Цена заказчику, ₽',method==='manual'?scenario.value:'');
+  manual.dataset.priceInput='price';
+  function percentField(host,label,sliderLabel,key,value){
+   const row=el('div','',host);row.className='ot-price-field';
+   const field=input(row,label,value);field.max='100';
    const slider=el('input','',row);slider.type='range';slider.min='0';slider.max='100';slider.step='0.01';
-   slider.setAttribute('aria-label',sliderLabel);slider.value=scenario[key];
-   field.oninput=()=>{remember(key,field.value);if(field.value!=='')slider.value=field.value;draw();};
-   slider.oninput=()=>{field.value=slider.value;remember(key,field.value);draw();};
-   return {row,field};
+   slider.setAttribute('aria-label',sliderLabel);slider.value=value;
+   const onChange=()=>{
+    if(key==='margin'){method=edits.method='margin';edits.value=field.value;}
+    else edits[key]=field.value;
+    if(field.value!=='')slider.value=field.value;
+    draw();
+   };
+   field.oninput=onChange;
+   slider.oninput=()=>{field.value=slider.value;onChange();};
+   return {field,slider};
   }
-  const margin=percentage('Целевая маржинальность, %','Изменить маржинальность','margin');
-  const manual=input(controls,'Договорная цена, ₽',scenario.manual);
-  const fee=percentage('Комиссия, %','Изменить комиссию','fee').field;
-  const vat=input(controls,'НДС, %',scenario.vat);vat.max='100';
-  manual.oninput=()=>{remember('manual',manual.value);draw();};
-  vat.oninput=()=>{remember('vat',vat.value);draw();};
-  method.onchange=()=>{edits.method=method.value;draw();};
+  const margin=percentField(controls,'Целевая маржинальность, %','Изменить маржинальность','margin',method==='margin'?scenario.value:'');
+  margin.field.dataset.priceInput='margin';
+  // A manually entered low price can legitimately display a negative achieved margin.
+  margin.field.removeAttribute('min');
+  for(const field of [manual,margin.field]){
+   field.onfocus=()=>{if(field.value==='0')field.select();};
+   field.addEventListener('beforeinput',event=>{
+    if(field.value==='0'&&event.inputType.startsWith('insert')&&/^\d/.test(event.data??''))field.value='';
+   });
+  }
+  manual.oninput=()=>{method=edits.method='manual';edits.value=manual.value;draw();};
+  const saveBar=el('div','',editor);saveBar.dataset.priceActions='';
+  let preview=null;
+  const savePlanButton=button('Сохранить расчёт',()=>persist(preview),saveBar);
+  const saveState=el('small','',saveBar);saveState.dataset.priceState='';saveState.setAttribute('aria-live','polite');
+  const draftPrice=el('small','',saveBar);
 
+  const charges=fold(editor,'Комиссия и НДС');
+  const fee=percentField(charges,'Комиссия, %','Изменить комиссию','fee',scenario.fee).field;
+  const vat=input(charges,'НДС, %',scenario.vat);vat.max='100';
+  vat.oninput=()=>{edits.vat=vat.value;draw();};
   const basis=fold(editor,'Объём для сравнения цены');
-  const metres=input(basis,'Оплачиваемый объём всего КП, п.м.',scenario.metres);
-  const openings=input(basis,'Окон в этом КП, шт.',scenario.openings);openings.step='1';
-  metres.oninput=()=>{remember('metres',metres.value);draw();};
-  openings.oninput=()=>{remember('openings',openings.value);draw();};
+  const metres=input(basis,'Оплачиваемый объём всего КП, п.м.',scenario.metres??'');
+  const openings=input(basis,'Окон в этом КП, шт.',scenario.openings??'');openings.step='1';
+  metres.oninput=()=>{edits.metres=metres.value;draw();};
+  openings.oninput=()=>{edits.openings=openings.value;draw();};
   try{
    const measured=model.measurementVolume(ctx.measure());
-   if(Number.isFinite(measured.metres)&&measured.metres>0){
-    button('Взять метраж откосов из замеров · '+measured.metres.toLocaleString('ru-RU')+' п.м.',()=>{
-     metres.value=measured.metres;metres.oninput();
-    },basis);
-   }
-   if(Number.isSafeInteger(measured.openings)&&measured.openings>0)button('Взять все окна из замеров · '+measured.openings,()=>{
+   if(measured.metres>0)button('Взять метраж откосов из замеров · '+measured.metres.toLocaleString('ru-RU')+' п.м.',()=>{
+    metres.value=measured.metres;metres.oninput();
+   },basis);
+   if(measured.openings>0)button('Взять все окна из замеров · '+measured.openings,()=>{
     openings.value=measured.openings;openings.oninput();
    },basis);
   }catch{/* Commercial scope can be entered before measurement. */}
@@ -906,63 +944,83 @@ function open(ctx,initial){
   output.setAttribute('aria-live','polite');
   function proposal(cost){
    const config={...cfg,fee:number(fee,'комиссия'),vat:number(vat,'НДС')};
-   const amount=number(method.value==='margin'?margin.field:manual,'маржинальность или цена');
-   const after=model.quotePricePreview(cost,config,{mode:method.value,value:amount});
+   const amount=number(method==='margin'?margin.field:manual,'маржинальность или цена');
+   const after=model.quotePricePreview(cost,config,{mode:method,value:amount});
    const explicit={metres:positiveVolume(metres,false),openings:positiveVolume(openings,true)};
    const volume=model.quotePricingVolume(offer??{mode,rows:[]},explicit,draft.customerFormV1);
-   return {after,config,volume,explicit,key:JSON.stringify([lines,cost,config,after.revenue,explicit])};
+   const record={method,value:method==='manual'?after.revenue:amount,fee:config.fee,vat:config.vat,...explicit};
+   return {after,volume,record,key:JSON.stringify([lines,cost,config,volume,record])};
   }
   function metric(host,label,value){
    const row=el('div','',host);row.className='ot-price-row';row.dataset.priceRow='';
    el('span',label,row);el('strong',value,row);return row;
   }
-  function saveScenario(preview,nextRows){
-   if(quoteRevision()!==originalQuote)throw Error('Сохранённое КП или черновик изменились. Откройте раздел заново.');
-   if(proposal(optionalCost()).key!==preview.key)throw Error('Затраты или условия изменились. Повторите подбор.');
-   const {after,config,explicit}=preview;
-   // Preserve the absence of an explicit basis on historical drafts.
-   const basisChanged=(storedBasis?.metres??null)!==explicit.metres||(storedBasis?.openings??null)!==explicit.openings;
-   if(offer.total!==after.revenue||beforeFee!==config.fee||draft.vat!==config.vat||basisChanged){
-    const change={date:new Date().toISOString(),mode,
-     reason:method.value==='margin'?'Целевая маржинальность':'Договорная цена',
-     beforeRows:structuredClone(lines),afterRows:structuredClone(nextRows),beforeFee,afterFee:config.fee,
-     beforeVat:draft.vat,afterVat:config.vat,
-     beforeTotal:shared.lineCents(1,offer.total),afterTotal:shared.lineCents(1,after.revenue)};
-    if(basisChanged){
-     change.beforeVolume=structuredClone(storedBasis);change.afterVolume=explicit;
-     draft.pricingVolumeV1??={};draft.pricingVolumeV1[mode]=explicit;
-    }
-    draft.adjustments=[...(draft.adjustments??[]),change];
-    for(const pending of Object.values(priceScenarios)){
-     if(beforeFee!==config.fee)delete pending.fee;
-     if(draft.vat!==config.vat)delete pending.vat;
-    }
-    draft[mode]=nextRows;draft.fee=config.fee;draft.vat=config.vat;
+  function persist(shown,nextRows){
+   checkQuote();checkPricing();
+   if(!shown||proposal(optionalCost()).key!==shown.key)throw Error('Затраты или условия изменились. Повторите подбор.');
+   const {after,record}=shown;
+   const book={...pricingBook,activeMode:mode,[mode]:record};
+   if(!nextRows){
+    ctx.save({pricingScenarioV1:book});
+    acceptPricing(book);pendingPriceSaves.delete(mode);
+    for(const key of Object.keys(edits))delete edits[key];
+    saveState.textContent='Расчёт сохранён';return;
    }
-   delete priceScenarios[mode];
-   select('quote');
-   status.textContent='Условия применены к черновику. Чтобы оставить изменения, сохраните его.';
+   const next=structuredClone(draft);
+   const basisChanged=(storedBasis?.metres??null)!==record.metres||(storedBasis?.openings??null)!==record.openings;
+   if(offer.total!==after.revenue||beforeFee!==record.fee||draft.vat!==record.vat||basisChanged){
+    const change={date:new Date().toISOString(),mode,
+     reason:method==='margin'?'Целевая маржинальность':'Договорная цена',
+     beforeRows:structuredClone(lines),afterRows:structuredClone(nextRows),beforeFee,afterFee:record.fee,
+     beforeVat:draft.vat,afterVat:record.vat,
+     beforeTotal:shared.lineCents(1,offer.total),afterTotal:shared.lineCents(1,after.revenue),
+     beforePricing:pricingBook?.[mode]??null,afterPricing:record,previousPricingMode:pricingBook?.activeMode??null};
+    if(basisChanged){
+     change.beforeVolume=structuredClone(storedBasis);change.afterVolume={metres:record.metres,openings:record.openings};
+     next.pricingVolumeV1??={};next.pricingVolumeV1[mode]=change.afterVolume;
+    }
+    next.adjustments=[...(next.adjustments??[]),change];
+    next[mode]=nextRows;next.fee=record.fee;next.vat=record.vat;
+   }
+   const vatChanged=draft.vat!==record.vat;
+   saveQuote({pricingScenarioV1:book},next);
+   for(const pending of Object.values(priceScenarios)){
+    if(beforeFee!==record.fee)delete pending.fee;
+    if(vatChanged)delete pending.vat;
+   }
+   pendingPriceSaves.delete(mode);delete priceScenarios[mode];select('quote');
+   status.textContent='Цена применена. Черновик КП сохранён.';
   }
   function draw(){
-   margin.row.hidden=method.value!=='margin';manual.parentElement.hidden=method.value!=='manual';
    const cost=optionalCost();
    costsButton.textContent='Себестоимость · '+rub(cost===null?null:cost/100)+' ›';
-   costsButton.setAttribute('aria-label','Открыть затраты заказа');
-   output.replaceChildren();
-   let preview;
+   output.replaceChildren();preview=null;pendingPriceSaves.delete(mode);draftPrice.hidden=true;
+   saveState.textContent=Object.keys(edits).length?'Есть несохранённые изменения':pricingBook?.[mode]?'Расчёт сохранён':'';
+   savePlanButton.disabled=true;
    try{preview=proposal(cost);}
    catch(e){
+    if(method==='margin')manual.value='';else {margin.field.value='';margin.slider.value='0';}
     el('p',e.message,output);
     if(!offer)button(invalidOffer?'Исправить позиции КП':'Добавить позиции КП',()=>select('quote'),output);
     return;
    }
-   const {after,volume,config}=preview;
-   el('p','Цена заказчику',output);
-   el('strong',rub(after.revenue),output).className='ot-price-amount';
+   const {after,volume,record}=preview;
+   const baseline=pricingBook?.[mode]??defaultScenario;
+   const dirty=Object.keys(record).some(key=>record[key]!==baseline[key]);
+   saveState.textContent=dirty?'Есть несохранённые изменения':pricingBook?.[mode]?'Расчёт сохранён':'';
+   if(dirty)pendingPriceSaves.set(mode,()=>persist(preview));
+   if(offer&&offer.total!==after.revenue){
+    draftPrice.hidden=false;draftPrice.textContent='Сейчас в черновике КП · '+rub(offer.total);
+   }
+   savePlanButton.disabled=false;
+   if(method==='margin')manual.value=after.revenue;
+   else{
+    margin.field.value=after.margin==null?'':Number(after.margin.toFixed(2));
+    margin.slider.value=after.margin??0;
+   }
    const breakdown=el('div','',output);breakdown.className='ot-price-breakdown';breakdown.dataset.priceBreakdown='';
    const profit=metric(breakdown,'Прогноз прибыли',rub(after.profit));
    if(after.profit)profit.dataset.profit=after.profit>0?'positive':'negative';
-   metric(breakdown,'Маржинальность',percent(after.margin));
    metric(breakdown,'За оплачиваемый п.м.',rub(volume.metres?after.revenue/volume.metres:null));
    metric(breakdown,'За окно в КП',rub(volume.openings?after.revenue/volume.openings:null));
    if(!volume.metres||!volume.openings)el('small','Для средней цены укажите оплачиваемый объём в разделе «Объём для сравнения цены».',breakdown);
@@ -972,28 +1030,26 @@ function open(ctx,initial){
      const segment=el('span','',bar);segment.dataset.part=key;segment.style.flexGrow=String(after[key]/after.revenue);
     }
    }
-   metric(breakdown,'Комиссия',rub(after.fee));metric(breakdown,'Включённый НДС',rub(after.vat));
+   if(record.fee)metric(breakdown,'Комиссия',rub(after.fee));
+   if(record.vat)metric(breakdown,'Включённый НДС',rub(after.vat));
    if(after.perDay!==null)metric(breakdown,'За рабочий день',rub(after.perDay));
-   const saved=current().quoteVersionsV1?.at(-1);
-   if(saved)el('small','Зафиксированное КП №'+saved.version+' · '+rub(saved.total),output);
+   const approved=current().quoteVersionsV1?.at(-1);
+   if(approved)el('small','Зафиксированное КП №'+approved.version+' · '+rub(approved.total),output);
    if(!offer){
     if(invalidOffer)el('p',invalidOffer,output);
     button(invalidOffer?'Исправить позиции КП':'Добавить позиции КП',()=>select('quote'),output);
     return;
    }
-   el('p','Текущий черновик '+rub(offer.total)+' → '+rub(after.revenue),output);
-   if(beforeFee!==config.fee||draft.vat!==config.vat)
-    el('small','Комиссия '+percent(beforeFee)+' → '+percent(config.fee)+' · НДС '+percent(draft.vat)+' → '+percent(config.vat),output);
+   if(beforeFee!==record.fee||draft.vat!==record.vat)
+    el('small','Комиссия '+percent(beforeFee)+' → '+percent(record.fee)+' · НДС '+percent(draft.vat)+' → '+percent(record.vat),output);
    let nextRows=lines;
    if(after.revenue!==offer.total){
-    try{nextRows=model.quoteAtPrice(lines,{mode,vat:config.vat},after.revenue).rows;}
+    try{nextRows=model.quoteAtPrice(lines,{mode,vat:record.vat},after.revenue).rows;}
     catch(e){
-     el('p',e.message,output);
-     button('Исправить позиции КП',()=>select('quote'),output);
-     return;
+     el('p',e.message,output);button('Исправить позиции КП',()=>select('quote'),output);return;
     }
    }
-   button('Применить к черновику КП',()=>saveScenario(preview,nextRows),output);
+   button('Применить к черновику КП',()=>persist(preview,nextRows),output);
   }
   draw();
  }
@@ -1008,6 +1064,12 @@ function open(ctx,initial){
    b.setAttribute('aria-pressed',String(draft.mode===key));
   }
   button('Подобрать цену',()=>select('pricing'),group);
+  if(pendingPriceSaves.has(draft.mode)){
+   const savePending=button('Сохранить расчёт',()=>{
+    pendingPriceSaves.get(draft.mode)();savePending.hidden=true;
+    status.textContent='Расчёт цены сохранён';
+   },group);
+  }
   const list=fold(body,'Позиции черновика',true);list.dataset.quoteDraft='';
   el('small','Количество и цена каждой строки — продажные значения для заказчика.',list);
   const lines=draft[draft.mode]??=[];
@@ -1159,7 +1221,13 @@ function open(ctx,initial){
      if(last.beforeVolume===null)delete draft.pricingVolumeV1[draft.mode];
      else draft.pricingVolumeV1[draft.mode]=structuredClone(last.beforeVolume);
     }
-    delete priceScenarios[draft.mode];
+    if(last.afterPricing&&JSON.stringify(pricingBook?.[draft.mode])===JSON.stringify(last.afterPricing)){
+     const restored={...pricingBook};
+     if(last.beforePricing)restored[draft.mode]=last.beforePricing;else delete restored[draft.mode];
+     if(restored.activeMode===draft.mode)restored.activeMode=last.previousPricingMode??(restored.simple?'simple':'extended');
+     pricingBook=restored.simple||restored.extended?restored:null;undoPricing=true;
+    }
+    pendingPriceSaves.delete(draft.mode);delete priceScenarios[draft.mode];
     draft.adjustments=history.map((e,i)=>i===history.length-1?{...e,undone:true,undoneAt:new Date().toISOString()}:e);
     render();
    },log);
@@ -1405,7 +1473,11 @@ function open(ctx,initial){
   });
   body.append(screen);
  }
- d.onclose=()=>{clearPreview();d.remove();ctx.close?.();};
+ d.onclose=()=>{
+  // Browser history can close this dialog directly, bypassing its close button.
+  try{finishPricing();}catch(e){alert(e.message);}
+  finally{clearPreview();d.remove();ctx.close?.();}
+ };
  try{render();document.body.append(d);d.showModal();return d;}
  catch(e){d.remove();throw e;}
 }

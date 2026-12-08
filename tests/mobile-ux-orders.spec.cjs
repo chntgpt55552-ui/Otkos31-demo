@@ -1104,10 +1104,8 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
  await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  expect((await read()).orders[0].quoteDraftsV1.simple).toEqual([['Работы по договору','п.м.',8,1000]]);
  await planning.getByRole('button',{name:'Подобрать цену',exact:true}).click();
- await planning.getByLabel('Способ расчёта цены').selectOption('margin');
  await planning.getByLabel('Целевая маржинальность, %',{exact:true}).fill('50');
  await planning.getByRole('button',{name:'Применить к черновику КП',exact:true}).click();
- await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  const saved=await read(),after=saved.orders[0];
  expect(after.quoteDraftsV1.simple[0].slice(0,3)).toEqual(['Работы по договору','п.м.',8]);
  expect(Math.round(8*after.quoteDraftsV1.simple[0][3]*100)).toBe(totalCents*2);
