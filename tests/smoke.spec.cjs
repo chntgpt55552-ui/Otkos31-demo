@@ -2202,3 +2202,44 @@ test('DEV-006 receives grouped supplier lines in parts without duplicating cash 
  await page.reload();
  expect(await stockView()).toEqual(done);
 });
+
+test('DEV-007 project analytics only uses dated stages consistent with confirmed work',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const project={id:'kpi-root',name:'Проект проверки выработки',parent:null,status:'В работе'};
+ const child={id:'kpi-child',name:'Подпроект проверки выработки',parent:project.id,status:'В работе'};
+ const work=(id,qty)=>({id,orderId:child.id,kind:'accrual',name:'Белые откосы',unit:'п/м',qty,price:100,amount:qty*100,done:false,date:'2026-03-01'});
+ const stage=(id,workId,qty,date,brigade)=>({id,orderId:child.id,kind:'salaryPlan',name:'Белые откосы',unit:'п/м',qty,price:10,amount:qty*10,
+  done:true,workId,stageId:id,brigadeId:brigade,person:brigade,date});
+ const journal=[work('first-work',10),work('second-work',20),
+  stage('first-stage','first-work',15,'2026-03-01','Первая бригада CI'),stage('second-stage','second-work',5,'2026-03-02','Вторая бригада CI')];
+ const initial={schemaVersion:1,devProjectsV1:true,orders:[project,child],journal};
+ await page.addInitScript(({key,initial})=>{
+  if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(initial));
+ },{key,initial});
+ await page.goto('http://127.0.0.1:8080/');
+ const report=()=>page.evaluate(id=>window.otJointAnalytics(id).production,project.id);
+ const before=await page.evaluate(key=>window.otStorage.getItem(key),key);
+ const invalid=await report();
+ expect(invalid).toMatchObject({days:1,profit:1300,profitPerDay:null,coverage:false});
+ expect(invalid.brigades.map(b=>b.name)).toEqual(['Вторая бригада CI']);
+ const openReport=async()=>{
+  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+  await page.getByRole('button',{name:'Раскрой',exact:true}).click();
+  await page.getByRole('button',{name:'Сводная аналитика проекта',exact:true}).click();
+  const dialog=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Сводная аналитика проекта'})});
+  await dialog.getByText(/^Производительность ·/).click();
+  return dialog;
+ };
+ await page.locator('[data-orders-open="kpi-root"]').click();
+ const dialog=await openReport();
+ await expect(dialog.getByText('Прибыль за рабочий день · —',{exact:true})).toBeVisible();
+ await expect(dialog.getByText(/Недостаточно подтверждённой выработки/)).toBeVisible();
+ expect(JSON.parse(await page.evaluate(key=>window.otStorage.getItem(key),key))).toEqual(JSON.parse(before));
+ await page.evaluate(key=>{
+  const db=JSON.parse(window.otStorage.getItem(key));
+  Object.assign(db.journal.find(t=>t.id==='first-stage'),{qty:8,amount:80});
+  window.otStorage.setItem(key,JSON.stringify(db));
+ },key);
+ await page.goto('http://127.0.0.1:8080/');
+ expect(await report()).toMatchObject({days:2,profit:1170,profitPerDay:585,coverage:true});
+});

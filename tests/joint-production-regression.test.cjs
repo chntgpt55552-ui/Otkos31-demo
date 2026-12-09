@@ -1,6 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 require('../order-planning.js');
+require('../order-finance-breakdown.js');
 const {productionKpi}=require('../work-analytics.js');
 const model=globalThis.OtOrderPlanning;
 const shared={lineCents:(q,p)=>Math.round(q*p*100)};
@@ -19,6 +20,45 @@ test('production counts unique project dates and separate brigade dates',()=>{
  assert.equal(k.days,1);assert.equal(k.profitPerDay,20000);assert.equal(k.brigades.length,2);assert.equal(k.brigades[0].units[0].perDay,42);
  assert.equal(productionKpi(entries.slice(0,3),()=>({current:10000,earned:20000})).profitPerDay,null);
  assert.throws(()=>productionKpi([...entries,entries[2]],()=>({current:10000,earned:20000})));
+});
+
+test('production uses the canonical confirmed volume even for an open work line',()=>{
+ const entries=[
+  {id:'w1',orderId:'a',kind:'accrual',qty:10,unit:'п/м',done:false},
+  {id:'w2',orderId:'a',kind:'accrual',qty:20,unit:'п/м',done:false},
+  {id:'s1',orderId:'a',kind:'salaryPlan',workId:'w1',stageId:'one',brigadeId:'1',date:'2026-12-01',qty:15,done:true},
+  {id:'s2',orderId:'a',kind:'salaryPlan',workId:'w2',stageId:'two',brigadeId:'2',date:'2026-12-02',qty:5,done:true},
+ ];
+ const before=JSON.stringify(entries),profit=()=>({current:2400,earned:5000});
+ const partial=productionKpi(entries,profit);
+ assert.equal(partial.coverage,false);
+ assert.equal(partial.profit,2400);
+ assert.equal(partial.profitPerDay,null);
+ assert.equal(partial.days,1);
+ assert.deepEqual(partial.brigades.map(b=>[b.id,b.units[0].qty]),[['2',5]]);
+ assert.equal(JSON.stringify(entries),before);
+ const corrected=entries.map(t=>t.id==='s1'?{...t,qty:8}:t);
+ const valid=productionKpi(corrected,profit);
+ assert.equal(valid.coverage,true);
+ assert.equal(valid.profitPerDay,1200);
+ assert.deepEqual(valid.brigades.map(b=>[b.id,b.units[0].qty]),[['1',8],['2',5]]);
+ const invalidDate=corrected.map(t=>t.id==='s1'?{...t,date:'2026-02-31'}:t);
+ assert.equal(productionKpi(invalidDate,profit).profitPerDay,null);
+ assert.equal(productionKpi(invalidDate,profit).days,1);
+});
+
+test('production matches work and reversed execution within the same order',()=>{
+ const entries=[
+  {id:'same-work',orderId:'a',kind:'accrual',qty:10,unit:'п/м',done:false},
+  {id:'same-work',orderId:'b',kind:'accrual',qty:10,unit:'п/м',done:false},
+  {id:'same-wage',orderId:'a',kind:'salaryPlan',workId:'same-work',stageId:'one',brigadeId:'1',date:'2026-12-01',qty:7,done:true},
+  {id:'same-wage',orderId:'b',kind:'salaryPlan',workId:'same-work',stageId:'two',brigadeId:'2',date:'2026-12-02',qty:5,done:true},
+  {id:'rollback',orderId:'b',kind:'executionReversal',workId:'same-work',executionId:'same-wage',done:true},
+ ];
+ const k=productionKpi(entries,journal=>({current:journal[0].orderId==='a'?700:0,earned:0}));
+ assert.equal(k.coverage,true);
+ assert.equal(k.profitPerDay,700);
+ assert.deepEqual(k.brigades.map(b=>[b.id,b.units[0].qty]),[['1',7]]);
 });
 
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
