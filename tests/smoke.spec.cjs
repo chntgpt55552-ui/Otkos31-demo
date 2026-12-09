@@ -2508,3 +2508,26 @@ test('first WORK candidate: one order preserves the salary budget through stage 
  expect(await read()).toEqual(closed);
  expect(errors).toEqual([]);
 });
+
+
+test('DEV-006 partial brigade return preserves value and rejects excess and duplicate movement',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const result=await page.evaluate(()=>{
+  const material=window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
+  const main='Основной склад', brigade={type:'brigade',id:'synthetic-return'};
+  const core=window.OtObjectStock, reporter=window.otStockReport, materials=[material];
+  const purchase={id:'return-purchase',kind:'purchase',qty:4,unit:material.unit,price:25,amount:100,done:true,paid:true,location:main,date:'2026-01-01'};
+  const journal=[{...purchase,...window.otMaterialCore.bind(purchase,material.id,null)}];
+  const args={material,unit:material.unit,date:'2026-01-02'};
+  journal.push(core.validateMovement({...args,id:'issue',qty:4,from:{type:'main'},to:brigade},journal,materials,reporter));
+  const partial={...args,id:'partial-return',qty:2,from:brigade,to:{type:'main'}};
+  journal.push(core.validateMovement(partial,journal,materials,reporter));
+  const before=JSON.stringify(journal);
+  const rejects=input=>{try{core.validateMovement(input,journal,materials,reporter);return false;}catch{return true;}};
+  const excess=rejects({...partial,id:'excess-return',qty:3});
+  const duplicate=rejects(partial);
+  const report=reporter(journal,materials), row=report.rows.find(r=>r.id===material.id);
+  return {excess,duplicate,unchanged:before===JSON.stringify(journal),issues:report.issues,qty:row.qty,value:row.value,main:row.locations[main],brigade:row.locations[core.brigadeLocation(brigade.id)],entries:journal.length,paid:journal.filter(t=>t.paid).reduce((sum,t)=>sum+t.amount,0)};
+ });
+ expect(result).toEqual({excess:true,duplicate:true,unchanged:true,issues:[],qty:4,value:100,main:2,brigade:2,entries:3,paid:100});
+});
