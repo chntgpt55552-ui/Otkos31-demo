@@ -11,6 +11,16 @@
  const label = document.querySelector('#ot-release-label span');
  label.textContent = preview ? 'TEST • isolated preview' : 'v' + window.otVersion;
  if (preview) { button.hidden = restore.hidden = true; return; }
+ // Identify the document served by the active cache, not the package on the network.
+ const buildBadge = document.getElementById('ot-test-build');
+ const testSha = buildBadge?.dataset.sourceSha;
+ if (/^[0-9a-f]{40}$/.test(testSha ?? '')) {
+  buildBadge.textContent = testSha.slice(0,7);
+  buildBadge.title = 'Исходный коммит ТЕСТ ' + testSha;
+  buildBadge.setAttribute('aria-label', 'Коммит тестовой сборки ' + testSha.slice(0,7));
+  buildBadge.onclick = () => alert('Исходный коммит тестовой сборки\n' + testSha);
+  buildBadge.hidden = false;
+ }
 
  function snapshot() {
   const storage = window.localStorage;

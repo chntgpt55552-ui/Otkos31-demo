@@ -32,6 +32,10 @@ test('isolated snapshot has a bound entry point and worker, exact assets and a d
  assert.ok(files.get('index.html').includes('location.origin === '+JSON.stringify(origin)));
  assert.equal(JSON.parse(files.get('manifest.webmanifest')).name,'ОТКОС31 — ТЕСТ');
  assert.equal(files.get('BUILD.txt'),sha+'\n');
+ const another=buildTestPwa(read,{origin,sha:'b'.repeat(40)});
+ assert.notEqual(files.get('index.html'),another.get('index.html'));
+ assert.notEqual(sw.match(/^const CACHE=.*$/m)[0],another.get('sw.js').match(/^const CACHE=.*$/m)[0]);
+ assert.doesNotMatch(read('index.html').toString(),/data-source-sha=/);
  const rows = JSON.parse(sw.match(/^const ASSETS=([\s\S]*?);\n/m)[1]);
  for (const [url,hash] of rows) {
   const name = url === './' ? 'index.html' : url;
@@ -57,10 +61,11 @@ test('the startup guard emits the app head only for the assigned top-level addre
   const app = render(origin, pathname);
   assert.match(app, /<link rel="manifest"[^>]+href="\.\/manifest\.webmanifest"[^>]*>[\s\S]*?<\/head>/);
   assert.doesNotMatch(app, /Тестовая среда не запущена|<!doctype html>|<head>/i);
+  assert.ok(app.includes('data-source-sha="'+sha+'"'));
  }
  for (const args of [[origin,'/other/'], ['http://127.0.0.1:8765','/'], [origin,'/',false]]) {
   const refusal = render(...args);
   assert.match(refusal, /<h1>Тестовая среда не запущена<\/h1>/);
-  assert.doesNotMatch(refusal, /rel="manifest"|window\.otVersion|<script/);
+  assert.doesNotMatch(refusal, /rel="manifest"|window\.otVersion|data-source-sha|<script/);
  }
 });

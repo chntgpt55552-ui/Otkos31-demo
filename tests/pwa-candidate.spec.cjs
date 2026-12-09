@@ -316,6 +316,7 @@ test('origin-bound phone PWA isolates demo and test through upgrade, backup, rol
 
   await demo.goto(demoHost+demoPath);
   await version(demo,'v'+newVersion);
+  await expect(demo.locator('#ot-test-build')).toBeHidden();
   await seed(demo,live);
   await demo.reload();
   await version(demo,'v'+newVersion);
@@ -726,6 +727,92 @@ test('staged wages preserve the legacy budget and prevent old PWA from editing s
   const summary=await page.evaluate(id=>window.otJointAnalytics(id).summary,order.id);
   expect(summary).toMatchObject({performed:4000,salaryAccrued:800,salaryOwed:800,currentProfit:3200,finalMargin:3200});
   expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+ }finally{
+  await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test('installed TEST identifies the exact active build after upgrade, offline reopening and rollback',async({browser})=>{
+ test.setTimeout(50000);
+ const baselineSha='15ec2a3d1c20c5a0acebb58408c0bd28ff5ff774';
+ const baselineRead=name=>execFileSync('git',['show',baselineSha+':'+name],{cwd:root});
+ const targetSha=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
+ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+ // The current packager must produce the existing published TEST byte for byte.
+ const productionBaseline=buildTestPwa(baselineRead,{origin:'https://otkos31org.github.io',sha:baselineSha});
+ expect(digest(JSON.stringify([...productionBaseline.keys()].sort().map(name=>[name,digest(productionBaseline.get(name))]))))
+  .toBe('003555235c8433d1cf6cfde8fada1ee153e50a2965811bb8d032b7bda7550776');
+ let served,buildFileRequests=0;
+ const server=createServer((req,res)=>{
+  const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
+  if(name==='BUILD.txt')buildFileRequests++;
+  const contents=served?.get(name);
+  if(!contents){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});
+  res.end(contents);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const context=await browser.newContext({viewport:{width:320,height:740},isMobile:true,hasTouch:true});
+ const baseline=buildTestPwa(baselineRead,{origin,sha:baselineSha});
+ const candidate=buildTestPwa(name=>readFileSync(join(root,name)),{origin,sha:targetSha});
+ const cache=files=>String(files.get('sw.js')).match(/^const CACHE='([^']+)'/)[1];
+ const stable=async(page,files)=>{
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await expect.poll(()=>page.evaluate(()=>caches.keys())).toEqual([cache(files)]);
+ };
+ const update=async page=>{
+  const prompt=page.waitForEvent('dialog').then(async d=>{
+   expect(d.type()).toBe('confirm');
+   expect(d.message()).toContain('Применить обновление');
+   await d.accept();
+  });
+  await Promise.all([page.waitForEvent('load'),prompt,page.locator('#ot-update-button').click()]);
+ };
+ const badge=page=>page.locator('#ot-test-build');
+ const data=page=>page.evaluate(k=>localStorage.getItem(k),key);
+ served=baseline;
+ try{
+  await context.addInitScript(([k,initial,expectedOrigin])=>{
+   if(location.origin===expectedOrigin && localStorage.getItem(k)===null)localStorage.setItem(k,initial);
+  },[key,bytes,origin]);
+  let page=await context.newPage();
+  await page.goto(origin);
+  await stable(page,baseline);
+  await expect(badge(page)).toHaveCount(0);
+  expect(await data(page)).toBe(bytes);
+  served=candidate;
+  await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
+  await expect(badge(page)).toHaveCount(0);
+  await update(page);
+  await stable(page,candidate);
+  await expect(page.locator('#ot-release-label span')).toHaveText('ТЕСТ · v'+newVersion);
+  await expect(badge(page)).toHaveText(targetSha.slice(0,7));
+  await expect(badge(page)).toHaveAttribute('data-source-sha',targetSha);
+  expect(await page.locator('#ot-release-label').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+  expect(await data(page)).toBe(bytes);
+  await page.close();
+
+  await context.setOffline(true);
+  page=await context.newPage();
+  await page.goto(origin);
+  await stable(page,candidate);
+  await expect(badge(page)).toHaveText(targetSha.slice(0,7));
+  const full=page.waitForEvent('dialog').then(async d=>{
+   expect(d.message().split('\n').at(-1)).toBe(targetSha);
+   await d.dismiss();
+  });
+  await Promise.all([full,badge(page).click()]);
+  expect(buildFileRequests).toBe(0);
+  expect(await data(page)).toBe(bytes);
+
+  await context.setOffline(false);
+  served=baseline;
+  await update(page);
+  await stable(page,baseline);
+  await expect(badge(page)).toHaveCount(0);
+  expect(await data(page)).toBe(bytes);
  }finally{
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }

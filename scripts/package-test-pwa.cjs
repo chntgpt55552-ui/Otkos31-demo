@@ -47,7 +47,12 @@ function buildTestPwa(read, {origin, sha}) {
  }
  const get = name => files.get(name).toString();
  const testHtml = get('index.html').replace(/<title>[^<]+<\/title>/, '<title>ОТКОС31 — ТЕСТ</title>');
- const html = replaceOnce(testHtml, "a.download='OTKOS31_backup_'", "a.download='OTKOS31_TEST_backup_'");
+ let html = replaceOnce(testHtml, "a.download='OTKOS31_backup_'", "a.download='OTKOS31_TEST_backup_'");
+ // Legacy sources have no slot; keep their packaged bytes reproducible.
+ const buildSlot = '<button id="ot-test-build" type="button" hidden></button>';
+ if (html.includes(buildSlot)) {
+  html = replaceOnce(html, buildSlot, '<button id="ot-test-build" type="button" hidden data-source-sha="' + sha + '"></button>');
+ }
  const manifestData = JSON.parse(get('manifest.webmanifest'));
  files.set('manifest.webmanifest', JSON.stringify({...manifestData, name:'ОТКОС31 — ТЕСТ', short_name:'ОТКОС31 ТЕСТ'}, null, 2) + '\n');
 
