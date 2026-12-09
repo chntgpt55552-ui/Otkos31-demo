@@ -597,6 +597,8 @@ const otWarehouseKinds = new Set(['purchase', 'stockOut', 'stockMove', 'stockRet
 const otSupplierKinds = new Set(['supplierReturn', 'supplierRefund', 'purchaseReversal',
  'purchasePaymentReversal']);
 const otOrderOperationKinds = new Set(['orderAdjustment','executionReversal','customerRefund']);
+const otStageWageBudget = t => globalThis.OtOrderFinanceBreakdown.isStageWageBudget(t);
+const otStageWageRequired='Откройте карточку работы и подтвердите исполнение этапом. Зарплата начисляется при подтверждении этапа.';
 const otSettled = t => otCashKinds.has(t.kind) ? (t.paid ?? t.done) === true : t.done === true;
 const otPurchaseReceived = t => globalThis.OtCutStock.purchaseReceived(t);
 const otReceivedQuantity = t => globalThis.OtCutStock.receivedQuantity(t);
@@ -611,7 +613,7 @@ function txStatusText(t){
  }
  if(otCashKinds.has(t.kind))return otSettled(t)?'Оплачено':'Не оплачено';
  if(t.kind==='accrual')return otSettled(t)?'Исполнено':'Не исполнено';
- if(t.kind==='salaryPlan')return 'Начислено';
+ if(t.kind==='salaryPlan')return otStageWageBudget(t)?'План · не начислено':'Начислено';
  if(t.kind==='stockOut')return t.done?'Списано':'Не списано';
  return t.done?'Проведено':'Не проведено';
 }
@@ -885,6 +887,22 @@ function otJournalIntegrity(db){
  for(const o of orders.values()){const seen=new Set([String(o.id)]);let parent=o.parent;while(parent!=null&&parent!==''){const k=String(parent);if(seen.has(k)){errors.push('Цикл проектов: '+o.id);break;}seen.add(k);if(!orders.has(k)){errors.push('Отсутствует родитель: '+o.id);break;}parent=orders.get(k).parent;}}
  for(const t of db.journal){if(!otRecord(t)||!otHasId(t.id)||!otText(t.kind)){errors.push('Некорректная транзакция');continue;}const k=String(t.id);if(tx.has(k))errors.push('Повтор ID транзакции: '+k);tx.set(k,t);if(t.orderId!=null&&t.orderId!==''&&!orders.has(String(t.orderId)))errors.push('Не найден проект транзакции: '+k);for(const f of ['amount','qty','price'])if(t[f]!=null&&t[f]!==''&&!Number.isFinite(Number(t[f])))errors.push('Некорректное число '+f+': '+k);}
  for(const t of tx.values())if(t.kind==='salaryPlan'&&t.workId!=null&&t.workId!==''){const w=tx.get(String(t.workId));if(!w||w.kind!=='accrual'||String(w.orderId)!==String(t.orderId))errors.push('Нарушена связь зарплаты с работой: '+t.id);}
+ const stagedBudgetWorks=new Set();
+ const {isAutomaticWageDraft,isStageWage,workKey}=globalThis.OtOrderFinanceBreakdown;
+ for(const t of tx.values()){
+  if(t.stageWageBudgetV1!==undefined){
+   const work=tx.get(String(t.workId)),key=workKey(t.orderId,t.workId);
+   if(!otStageWageBudget(t)||!isAutomaticWageDraft(t,work)||stagedBudgetWorks.has(key))
+    errors.push('Некорректный или повторный план зарплаты по этапам: '+t.id);
+   stagedBudgetWorks.add(key);
+  }
+  if(t.stageWageBudgetId!==undefined){
+   const budget=tx.get(String(t.stageWageBudgetId));
+   if(!otHasId(t.stageWageBudgetId)||!isStageWage(t)||t.done!==true||!otStageWageBudget(budget)||
+      workKey(t.orderId,t.workId)!==workKey(budget.orderId,budget.workId))
+    errors.push('Нарушена связь этапа с планом зарплаты: '+t.id);
+  }
+ }
  const receiptIds=new Set();
  for (const t of tx.values()) {
   try {
@@ -1013,9 +1031,10 @@ const validDatabase = d => otRecord(d) && Array.isArray(d.orders) && Array.isArr
  new Set(d.orders.map(o => String(o.id))).size === d.orders.length &&
  new Set(d.journal.map(t => String(t.id))).size === d.journal.length;
 function readDatabase(raw){if(raw===null)return null;try{const value=JSON.parse(raw);return validDatabase(value)&&!window.otJournalIntegrity(value).length?otNormalizeOrderParents(value):null}catch(_){return null}}
-// Older builds cannot interpret partial receipt history. Raise the schema only when used.
-const supportedSchema = db => db.schemaVersion === undefined || [1,2,3].includes(db.schemaVersion);
+// Older builds include a preserved wage budget in payables. Never let them write such a journal.
+const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4].includes(db.schemaVersion);
 const otRequiredDatabaseSchema = db => Math.max(db.schemaVersion??1,
+ db.journal.some(t=>t.stageWageBudgetV1!==undefined||t.stageWageBudgetId!==undefined)?4:
  db.journal.some(t=>t.stockReceiptsV1!==undefined)?3:
  db.journal.some(t=>t.kind==='purchase'&&typeof t.stockReceived==='boolean')?2:1);
 window.otUpdateDataSchema = raw => {
@@ -1256,6 +1275,29 @@ function otConfirmedStatusPatch(order,target){
  }]};
 }
 function otStatusDialog(o){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};const d=document.createElement('dialog');d.className='oc-picker';const h=document.createElement('h3');h.textContent='Статус · '+o.status;d.append(h);for(const target of allowed[o.status]||[]){let issues;try{issues=otStatusIssues(database,o,target)}catch(err){issues=['Ошибка проверки: '+err.message]}const b=document.createElement('button');b.textContent=target+(issues.length?' · Заблокировано':' · Доступно');b.disabled=!!issues.length;d.append(b);for(const issue of issues){const p=document.createElement('p');p.textContent='🔒 '+issue;d.append(p)}b.onclick=()=>{const patch=otConfirmedStatusPatch(o,target);if(!patch)return;try{otSavePassport(patch);d.close()}catch(e){alert(e.message)}}}const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal()}
+function otProtectStagedWages(previous, next){
+ const {workProgress,workKey,isAutomaticWageDraft}=globalThis.OtOrderFinanceBreakdown;
+ const priorById=new Map(previous.map(t=>[String(t.id),t]));
+ const nextById=new Map(next.map(t=>[String(t.id),t]));
+ const used=new Set(previous.filter(t=>t.stageWageBudgetId!==undefined).map(t=>String(t.stageWageBudgetId)));
+ for(const id of used){
+  const before=priorById.get(id),after=nextById.get(id);
+  if(!before||!after)throw Error('Нельзя удалить план зарплаты после проведения этапа');
+  const {favorite:priorFavorite,...old}=before,{favorite:nextFavorite,...candidate}=after;
+  if(!otSameData(old,candidate))throw Error('План зарплаты сохранён в истории этапов');
+ }
+ const autoWorks=new Set(previous.filter(t=>isAutomaticWageDraft(t,priorById.get(String(t.workId))))
+  .map(t=>workKey(t.orderId,t.workId)));
+ const closing=next.filter(t=>t.kind==='accrual' && t.done===true && priorById.get(String(t.id))?.done!==true &&
+  autoWorks.has(workKey(t.orderId,t.id)));
+ if(!closing.length)return;
+ const progress=workProgress(next);
+ for(const work of closing){
+  const item=progress.get(work);
+  if(!item?.valid||!(item.planned>0)||item.staged+1e-8<item.planned)
+   throw Error(otStageWageRequired);
+ }
+}
 function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null, preserveJournal = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
  if (storageRecovery === 'blocked') throw Error('Сохранённые данные повреждены. Требуется восстановление.');
@@ -1267,6 +1309,7 @@ function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = nu
  for(const old of database.orders){const plan=old.jointEstimateV1;if(!plan?.postedAt&&!plan?.consumablesPostedAt)continue;const current=candidate.orders.find(o=>String(o.id)===String(old.id))?.jointEstimateV1;if(!current||current.id!==plan.id||current.status!==plan.status||current.postedAt!==plan.postedAt||current.cutId!==plan.cutId||(plan.consumablesPostedAt&&current.consumablesPostedAt!==plan.consumablesPostedAt))throw Error('История проведённого производственного плана защищена');for(const key of ['orderIds','snapshot','terms','format','sheets','costs','allocation'])if(JSON.stringify(current[key])!==JSON.stringify(plan[key]))throw Error('Проведённый производственный план нельзя изменять');}
 
  otProtectPosted(database.journal, candidate.journal, allowBrigadeMigration);
+ otProtectStagedWages(database.journal,candidate.journal);
  const reviewedWork=new Set(database.journal.filter(t=>t.kind==='orderAdjustment')
   .flatMap(t=>[String(t.workId),String(t.replacementId??'')]));
  for(const old of database.journal){
@@ -3053,7 +3096,7 @@ function wageDebtFor(arr){
  const progress=workProgress(arr);
  const works=new Map([...progress].map(([w,p])=>[workKey(w.orderId,w.id),p]));
  for(const t of arr){
-  if(t.kind!=='salaryPlan'&&(t.kind!=='salaryPay'||!txSettled(t)))continue;
+  if(otStageWageBudget(t)||(t.kind!=='salaryPlan'&&(t.kind!=='salaryPay'||!txSettled(t))))continue;
   if(groups.some(g=>String(g.order)===String(t.orderId)&&g.crew===((t.kind==='salaryPay'&&t.brigadePayTo)||t.person)))continue;
   const person=String((t.kind==='salaryPay'&&t.brigadePayTo)||t.person||'').trim().toLocaleLowerCase('ru-RU');
   const key=JSON.stringify([String(t.orderId??''),person||('unknown:'+String(t.id))]);
@@ -3066,7 +3109,7 @@ function otWagePaymentWarning(arr,t){
  const recipient=t.brigadePayTo||t.person;
  if(!recipient)return '';
  const cents=otLineCents;
- const plans=arr.filter(x=>x.kind==='salaryPlan'&&x.person===recipient);
+ const plans=arr.filter(x=>x.kind==='salaryPlan'&&!otStageWageBudget(x)&&x.person===recipient);
  const payments=arr.filter(x=>x.kind==='salaryPay'&&txSettled(x)&&(x.brigadePayTo||x.person)===recipient);
  const balance=plans.reduce((a,x)=>a+cents(x),0)-payments.reduce((a,x)=>a+cents(x),0);
  if(cents(t)>Math.max(0,String(recipient).startsWith('Бригада: ')?Math.round(wageDebtFor(arr.filter(x=>String(x.orderId)===String(t.orderId)&&(x.person===recipient||x.brigadePayTo===recipient||x.kind==='accrual')))*100):balance))return 'Выплата превышает остаток долга получателю.';
@@ -3080,7 +3123,7 @@ function otWagePaymentWarning(arr,t){
 function brigadeMemberBalances(arr){
  const groups=new Map();
  const key=(order,crew)=>JSON.stringify([String(order),crew]);
- for(const t of arr.filter(x=>x.kind==='salaryPlan'&&String(x.person||'').startsWith('Бригада: '))){
+ for(const t of arr.filter(x=>x.kind==='salaryPlan'&&!otStageWageBudget(x)&&String(x.person||'').startsWith('Бригада: '))){
   const k=key(t.orderId,t.person), g=groups.get(k)||{crew:t.person,order:t.orderId,members:new Map(),unallocated:0,commonPaid:0};groups.set(k,g);
   const w=arr.find(x=>x.kind==='accrual'&&String(x.id)===String(t.workId)&&String(x.orderId)===String(t.orderId));
   const total=otLineCents(t), names=w?.brigadeMembers||[], mode=w?.brigadeSplitMode;
@@ -3154,7 +3197,7 @@ function freezeBrigadePayment(t, journal, confirmed){
 function orderProfitFor(arr,order=null){
  const historical=globalThis.OtOrderFinanceBreakdown.historicalPaidWorks(order?.importedPaidWorksV1??[]);
  const work = arr.filter(t => t.kind === 'accrual');
- const {workProgress,workKey,isStageWage,plannedCents}=globalThis.OtOrderFinanceBreakdown;
+ const {workProgress,workKey,isStageWage,isStageWageBudget,plannedCents}=globalThis.OtOrderFinanceBreakdown;
  const progress=workProgress(arr);
  const completed=work.filter(w=>progress.get(w).complete);
  const keyFor=t=>workKey(t.orderId,t.workId);
@@ -3181,6 +3224,7 @@ function orderProfitFor(arr,order=null){
  const hasName=t=>!!String(t.name||'').trim() && counts.get(nameKey(t))===1;
  const salaryAssigned=t=>t.workId!=null && t.workId!=='' ? linkedWork.has(keyFor(t)) : hasName(t);
  const salaryLinked=t=>{
+  if(isStageWageBudget(t))return false;
   const w=linkedWork.get(keyFor(t));
   if(isStageWage(t))return !!w && t.done===true;
   if(t.workId!=null && t.workId!=='')return !!w && txSettled(w);
@@ -3200,7 +3244,7 @@ function orderProfitFor(arr,order=null){
  const unallocated = !allComplete && completed.length > 0 &&
   (stockUsed !== 0 || extraActual !== 0 || taxActual !== 0 || salary.some(t => !salaryAssigned(t) && otLineCents(t) !== 0));
  const actualSalary=work.length>0&&work.every(txSettled)&&validStages ?
-  otTotalCents(salary.filter(t=>!isStageWage(t) || salaryLinked(t))) : salaryMatched;
+  otTotalCents(salary.filter(t=>!isStageWageBudget(t)&&(!isStageWage(t)||salaryLinked(t)))) : salaryMatched;
  const current = validStages ? earned - actualSalary - stockUsed - extraActual - taxActual : null;
  const forecast = validStages ? planned - salaryAll - stockUsed - stockExpected - extraAll - taxAll : null;
  const unresolvedStockCosts = stock.filter(t => t.kind === 'stockOut' && txSettled(t) && t.stockCost == null)
@@ -3212,7 +3256,7 @@ function orderProfitFor(arr,order=null){
   actualCost:!validStages||unresolvedStockCosts.length?null:
    (actualSalary+stockUsed+extraActual+taxActual)/100,
   hasActualCost:stock.some(txSettled)||extras.some(t=>txSettled(t)||t.liabilityConfirmed===true||t.confirmedDebt===true)||
-   tax.some(txSettled)||salary.some(t=>salaryLinked(t)||(allComplete&&!isStageWage(t))),
+   tax.some(txSettled)||salary.some(t=>!isStageWageBudget(t)&&(salaryLinked(t)||(allComplete&&!isStageWage(t)))),
   stockUsed:stockUsed / 100, stockExpected:stockExpected / 100, salaryAll:salaryAll===null ? null : salaryAll / 100,
   salaryMatched:salaryMatched===null ? null : salaryMatched / 100, extraAll:extraAll / 100, taxAll:taxAll / 100,
   completedCount:completed.length, workCount:work.length, unresolvedStageWorkIds, historicalPaidWorks:historical,
@@ -3241,7 +3285,8 @@ function financialSummary(arr, orders=[]) {
  const totalKind = (kind, settled = false) =>
   otTotalCents(arr.filter(t => t.kind === kind && (!settled || txSettled(t)))) / 100;
  const cash = cashTotalsFor(arr);
- const salaryAccrued = totalKind('salaryPlan'), salaryPaid = totalKind('salaryPay',true), salaryOwed = wageDebtFor(arr);
+ const salaryAccrued = otTotalCents(arr.filter(t=>t.kind==='salaryPlan'&&!otStageWageBudget(t)))/100,
+  salaryPaid = totalKind('salaryPay',true), salaryOwed = wageDebtFor(arr);
  const unpaidOther = otUnpaidOther(arr);
  const groups = new Map();
  for (const t of arr) {
@@ -3331,7 +3376,7 @@ function calcView(){
  const historicalNote=p.historicalPaidWorks.requiresReconciliation?`<div class="az-calc-note">Исторически оплаченные работы: ${money(p.historicalPaidWorks.cents/100)} (${p.historicalPaidWorks.count}). Требуется сверка с журналом. Сумма не добавлена к начислениям, выплатам или себестоимости; прибыль отражает только журнал.</div>`:'';
  const stockDetails=`Списано со склада: ${money(p.stockUsed)}. Осталось по плану: ${money(p.stockExpected)}. Закупка на общий склад не считается повторным расходом заказа.`;
  const brigadeDetails=brigadeMemberBalances(database.journal.filter(t=>String(t.orderId)===String(activeOrder))).map(g=>`<div class="az-calc-note"><strong>${escape(g.crew)}</strong>${[...g.members.values()].map(m=>`<div>${escape(m.name)}: начислено ${money(m.earned/100)}, выплачено ${money(m.paid/100)}, ${m.earned>=m.paid?'остаток':'аванс'} ${money(Math.abs(m.earned-m.paid)/100)}</div>`).join('')}<div>Без распределения: ${money(g.unallocated/100)}. Общие выплаты: ${money(g.commonPaid/100)}. Остаток без распределения: ${money((g.unallocated-g.unallocatedPaid)/100)}. Общий аванс: ${money(g.commonAdvance/100)}.</div><small>Общие выплаты сначала погашают нераспределённое начисление, затем остатки участников пропорционально.</small></div>`).join('');
- const wageDetails=`Начислено: ${money(p.salaryAll)}. Выплачено: ${money(paidSalary)}. К выплате: ${money(wageDebtFor(calcTx))}. По выполненным видам работ сопоставлено: ${money(p.salaryMatched)}.`;
+ const wageDetails=`Зарплата по прогнозу: ${money(p.salaryAll)}. Начислено: ${money(financialSummary(calcTx).salaryAccrued)}. Выплачено: ${money(paidSalary)}. К выплате: ${money(wageDebtFor(calcTx))}. По выполненным видам работ сопоставлено: ${money(p.salaryMatched)}.`;
  const workRows=calcTx.filter(t=>t.kind==='accrual').map(t=>`<div class="az-calc-line"><span>${escape(t.name)}<small style="display:block;color:#999">${txSettled(t)?'✓ Выполнено':'Не выполнено'}</small></span><strong>${money(sum(t))}</strong></div>`).join('')||'<p class="az-calc-note">Виды работ пока не добавлены.</p>';
  return `<div class="az-calc-section"><h3>Финансовый результат · за всё время заказа</h3><div class="az-calc-grid"><div class="az-calc-kpi"><small>Прибыль сейчас</small><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong><p class="az-calc-note">${p.current===null?'Проверьте этапы работ и себестоимость':p.completedCount+' из '+p.workCount+' видов работ выполнено'}</p></div><div class="az-calc-kpi"><small>Прогноз прибыли</small><strong class="${p.forecast>=0?'az-green':'az-red'}">${money(p.forecast)}</strong><p class="az-calc-note">Предварительно, без неизвестных будущих затрат и налогов</p></div></div></div>
  <div class="az-calc-section"><h3>Стоимость работ · ${money(p.planned)}</h3>${workRows}<p class="az-calc-note">Подтверждать выполнение можно галочкой у каждого вида работ в «Дереве» или «Все операции».</p></div>
@@ -3507,11 +3552,11 @@ function projectTransactions(arr){
   // Итоги считаются из записей текущей ветки, а не из HTML дочерних строк.
   // Расходы включают оплаченные закупки; Склад показывает выполненные списания в себестоимость заказа без повторного денежного расхода.
   const sectionKinds=label==='Доходы'?['payment']:label==='Расходы'?['salaryPay','expense','customerRefund']:label==='Склад'?['stockOut','stockReturn']:label==='Работы'?['accrual','orderDiscount']:label==='Зарплата'?['salaryPlan']:label==='Списание со склада'?['stockOut']:null;
-  const sectionValue=label==='Работы'?financialSummary(arr).accrued:sectionKinds?arr.filter(t=>sectionKinds.includes(t.kind)&&(['Работы','Зарплата'].includes(label)||txSettled(t))).reduce((n,t)=>n+sum(t),0):null;
+  const sectionValue=label==='Работы'?financialSummary(arr).accrued:label==='Зарплата'?financialSummary(arr).salaryAccrued:sectionKinds?arr.filter(t=>sectionKinds.includes(t.kind)&&(['Работы','Зарплата'].includes(label)||txSettled(t))).reduce((n,t)=>n+sum(t),0):null;
   const tone=label==='Доходы'?'az-green':label==='Расходы'?'az-red':'az-gold';
   const amountHtml=sectionValue===null?'':`<span class="az-num ${tone}">${money(sectionValue)}</span>`;
   return `<div class="az-node ${['Доходы','Расходы','Склад'].includes(label)?'az-major-section':''}"><div class="az-nodehead" data-toggle="${escape(label)}"><span class="az-gold">${opened?'▾':'▸'}</span><strong class="az-grow">${escape(label)}</strong>${amountHtml}</div>${opened?`<div class="az-children">${inner}</div>`:''}</div>`};
- return sectionLocal('Доходы',sectionLocal('Работы',group('Откосы',t=>t.kind==='accrual')+group('Скидки',t=>t.kind==='orderDiscount')+group('Корректировки исполнения и плана',t=>['orderAdjustment','executionReversal'].includes(t.kind)))+group('Оплата заказчика',t=>t.kind==='payment'))+sectionLocal('Расходы',sectionLocal('Зарплата',group('Монтажники · Иванов И.И.',t=>t.kind==='salaryPlan'&&(!t.person||t.person==='Иванов И.И.'))+group('Другие монтажники',t=>t.kind==='salaryPlan'&&t.person&&t.person!=='Иванов И.И.'))+group('Выплата зарплаты',t=>t.kind==='salaryPay')+group('Возвраты заказчику',t=>t.kind==='customerRefund')+group('Дополнительные расходы',t=>t.kind==='expense')+group('Общие закупки (не расходы заказа)',t=>t.kind==='purchase')+group('Переводы между счетами',t=>t.kind==='transfer'))+sectionLocal('Склад',group('Закупка материалов',t=>t.kind==='purchase')+sectionLocal('Списание со склада',group('Основные материалы',t=>t.kind==='stockOut'&&t.article==='Основные материалы')+group('Расходники',t=>t.kind==='stockOut'&&t.article==='Расходники'))+group('Возврат материалов',t=>t.kind==='stockReturn'));
+ return sectionLocal('Доходы',sectionLocal('Работы',group('Откосы',t=>t.kind==='accrual')+group('Скидки',t=>t.kind==='orderDiscount')+group('Корректировки исполнения и плана',t=>['orderAdjustment','executionReversal'].includes(t.kind)))+group('Оплата заказчика',t=>t.kind==='payment'))+sectionLocal('Расходы',sectionLocal('Зарплата',group('Монтажники · Иванов И.И.',t=>t.kind==='salaryPlan'&&!otStageWageBudget(t)&&(!t.person||t.person==='Иванов И.И.'))+group('Другие монтажники',t=>t.kind==='salaryPlan'&&!otStageWageBudget(t)&&t.person&&t.person!=='Иванов И.И.')+(arr.some(otStageWageBudget)?group('План зарплаты',otStageWageBudget):''))+group('Выплата зарплаты',t=>t.kind==='salaryPay')+group('Возвраты заказчику',t=>t.kind==='customerRefund')+group('Дополнительные расходы',t=>t.kind==='expense')+group('Общие закупки (не расходы заказа)',t=>t.kind==='purchase')+group('Переводы между счетами',t=>t.kind==='transfer'))+sectionLocal('Склад',group('Закупка материалов',t=>t.kind==='purchase')+sectionLocal('Списание со склада',group('Основные материалы',t=>t.kind==='stockOut'&&t.article==='Основные материалы')+group('Расходники',t=>t.kind==='stockOut'&&t.article==='Расходники'))+group('Возврат материалов',t=>t.kind==='stockReturn'));
 }
 function flatOperations(){
  // A presentation-only grouping of the same journal entries; no duplicated records.
@@ -3520,7 +3565,8 @@ function flatOperations(){
   {label:'Оплаты заказчиков',tone:'az-green',kinds:['payment']},
   {label:'Возвраты заказчикам',tone:'az-red',kinds:['customerRefund']},
   {label:'Корректировки заказов и исполнения',tone:'',kinds:['orderAdjustment','executionReversal']},
-  {label:'Начисления зарплаты',tone:'az-red',kinds:['salaryPlan']},
+  {label:'Начисления зарплаты',tone:'az-red',kinds:['salaryPlan'],accept:t=>!otStageWageBudget(t)},
+  ...(state.tx.some(otStageWageBudget)?[{label:'План зарплаты',tone:'',kinds:['salaryPlan'],accept:otStageWageBudget}]:[]),
   {label:'Выплаты зарплаты',tone:'az-red',kinds:['salaryPay']},
   {label:'Дополнительные расходы',tone:'az-red',kinds:['expense']},
   {label:'Закупки',tone:'az-red',kinds:['purchase']},
@@ -3531,7 +3577,7 @@ function flatOperations(){
  const other=state.tx.filter(t=>!used.has(t.kind));
  if(other.length)groups.push({label:'Прочие операции',tone:'',kinds:[]});
  return groups.map(g=>{
-  const entries=g.label==='Прочие операции'?other:state.tx.filter(t=>g.kinds.includes(t.kind));
+  const entries=g.label==='Прочие операции'?other:state.tx.filter(t=>g.kinds.includes(t.kind)&&(!g.accept||g.accept(t)));
   const amount=g.kinds.includes('accrual')?financialSummary(state.tx).accrued:entries.filter(t=>g.label!=='Склад · списано'||txSettled(t)).reduce((a,t)=>a+sum(t),0);
   const purchaseGroups=new Map();
   for(const t of entries)if(t.purchaseGroupId){
@@ -3805,7 +3851,7 @@ const salaryNames=['Премия',...workNames];
 const favItems=database.journal.filter(x=>x.favorite&&x.name).map(x=>x.name).filter((x,i,a)=>a.indexOf(x)===i);
 const qty=t?.qty??1,price=t?.price??((Number(t?.amount)||0)/Number(qty||1));const editorAmount=t?.amount??(Number(qty)*Number(price));const quantityShown=['purchase','stockOut'].includes(kind)|| (editor.quantityShown??(kind==='accrual'||(t?.qty!=null&&Number(t.qty)!==1)));editor.quantityShown=quantityShown;
 document.getElementById('az-modal-content').innerHTML=`
-<div class="az-form-card"><div class="az-form-flex"><div class="az-status-wrap"><button type="button" id="az-status-toggle" class="az-status-button ${statusValue==='pending'?'pending':''}" aria-label="Выбрать статус" aria-expanded="false">${statusValue==='pending'?'?':'✓'}</button><div id="az-status-menu" class="az-status-menu" hidden>${statusOptions.map((x,i)=>`<button type="button" data-status="${['pending','confirmed'][i]}" class="${statusValue===['pending','confirmed'][i]?'selected':''}">${i===0?'◌':'✓'} ${x}</button>`).join('')}</div></div><div>${field('Описание',otSelect('az-name',[...(kind==='accrual'?workNames:kind==='salaryPlan'?salaryNames:[]),...database.journal.map(x=>x.name)],val('az-name',t?.name||''),'Выбрать описание'))}<div class="az-status-caption" id="az-status-caption">${statusOptions[['pending','confirmed'].indexOf(statusValue)]}</div></div><button type="button" id="az-favorite-toggle" class="az-favorite-button ${editor.favorite??t?.favorite?'active':''}" aria-label="Избранное">${editor.favorite??t?.favorite?'★':'☆'}</button></div>${field('Статья / операция',`<select id="az-kind" ${t?'disabled':''}>${opts}</select>`)}</div>
+<div class="az-form-card"><div class="az-form-flex"><div class="az-status-wrap"><button type="button" id="az-status-toggle" class="az-status-button ${statusValue==='pending'?'pending':''}" aria-label="Выбрать статус" aria-expanded="false">${statusValue==='pending'?'?':'✓'}</button><div id="az-status-menu" class="az-status-menu" hidden>${statusOptions.map((x,i)=>`<button type="button" data-status="${['pending','confirmed'][i]}" class="${statusValue===['pending','confirmed'][i]?'selected':''}">${i===0?'◌':'✓'} ${x}</button>`).join('')}</div></div><div>${field('Описание',otSelect('az-name',[...(kind==='accrual'?workNames:kind==='salaryPlan'?salaryNames:[]),...database.journal.map(x=>x.name)],val('az-name',t?.name||''),'Выбрать описание'))}<div class="az-status-caption" id="az-status-caption">${otStageWageBudget(t)?'План · не начислено':statusOptions[['pending','confirmed'].indexOf(statusValue)]}</div></div><button type="button" id="az-favorite-toggle" class="az-favorite-button ${editor.favorite??t?.favorite?'active':''}" aria-label="Избранное">${editor.favorite??t?.favorite?'★':'☆'}</button></div>${field('Статья / операция',`<select id="az-kind" ${t?'disabled':''}>${opts}</select>`)}</div>
 ${['accrual','salaryPlan','stockOut','expense','tax','orderDiscount'].includes(kind)?`<div class="az-form-card">${field('Раздел аналитики',`<select id="az-finance-centre">${[['','Не распределено'],['slopes','Откосы'],['sills','Подоконники']].map(([v,n])=>`<option value="${v}" ${val('az-finance-centre',t?.financeCentre||'')===v?'selected':''}>${n}</option>`).join('')}</select>`)}</div>`:''}
 ${favItems.length?`<div class="az-fav-picker" id="az-fav-picker" hidden><div class="az-muted">Избранные описания</div>${favItems.map((name,i)=>`<button type="button" data-fav-name="${i}">${escape(name)}</button>`).join('')}</div>`:''}
 <div class="az-form-card">${kind==='salaryPlan'?'':`<div class="az-form-flex"><span class="az-form-icon">▥</span><div style="width:100%">${field('Счёт / источник',`<select id="az-account">${(CASH_KINDS.has(kind)?window.otAccountRegistry.options(t?.account):[...window.otAccountRegistry.options(t?.account),{id:'Основной склад',name:'Основной склад'}]).map(a=>`<option value="${escape(a.id)}" ${a.id===(t?.account||t?.location)?'selected':''}>${escape(a.name)}</option>`).join('')}</select>`)}</div></div>`}
@@ -3855,6 +3901,7 @@ if(e.target.closest('#az-manage-wage-tariffs')){otManageWageTariffs();return;}
 const create=e.target.closest('[data-create-directory]');if(create){otCreateDirectory(create.dataset.createDirectory);return;}
 const statusToggle=e.target.closest('#az-status-toggle');if(statusToggle){const menu=$('az-status-menu');menu.hidden=!menu.hidden;statusToggle.setAttribute('aria-expanded',String(!menu.hidden));return;}
 const statusChoice=e.target.closest('[data-status]');if(statusChoice){const source=editor.id!=null?database.journal.find(x=>String(x.id)===String(editor.id)&&String(x.orderId)===String(activeOrder)):null;
+if(otStageWageBudget(source)&&statusChoice.dataset.status==='confirmed'){$('az-error').textContent='Это план. Зарплата начисляется при подтверждении этапа работы.';return;}
 const progress=source?.kind==='accrual'?globalThis.OtOrderFinanceBreakdown.workProgress(database.journal).get(source):null;
 if(progress&&!progress.complete&&statusChoice.dataset.status==='confirmed'){
 if(!progress.valid||progress.performed===null){$('az-error').textContent='Проверьте журнал исполненных этапов';return;}
@@ -3954,6 +4001,9 @@ let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):
  }
  // A work may only have one automatic wage entry. A manually linked wage
  // is not silently replaced or duplicated.
+ if(kind==='accrual'&&!existing&&savedTx.done&&wageRateValid&&savedTx.qty>0){
+   state.tx=snapshot;$('az-error').textContent='Сохраните работу неисполненной, затем подтвердите этап.';return;
+ }
  if(kind==='accrual'&&existing&&txSettled(existing)&&!previousJournal.some(x=>x.kind==='salaryPlan'&&String(x.workId)===String(savedTx.id))){
    state.tx=snapshot;$('az-error').textContent='Подтверждённая работа без начисления зарплаты: оформите отдельное начисление, не изменяя работу.';return;
  }
@@ -3962,7 +4012,7 @@ let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):
  }
  const alreadyLinked=previousJournal.some(x=>x.kind==='salaryPlan'&&String(x.workId)===String(savedTx.id));
  const autoWage=kind==='accrual'&&!alreadyLinked&&wageRateValid&&savedTx.qty>0
-   ?(()=>{const template={person:wagePerson,price:selectedRate};return {id:Date.now()+Math.random()+1,kind:'salaryPlan',group:'Начисление зарплаты',article:template.person,name:savedTx.name,qty:savedTx.qty,unit:savedTx.unit,price:Number(template.price),amount:Math.round(savedTx.qty*Number(template.price)*100)/100,done:false,origin:'Автоматически по продаже работ',person:template.person,financeCentre:savedTx.financeCentre,workId:savedTx.id,orderId:destination,project:destination,account:'',paid:false,date:savedTx.date,time:savedTx.time};})()
+   ?(()=>{const template={person:wagePerson,price:selectedRate};return {id:Date.now()+Math.random()+1,kind:'salaryPlan',group:'Начисление зарплаты',article:template.person,name:savedTx.name,qty:savedTx.qty,unit:savedTx.unit,price:Number(template.price),amount:Math.round(savedTx.qty*Number(template.price)*100)/100,done:false,origin:globalThis.OtOrderFinanceBreakdown.autoWageOrigin,stageWageBudgetV1:true,person:template.person,financeCentre:savedTx.financeCentre,workId:savedTx.id,orderId:destination,project:destination,account:'',paid:false,date:savedTx.date,time:savedTx.time};})()
    :null;
  // Preserve settled wages: a correction must be recorded separately.
  if(kind==='accrual'&&existing&&txSettled(existing)&&(
@@ -4044,7 +4094,7 @@ document.getElementById('az-modal').addEventListener('input',e=>{
  }
 });
 $('az-app').addEventListener('click',handleAzClick);document.getElementById('az-modal').addEventListener('click',handleAzClick);
-$('az-app').addEventListener('change',e=>{if(e.target.matches('[data-check]')){const t=state.tx.find(x=>String(x.id)===e.target.dataset.check);if(t){if(t.kind==='salaryPay'&&e.target.checked&&!txSettled(t)){const warning=otWagePaymentWarning(database.journal.filter(x=>String(x.id)!==String(t.id)&&String(x.orderId)===String(t.orderId)),t);if(warning&&!window.confirm(warning+' Продолжить и учесть сумму как аванс?')){e.target.checked=false;return;}}const updated=database.journal.map(x=>String(x.id)===String(t.id)&&String(x.orderId)===String(activeOrder)?freezeBrigadePayment(normalizeTxFlags({...x},e.target.checked),database.journal,e.target.checked):x);try{commitDatabase({...database,journal:updated});database.journal=updated;state.tx=updated.filter(x=>String(x.orderId)===String(activeOrder)&&otTxInPeriod(x))}catch(err){e.target.checked=txSettled(t);alert('Не удалось сохранить изменение. Проверьте память браузера.');return}renderOrders();render()}}if(e.target.id==='az-kind'&&editor&&editor.id==null){otCaptureEditor();editor.bonusMode=e.target.value==='bonus';editor.kind=editor.bonusMode?'salaryPlan':e.target.value;if(editor.bonusMode){editor.draft=editor.draft||{};editor.draft['az-name']='Премия';}else if(editor.draft?.['az-name']==='Премия'){delete editor.draft['az-name'];}editor.status='pending';renderEditor()}});
+$('az-app').addEventListener('change',e=>{if(e.target.matches('[data-check]')){const t=state.tx.find(x=>String(x.id)===e.target.dataset.check);if(t){if(t.kind==='salaryPay'&&e.target.checked&&!txSettled(t)){const warning=otWagePaymentWarning(database.journal.filter(x=>String(x.id)!==String(t.id)&&String(x.orderId)===String(t.orderId)),t);if(warning&&!window.confirm(warning+' Продолжить и учесть сумму как аванс?')){e.target.checked=false;return;}}const updated=database.journal.map(x=>String(x.id)===String(t.id)&&String(x.orderId)===String(activeOrder)?freezeBrigadePayment(normalizeTxFlags({...x},e.target.checked),database.journal,e.target.checked):x);try{commitDatabase({...database,journal:updated});database.journal=updated;state.tx=updated.filter(x=>String(x.orderId)===String(activeOrder)&&otTxInPeriod(x))}catch(err){e.target.checked=txSettled(t);alert(err.message===otStageWageRequired?err.message:'Не удалось сохранить изменение. Проверьте память браузера.');return}renderOrders();render()}}if(e.target.id==='az-kind'&&editor&&editor.id==null){otCaptureEditor();editor.bonusMode=e.target.value==='bonus';editor.kind=editor.bonusMode?'salaryPlan':e.target.value;if(editor.bonusMode){editor.draft=editor.draft||{};editor.draft['az-name']='Премия';}else if(editor.draft?.['az-name']==='Премия'){delete editor.draft['az-name'];}editor.status='pending';renderEditor()}});
 document.getElementById('az-modal').addEventListener('change',e=>{if(e.target.id==='az-kind'&&editor&&editor.id==null){otCaptureEditor();editor.bonusMode=e.target.value==='bonus';editor.kind=editor.bonusMode?'salaryPlan':e.target.value;if(editor.bonusMode){editor.draft=editor.draft||{};editor.draft['az-name']='Премия';}else if(editor.draft?.['az-name']==='Премия'){delete editor.draft['az-name'];}editor.status='pending';renderEditor()}});
 document.getElementById('az-modal-close').onclick=closeTransaction;document.getElementById('az-modal-save-top').onclick=()=>document.getElementById(warehouseCardActive?'ot-warehouse-save':'az-save')?.click();
 // Amount fields use one input handler above; avoid duplicate rounding and event processing.
@@ -4403,7 +4453,9 @@ if(progress.planned!==Number(work.qty))throw Error('Объём работы из
 const reversed=new Set(database.journal.filter(t=>t.kind==='executionReversal').map(t=>String(t.executionId)));
 const persistedEvents=database.journal.filter(t=>t.kind==='salaryPlan'&&t.done&&t.stageId&&String(t.orderId)===String(work.orderId)&&String(t.workId)===String(work.id)&&!reversed.has(String(t.id))).map(t=>({id:t.stageId,workId:t.workId,brigadeId:t.brigadeId,qty:Number(t.qty),date:t.date}));
 const completed=progress.performed;
-if(completed===null||!Number.isFinite(event.qty)||completed+event.qty>progress.planned+1e-8)throw Error('Превышен объём работы по заказу');const result=window.OtBrigadeStage.prepare({journal:database.journal,materials,reporter:window.otStockReport,plan,events:persistedEvents,event,work,brigade,rate,usage});const total=completed+event.qty;const fullyCompleted=Math.abs(total-progress.planned)<=1e-8;const next={...database,journal:[...database.journal.map(t=>t===source&&fullyCompleted?{...t,done:true}:t),...result.entries]};commitDatabase(next);database=next;return {...result,completedQuantity:total,fullyCompleted};};window.otAccountRegistry={options:(selected)=>{const rows=window.otAccountRegistry.read().filter(r=>window.otFinanceScope(r)==='business'&&(!r.archived||r.id===selected));return rows.map(r=>({id:r.id,name:r.name}));},
+if(completed===null||!Number.isFinite(event.qty)||completed+event.qty>progress.planned+1e-8)throw Error('Превышен объём работы по заказу');const result=window.OtBrigadeStage.prepare({journal:database.journal,materials,reporter:window.otStockReport,plan,events:persistedEvents,event,work,brigade,rate,usage});const total=completed+event.qty;const fullyCompleted=Math.abs(total-progress.planned)<=1e-8;const next={...database,journal:[...database.journal.map(t=>t===source&&fullyCompleted?{...t,done:true}:
+ result.budgetId!==undefined&&String(t.id)===String(result.budgetId)&&!otStageWageBudget(t)?{...t,stageWageBudgetV1:true}:t),...result.entries]};
+ commitDatabase(next);database=next;return {...result,completedQuantity:total,fullyCompleted};};window.otAccountRegistry={options:(selected)=>{const rows=window.otAccountRegistry.read().filter(r=>window.otFinanceScope(r)==='business'&&(!r.archived||r.id===selected));return rows.map(r=>({id:r.id,name:r.name}));},
  read:()=>window.otAccountStore(window.otStorage,window.otStockJournal()).read(),
  change:(action,entry)=>window.otAccountStore(window.otStorage,window.otStockJournal()).change(action,entry),
  report:(scope)=>{const journal=window.otStockJournal(),records=window.otAccountStore(window.otStorage,journal).read(),report=window.otAccountTreeReport(journal,records);return {tree:window.otFinanceAccountTree(records,scope,report.balances),issues:report.issues,unknown:report.unknown};}

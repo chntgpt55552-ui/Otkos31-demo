@@ -2244,17 +2244,18 @@ test('DEV-007 project analytics only uses dated stages consistent with confirmed
  expect(await report()).toMatchObject({days:2,profit:1170,profitPerDay:585,coverage:true});
 });
 
-test('first WORK candidate: one order verifies the stage guard and downstream settlement on mobile',async({page})=>{
+test('first WORK candidate: one order preserves the salary budget through stage postings and settlement on mobile',async({page})=>{
  page.setDefaultTimeout(4500);
  const key='otkos31_orders_alzex_one_journal_v1', id='release-order';
  const name='Синтетический заказ для выпуска';
+ const brigade={id:'rc-crew',name:'Контрольная бригада',members:['Контрольный монтажник']};
  const order={id,name,parent:null,status:'Просчёт',counterparty:'Тестовый заказчик',
   preEstimate:{revenue:4000,discount:0,materials:100,salary:600,extras:0,commission:0,tax:0}};
- await page.addInitScript(({key,order})=>{
+ await page.addInitScript(({key,order,brigade})=>{
   if(localStorage.getItem(key))return;
   localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
-  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({slopeRatesV1:{white:{unit:'п/м',customer:1000}},person:['Контрольный монтажник']}));
- },{key,order});
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({slopeRatesV1:{white:{unit:'п/м',customer:1000}},person:brigade.members,brigadesV1:[{...brigade,leader:brigade.members[0],date:'2026-01-03',archived:false}]}));
+ },{key,order,brigade});
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
@@ -2340,7 +2341,8 @@ test('first WORK candidate: one order verifies the stage guard and downstream se
  expect(work).toMatchObject({qty:4,amount:4000,done:false});
  const planned=(await read()).journal;
  expect(planned).toHaveLength(2);
- expect(planned[1]).toMatchObject({kind:'salaryPlan',amount:600,done:false,workId:work.id});
+ expect(planned[1]).toMatchObject({kind:'salaryPlan',stageWageBudgetV1:true,amount:600,done:false,workId:work.id});
+ expect(await project()).toMatchObject({salaryAccrued:0,salaryOwed:0,finalMargin:3400});
  await page.locator('#az-back').click();
  await page.locator('#oc-back').click();
  const chooser=page.locator('#ot-choose-directory');
@@ -2384,38 +2386,51 @@ test('first WORK candidate: one order verifies the stage guard and downstream se
  expect(await stock()).toEqual({qty:2,purchases:100,issues:[]});
  await receive(2,2);
  expect(await stock()).toEqual({qty:4,purchases:100,issues:[]});
- const brigade={id:'rc-crew',name:'Контрольная бригада',members:['Контрольный монтажник']};
  const stageDate='2026-01-03';
  await page.evaluate(({material,brigade,date})=>window.otAddStockMove(window.OtObjectStock.movement({
   id:'rc-move',material,unit:material.unit,qty:4,date,from:{type:'main'},to:{type:'brigade',id:brigade.id},
  })),{material:purchase.material,brigade,date:stageDate});
- const staged=n=>page.evaluate(({work,material,brigade,date,n})=>{
-  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:4}],brigadeIds:[brigade.id]});
-  return window.otCommitBrigadeStage({plan,work,brigade,event:{id:'rc-stage-'+n,workId:work.id,brigadeId:brigade.id,qty:2,date},
-   rate:150,usage:[{materialId:material.id,unit:material.unit,qty:2}]});
- },{work,material:purchase.material,brigade,date:stageDate,n});
- const beforeStage=await read();
- // Use real inventory and a pre-existing obligation: rejection must be atomic, not just a disabled UI.
- await expect(staged(1)).rejects.toThrow(/существующее плановое начисление зарплаты/);
- expect(await read()).toEqual(beforeStage);
- // Exercise downstream checks on a synthetic fixture without a pre-existing wage.
- // This is a test-only branch, not an operator workaround or a product migration.
- await page.evaluate(({key,beforeStage,plannedWageId})=>{
-  window.otStorage.setItem(key,JSON.stringify({...beforeStage,journal:beforeStage.journal.filter(t=>t.id!==plannedWageId)}));
- },{key,beforeStage,plannedWageId:planned[1].id});
- await page.reload();
- const first=await staged(1);
- expect(first.entries).toHaveLength(2);
- expect(first.fullyCompleted).toBe(false);
- expect(await project()).toMatchObject({performed:2000,received:1500,receivable:2500,salaryOwed:300,currentProfit:1650});
+ const budget=planned[1];
+ const applyStage=async(rate,qty)=>{
+  await finance();
+  await page.locator('[data-oc-route="finance"]:visible').first().click();
+  const az=page.locator('#az-app');
+  await az.locator('[data-mode=list]').click();
+  await az.locator('.az-flat-group').filter({hasText:'План зарплаты'}).locator('[data-edit="'+budget.id+'"]').first().waitFor();
+  await az.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
+  await modal.locator('#az-status-toggle').click();
+  await modal.locator('#az-status-menu [data-status="confirmed"]').click();
+  const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+  await stage.locator('select').selectOption(brigade.id);
+  await stage.locator('input[type=number]').nth(0).fill(String(qty));
+  await stage.locator('input[type=number]').nth(1).fill(String(rate));
+  await stage.getByLabel(/У бригады:/).fill(String(qty));
+  page.once('dialog',d=>d.accept());
+  await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();
+  await expect(stage).toHaveCount(0);
+  await expect(modal).not.toHaveClass(/az-visible/);
+  await az.locator('#az-back').click();
+  return (await read()).journal.findLast(t=>t.kind==='salaryPlan'&&t.stageId);
+ };
+ const first=await applyStage(200,2);
+ expect(first).toMatchObject({stageWageBudgetId:budget.id,qty:2,amount:400,workId:work.id,done:true,paid:false});
+ expect(await project()).toMatchObject({performed:2000,received:1500,receivable:2500,
+  salaryAccrued:400,salaryOwed:400,currentProfit:1550,finalMargin:3250});
  const partial=await read();
- await expect(staged(1)).rejects.toThrow();
+ expect(partial.journal.find(t=>t.id===budget.id)).toEqual(budget);
+ expect(partial.journal.filter(t=>t.stageId===first.stageId)).toHaveLength(2);
+ await expect(page.evaluate(({work,brigade,first})=>{
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:4}],brigadeIds:[brigade.id]});
+  return window.otCommitBrigadeStage({plan,work,brigade,rate:first.price,
+   event:{id:first.stageId,workId:work.id,brigadeId:brigade.id,qty:first.qty,date:first.date}});
+ },{work,brigade,first})).rejects.toThrow();
  expect(await read()).toEqual(partial);
  await page.reload();
  expect(await read()).toEqual(partial);
- const second=await staged(2);
- expect(second.fullyCompleted).toBe(true);
+ const second=await applyStage(150,2);
+ expect(second).toMatchObject({stageWageBudgetId:budget.id,qty:2,amount:300,workId:work.id,done:true,paid:false});
  expect(await stock()).toEqual({qty:0,purchases:100,issues:[]});
+ expect(await project()).toMatchObject({performed:4000,salaryAccrued:700,salaryOwed:700,currentProfit:3200,finalMargin:3200});
  await changeStatus('Исполнено');
  await status.click();
  await expect(menu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
@@ -2424,14 +2439,15 @@ test('first WORK candidate: one order verifies the stage guard and downstream se
  await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
 
  const remainder=await postMoney('payment',2500);
- const wage=await postMoney('salaryPay',600,first.entries[0].person);
+ const wage=await postMoney('salaryPay',700,first.person);
  expect(await project()).toMatchObject({accrued:4000,performed:4000,received:4000,receivable:0,
-  actualCost:700,salaryAccrued:600,salaryPaid:600,salaryOwed:0,obligations:0,currentProfit:3300});
+  actualCost:800,salaryAccrued:700,salaryPaid:700,salaryOwed:0,obligations:0,currentProfit:3200});
  await changeStatus('Закрыто');
  const closed=await read();
  expect(closed.orders).toHaveLength(1);
  expect(closed.orders[0]).toMatchObject({id,status:'Закрыто',commercialOffer:saved,windowTypes:[{width:1200,height:1400,depth:250,count:1}]});
- expect(closed.schemaVersion).toBe(3);
+ expect(closed.schemaVersion).toBe(4);
+ expect(closed.journal.find(t=>t.id===budget.id)).toEqual(budget);
  expect(closed.journal.filter(t=>t.kind==='payment').map(t=>t.id)).toEqual([advance,remainder]);
  expect(closed.journal.filter(t=>t.kind==='salaryPay').map(t=>t.id)).toEqual([wage]);
  expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);

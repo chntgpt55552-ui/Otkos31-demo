@@ -180,3 +180,52 @@ test('two brigades complete 60 metres in stages without duplicate wages',()=>{
  assert.equal(new Set(journal.map(t=>t.id)).size,3);
  assert.throws(()=>globalThis.OtBrigadeWork.confirm({plan,events,event:{id:'e4',workId:'w',brigadeId:'b2',qty:1,date:'2026-11-27'}}));
 });
+
+test('only one unposted automatic wage budget may coexist with staged accruals',()=>{
+ require('../order-finance-breakdown.js');
+ require('../brigade-stage.js');
+ const finance=globalThis.OtOrderFinanceBreakdown;
+ const work={kind:'accrual',id:'w',orderId:'case',name:'Откосы',qty:4,unit:'п/м'};
+ const budget={kind:'salaryPlan',id:'salary',orderId:'case',workId:'w',origin:finance.autoWageOrigin,
+  person:'Монтажник',unit:'п/м',qty:4,price:150,amount:600,done:false,paid:false};
+ const brigade={id:'crew',name:'Бригада',members:[]};
+ const plan=globalThis.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:4}],brigadeIds:[brigade.id]});
+ const args={plan,events:[],event:{id:'s',workId:work.id,brigadeId:brigade.id,qty:2,date:'2026-01-03'},
+  work,brigade,rate:200,materials:[],journal:[work,budget]};
+ const before=JSON.stringify(args.journal);
+ const result=globalThis.OtBrigadeStage.prepare(args);
+ assert.equal(result.budgetId,budget.id);
+ assert.deepEqual(result.entries.map(t=>[t.done,t.amount,t.stageWageBudgetId]),[[true,400,budget.id]]);
+ assert.equal(JSON.stringify(args.journal),before);
+ for(const rows of [
+  [{...budget,origin:'Вручную'}],
+  [{...budget,done:true}],
+  [{...budget,paid:true}],
+  [{...budget,unit:'шт'}],
+  [{...budget,qty:3}],
+  [budget,{...budget,id:'second'}],
+  [budget,{...result.entries[0],id:'earlier-wage',stageId:'earlier',stageWageBudgetId:'other'}],
+ ]){
+  assert.throws(()=>globalThis.OtBrigadeStage.prepare({...args,journal:[work,...rows]}),/существующее плановое начисление/);
+ }
+});
+
+test('wage budget contributes only the unperformed volume after adjustment or reversal',()=>{
+ require('../order-finance-breakdown.js');
+ const engine=globalThis.OtOrderFinanceBreakdown;
+ const work={kind:'accrual',id:'w',orderId:'case',qty:4,amount:4000,financeCentre:'slopes',unit:'п/м'};
+ const draft={id:'salary',orderId:work.orderId,kind:'salaryPlan',workId:work.id,stageWageBudgetV1:true,
+  amount:600,qty:4,unit:'п/м',done:false};
+ const stage={id:'a',orderId:work.orderId,kind:'salaryPlan',workId:work.id,stageId:'a',qty:2,
+  amount:400,done:true,stageWageBudgetId:draft.id};
+ const ledger=[work,draft,stage];
+ const cents=t=>Math.round(t.amount*100);
+ const forecast=entries=>engine.previewJournal(entries,cents).detail.total.labour;
+ assert.equal(forecast([work,draft]),60000);
+ assert.equal(forecast(ledger),70000);
+ assert.equal(forecast([work,{...draft,stageWageBudgetV1:undefined},stage]),100000);
+ assert.equal(forecast([...ledger,{kind:'orderAdjustment',done:true,orderId:work.orderId,workId:work.id,remainingWorkQty:3}]),55000);
+ // An execution reversal restores remaining plan volume but does not silently erase the posted wage.
+ assert.equal(forecast([...ledger,{kind:'executionReversal',done:true,orderId:work.orderId,workId:work.id,executionId:stage.id}]),100000);
+ assert.equal(forecast([{...work,done:true},draft,stage,{...stage,id:'b',stageId:'b',amount:300}]),70000);
+});

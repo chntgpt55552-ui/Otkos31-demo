@@ -108,6 +108,32 @@ function workKey(orderId,workId){
 function isStageWage(row){
  return row?.kind==='salaryPlan' && row.stageId!=null && row.stageId!=='';
 }
+const autoWageOrigin='Автоматически по продаже работ';
+function isStageWageBudget(row){
+ return row?.kind==='salaryPlan' && row.stageWageBudgetV1===true;
+}
+function isAutomaticWageDraft(row,work){
+ return row?.kind==='salaryPlan' && row.origin===autoWageOrigin && !isStageWage(row) &&
+  row.done===false && row.paid!==true && work?.kind==='accrual' &&
+  row.orderId!=null && row.orderId!=='' && row.workId!=null && row.workId!=='' &&
+  workKey(row.orderId,row.workId)===workKey(work.orderId,work.id) &&
+  typeof row.person==='string' && !!row.person.trim() && typeof row.unit==='string' &&
+  !!row.unit.trim() && row.unit===work.unit && quantity(row.qty)>0 &&
+  Math.abs(Number(row.qty)-Number(work.qty))<=1e-8 &&
+  quantity(row.price)!==null && quantity(row.amount)!==null;
+}
+function stageWageBudget(entries,work){
+ const linked=entries.filter(t=>t?.kind==='salaryPlan' &&
+  workKey(t.orderId,t.workId)===workKey(work.orderId,work.id));
+ const ordinary=linked.filter(t=>!isStageWage(t));
+ if(!ordinary.length)return null;
+ const budget=ordinary[0];
+ if(ordinary.length!==1 || !isAutomaticWageDraft(budget,work) ||
+    budget.id==null || budget.id==='' ||
+    linked.some(t=>isStageWage(t) && String(t.stageWageBudgetId)!==String(budget.id)))
+  throw Error('Сначала согласуйте существующее плановое начисление зарплаты');
+ return budget;
+}
 function workProgress(entries){
  const progress=new Map(), linkedWorks=new Map(), seen=new Map();
  const adjustments=new Map(), reversals=new Map(), affected=new Set();
@@ -167,6 +193,10 @@ function workProgress(entries){
 // estimates. Settled costs and wages for recorded stages remain historical facts.
 function plannedCents(line,item,lineCents){
  const cents=lineCents(line);
+ if(isStageWageBudget(line) && item?.valid && item.performed!==null && item.original>0){
+  // The accrued stages are separate rows; only the unperformed volume still uses the original budget.
+  return Math.round(cents*Math.max(0,item.planned-item.performed)/item.original);
+ }
  if(!item?.adjusted || (line.kind!=='accrual'&&line.kind!=='orderDiscount'&&
     (line.done===true||isStageWage(line))))return cents;
  return item.original?Math.round(cents*(item.planned/item.original)):0;
@@ -255,5 +285,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,workProgress,plannedCents,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,plannedCents,ledgerMetres,actualJournal};
 })(globalThis);

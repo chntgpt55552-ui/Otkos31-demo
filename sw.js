@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.34.0-c374e4462ac406ee';
+const CACHE='otkos31-demo-v127-preview31.34.0-11af22ad58ad504d';
 const ASSETS=[
  [
   "./",
-  "sha256-u5WUigyklPnYuNRguVacZzABAyqMWS1ZSNKS4H8KRok="
+  "sha256-DKW+BkIww7UV8Q3JbJ1amklmbiRqMkbNNTerOVh1r24="
  ],
  [
   "icon-512.png",
@@ -70,7 +70,7 @@ const ASSETS=[
  ],
  [
   "brigade-stage.js",
-  "sha256-FqT8iyvPbx380ByGeyA7oTQjpRcuC3uR7BuiOrQMqZ0="
+  "sha256-hJSHdE14zjp6qnsrZOdLzZIjlOIHPZmph5aQgUsVaCQ="
  ],
  [
   "material-usage-plan.js",
@@ -150,7 +150,7 @@ const ASSETS=[
  ],
  [
   "order-finance-breakdown.js",
-  "sha256-wxHIlhPT6vyKd9Pm8RhX8/v7UjOYJN6a2GdnMEzMQks="
+  "sha256-c/CSX3LRjXvyxtKsyD26+4YACzRxCaKPngISaIMkF2s="
  ],
  [
   "ua-measurements.js",
@@ -244,7 +244,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',e=>{
- if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:3});
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:4});
  if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

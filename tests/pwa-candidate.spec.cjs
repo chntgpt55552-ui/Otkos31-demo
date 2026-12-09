@@ -642,3 +642,91 @@ test('partial receipts survive backup and block downgrade to the exact schema-2 
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('staged wages preserve the legacy budget and prevent old PWA from editing schema 4',async({browser})=>{
+ test.setTimeout(50000);
+ const prior='0b6ff0af6689adcb002f6f3b9427a5c316a3cd15';
+ const old=load(name=>execFileSync('git',['show',prior+':'+name],{cwd:root}));
+ const candidate=load(name=>readFileSync(join(root,name)));
+ let served=candidate;
+ const workScope='/Otkos31-demo/';
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(workScope)?path.slice(workScope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});
+  res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext(),page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+workScope;
+ const order={id:'work-recovery',name:'Синтетический заказ для отката',status:'В работе',parent:null};
+ const work={id:'w',orderId:order.id,kind:'accrual',financeCentre:'slopes',name:'Белые откосы',qty:4,unit:'п/м',
+  price:1000,amount:4000,done:false,date:'2026-01-02'};
+ const budget={id:'plan',orderId:order.id,workId:work.id,kind:'salaryPlan',financeCentre:'slopes',name:work.name,
+  qty:4,unit:'п/м',price:150,amount:600,done:false,paid:false,origin:'Автоматически по продаже работ',
+  person:'Монтажник',date:'2026-01-02'};
+ const initial={schemaVersion:3,devProjectsV1:true,orders:[order],journal:[work,budget]};
+ const raw=()=>page.evaluate(k=>localStorage.getItem(k),key);
+ const waiting=async()=>{
+  await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
+ };
+ const activate=async()=>{
+  await page.evaluate(async()=>{window.recoveryWorker=(await navigator.serviceWorker.getRegistration()).waiting;
+   window.recoveryWorker.postMessage('ACTIVATE_UPDATE');});
+  await page.waitForFunction(()=>navigator.serviceWorker.controller===window.recoveryWorker);
+ };
+ try{
+  await page.addInitScript(([k,initial,origin])=>{
+   if(location.origin===origin&&localStorage.getItem(k)===null)localStorage.setItem(k,JSON.stringify(initial));
+  },[key,initial,new URL(url).origin]);
+  await page.goto(url);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  expect(JSON.parse(await raw())).toEqual(initial);
+  const post=n=>page.evaluate(({n,work})=>{
+   const brigade={id:'recovery-crew',name:'Синтетическая бригада',members:[]};
+   const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:4}],brigadeIds:[brigade.id]});
+   return window.otCommitBrigadeStage({plan,work,brigade,rate:200,event:{
+    id:'recovery-'+n,workId:work.id,brigadeId:brigade.id,qty:2,date:'2026-01-03',
+   }});
+  },{n,work});
+  await post(1);
+  const saved=await raw(), db=JSON.parse(saved);
+  expect(db.schemaVersion).toBe(4);
+  expect(db.journal[1]).toEqual({...budget,stageWageBudgetV1:true});
+  expect(db.journal[2]).toMatchObject({stageWageBudgetId:budget.id,amount:400});
+  await page.locator('#ot-backup-button').click();
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#ot-export').click()]);
+  const chunks=[];
+  for await(const chunk of await download.createReadStream())chunks.push(chunk);
+  expect(JSON.parse(Buffer.concat(chunks).toString('utf8')).database).toEqual(db);
+  await page.locator('#ot-backup-close').click();
+
+  served=old;
+  await waiting();
+  const pending=page.waitForEvent('dialog'),click=page.locator('#ot-update-button').click();
+  const denied=await pending;
+  expect(denied.message()).toMatch(/несовместим.*схем/i);
+  await denied.dismiss();await click;
+  expect(await raw()).toBe(saved);
+  // Also cover an already-switched service worker opening the new journal with old code.
+  await activate();
+  const alert=page.waitForEvent('dialog'),reload=page.reload();
+  const blocked=await alert;
+  expect(blocked.message()).toMatch(/Запись заблокирована/);
+  await blocked.dismiss();await reload;
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(()=>window.otStockJournal())).toEqual([]);
+
+  served=candidate;
+  await waiting();await activate();await page.reload();
+  expect(await raw()).toBe(saved);
+  await post(2);
+  const summary=await page.evaluate(id=>window.otJointAnalytics(id).summary,order.id);
+  expect(summary).toMatchObject({performed:4000,salaryAccrued:800,salaryOwed:800,currentProfit:3200,finalMargin:3200});
+  expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+ }finally{
+  await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+ }
+});
