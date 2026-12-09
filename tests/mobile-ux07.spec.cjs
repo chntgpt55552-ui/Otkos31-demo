@@ -35,3 +35,127 @@ for(const width of [320,360,375,390,412,430]){
   expect(errors).toEqual([]);
  });
 }
+
+test('archived brigade custody can be returned through a custom location without changing cash',async({page})=>{
+ await page.setViewportSize({width:375,height:812});
+ const brigade={id:'возврат/участок 2',name:'Архивная монтажная бригада',archived:false,members:[]};
+ const main='Основной склад',custom='Кладовая № 2';
+ await page.addInitScript(brigade=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[],journal:[]}));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({brigadesV1:[brigade]}));
+ },brigade);
+ await page.goto('http://127.0.0.1:8080/');
+ const fixture=await page.evaluate(({brigade,main})=>{
+  const material=window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
+  const purchase={id:'archived-stock-receipt',kind:'purchase',qty:3,unit:material.unit,price:25,amount:75,
+   done:true,paid:true,location:main,date:'2026-01-01',account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
+  window.otAddStockPurchase({...purchase,...window.otMaterialCore.bind(purchase,material.id,null)});
+  window.otAddStockMove(window.OtObjectStock.movement({id:'archived-stock-issue',material,unit:material.unit,qty:3,
+   date:'2026-01-02',from:{type:'main'},to:{type:'brigade',id:brigade.id}}));
+  const directories=window.otDirectoryAPI.read();
+  directories.brigadesV1[0].archived=true;
+  window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify(directories));
+  return {materialId:material.id,location:window.OtObjectStock.brigadeLocation(brigade.id),cash:window.otCompanyCash()};
+ },{brigade,main});
+ expect(fixture.cash.purchases).toBe(75);
+ const panel=page.locator('#ot-module-page'),form=panel.locator('.ot-ux07-move');
+ const from=form.getByLabel('Откуда',{exact:true}),to=form.getByLabel('Куда',{exact:true});
+ const openMove=async()=>{
+  await panel.locator('summary').filter({hasText:/^Перемещения$/}).click();
+  await panel.getByRole('button',{name:'+ Перемещение',exact:true}).click();
+  await form.getByLabel('Материал',{exact:true}).selectOption(fixture.materialId);
+  await form.getByLabel('Количество',{exact:true}).fill('3');
+  await form.getByLabel('Статус',{exact:true}).selectOption('done');
+ };
+ const save=async date=>{
+  await form.getByLabel('Дата',{exact:true}).fill(date);
+  await form.getByRole('button',{name:'✓ Сохранить',exact:true}).click();
+  await expect(form).toHaveCount(0);
+ };
+ const balances=()=>page.evaluate(({materialId,location,main,custom})=>{
+  const journal=window.otStockJournal(),report=window.otStockReport(journal,window.otMaterialCore.read().items);
+  const row=report.rows.find(row=>row.id===materialId);
+  return {issues:report.issues,qty:row.qty,value:row.value,brigade:row.locations[location]??0,
+   main:row.locations[main]??0,custom:row.locations[custom]??0,cash:window.otCompanyCash(),entries:journal.length};
+ },{...fixture,main,custom});
+ const expected={issues:[],qty:3,value:75,cash:fixture.cash};
+ await page.locator('#ot-module-nav [data-module=stock]').click();
+ await openMove();
+ expect(await to.locator('option').evaluateAll(options=>options.map(option=>option.value))).not.toContain(fixture.location);
+ await expect(from.locator('option').filter({hasText:brigade.name})).toHaveAttribute('value',fixture.location);
+ await from.selectOption(fixture.location);
+ await to.selectOption({label:'Другое место'});
+ await form.getByLabel('Название места назначения',{exact:true}).fill(custom);
+ await save('2026-01-03');
+ expect(await balances()).toEqual({...expected,brigade:0,main:0,custom:3,entries:3});
+ await page.reload();
+ await page.locator('#ot-module-nav [data-module=stock]').click();
+ await openMove();
+ await from.selectOption({label:'Другое место'});
+ await form.getByLabel('Название места отправления',{exact:true}).fill(custom);
+ await to.selectOption({label:main});
+ await save('2026-01-04');
+ expect(await balances()).toEqual({...expected,brigade:0,main:3,custom:0,entries:4});
+});
+
+test('pending movement can be reassigned and confirmed once after its original brigade is archived',async({page})=>{
+ const crews=[{id:'first',name:'Первая учебная бригада',members:[]},{id:'second',name:'Вторая учебная бригада',members:[]}];
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const movementId='pending-brigade-transfer';
+ await page.addInitScript(crews=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[],journal:[]}));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({brigadesV1:crews}));
+ },crews);
+ await page.goto('http://127.0.0.1:8080/');
+ const fixture=await page.evaluate(({crews,movementId})=>{
+  const material=window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
+  const purchase={id:'pending-stock-receipt',kind:'purchase',qty:3,unit:material.unit,price:25,amount:75,
+   done:true,paid:true,location:'Основной склад',date:'2026-01-01',account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
+  window.otAddStockPurchase({...purchase,...window.otMaterialCore.bind(purchase,material.id,null)});
+  const move=window.OtObjectStock.movement({id:movementId,material,unit:material.unit,qty:2,date:'2026-01-02',from:{type:'main'},to:{type:'brigade',id:crews[0].id}});
+  window.otAddStockMove({...move,done:false});
+  const dirs=window.otDirectoryAPI.read();dirs.brigadesV1[0].archived=true;
+  window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify(dirs));
+  return {materialId:material.id,materialName:material.name,oldKey:move.toLocation,newKey:window.OtObjectStock.brigadeLocation(crews[1].id)};
+ },{crews,movementId});
+ const read=()=>page.evaluate(({materialId,oldKey,newKey})=>{
+  const journal=window.otStockJournal(),report=window.otStockReport(journal,window.otMaterialCore.read().items);
+  const row=report.rows.find(row=>row.id===materialId);
+  return {moves:journal.filter(t=>t.kind==='stockMove').map(t=>({id:t.id,to:t.toLocation,done:t.done})),issues:report.issues,
+   main:row.locations['Основной склад']??0,old:row.locations[oldKey]??0,current:row.locations[newKey]??0,qty:row.qty,value:row.value};
+ },fixture);
+ const panel=page.locator('#ot-module-page'),card=page.locator('#az-modal');
+ const journal=panel.getByRole('button',{name:'Транзакции '+fixture.materialName,exact:true});
+ const openCard=async()=>{
+  if(await journal.getAttribute('aria-expanded')!=='true')await journal.click();
+  expect(errors).toEqual([]);
+  await panel.locator('.ot-stock-journal-row').filter({hasText:'Перемещение'}).click();
+  await expect(card).toHaveClass(/az-visible/);
+ };
+ await page.locator('#ot-module-nav [data-module=stock]').click();
+ await panel.locator('summary').filter({hasText:/^Перемещения$/}).click();
+ const initial=await read();
+ const rejected=page.waitForEvent('dialog').then(async alert=>{const message=alert.message();await alert.accept();return message;});
+ await panel.getByRole('button',{name:'✓ Подтвердить',exact:true}).click();
+ expect(await rejected).toMatch(/бригад/i);
+ expect(await read()).toEqual(initial);
+ await openCard();
+ const recipient=card.getByLabel('Куда',{exact:true});
+ await expect(recipient).toHaveValue(fixture.oldKey);
+ await expect(recipient.getByRole('option',{name:/Первая учебная бригада/})).toBeDisabled();
+ await recipient.selectOption({label:'Бригада · '+crews[1].name});
+ await card.locator('#ot-warehouse-save').click();
+ await expect(card).not.toHaveClass(/az-visible/);
+ const physical={issues:[],qty:3,value:75,old:0};
+ expect(await read()).toEqual({...physical,main:3,current:0,moves:[{id:movementId,to:fixture.newKey,done:false}]});
+ await openCard();
+ await expect(recipient).toHaveValue(fixture.newKey);
+ await card.locator('.az-status-button').click();
+ await card.locator('#ot-warehouse-save').click();
+ await expect(card).not.toHaveClass(/az-visible/);
+ expect(await read()).toEqual({...physical,main:1,current:2,moves:[{id:movementId,to:fixture.newKey,done:true}]});
+});

@@ -2254,7 +2254,7 @@ test('first WORK candidate: one order preserves the salary budget through stage 
  await page.addInitScript(({key,order,brigade})=>{
   if(localStorage.getItem(key))return;
   localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
-  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({slopeRatesV1:{white:{unit:'п/м',customer:1000}},person:brigade.members,brigadesV1:[{...brigade,leader:brigade.members[0],date:'2026-01-03',archived:false}]}));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({slopeRatesV1:{white:{unit:'п/м',customer:1000}},person:brigade.members,counterparty:['Тестовый поставщик'],brigadesV1:[{...brigade,leader:brigade.members[0],date:'2026-01-03',archived:false}]}));
  },{key,order,brigade});
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
@@ -2365,31 +2365,82 @@ test('first WORK candidate: one order preserves the salary budget through stage 
 
  const advance=await postMoney('payment',1500);
  expect(await project()).toMatchObject({accrued:4000,performed:0,received:1500,receivable:2500});
- const purchase=await page.evaluate(()=>{
-  const material=window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
-  const entry={id:'rc-purchase',kind:'purchase',qty:4,unit:material.unit,price:25,amount:100,
-   account:window.otAccountRegistry.options()[0].id,location:'Основной склад',counterparty:'Тестовый поставщик',
-   date:'2026-01-01',paid:false,done:false,stockReceived:false,origin:'Вручную'};
-  window.otAddStockPurchase({...entry,...window.otMaterialCore.bind(entry,material.id,null)});
-  return {material,purchase:entry};
- });
+ await page.locator('#oc-back').click();
+ const nav=page.locator('#ot-module-nav'),warehouse=page.locator('#ot-module-page');
+ await nav.locator('[data-module=stock]').click();
+ const openSection=async(parent,summary)=>{
+  const trigger=parent.locator('summary').filter({hasText:summary});
+  const section=trigger.locator('..');
+  if(await section.getAttribute('open')===null)await trigger.click();
+  return section;
+ };
+ const purchases=()=>openSection(warehouse,/^Закупки$/);
+ await (await purchases()).getByRole('button',{name:'+ Закупка материалов',exact:true}).click();
+ const form=warehouse.locator('.ot-ux07-purchase');
+ const material=await page.evaluate(()=>window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit)));
+ await form.getByLabel('Материал',{exact:true}).selectOption(material.id);
+ await form.getByLabel('Единица',{exact:true}).selectOption(material.unit);
+ await form.getByLabel('Поставщик',{exact:true}).selectOption({label:'Тестовый поставщик'});
+ await form.getByLabel('Количество',{exact:true}).fill('4');
+ await form.getByLabel('Цена за единицу до скидки, ₽',{exact:true}).fill('25');
+ await form.getByLabel('Дата',{exact:true}).fill('2026-01-01');
+ await form.getByRole('button',{name:'✓ Сохранить',exact:true}).click();
+ await expect(form).toHaveCount(0);
  const stock=()=>page.evaluate(materialId=>{
   const report=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items);
   return {qty:report.rows.find(row=>row.id===materialId)?.qty??0,purchases:window.otCompanyCash().purchases,issues:report.issues};
- },purchase.material.id);
- await page.evaluate(id=>window.otConfirmWarehouseEntry(id,{pay:true}),purchase.purchase.id);
+ },material.id);
+ const openPurchase=async()=>{
+  const requests=await openSection(await purchases(),/^Заявки поставщикам/);
+  const supplier=await openSection(requests,/^Тестовый поставщик ·/);
+  await supplier.getByRole('button').filter({hasText:material.name+' · осталось'}).click();
+  await expect(modal).toHaveClass(/az-visible/);
+ };
+ const savePurchase=async()=>{
+  await modal.locator('#ot-warehouse-save').click();
+  await expect(modal).not.toHaveClass(/az-visible/);
+ };
+ await openPurchase();
+ await modal.getByLabel('Оплачено',{exact:true}).check();
+ await savePurchase();
  expect(await stock()).toEqual({qty:0,purchases:100,issues:[]});
- const receive=(qty,expected)=>page.evaluate(({qty,expected})=>window.otConfirmWarehouseEntry('rc-purchase',{
-  receive:true,receiveQty:qty,expectedReceived:expected,receiveOn:'2026-01-02',receiptId:'rc-receipt-'+expected,
- }),{qty,expected});
- await receive(2,0);
- expect(await stock()).toEqual({qty:2,purchases:100,issues:[]});
- await receive(2,2);
+ for(const total of [2,4]){
+  await openPurchase();
+  await modal.getByLabel('Получено на склад',{exact:true}).check();
+  await modal.getByLabel('Дата получения',{exact:true}).fill('2026-01-02');
+  await modal.getByLabel('Количество к получению',{exact:true}).fill('2');
+  await savePurchase();
+  expect(await stock()).toEqual({qty:total,purchases:100,issues:[]});
+ }
+ const moves=await openSection(warehouse,/^Перемещения$/);
+ await moves.getByRole('button',{name:'+ Перемещение',exact:true}).click();
+ const move=warehouse.locator('.ot-ux07-move');
+ await move.getByLabel('Материал',{exact:true}).selectOption(material.id);
+ await move.getByLabel('Единица',{exact:true}).selectOption(material.unit);
+ await move.getByLabel('Количество',{exact:true}).fill('4');
+ await move.getByLabel('Откуда',{exact:true}).selectOption({label:'Основной склад'});
+ await move.getByLabel('Куда',{exact:true}).selectOption({label:'Бригада · '+brigade.name});
+ await move.getByLabel('Дата',{exact:true}).fill('2026-01-03');
+ await move.getByLabel('Статус',{exact:true}).selectOption({label:'Исполнено'});
+ await move.getByRole('button',{name:'✓ Сохранить',exact:true}).click();
+ await expect(move).toHaveCount(0);
+ const custody=()=>page.evaluate(({materialId,brigadeId})=>{
+  const report=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items);
+  return window.OtObjectStock.custody(report,brigadeId).find(row=>row.id===materialId)?.qty??0;
+ },{materialId:material.id,brigadeId:brigade.id});
+ expect(await custody()).toBe(4);
  expect(await stock()).toEqual({qty:4,purchases:100,issues:[]});
- const stageDate='2026-01-03';
- await page.evaluate(({material,brigade,date})=>window.otAddStockMove(window.OtObjectStock.movement({
-  id:'rc-move',material,unit:material.unit,qty:4,date,from:{type:'main'},to:{type:'brigade',id:brigade.id},
- })),{material:purchase.material,brigade,date:stageDate});
+ await warehouse.locator('.ot-material-name').filter({has:page.getByText(material.name,{exact:true})}).click();
+ const materialCard=page.locator('#ot-material-dialog[open]');
+ await expect(materialCard.getByRole('heading',{name:material.name,exact:true})).toBeVisible();
+ await expect(materialCard).toContainText('Стоимость остатка: 100.00 ₽');
+ const locations=await openSection(materialCard,/^Места хранения$/);
+ await expect(locations).toContainText('Бригада · '+brigade.name+' · 4.000 '+material.unit);
+ const history=await openSection(materialCard,/^Транзакции ·/);
+ await expect(history).toContainText('stockMove');
+ await materialCard.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await nav.locator('[data-module=orders]').click();
+ await card();
  const budget=planned[1];
  const applyStage=async(rate,qty)=>{
   await finance();
@@ -2416,6 +2467,7 @@ test('first WORK candidate: one order preserves the salary budget through stage 
  expect(first).toMatchObject({stageWageBudgetId:budget.id,qty:2,amount:400,workId:work.id,done:true,paid:false});
  expect(await project()).toMatchObject({performed:2000,received:1500,receivable:2500,
   salaryAccrued:400,salaryOwed:400,currentProfit:1550,finalMargin:3250});
+ expect(await custody()).toBe(2);
  const partial=await read();
  expect(partial.journal.find(t=>t.id===budget.id)).toEqual(budget);
  expect(partial.journal.filter(t=>t.stageId===first.stageId)).toHaveLength(2);
@@ -2428,6 +2480,7 @@ test('first WORK candidate: one order preserves the salary budget through stage 
  await page.reload();
  expect(await read()).toEqual(partial);
  const second=await applyStage(150,2);
+ expect(await custody()).toBe(0);
  expect(second).toMatchObject({stageWageBudgetId:budget.id,qty:2,amount:300,workId:work.id,done:true,paid:false});
  expect(await stock()).toEqual({qty:0,purchases:100,issues:[]});
  expect(await project()).toMatchObject({performed:4000,salaryAccrued:700,salaryOwed:700,currentProfit:3200,finalMargin:3200});
