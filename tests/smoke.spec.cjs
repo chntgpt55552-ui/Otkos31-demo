@@ -2243,3 +2243,199 @@ test('DEV-007 project analytics only uses dated stages consistent with confirmed
  await page.goto('http://127.0.0.1:8080/');
  expect(await report()).toMatchObject({days:2,profit:1170,profitPerDay:585,coverage:true});
 });
+
+test('first WORK candidate: one order verifies the stage guard and downstream settlement on mobile',async({page})=>{
+ page.setDefaultTimeout(4500);
+ const key='otkos31_orders_alzex_one_journal_v1', id='release-order';
+ const name='Синтетический заказ для выпуска';
+ const order={id,name,parent:null,status:'Просчёт',counterparty:'Тестовый заказчик',
+  preEstimate:{revenue:4000,discount:0,materials:100,salary:600,extras:0,commission:0,tax:0}};
+ await page.addInitScript(({key,order})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({slopeRatesV1:{white:{unit:'п/м',customer:1000}},person:['Контрольный монтажник']}));
+ },{key,order});
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const project=()=>page.evaluate(id=>window.otJointAnalytics(id).summary,id);
+ const card=()=>page.locator('[data-orders-open="'+id+'"]').click();
+ const finance=()=>page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ const menu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус ·'});
+ const status=page.locator('#oc-status');
+ const changeStatus=async to=>{
+  await status.click();
+  const action=menu.getByRole('button',{name:to+' · Доступно',exact:true});
+  await expect(action).toBeEnabled();
+  page.once('dialog',d=>d.accept('Контрольный переход'));
+  await action.click();
+  await expect(status).toHaveText(to);
+ };
+ const modal=page.locator('#az-modal');
+ const transaction=async(kind,fill)=>{
+  const before=await read();
+  await finance();
+  await page.locator('[data-oc-route="quick:payment"]').click();
+  await modal.locator('#az-kind').selectOption(kind);
+  await modal.locator('#az-name').selectOption({label:'Белые откосы'});
+  await fill();
+  await modal.locator('#az-save').click();
+  await expect(modal.locator('#az-error')).toBeEmpty();
+  await expect(modal).not.toHaveClass(/az-visible/);
+  const entry=(await read()).journal.slice(before.journal.length).find(t=>t.kind===kind);
+  expect(entry).toMatchObject({kind,orderId:id});
+  return entry;
+ };
+ const postMoney=async (kind,amount,person)=>{
+  const t=await transaction(kind,async()=>{
+   await modal.locator('#az-amount').fill(String(amount));
+   if(person)await modal.locator('#az-person').selectOption({label:person});
+  });
+  const az=page.locator('#az-app');
+  await az.locator('[data-mode=list]').click();
+  await az.locator('input[data-check="'+t.id+'"]').check();
+  await az.locator('#az-back').click();
+  return t.id;
+ };
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips button[data-value="all"]').click();
+ await card();
+ await changeStatus('Новый замер');
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await page.getByRole('button',{name:/^Замеры и виды работ/}).click();
+ const measurements=page.getByRole('dialog',{name:'Окна и размеры'});
+ await measurements.getByLabel('Высота, мм').fill('1400');
+ await measurements.getByLabel('Ширина, мм').fill('1200');
+ await measurements.getByLabel('Глубина откоса, мм').fill('250');
+ await expect(measurements.getByRole('status')).toHaveText('Откосы · 4 п.м.');
+ await measurements.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+ await expect(measurements).toHaveCount(0);
+ await page.getByRole('button',{name:'Раскрой',exact:true}).click();
+ const cutting=page.getByRole('dialog',{name:'Раскрой заказа'});
+ await expect(cutting.getByText(/Размещено: 3 · Не размещено: 0/)).toBeVisible();
+ await cutting.getByRole('button',{name:'Закрыть',exact:true}).click();
+
+ const dialog=page.locator('dialog[open]');
+ const commercial=page.locator('[data-oc-section="commercial"] [data-oc-route="kp"]');
+ await commercial.click();
+ const legacy=dialog.locator('details:has(> summary:text-is("КП из сохранённого просчёта"))');
+ if(await legacy.getAttribute('open')===null)await legacy.locator('summary').click();
+ await legacy.getByRole('button',{name:'Перенести из просчёта',exact:true}).click();
+ await legacy.getByRole('button',{name:'Подтвердить КП',exact:true}).click();
+ const saved=(await read()).orders[0].commercialOffer;
+ expect(saved).toMatchObject({gross:400000,total:400000});
+ expect((await read()).journal).toEqual([]);
+ await page.keyboard.press('Escape');
+ await expect(dialog).toHaveCount(0);
+
+ const work=await transaction('accrual',async()=>{
+  if(!await modal.locator('#az-qty').isVisible())await modal.locator('#az-toggle-quantity').click();
+  await modal.locator('#az-qty').fill('4');
+  await modal.locator('#az-price').fill('1000');
+  await modal.locator('#az-finance-centre').selectOption('slopes');
+  await modal.locator('#az-person').selectOption({label:'Контрольный монтажник'});
+  await modal.locator('#az-wage-rate').fill('150');
+ });
+ expect(work).toMatchObject({qty:4,amount:4000,done:false});
+ const planned=(await read()).journal;
+ expect(planned).toHaveLength(2);
+ expect(planned[1]).toMatchObject({kind:'salaryPlan',amount:600,done:false,workId:work.id});
+ await page.locator('#az-back').click();
+ await page.locator('#oc-back').click();
+ const chooser=page.locator('#ot-choose-directory');
+ const toolsMenu=chooser.locator('xpath=ancestor::details[1]');
+ if(await toolsMenu.getAttribute('open')===null)await toolsMenu.locator('summary').click();
+ // The directory route must persist the same validated transition as the order card.
+ const prompts=[];
+ const acceptDirectory=async d=>{
+  prompts.push(d.type());
+  if(d.type()==='prompt')await d.accept(prompts.length===1?'1':'Согласованные работы');
+  else await d.dismiss();
+ };
+ page.on('dialog',acceptDirectory);
+ await chooser.click();
+ page.off('dialog',acceptDirectory);
+ expect(prompts).toEqual(['prompt','prompt']);
+ await expect(status).toHaveText('В работе');
+ expect((await read()).orders[0].statusHistory.at(-1)).toMatchObject({from:'Новый замер',to:'В работе',reason:'Согласованные работы'});
+ expect((await read()).journal).toEqual(planned);
+
+ const advance=await postMoney('payment',1500);
+ expect(await project()).toMatchObject({accrued:4000,performed:0,received:1500,receivable:2500});
+ const purchase=await page.evaluate(()=>{
+  const material=window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
+  const entry={id:'rc-purchase',kind:'purchase',qty:4,unit:material.unit,price:25,amount:100,
+   account:window.otAccountRegistry.options()[0].id,location:'Основной склад',counterparty:'Тестовый поставщик',
+   date:'2026-01-01',paid:false,done:false,stockReceived:false,origin:'Вручную'};
+  window.otAddStockPurchase({...entry,...window.otMaterialCore.bind(entry,material.id,null)});
+  return {material,purchase:entry};
+ });
+ const stock=()=>page.evaluate(materialId=>{
+  const report=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items);
+  return {qty:report.rows.find(row=>row.id===materialId)?.qty??0,purchases:window.otCompanyCash().purchases,issues:report.issues};
+ },purchase.material.id);
+ await page.evaluate(id=>window.otConfirmWarehouseEntry(id,{pay:true}),purchase.purchase.id);
+ expect(await stock()).toEqual({qty:0,purchases:100,issues:[]});
+ const receive=(qty,expected)=>page.evaluate(({qty,expected})=>window.otConfirmWarehouseEntry('rc-purchase',{
+  receive:true,receiveQty:qty,expectedReceived:expected,receiveOn:'2026-01-02',receiptId:'rc-receipt-'+expected,
+ }),{qty,expected});
+ await receive(2,0);
+ expect(await stock()).toEqual({qty:2,purchases:100,issues:[]});
+ await receive(2,2);
+ expect(await stock()).toEqual({qty:4,purchases:100,issues:[]});
+ const brigade={id:'rc-crew',name:'Контрольная бригада',members:['Контрольный монтажник']};
+ const stageDate='2026-01-03';
+ await page.evaluate(({material,brigade,date})=>window.otAddStockMove(window.OtObjectStock.movement({
+  id:'rc-move',material,unit:material.unit,qty:4,date,from:{type:'main'},to:{type:'brigade',id:brigade.id},
+ })),{material:purchase.material,brigade,date:stageDate});
+ const staged=n=>page.evaluate(({work,material,brigade,date,n})=>{
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:4}],brigadeIds:[brigade.id]});
+  return window.otCommitBrigadeStage({plan,work,brigade,event:{id:'rc-stage-'+n,workId:work.id,brigadeId:brigade.id,qty:2,date},
+   rate:150,usage:[{materialId:material.id,unit:material.unit,qty:2}]});
+ },{work,material:purchase.material,brigade,date:stageDate,n});
+ const beforeStage=await read();
+ // Use real inventory and a pre-existing obligation: rejection must be atomic, not just a disabled UI.
+ await expect(staged(1)).rejects.toThrow(/существующее плановое начисление зарплаты/);
+ expect(await read()).toEqual(beforeStage);
+ // Exercise downstream checks on a synthetic fixture without a pre-existing wage.
+ // This is a test-only branch, not an operator workaround or a product migration.
+ await page.evaluate(({key,beforeStage,plannedWageId})=>{
+  window.otStorage.setItem(key,JSON.stringify({...beforeStage,journal:beforeStage.journal.filter(t=>t.id!==plannedWageId)}));
+ },{key,beforeStage,plannedWageId:planned[1].id});
+ await page.reload();
+ const first=await staged(1);
+ expect(first.entries).toHaveLength(2);
+ expect(first.fullyCompleted).toBe(false);
+ expect(await project()).toMatchObject({performed:2000,received:1500,receivable:2500,salaryOwed:300,currentProfit:1650});
+ const partial=await read();
+ await expect(staged(1)).rejects.toThrow();
+ expect(await read()).toEqual(partial);
+ await page.reload();
+ expect(await read()).toEqual(partial);
+ const second=await staged(2);
+ expect(second.fullyCompleted).toBe(true);
+ expect(await stock()).toEqual({qty:0,purchases:100,issues:[]});
+ await changeStatus('Исполнено');
+ await status.click();
+ await expect(menu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
+ await expect(menu).toContainText('Долг заказчика по проекту');
+ await expect(menu).toContainText('Не оплачены обязательства');
+ await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
+
+ const remainder=await postMoney('payment',2500);
+ const wage=await postMoney('salaryPay',600,first.entries[0].person);
+ expect(await project()).toMatchObject({accrued:4000,performed:4000,received:4000,receivable:0,
+  actualCost:700,salaryAccrued:600,salaryPaid:600,salaryOwed:0,obligations:0,currentProfit:3300});
+ await changeStatus('Закрыто');
+ const closed=await read();
+ expect(closed.orders).toHaveLength(1);
+ expect(closed.orders[0]).toMatchObject({id,status:'Закрыто',commercialOffer:saved,windowTypes:[{width:1200,height:1400,depth:250,count:1}]});
+ expect(closed.schemaVersion).toBe(3);
+ expect(closed.journal.filter(t=>t.kind==='payment').map(t=>t.id)).toEqual([advance,remainder]);
+ expect(closed.journal.filter(t=>t.kind==='salaryPay').map(t=>t.id)).toEqual([wage]);
+ expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+ await page.reload();
+ expect(await read()).toEqual(closed);
+ expect(errors).toEqual([]);
+});

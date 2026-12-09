@@ -1248,7 +1248,14 @@ function otStatusGuard(before,after){
  }
 }
 function otStatusIcon(status){const paths={'Просчёт':'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 10h1m3 0h1m3 0h1M8 14h1m3 0h1m3 0h1M8 18h1m3 0h1m3 0h1"/>','Новый замер':'<path d="m3 16 13-13 5 5L8 21zM12 7l3 3M8 11l3 3M4 15l3 3"/>','Согласование':'<rect x="5" y="5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1"/><path d="m9 14 2 2 4-4"/>','В работе':'<path d="m14 4 6 6-4 4-3-3L5 21l-2-2 10-8-3-3z"/>','Исполнено':'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>','Закрыто':'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>','Отказ':'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'};return paths[status]?'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:4px">'+paths[status]+'</svg>':''}
-function otStatusDialog(o){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};const d=document.createElement('dialog');d.className='oc-picker';const h=document.createElement('h3');h.textContent='Статус · '+o.status;d.append(h);for(const target of allowed[o.status]||[]){let issues;try{issues=otStatusIssues(database,o,target)}catch(err){issues=['Ошибка проверки: '+err.message]}const b=document.createElement('button');b.textContent=target+(issues.length?' · Заблокировано':' · Доступно');b.disabled=!!issues.length;d.append(b);for(const issue of issues){const p=document.createElement('p');p.textContent='🔒 '+issue;d.append(p)}b.onclick=()=>{const reason=prompt('Подтвердите переход в «'+target+'». Причина / подтверждение:');if(!reason?.trim())return;try{otSavePassport({status:target,statusHistory:[...(o.statusHistory||[]),{from:o.status,to:target,reason:reason.trim(),date:new Date().toISOString()}]});d.close()}catch(e){alert(e.message)}}}const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal()}
+function otConfirmedStatusPatch(order,target){
+ const reason=prompt('Подтвердите переход в «'+target+'». Причина / подтверждение:');
+ if(!reason?.trim())return null;
+ return {status:target,statusHistory:[...(order.statusHistory||[]),{
+  from:order.status,to:target,reason:reason.trim(),date:new Date().toISOString(),
+ }]};
+}
+function otStatusDialog(o){const allowed={'Просчёт':['Новый замер','Согласование','В работе','Отказ'],'Новый замер':['Согласование','В работе','Отказ'],'Согласование':['Новый замер','В работе','Отказ'],'В работе':['Исполнено','Отказ'],'Исполнено':['Закрыто','В работе'],'Закрыто':['Исполнено'],'Отказ':['Просчёт','Новый замер']};const d=document.createElement('dialog');d.className='oc-picker';const h=document.createElement('h3');h.textContent='Статус · '+o.status;d.append(h);for(const target of allowed[o.status]||[]){let issues;try{issues=otStatusIssues(database,o,target)}catch(err){issues=['Ошибка проверки: '+err.message]}const b=document.createElement('button');b.textContent=target+(issues.length?' · Заблокировано':' · Доступно');b.disabled=!!issues.length;d.append(b);for(const issue of issues){const p=document.createElement('p');p.textContent='🔒 '+issue;d.append(p)}b.onclick=()=>{const patch=otConfirmedStatusPatch(o,target);if(!patch)return;try{otSavePassport(patch);d.close()}catch(e){alert(e.message)}}}const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal()}
 function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null, preserveJournal = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
  if (storageRecovery === 'blocked') throw Error('Сохранённые данные повреждены. Требуется восстановление.');
@@ -4289,8 +4296,15 @@ document.getElementById('ot-choose-directory').addEventListener('click',()=>{
  if(choice===null)return;
  const index=Number(choice)-1;
  if(!Number.isInteger(index)||index<0||index>=candidates.length){alert('Неверный номер проекта');return;}
- const chosen=candidates[index];const next={...database,orders:database.orders.map(o=>String(o.id)===String(chosen.id)?{...o,status:'В работе'}:o)};
- try{commitDatabase(next)}catch(err){alert('Не удалось сохранить статус: '+err.message);return}database=next;
+ const chosen=candidates[index];
+ try{
+  const issues=otStatusIssues(database,chosen,'В работе');
+  if(issues.length)throw Error(issues.join('\n'));
+  const patch=otConfirmedStatusPatch(chosen,'В работе');
+  if(!patch)return;
+  const next={...database,orders:database.orders.map(o=>String(o.id)===String(chosen.id)?{...o,...patch}:o)};
+  commitDatabase(next);database=next;
+ }catch(err){alert('Не удалось сохранить статус: '+err.message);return}
  document.getElementById('ot-orders-status').value='В работе';
  renderOrders();openOrderCard(chosen.id);
 });
