@@ -2498,7 +2498,8 @@ test('first WORK candidate: one order preserves the salary budget through stage 
  await changeStatus('Закрыто');
  const closed=await read();
  expect(closed.orders).toHaveLength(1);
- expect(closed.orders[0]).toMatchObject({id,status:'Закрыто',commercialOffer:saved,windowTypes:[{width:1200,height:1400,depth:250,count:1}]});
+ expect(closed.orders[0]).toMatchObject({id,status:'Закрыто',commercialOffer:saved,windowTypes:[{planned:1,geometry:{width:1200,height:1400,depth:250}}]});
+ expect(closed.orders[0].windowAllocations).toEqual([{projectId:id,typeId:closed.orders[0].windowTypes[0].id,quantity:1}]);
  expect(closed.schemaVersion).toBe(4);
  expect(closed.journal.find(t=>t.id===budget.id)).toEqual(budget);
  expect(closed.journal.filter(t=>t.kind==='payment').map(t=>t.id)).toEqual([advance,remainder]);

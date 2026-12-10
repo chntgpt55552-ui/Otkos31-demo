@@ -931,7 +931,8 @@ test('first window previews measured length, preserves draft on advanced entry a
  await expect(page.locator('#oc-volume')).toContainText('8 п.м.');
  const after=await read();
  expect(after.orders[0].windowTypes).toHaveLength(1);
- expect(after.orders[0].windowTypes[0]).toMatchObject({height:1500,width:1000,depth:200,count:2,mode:'simple'});
+ expect(after.orders[0].windowTypes[0]).toMatchObject({planned:2,geometry:{height:1500,width:1000,depth:200,mode:'simple'}});
+ expect(after.orders[0].windowAllocations).toEqual([{projectId:String(after.orders[0].id),typeId:after.orders[0].windowTypes[0].id,quantity:2}]);
  expect(after.journal).toEqual(before.journal);
 });
 
@@ -961,7 +962,7 @@ test('consecutive windows show the order total and close without saving an unfin
  await page.reload();
  await expect(page.locator('#oc-volume')).toContainText('7 п.м.');
  const data=await page.evaluate(()=>window.otDatabaseSnapshot());
- expect(data.orders[0].windowTypes.map(w=>[w.name,w.height])).toEqual([['Окно 1',1500],['Окно 2',1000]]);
+ expect(data.orders[0].windowTypes.map(w=>[w.name,w.geometry.height])).toEqual([['Окно 1',1500],['Окно 2',1000]]);
  expect(data.journal).toEqual([]);
 });
 
@@ -998,8 +999,8 @@ test('resume measurements from the overview without changing the saved catalog o
  await expect(page.locator('#oc-volume')).toContainText('5,8 п.м.');
  const data=await read(),order=data.orders[0];
  expect(order.windowTypes).toHaveLength(2);expect(order.windowTypes[0]).toEqual(before.orders[0].windowTypes[0]);
- expect(order.windowTypes[1]).toMatchObject({name:'Окно 2',height:1200,count:1});
- expect(order.windowAllocations).toEqual(before.orders[0].windowAllocations);expect(data.journal).toEqual(before.journal);
+ expect(order.windowTypes[1]).toMatchObject({name:'Окно 2',planned:1,geometry:{height:1200}});
+ expect(order.windowAllocations).toEqual([...before.orders[0].windowAllocations,{projectId:'resume',typeId:order.windowTypes[1].id,quantity:1}]);expect(data.journal).toEqual(before.journal);
 });
 
 test('internal PDF uses the saved purchase rows without requiring a cutting plan',async({page})=>{
@@ -1223,7 +1224,8 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
  const saved=await read(),after=saved.orders[0];
  expect(after.quoteDraftsV1.simple[0].slice(0,3)).toEqual(['Работы по договору','п.м.',8]);
  expect(Math.round(8*after.quoteDraftsV1.simple[0][3]*100)).toBe(totalCents*2);
- expect(after.windowTypes.map(w=>[w.height,w.count])).toEqual([[1500,1],[1000,5]]);
+ expect(after.windowTypes.map(w=>[w.geometry.height,w.planned])).toEqual([[1500,1],[1000,5]]);
+ expect(after.windowAllocations).toEqual(after.windowTypes.map(w=>({projectId:'measured-costs',typeId:w.id,quantity:w.planned})));
  expect(after.normCostOverridesV1).toEqual(before.normCostOverridesV1);
  expect(after.quoteVersionsV1).toEqual(before.quoteVersionsV1);
  expect(saved.journal).toEqual([]);
