@@ -94,9 +94,11 @@ function addProjectWindowType(database,projectId,type){
  if(c.rootId!==String(projectId))throw Error('Тип создается в родительском проекте');
  const owner=database.orders.find(o=>String(o.id)===c.rootId);
  if(owner.archived)throw Error('Архивный проект');
- if(!type||typeof type.id!=='string'||!type.id.trim()||typeof type.name!=='string'||!type.name.trim())throw Error('Укажите название и ID типа');
+ if(!type||typeof type.id!=='string'||!type.id.trim()||(type.name!=null&&typeof type.name!=='string'))throw Error('Укажите корректный ID и название типа');
  if((owner.windowTypes||[]).some(t=>String(t.id)===type.id))throw Error('Тип с таким ID уже есть');
- const created={id:type.id,name:type.name.trim(),planned:type.planned??null,revision:1,geometry:null};
+ const used=new Set(c.types.map(t=>t.number).filter(n=>Number.isSafeInteger(n)&&n>0));
+ let number=1;while(used.has(number))number++;
+ const created={id:type.id,number,name:type.name?.trim()||'Тип '+number,planned:type.planned??null,revision:1,geometry:null};
  summarizeWindowTypes(database.orders,c.rootId,[...c.types,created],c.allocations);
  return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:[...(o.windowTypes||[]),created]}:o)};
 }

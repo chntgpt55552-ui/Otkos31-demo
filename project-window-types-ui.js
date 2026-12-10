@@ -15,6 +15,6 @@ function renderProjectWindowPanel({database,projectId,save,opened=false}){
  const qty=c.allocations.find(a=>String(a.projectId)===String(projectId)&&String(a.typeId)===String(t.id))?.quantity||0;
  row(t.name+' · '+qty+' шт. здесь · '+total.allocated+'/'+(total.planned??'без плана')+' всего',editable?()=>{const n=numberInput('Количество в этом проекте',String(qty));if(n!==undefined)save(updateProjectWindowAllocation(database,projectId,t.id,n));}:null);
  }
- if(editable&&String(projectId)===c.rootId)row('+ Тип окна',()=>{const name=prompt('Название типа');if(name===null)return;const planned=numberInput('Плановое количество (пусто — без плана)','',true);if(planned===undefined)return;save(addProjectWindowType(database,projectId,{id:crypto.randomUUID(),name,planned}));});
+ if(editable&&String(projectId)===c.rootId)row('+ Тип окна',()=>{const name=prompt('Название типа (необязательно)','');if(name===null)return;const planned=numberInput('Плановое количество (пусто — без плана)','',true);if(planned===undefined)return;save(addProjectWindowType(database,projectId,{id:crypto.randomUUID(),name,planned}));});
  return panel;
 }

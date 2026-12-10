@@ -40,3 +40,5 @@ test('creating a reusable type preserves older individual measurements',()=>{
  assert.deepEqual(measurements(next,'c'),[individual]);
  assert.deepEqual(catalog(next,'c').types.map(t=>t.id),['type']);
 });
+
+test('XPS-000003 optional name and stable catalog number',()=>{const db={orders,journal:[]};const a=add(db,'h',{id:'a',planned:4});const b=add(a,'h',{id:'b',name:'  Север  ',planned:2});assert.deepEqual(catalog(b,'h').types.map(t=>[t.id,t.number,t.name]),[['a',1,'Тип 1'],['b',2,'Север']]);assert.equal(catalog(a,'h').types.length,1);assert.equal(b.journal,db.journal);});
