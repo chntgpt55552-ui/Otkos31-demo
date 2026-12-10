@@ -2701,8 +2701,11 @@ function otQuickWindowEditor(order){
   try{
    const current=currentOrder();
    if(!current||String(current.id)!==String(order.id)||current.archived||JSON.stringify(current.windowTypes||[])!==JSON.stringify(savedRows))throw Error('Заказ изменился. Откройте замеры заново.');
-   const rows=[...savedRows,...otSaveMeasurementRows([checkedRow()],new Map())];
-   otSavePassport({windowTypes:rows});
+   const row=otSaveMeasurementRows([checkedRow()],new Map())[0];
+   const next=addMeasuredWindowType(database,current.id,row);
+   commitDatabase(next);database=next;
+   const y=window.scrollY;showOrderCard({id:activeOrder},false);window.scrollTo(0,y);
+   const rows=next.orders.find(o=>String(o.id)===String(current.id)).windowTypes||[];
    if(event.submitter!==more){dialog.close();return;}
    savedRows=structuredClone(rows);id=crypto.randomUUID();
    form.reset();quantity.value='1';title.textContent=nextName();

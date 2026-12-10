@@ -102,4 +102,14 @@ function addProjectWindowType(database,projectId,type){
  summarizeWindowTypes(database.orders,c.rootId,[...c.types,created],c.allocations);
  return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:[...(o.windowTypes||[]),created]}:o)};
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType};
+// Save a measured type and its initial allocation as one immutable database change.
+function addMeasuredWindowType(database,projectId,row){
+ const c=projectWindowCatalog(database,projectId);
+ const project=database.orders.find(o=>String(o.id)===String(projectId));
+ if(project.archived||!Number.isSafeInteger(row.count)||row.count<1||!Array.isArray(row.parts)||!row.parts.length)throw Error('Некорректный замер');
+ const {id,name,count,...geometry}=row;
+ let next=addProjectWindowType(database,c.rootId,{id,name,planned:count});
+ next={...next,orders:next.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:o.windowTypes.map(t=>t.id===id?{...t,geometry:JSON.parse(JSON.stringify(geometry))}:t)}:o)};
+ return updateProjectWindowAllocation(next,projectId,id,count);
+}
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType};

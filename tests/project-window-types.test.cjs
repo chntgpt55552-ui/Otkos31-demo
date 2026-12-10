@@ -42,3 +42,5 @@ test('creating a reusable type preserves older individual measurements',()=>{
 });
 
 test('XPS-000003 optional name and stable catalog number',()=>{const db={orders,journal:[]};const a=add(db,'h',{id:'a',planned:4});const b=add(a,'h',{id:'b',name:'  Север  ',planned:2});assert.deepEqual(catalog(b,'h').types.map(t=>[t.id,t.number,t.name]),[['a',1,'Тип 1'],['b',2,'Север']]);assert.equal(catalog(a,'h').types.length,1);assert.equal(b.journal,db.journal);});
+
+test('XPS measured type allocates once in nested project and preserves journal',()=>{const {addMeasuredWindowType:addMeasured}=require('../project-window-types.js');const db={orders,journal:[{id:'posted'}]};const row={id:'measured',name:'',count:3,parts:[{length:1200,depth:200}]};const next=addMeasured(db,'f',row);assert.equal(catalog(next,'f').types.length,1);assert.equal(measurements(next,'f')[0].count,3);assert.equal(measurements(next,'h').length,0);assert.equal(next.journal,db.journal);assert.equal(catalog(db,'f').types.length,0);assert.throws(()=>addMeasured(next,'f',row));});
