@@ -1,0 +1,29 @@
+name: Verified TEST PWA package
+on:
+  push:
+    branches: ['test-build/7ab8ac4']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7ab8ac48e7c61e1402bc2e941295866f5777daa3
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and verify exact source
+        run: |
+          test "$(git rev-parse HEAD)" = "7ab8ac48e7c61e1402bc2e941295866f5777daa3"
+          node scripts/package-test-pwa.cjs test-package https://otkos31org.github.io 7ab8ac48e7c61e1402bc2e941295866f5777daa3
+          node scripts/verify-test-pwa.cjs test-package https://otkos31org.github.io 7ab8ac48e7c61e1402bc2e941295866f5777daa3 | tee test-package-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-test-pwa-7ab8ac4
+          path: |
+            test-package/
+            test-package-evidence.json
+          if-no-files-found: error
