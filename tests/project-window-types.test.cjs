@@ -44,3 +44,18 @@ test('creating a reusable type preserves older individual measurements',()=>{
 test('XPS-000003 optional name and stable catalog number',()=>{const db={orders,journal:[]};const a=add(db,'h',{id:'a',planned:4});const b=add(a,'h',{id:'b',name:'  Север  ',planned:2});assert.deepEqual(catalog(b,'h').types.map(t=>[t.id,t.number,t.name]),[['a',1,'Тип 1'],['b',2,'Север']]);assert.equal(catalog(a,'h').types.length,1);assert.equal(b.journal,db.journal);});
 
 test('XPS measured type allocates once in nested project and preserves journal',()=>{const {addMeasuredWindowType:addMeasured}=require('../project-window-types.js');const db={orders,journal:[{id:'posted'}]};const row={id:'measured',name:'',count:3,parts:[{length:1200,depth:200}]};const next=addMeasured(db,'f',row);assert.equal(catalog(next,'f').types.length,1);assert.equal(measurements(next,'f')[0].count,3);assert.equal(measurements(next,'h').length,0);assert.equal(next.journal,db.journal);assert.equal(catalog(db,'f').types.length,0);assert.throws(()=>addMeasured(next,'f',row));});
+
+test('XPS r6 explicit merge preserves identity, allocations and journal',()=>{
+ const {addMeasuredWindowType:addMeasured,measuredWindowMatches:matches,mergeMeasuredWindowType:merge}=require('../project-window-types.js');
+ const db={orders,journal:[{id:'posted'}]};
+ const row={id:'a',name:'Первый',count:3,parts:[{length:1200,depth:200}]};
+ const a=addMeasured(db,'f',row),b={...row,id:'b',name:'Другой',count:2};
+ assert.deepEqual(matches(a,'r',b).map(t=>t.id),['a']);
+ const next=merge(a,'r',b,'a');
+ assert.equal(catalog(next,'h').types[0].planned,5);
+ assert.equal(measurements(next,'f')[0].count,3);
+ assert.equal(measurements(next,'r')[0].count,2);
+ assert.equal(catalog(a,'h').types[0].planned,3);
+ assert.equal(next.journal,db.journal);
+ assert.throws(()=>merge(a,'r',{...b,parts:[{length:1200,depth:300}]},'a'));
+});

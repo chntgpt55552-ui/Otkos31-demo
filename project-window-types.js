@@ -112,4 +112,19 @@ function addMeasuredWindowType(database,projectId,row){
  next={...next,orders:next.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:o.windowTypes.map(t=>t.id===id?{...t,geometry:JSON.parse(JSON.stringify(geometry))}:t)}:o)};
  return updateProjectWindowAllocation(next,projectId,id,count);
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType};
+
+function measuredWindowMatches(database,projectId,row){
+ const {id,name,count,...geometry}=row;
+ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+ const key=JSON.stringify(canonical(geometry));
+ return projectWindowCatalog(database,projectId).types.filter(t=>Number.isSafeInteger(t.planned)&&t.geometry&&JSON.stringify(canonical(t.geometry))===key);
+}
+function mergeMeasuredWindowType(database,projectId,row,typeId){
+ const c=projectWindowCatalog(database,projectId);
+ const t=measuredWindowMatches(database,projectId,row).find(t=>String(t.id)===String(typeId));
+ if(!t||!Number.isSafeInteger(row.count)||row.count<1||!Number.isSafeInteger(t.planned+row.count))throw Error('Несовместимый тип или количество');
+ const qty=c.allocations.find(a=>String(a.projectId)===String(projectId)&&String(a.typeId)===String(typeId))?.quantity||0;
+ const next={...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:o.windowTypes.map(w=>w===t?{...w,planned:w.planned+row.count}:w)}:o)};
+ return updateProjectWindowAllocation(next,projectId,typeId,qty+row.count);
+}
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType};

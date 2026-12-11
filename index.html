@@ -2702,7 +2702,9 @@ function otQuickWindowEditor(order){
    const current=currentOrder();
    if(!current||String(current.id)!==String(order.id)||current.archived||JSON.stringify(current.windowTypes||[])!==JSON.stringify(savedRows))throw Error('Заказ изменился. Откройте замеры заново.');
    const row=otSaveMeasurementRows([checkedRow()],new Map())[0];
-   const next=addMeasuredWindowType(database,current.id,row);
+   const matches=measuredWindowMatches(database,current.id,row);
+   const match=matches.length===1?matches[0]:null;
+   const next=match&&confirm('Совпадает с типом №'+match.number+' «'+match.name+'». Добавить количество к этому типу?')?mergeMeasuredWindowType(database,current.id,row,match.id):addMeasuredWindowType(database,current.id,row);
    commitDatabase(next);database=next;
    const y=window.scrollY;showOrderCard({id:activeOrder},false);window.scrollTo(0,y);
    const rows=next.orders.find(o=>String(o.id)===String(current.id)).windowTypes||[];
