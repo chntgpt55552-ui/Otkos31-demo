@@ -64,6 +64,23 @@ function projectWindowCatalog(database,projectId){
  throw Error('Проект не найден');
 }
 
+// Resolve existing cutting allowances per measured row, preserving explicit zero and false.
+function inheritedWindowCutPlanning(database,projectId,geometry){
+ const map=new Map(database.orders.map(o=>[String(o.id),o])),seen=new Set();
+ let o=map.get(String(projectId)), inherited={};
+ while(o){
+  const id=String(o.id);if(seen.has(id))throw Error('Цикл проектов');seen.add(id);
+  const a=o.cuttingSettings?.allowance;
+  if(a&&['length','depth'].every(k=>Number.isSafeInteger(a[k])&&a[k]>=0)){
+   inherited={length:a.length,depth:a.depth};break;
+  }
+  o=o.parent==null?null:map.get(String(o.parent));
+ }
+ const own=geometry.cutPlanningV1??{};
+ const effective={...inherited,...own};
+ return Object.keys(effective).length?{...geometry,cutPlanningV1:effective}:geometry;
+}
+
 function projectMeasurementRows(database,projectId){
  const id=String(projectId);
  const catalog=projectWindowCatalog(database,id);
@@ -75,7 +92,7 @@ function projectMeasurementRows(database,projectId){
   if(String(allocation.projectId)!==id||!allocation.quantity)continue;
   const type=types.get(String(allocation.typeId));
   if(!Array.isArray(type.geometry?.parts)||!type.geometry.parts.length)throw Error('Сохраните размеры типа «'+type.name+'» в каталоге проекта');
-  rows.push({...type.geometry,id:type.id,name:type.name,count:allocation.quantity});
+  rows.push({...inheritedWindowCutPlanning(database,id,type.geometry),id:type.id,name:type.name,count:allocation.quantity});
  }
  return rows;
 }
@@ -162,4 +179,4 @@ function copyMeasuredWindowType(database,projectId,sourceId,change){
  }
  return addMeasuredWindowType(database,projectId,{...geometry,id:change.id,name:change.name,count:change.count});
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType};
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,inheritedWindowCutPlanning};

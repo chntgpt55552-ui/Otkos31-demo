@@ -94,3 +94,16 @@ test('XPS r8 copy measured type creates independent geometry and new volume only
  assert.throws(()=>copy(db,'r','a',{id:'b',count:1,parts:[{length:0,depth:200}]}));
  assert.throws(()=>copy(db,'c','a',{id:'b',count:1}));
 });
+
+test('XPS r8 catalog rows inherit nearest existing cutting allowance and preserve explicit overrides',()=>{
+ const {addMeasuredWindowType:addMeasured}=require('../project-window-types.js');
+ const tree=orders.map(o=>o.id==='h'?{...o,cuttingSettings:{allowance:{length:50,depth:20}}}:o.id==='l'?{...o,cuttingSettings:{allowance:{length:30,depth:10}}}:o);
+ const db=addMeasured({orders:tree,journal:[{id:'posted'}]},'f',{id:'a',count:2,parts:[{length:1200,depth:200}],cutPlanningV1:{length:0,useProfile:false}});
+ const before=JSON.stringify(db);
+ const next=update(db,'r','a',0);
+ assert.deepEqual(measurements(next,'f')[0].cutPlanningV1,{length:0,depth:10,useProfile:false});
+ const moved=require('../project-window-types.js').transferProjectWindowAllocation(db,'f','r','a',1);
+ assert.deepEqual(measurements(moved,'r')[0].cutPlanningV1,{length:0,depth:20,useProfile:false});
+ assert.deepEqual(catalog(moved,'h').types[0].geometry.cutPlanningV1,{length:0,useProfile:false});
+ assert.equal(moved.journal,db.journal);assert.equal(JSON.stringify(db),before);
+});
