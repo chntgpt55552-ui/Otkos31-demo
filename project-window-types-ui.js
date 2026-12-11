@@ -14,6 +14,19 @@ function renderProjectWindowPanel({database,projectId,save,opened=false}){
  const total=totals.find(x=>x.typeId===String(t.id));
  const qty=c.allocations.find(a=>String(a.projectId)===String(projectId)&&String(a.typeId)===String(t.id))?.quantity||0;
  row(t.name+' · '+qty+' шт. здесь · '+total.allocated+'/'+(total.planned??'без плана')+' всего',editable?()=>{const n=numberInput('Количество в этом проекте',String(qty));if(n!==undefined)save(updateProjectWindowAllocation(database,projectId,t.id,n));}:null);
+ if(editable&&qty>0){
+ const destinations=database.orders.filter(o=>{
+  if(o.archived||String(o.id)===String(projectId))return false;
+  try{return projectWindowCatalog(database,o.id).rootId===c.rootId;}catch{return false;}
+ });
+ if(destinations.length)row('Перенести · '+t.name,()=>{
+  const selected=numberInput('Куда перенести?\\n'+destinations.map((o,i)=>(i+1)+'. '+o.name).join('\\n'),'1');
+  if(selected===undefined)return;
+  if(!Number.isSafeInteger(selected)||selected<1||selected>destinations.length)throw Error('Выберите проект из списка');
+  const n=numberInput('Количество для переноса (до '+qty+')',String(qty));
+  if(n!==undefined)save(transferProjectWindowAllocation(database,projectId,destinations[selected-1].id,t.id,n));
+ });
+ }
  }
  if(editable&&String(projectId)===c.rootId)row('+ Тип окна',()=>{const name=prompt('Название типа (необязательно)','');if(name===null)return;const planned=numberInput('Плановое количество (пусто — без плана)','',true);if(planned===undefined)return;save(addProjectWindowType(database,projectId,{id:crypto.randomUUID(),name,planned}));});
  return panel;

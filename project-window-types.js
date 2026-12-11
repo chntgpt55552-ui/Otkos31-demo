@@ -127,4 +127,23 @@ function mergeMeasuredWindowType(database,projectId,row,typeId){
  const next={...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:o.windowTypes.map(w=>w===t?{...w,planned:w.planned+row.count}:w)}:o)};
  return updateProjectWindowAllocation(next,projectId,typeId,qty+row.count);
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType};
+
+ // Transfer only allocations, never journal entries or commercial snapshots.
+function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity){
+ const from=String(fromId),to=String(toId),type=String(typeId);
+ if(from===to||!Number.isSafeInteger(quantity)||quantity<1)throw Error('Некорректный перенос');
+ const c=projectWindowCatalog(database,from),target=projectWindowCatalog(database,to);
+ if(c.rootId!==target.rootId)throw Error('Разные каталоги проектов');
+ const byId=new Map(database.orders.map(o=>[String(o.id),o]));
+ if([from,to,c.rootId].some(id=>byId.get(id)?.archived))throw Error('Архивный проект');
+ summarizeWindowTypes(database.orders,c.rootId,c.types,c.allocations);
+ const get=id=>c.allocations.find(a=>String(a.projectId)===id&&String(a.typeId)===type)?.quantity||0;
+ const source=get(from),destination=get(to);
+ if(quantity>source||!Number.isSafeInteger(destination+quantity))throw Error('Недостаточно окон или превышение количества');
+ const next=c.allocations.filter(a=>String(a.typeId)!==type||![from,to].includes(String(a.projectId)));
+ if(source>quantity)next.push({projectId:from,typeId:type,quantity:source-quantity});
+ next.push({projectId:to,typeId:type,quantity:destination+quantity});
+ summarizeWindowTypes(database.orders,c.rootId,c.types,next);
+ return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowAllocations:next}:o)};
+}
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation};

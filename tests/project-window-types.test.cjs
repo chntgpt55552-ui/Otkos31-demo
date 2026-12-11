@@ -59,3 +59,22 @@ test('XPS r6 explicit merge preserves identity, allocations and journal',()=>{
  assert.equal(next.journal,db.journal);
  assert.throws(()=>merge(a,'r',{...b,parts:[{length:1200,depth:300}]},'a'));
 });
+
+test('XPS r8 atomic partial and full transfer preserves totals, journal and source database',()=>{
+ const {transferProjectWindowAllocation:move,addMeasuredWindowType:addMeasured}=require('../project-window-types.js');
+ const db=addMeasured({orders,journal:[{id:'posted'}],quote:{approved:true}},'f',{id:'t',count:5,parts:[{length:1200,depth:200}]});
+ const before=JSON.stringify(db);
+ const a=move(db,'f','r','t',2);
+ assert.equal(measurements(a,'f')[0].count,3);
+ assert.equal(measurements(a,'r')[0].count,2);
+ assert.deepEqual(s(a.orders,'h',catalog(a,'h').types,catalog(a,'h').allocations),s(db.orders,'h',catalog(db,'h').types,catalog(db,'h').allocations));
+ const b=move(a,'f','r','t',3);
+ assert.equal(measurements(b,'f').length,0);
+ assert.equal(measurements(b,'r')[0].count,5);
+ assert.equal(b.journal,db.journal);assert.equal(b.quote,db.quote);
+ assert.equal(JSON.stringify(db),before);
+ for(const args of [['f','r','t',6],['f','c','t',1],['f','f','t',1],['f','r','t',0],['f','r','t',1.5],['f','r','missing',1]])assert.throws(()=>move(db,...args));
+ const archived={...db,orders:db.orders.map(o=>o.id==='r'?{...o,archived:true}:o)};
+ assert.throws(()=>move(archived,'f','r','t',1));
+ assert.equal(JSON.stringify(db),before);
+});

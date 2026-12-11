@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.34.0-3523a9789268021e';
+const CACHE='otkos31-demo-v127-preview31.34.0-5ad0e89f5b9bef88';
 const ASSETS=[
  [
   "./",
@@ -114,11 +114,11 @@ const ASSETS=[
  ],
  [
   "project-window-types.js",
-  "sha256-B43yKDd5SFhBOlR7hdKOCM6bdo/1jq+0DNnXN7tVRpY="
+  "sha256-IH1c4JnnZdP5kzyZSkyDZ7THrt1CoEkMKquSPOPGYNk="
  ],
  [
   "project-window-types-ui.js",
-  "sha256-yMf8hNYhNNWMyg61Um5oxgovrVbznSYuHBtgjucp3HQ="
+  "sha256-7s5nN8JRQd4TjdVmZzRLLdBe++dc0Pa19Gr4lpJZ4q4="
  ],
  [
   "work-analytics.js",
