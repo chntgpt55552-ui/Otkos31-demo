@@ -78,3 +78,19 @@ test('XPS r8 atomic partial and full transfer preserves totals, journal and sour
  assert.throws(()=>move(archived,'f','r','t',1));
  assert.equal(JSON.stringify(db),before);
 });
+
+test('XPS r8 copy measured type creates independent geometry and new volume only',()=>{
+ const {copyMeasuredWindowType:copy,addMeasuredWindowType:addMeasured}=require('../project-window-types.js');
+ const db=addMeasured({orders,journal:[{id:'posted'}],quote:{approved:true}},'f',{id:'a',count:3,parts:[{length:1200,depth:200}]});
+ const before=JSON.stringify(db);
+ const next=copy(db,'r','a',{id:'b',count:2,parts:[{length:1300,depth:250}]});
+ assert.equal(measurements(next,'f')[0].parts[0].length,1200);
+ assert.equal(measurements(next,'r')[0].parts[0].length,1300);
+ assert.equal(measurements(next,'r')[0].count,2);
+ assert.equal(catalog(next,'h').types.length,2);
+ assert.equal(next.journal,db.journal);assert.equal(next.quote,db.quote);
+ assert.equal(JSON.stringify(db),before);
+ assert.throws(()=>copy(db,'r','a',{id:'a',count:1}));
+ assert.throws(()=>copy(db,'r','a',{id:'b',count:1,parts:[{length:0,depth:200}]}));
+ assert.throws(()=>copy(db,'c','a',{id:'b',count:1}));
+});

@@ -146,4 +146,20 @@ function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity){
  summarizeWindowTypes(database.orders,c.rootId,c.types,next);
  return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowAllocations:next}:o)};
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation};
+// Copy a measured type as new planned volume, without copying posted operations.
+function copyMeasuredWindowType(database,projectId,sourceId,change){
+ const c=projectWindowCatalog(database,projectId);
+ const source=c.types.find(t=>String(t.id)===String(sourceId));
+ if(!source?.geometry?.parts?.length)throw Error('Исходный тип без замера');
+ const geometry=JSON.parse(JSON.stringify(source.geometry));
+ if(change.parts!==undefined){
+  if(!Array.isArray(change.parts)||change.parts.length!==geometry.parts.length)throw Error('Некорректные детали');
+  geometry.parts=geometry.parts.map((p,i)=>{
+   const q=change.parts[i];
+   if(!q||!Number.isFinite(q.length)||q.length<=0||!Number.isFinite(q.depth)||q.depth<=0)throw Error('Некорректные размеры');
+   return {...p,length:q.length,depth:q.depth};
+  });
+ }
+ return addMeasuredWindowType(database,projectId,{...geometry,id:change.id,name:change.name,count:change.count});
+}
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType};

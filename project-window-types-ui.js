@@ -14,6 +14,19 @@ function renderProjectWindowPanel({database,projectId,save,opened=false}){
  const total=totals.find(x=>x.typeId===String(t.id));
  const qty=c.allocations.find(a=>String(a.projectId)===String(projectId)&&String(a.typeId)===String(t.id))?.quantity||0;
  row(t.name+' · '+qty+' шт. здесь · '+total.allocated+'/'+(total.planned??'без плана')+' всего',editable?()=>{const n=numberInput('Количество в этом проекте',String(qty));if(n!==undefined)save(updateProjectWindowAllocation(database,projectId,t.id,n));}:null);
+ if(editable&&t.geometry?.parts?.length)row('Копировать · '+t.name,()=>{
+  const name=prompt('Название нового типа (необязательно)','');if(name===null)return;
+  const count=numberInput('Количество новых окон','1');if(count===undefined)return;
+  // Preserve complex geometry unchanged; only simple rectangular parts can be edited here.
+  const parts=[];
+  const simple=t.geometry.parts.every(p=>Number.isSafeInteger(p.length)&&Number.isSafeInteger(p.depth)&&Object.keys(p).every(k=>['length','depth','name','side','id'].includes(k)));
+  if(simple)for(const p of t.geometry.parts){
+   const length=numberInput('Длина детали, мм',String(p.length));if(length===undefined)return;
+   const depth=numberInput('Глубина детали, мм',String(p.depth));if(depth===undefined)return;
+   parts.push({length,depth});
+  }
+  save(copyMeasuredWindowType(database,projectId,t.id,{id:crypto.randomUUID(),name,count,...(simple?{parts}:{})}));
+ });
  if(editable&&qty>0){
  const destinations=database.orders.filter(o=>{
   if(o.archived||String(o.id)===String(projectId))return false;
