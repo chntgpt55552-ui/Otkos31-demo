@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.34.0-6d7ed2a5eceef18e';
+const CACHE='otkos31-demo-v127-preview31.34.0-3523a9789268021e';
 const ASSETS=[
  [
   "./",
@@ -58,7 +58,7 @@ const ASSETS=[
  ],
  [
   "object-stock.js",
-  "sha256-4jHWsE9fJmfWkOKjufiNaJe1kWFgCzYgg6/EJh734BM="
+  "sha256-MH1tCX8ZNKSk2s+4T6r7wszcE54O/zwEh8tH3ICrxXg="
  ],
  [
   "brigade-directory.js",

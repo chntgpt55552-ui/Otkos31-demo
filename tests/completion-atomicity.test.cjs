@@ -40,3 +40,20 @@ test('linked completion cannot be repeated even without material lines',()=>{
  const p=OtBrigadeCompletion.prepare(f);
  assert.throws(()=>OtBrigadeCompletion.prepare({...f,materials:[],journal:p.materialEntries}),/Исполнение уже проведено/);
 });
+
+test('stock movement rejects blank identity and missing material before reporting',()=>{
+ const f=fixture(), material=f.stockMaterials[0];
+ const args={id:'move-1',material,unit:'м²',qty:2,date:'2026-12-11',from:{type:'main'},to:{type:'brigade',id:'b1'}};
+ let calls=0;const reporter=()=>{calls++;return {issues:[]}};
+ for(const patch of [{id:'   '},{material:null},{material:undefined}]){
+  assert.throws(()=>OtObjectStock.validateMovement({...args,...patch},[],[material],reporter),/Некорректная операция/);
+ }
+ assert.equal(calls,0);
+ const move=OtObjectStock.validateMovement(args,[],[material],reporter);
+ assert.equal(move.kind,'stockMove');assert.equal(move.toLocation,'brigade:b1');assert.equal(move.amount,0);assert.equal(move.paid,false);
+ const journal=[move], before=JSON.stringify(journal);
+ assert.throws(()=>OtObjectStock.validateMovement(args,journal,[material],reporter),/Повторная операция/);
+ assert.equal(JSON.stringify(journal),before);
+ const back=OtObjectStock.validateMovement({...args,id:'return-1',from:args.to,to:args.from},journal,[material],reporter);
+ assert.equal(back.location,move.toLocation);assert.equal(back.toLocation,move.location);assert.equal(back.amount,0);
+});
