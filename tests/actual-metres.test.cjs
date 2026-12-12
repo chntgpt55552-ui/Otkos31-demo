@@ -177,7 +177,7 @@ test('the status write guard checks the whole project in the candidate journal',
   section('function orderProfitFor(', 'window.otWorkAnalytics ='),
   section('function otUnpaidOther(', 'function otJointAnalytics('),
   'otStatusGuard',
- ].join('\n'),{OtOrderFinanceBreakdown:api,money:n=>String(n).replace('.',',')+' ₽'});
+ ].join('\n'),{OtOrderFinanceBreakdown:api,OtFullReviewImport:require('../full-review-import.js'),money:n=>String(n).replace('.',',')+' ₽'});
  const root={id:'parent',status:'Исполнено'}, child={id:'child',parent:root.id,status:'Закрыто'},
   grandchild={id:'grandchild',parent:child.id,status:'Закрыто'}, other={id:'other',status:'Исполнено'};
  const payment={kind:'payment',id:'advance',orderId:root.id,amount:1000,done:true,paid:true};

@@ -2144,3 +2144,68 @@ test('mounted numbered detail is excluded from ordinary stock return; stage reve
  await expect(modal.getByRole('button',{name:'Провести'})).toBeDisabled();
  expect(await read()).toEqual(closed);
 });
+
+test('closing requires resolving a numbered detail still issued to that order',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const fixture=require('./fixtures/review-stock-issue.cjs')();
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ // Other closure checks already pass: finished work with no stage wages, paid in full.
+ Object.assign(fixture.work,{done:true});
+ fixture.db.journal.push({id:'review-paid-work',orderId:fixture.orderId,kind:'payment',name:'Оплата учёбного заказа',
+  date:fixture.work.date,amount:fixture.work.amount,done:true,paid:true,account:'Наличные'});
+ await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+  localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
+ },{key,ledgerKey,dirKey,fixture});
+ const read=()=>page.evaluate(({key,ledgerKey})=>({db:JSON.parse(window.otStorage.getItem(key)),ledger:window.otStorage.getItem(ledgerKey)}),{key,ledgerKey});
+ const url='http://127.0.0.1:8080/';
+ const card=page.locator('#ot-order-card');
+ const open=()=>page.locator('[data-orders-open="'+fixture.orderId+'"]').click();
+ const status=card.locator('#oc-status');
+ const menu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус ·'});
+ const transition=async value=>{
+  await status.click();
+  page.once('dialog',d=>d.accept('Учебное подтверждение'));
+  await menu.getByRole('button',{name:value+' · Доступно',exact:true}).click();
+  await expect(status).toHaveText(value);
+ };
+ const openStock=async()=>{
+  await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
+  return panel.locator('[data-review-stock-status]');
+ };
+ await page.goto(url);await open();
+ let item=await openStock();
+ page.once('dialog',d=>d.accept());
+ await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
+ await expect(item).toContainText('Выдана в заказ');
+ await page.keyboard.press('Escape');
+ await transition('Исполнено');
+ const issued=await read();
+ await status.click();
+ const locked=menu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true});
+ const reason='Есть выданные номерные детали без монтажа или возврата в резерв';
+ await expect(locked).toBeDisabled();
+ await expect(menu).toContainText(reason);
+ // The database guard must still reject a stale or misrendered enabled control.
+ const messages=[];
+ const accept=async d=>{messages.push(d.message());await d.accept('Учебное подтверждение');};
+ page.on('dialog',accept);
+ await locked.evaluate(button=>{button.disabled=false;button.click();});
+ page.off('dialog',accept);
+ expect(messages).toEqual([expect.stringContaining('Подтвердите переход'),reason]);
+ expect(await read()).toEqual(issued);
+ await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
+ item=await openStock();
+ page.once('dialog',d=>d.accept());
+ await item.getByRole('button',{name:'Вернуть в резерв',exact:true}).click();
+ await expect(item).toContainText('Зарезервирована');
+ await page.keyboard.press('Escape');
+ const returned=await read();
+ expect(returned.db.journal).toEqual([...issued.db.journal,expect.objectContaining({kind:'stockMove',reviewStockPhase:'return',amount:0})]);
+ await transition('Закрыто');
+ const closed=await read();
+ expect(closed.db.journal).toEqual(returned.db.journal);expect(closed.ledger).toBe(returned.ledger);
+ await page.reload();expect(await read()).toEqual(closed);
+});

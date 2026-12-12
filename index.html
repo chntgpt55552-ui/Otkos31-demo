@@ -1360,6 +1360,9 @@ function otStatusIssues(db,o,target){
  if(target==='Закрыто'||target==='Отказ'){
   // Use the candidate database in the write guard, not the current screen or period.
   if(target==='Закрыто'){
+   // Numbered issues are warehouse moves (orderId is null); their owner is preparedOrderId.
+   if(globalThis.OtFullReviewImport.hasPendingStockIssue(id,db.journal))
+    issues.push('Есть выданные номерные детали без монтажа или возврата в резерв');
    const debt=financialSummary(otReceivableScope(id,db).entries,db.orders).receivable;
    if(debt>0)issues.push('Долг заказчика по проекту: '+money(debt));
   }

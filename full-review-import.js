@@ -547,6 +547,10 @@ function stockHistory(journal){
  }
  return {active,attempts,lastReturns};
 }
+function hasPendingStockIssue(orderId,journal){
+ const {active}=stockHistory(journal);
+ return [...active.values()].some(({issue,install})=>!install&&String(issue.preparedOrderId)===String(orderId));
+}
 function stockLifecycle(order,link,ledger,journal,history=stockHistory(journal)){
  const stock=ledger?.items?.filter(p=>p.key===link.key)??[];
  const {issue,install,attempt}=history.active.get(link.key)??{};
@@ -701,6 +705,6 @@ function apply(database,review){
  if(database.orders.some(o=>orderKey(o.name)===orderKey(fresh.order.name)))throw Error('Заказ с таким названием уже существует. Автоматическая замена запрещена.');
  return {database:{...database,schemaVersion:Math.max(database.schemaVersion??1,7),orders:[...database.orders,copy(fresh.order)]},orderId:fresh.order.id,alreadyImported:false};
 }
-return Object.freeze({FORMAT,VERSION,preview,apply,freshness,stockTargets,readStockLinks,validateStockLinks,validateStockReservationLedger,stockCandidates,changeStockLink,newCutParts,stockLifecycle,issueStockDetail,returnStockDetail,lifecycleId});
+return Object.freeze({FORMAT,VERSION,preview,apply,freshness,stockTargets,readStockLinks,validateStockLinks,validateStockReservationLedger,stockCandidates,changeStockLink,newCutParts,stockLifecycle,hasPendingStockIssue,issueStockDetail,returnStockDetail,lifecycleId});
 });
 

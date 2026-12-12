@@ -282,9 +282,16 @@ test('numbered return reverses only the current issue and preserves the reservat
  const args={order,link,ledger:fixture.ledger,journal:fixture.db.journal,
   material:{id:fixture.stock.materialId,unit:'лист',name:'Панель'},unit:{name:'м²',factor:6},date:'2026-01-03'};
  const issue=api.issueStockDetail(args),issued={...args,ledger:issue.ledger,journal:[...args.journal,issue.entry]};
+ assert.equal(api.hasPendingStockIssue(order.id,args.journal),false);
+ assert.equal(api.hasPendingStockIssue(order.id,issued.journal),true);
+ assert.equal(api.hasPendingStockIssue('other-order',issued.journal),false);
+ const install={id:api.lifecycleId('install',order.id,link.key),reviewStockPhase:'install',reviewStockKey:link.key,
+  reviewStockTarget:link.targetId,reviewStockIssueId:issue.entry.id,date:issue.entry.date};
+ assert.equal(api.hasPendingStockIssue(order.id,[...issued.journal,install]),false);
  assert.throws(()=>api.returnStockDetail({...issued,date:'2026-01-02'}),/раньше выдачи/);
  assert.throws(()=>api.returnStockDetail({...issued,order:{...order,archived:true}}),/недоступен/);
  const returned=api.returnStockDetail(issued),after={...issued,ledger:returned.ledger,journal:[...issued.journal,returned.entry]};
+ assert.equal(api.hasPendingStockIssue(order.id,after.journal),false);
  assert.equal(returned.entry.correctionOf,issue.entry.id);
  assert.deepEqual(returned.ledger,fixture.ledger);
  assert.equal(returned.entry.location,issue.entry.toLocation);
@@ -302,6 +309,7 @@ test('numbered return reverses only the current issue and preserves the reservat
  const again=api.issueStockDetail(after);
  assert.notEqual(again.entry.id,issue.entry.id);
  const reissued={...after,ledger:again.ledger,journal:[...after.journal,again.entry]};
+ assert.equal(api.hasPendingStockIssue(order.id,reissued.journal),true);
  const returnedAgain=api.returnStockDetail(reissued);
  assert.notEqual(returnedAgain.entry.id,returned.entry.id);
  assert.equal(returnedAgain.entry.correctionOf,again.entry.id);
