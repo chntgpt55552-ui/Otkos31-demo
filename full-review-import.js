@@ -411,6 +411,185 @@ function preview(input){
  order.fullReviewV1.nativeBaseline=nativeState(order);
  return {sourceId,source,supplementalGeometryV1:copy(supplement),supplementalOrderV1:copy(orderDetails),canonical:stable({source,supplementalGeometryV1:supplement,supplementalOrderV1:orderDetails}),order,summary,warnings};
 }
+// A source placement is a slot in the imported order, not a catalog window type.
+const slotKey=(typeId,partId,copyNo,segment)=>JSON.stringify([typeId,partId,copyNo,segment]);
+function stockTargets(order){
+ const source=order?.fullReviewV1;
+ if(!source)return {required:0,targets:[],groups:new Map()};
+ const sourceGroups=source.typed?.geometry?.sourceGroups;
+ if(!Array.isArray(sourceGroups))throw Error('Нет исходных групп складских деталей');
+ const expected=new Map(),add=(map,key,n)=>map.set(key,(map.get(key)||0)+n);
+ for(const row of sourceGroups.filter(r=>r.source==='existing-stock')){
+  if(!Number.isSafeInteger(row.count)||row.count<1)throw Error('Некорректное количество складских деталей');
+  add(expected,partKey(row.color,row.length,row.depth),row.count);
+ }
+ const required=[...expected.values()].reduce((a,b)=>a+b,0),actual=new Map(),groups=new Map(),targets=[];
+ for(const row of order.windowTypes??[]){
+  const pools=new Map(),count=row.count;
+  if(!row.stockSource&&!(row.sourcePools?.length)&&!row.parts?.some(p=>p.stockSource))continue;
+  if(typeof row.id!=='string'||!row.id||!Number.isSafeInteger(count)||count<1||count>1000)throw Error('Проверьте исходные позиции складских деталей');
+  for(const p of row.sourcePools??[]){
+   if(typeof p.id!=='string'||!p.id||pools.has(p.id)||!Number.isSafeInteger(p.existingCount)||p.existingCount<0||!Number.isSafeInteger(p.newCount)||p.newCount<0)throw Error('Некорректная складская группа');
+   pools.set(p.id,{...p,actual:0});
+  }
+  for(const part of row.parts??[]){
+   if(!part.stockSource||part.enabled===false)continue;
+   if(typeof part.id!=='string'||!part.id||typeof part.side!=='string'||!part.side.trim()||part.geometry!=='straight')throw Error('Нужна исходная прямая сторона с идентификатором');
+   if(!['existing','unassigned'].includes(part.stockSource))throw Error('Неизвестный источник складской детали');
+   const pool=part.stockSource==='unassigned'?pools.get(part.sourcePool):null;
+   if(part.stockSource==='unassigned'&&!pool)throw Error('Не найдена исходная складская группа');
+   for(const [index,piece] of (part.pieces?.length?part.pieces:[part]).entries()){
+    const {length}=piece,depth=piece.depth??part.depth,segment=index+1;
+    if(![length,depth].every(n=>Number.isFinite(n)&&n>0)||pool&&(length!==pool.length||depth!==pool.depth))throw Error('Размер складской стороны изменился');
+    const group=JSON.stringify(pool?[row.id,'pool',pool.id]:[row.id,'side',part.id,segment]);
+    if(pool)pool.actual+=count;
+    else add(actual,partKey(row.color,length,depth),count);
+    const limit=pool?.existingCount??count;
+    if(!limit)continue;
+    groups.set(group,limit);
+    for(let copyNo=1;copyNo<=count;copyNo++){
+     if(targets.length>=100000)throw Error('Слишком много позиций складских деталей');
+     targets.push({id:slotKey(row.id,part.id,copyNo,segment),typeId:row.id,partId:part.id,segment,copyNo,group,
+      length,depth,color:row.color,side:part.side,typeName:row.name,opening:row.measurementKind==='opening',count});
+    }
+   }
+  }
+  for(const p of pools.values()){
+   if(p.actual!==p.existingCount+p.newCount)throw Error('Состав исходной складской группы изменился');
+   if(p.existingCount)add(actual,partKey(row.color,p.length,p.depth),p.existingCount);
+  }
+ }
+ same(stable([...actual].sort()),stable([...expected].sort()),'складские детали и стороны исходного снимка');
+ return {required,targets,groups};
+}
+const targetSignature=t=>stable([t.id,t.group,t.side,t.length,t.depth,t.color,t.count,t.opening]);
+function readStockLinks(order,plan=stockTargets(order)){
+ const links=order?.reviewStockLinksV1??[];
+ if(!Array.isArray(links))throw Error('Некорректные привязки складских деталей');
+ const targets=new Map(plan.targets.map(t=>[t.id,t])),keys=new Set(),slots=new Set(),used=new Map();
+ if(targets.size!==plan.targets.length)throw Error('Стороны складской детали не уникальны');
+ for(const link of links){
+  const t=targets.get(link?.targetId);
+  if(!t||link.targetSignature!==targetSignature(t)||typeof link.key!=='string'||!link.key||slots.has(t.id)||keys.has(link.key))
+   throw Error('Привязка складской детали не соответствует стороне. Сначала снимите привязку.');
+  slots.add(t.id);keys.add(link.key);
+  const n=(used.get(t.group)||0)+1;used.set(t.group,n);
+  if(n>plan.groups.get(t.group))throw Error('Превышено число готовых деталей исходной группы');
+ }
+ return {links,targets,keys,slots,used};
+}
+function validateStockLinks(orders){
+ const keys=new Set();
+ for(const order of orders){
+  if(order.reviewStockLinksV1===undefined)continue;
+  if(!Array.isArray(order.reviewStockLinksV1))throw Error('Некорректные привязки складских деталей');
+  if(!order.reviewStockLinksV1.length)continue;
+  for(const key of readStockLinks(order).keys){
+   if(keys.has(key))throw Error('Складская деталь уже привязана к другому заказу');
+   keys.add(key);
+  }
+ }
+}
+function coversDetail(piece,t){
+ if(piece?.width!==t.length||piece.height!==t.depth||typeof piece.location!=='string'||!piece.location.trim()||
+  piece.location.startsWith('prepared:')||typeof piece.materialId!=='string'||!piece.materialId||
+  piece.color&&piece.color!==t.color||piece.finish==='white'&&t.color!=='white')return false;
+ if(piece.cells===undefined)return true;
+ if(!Array.isArray(piece.cells)||!piece.cells.length)return false;
+ const cells=piece.cells;
+ let area=0;
+ for(let i=0;i<cells.length;i++){
+  const {x,y,w,h}=cells[i]??{};
+  if(![x,y,w,h].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||x+w>t.length||y+h>t.depth)return false;
+  area+=w*h;
+  for(let j=0;j<i;j++){const c=cells[j];if(Math.min(x+w,c.x+c.w)>Math.max(x,c.x)&&Math.min(y+h,c.y+c.h)>Math.max(y,c.y))return false;}
+ }
+ return Math.abs(area-t.length*t.depth)<1e-7;
+}
+const reservationMatches=(piece,order,link)=>piece?.status==='reserved'&&
+ piece.reviewStockReservationV1?.orderId===String(order.id)&&piece.reviewStockReservationV1?.targetId===link.targetId;
+function validateStockReservationLedger(orders,ledger){
+ validateStockLinks(orders);
+ if(!record(ledger)||!Array.isArray(ledger.items)||ledger.items.some(p=>!record(p)))throw Error('Некорректный реестр складских деталей');
+ const reservations=new Map();
+ for(const order of orders){
+  if(!order.reviewStockLinksV1?.length)continue;
+  const {links,targets}=readStockLinks(order);
+  for(const link of links){
+   const matches=ledger.items.filter(p=>p.key===link.key);
+   if(matches.length!==1||!reservationMatches(matches[0],order,link)||!coversDetail(matches[0],targets.get(link.targetId)))
+    throw Error('Копия не содержит соответствующую складскую деталь заказа');
+   reservations.set(link.key,matches[0]);
+  }
+ }
+ if(ledger.items.some(p=>p.reviewStockReservationV1&&reservations.get(p.key)!==p))throw Error('Копия содержит резерв без привязки к заказу');
+}
+function stockCandidates({order,orders,ledger,catalog,targetId}){
+ if(!Array.isArray(ledger?.items))throw Error('Некорректный реестр складских деталей');
+ const plan=stockTargets(order),{targets,slots,used}=readStockLinks(order,plan),t=targets.get(targetId);
+ if(!t||slots.has(t.id)||(used.get(t.group)||0)>=plan.groups.get(t.group))return [];
+ const claimed=new Set(orders.flatMap(o=>Array.isArray(o.reviewStockLinksV1)?o.reviewStockLinksV1.map(x=>x.key):[]));
+ const counts=new Map(),numbers=new Map(),materials=new Set(catalog.map(m=>m.id));
+ for(const item of ledger.items){
+  counts.set(item?.key,(counts.get(item?.key)||0)+1);
+  if(item&&['available','reserved'].includes(item.status))numbers.set(item.number,(numbers.get(item.number)||0)+1);
+ }
+ return ledger.items.filter(item=>item&&typeof item.key==='string'&&item.key&&counts.get(item.key)===1&&item.status==='available'&&
+  Number.isSafeInteger(item.number)&&item.number>0&&numbers.get(item.number)===1&&
+  !item.reviewStockReservationV1&&!claimed.has(item.key)&&materials.has(item.materialId)&&coversDetail(item,t));
+}
+function changeStockLink({order,orders,ledger,catalog,targetId,stockKey,confirmAppearance=false,remove=false}){
+ if(!order?.fullReviewV1||order.archived||['Закрыто','Выполнено','Отказ'].includes(order.status))throw Error('Заказ недоступен для привязки');
+ if(!Array.isArray(ledger?.items))throw Error('Некорректный реестр складских деталей');
+ if((ledger.cuts??[]).some(c=>(c.participantIds??[c.orderId]).some(id=>String(id)===String(order.id))))throw Error('Раскрой уже проведён. Привязка защищена.');
+ const plan=stockTargets(order),{targets,links}=readStockLinks(order,plan);
+ if(remove){
+  const link=links.find(x=>x.targetId===targetId);
+  if(!link)throw Error('Привязка уже снята');
+  const matching=ledger.items.filter(p=>p.key===link.key&&reservationMatches(p,order,link));
+  if(matching.length>1)throw Error('Повтор идентификатора на складе');
+  const items=ledger.items.map(p=>{if(p!==matching[0])return p;const {reviewStockReservationV1,...rest}=p;return {...rest,status:'available'};});
+  return {order:{...order,reviewStockLinksV1:links.filter(x=>x!==link)},ledger:{...ledger,items}};
+ }
+ if(typeof stockKey!=='string'||!stockKey)throw Error('Выберите конкретную складскую деталь');
+ const piece=stockCandidates({order,orders,ledger,catalog,targetId}).find(x=>x.key===stockKey);
+ if(!piece)throw Error('Складская деталь недоступна или не подходит. Проверьте выбор.');
+ if(!piece.color&&confirmAppearance!==true)throw Error('Подтвердите цвет и направление детали');
+ const link={targetId,key:piece.key,targetSignature:targetSignature(targets.get(targetId))};
+ const items=ledger.items.map(p=>p===piece?{...p,status:'reserved',reviewStockReservationV1:{orderId:String(order.id),targetId}}:p);
+ const next={...order,reviewStockLinksV1:[...links,link]};
+ readStockLinks(next,plan);
+ return {order:next,ledger:{...ledger,items},piece};
+}
+function newCutParts(order,spec,ledger){
+ const plan=stockTargets(order),{links,targets,slots}=readStockLinks(order,plan);
+ if(links.length!==plan.required)throw Error('Сначала нужно сопоставить складскую деталь с замером и исключить её из новых заготовок. Сторона не выбирается автоматически.');
+ if(!links.length)return spec.parts;
+ if(!Array.isArray(ledger?.items))throw Error('Некорректный реестр складских деталей');
+ for(const link of links){
+  const matches=ledger.items.filter(p=>p.key===link.key);
+  if(matches.length!==1||!reservationMatches(matches[0],order,link)||!coversDetail(matches[0],targets.get(link.targetId)))throw Error('Привязанная складская деталь изменилась. Откройте привязку заново.');
+ }
+ const actual=new Set();let offset=0;
+ const parts=spec.rows.flatMap(row=>{
+  const count=(row.parts??[]).filter(p=>p.enabled!==false).reduce((n,p)=>n+(p.pieces?.length||1),0);
+  const group=spec.parts.slice(offset,offset+count);offset+=count;
+  return group.flatMap(part=>{
+   let remaining=part.count;
+   for(let i=1;i<=part.count;i++){
+    const key=slotKey(row.id,part.partId,i,part.segment);
+    if(slots.has(key)){
+     const t=targets.get(key);
+     if(t.length!==part.length||t.depth!==part.depth||t.side!==part.side||t.count!==part.count)throw Error('Размеры привязанной стороны изменились');
+     remaining--;actual.add(key);
+    }
+   }
+   return remaining?[{...part,count:remaining,area:part.length*part.depth*remaining/1e6,linear:part.length*remaining/1000}]:[];
+  });
+ });
+ if(offset!==spec.parts.length||actual.size!==slots.size)throw Error('Нельзя однозначно исключить привязанные стороны из раскроя');
+ return parts;
+}
 function nativeState(order){
  const fields=Object.fromEntries(Object.entries(order).filter(([key])=>/^(?:window|imported|quote|calculation|cutting|jointEstimate|price|material|production|finance)/.test(key)||['counterparty','customer','customerSame','reviewOrderNoteV1'].includes(key)));
  return stable(fields);
@@ -437,6 +616,6 @@ function apply(database,review){
  if(database.orders.some(o=>orderKey(o.name)===orderKey(fresh.order.name)))throw Error('Заказ с таким названием уже существует. Автоматическая замена запрещена.');
  return {database:{...database,schemaVersion:Math.max(database.schemaVersion??1,7),orders:[...database.orders,copy(fresh.order)]},orderId:fresh.order.id,alreadyImported:false};
 }
-return Object.freeze({FORMAT,VERSION,preview,apply,freshness});
+return Object.freeze({FORMAT,VERSION,preview,apply,freshness,stockTargets,readStockLinks,validateStockLinks,validateStockReservationLedger,stockCandidates,changeStockLink,newCutParts});
 });
 

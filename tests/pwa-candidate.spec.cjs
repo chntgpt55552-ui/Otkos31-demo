@@ -992,3 +992,65 @@ test('full review import reserves schema 7, retains its backup and blocks exact 
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('schema 8 keeps the linked stock number in backup and rejects the exact schema-7 TEST rollback',async({browser})=>{
+ test.setTimeout(45000);
+ const baseline='410530c3e2359be2934f78a94ec67f643ca85a29';
+ const old=load(name=>execFileSync('git',['show',baseline+':'+name],{cwd:root}));
+ const candidate=load(name=>readFileSync(join(root,name)));
+ const model=require('../full-review-import.js'),order=model.preview(require('./fixtures/full-review-synthetic.cjs').withSupplement()).order;
+ const target=model.stockTargets(order).targets[1];
+ const materialId='material:сэндвич-панель',catalog=[{id:materialId}];
+ const piece={key:'linked-ready-piece',number:7,materialId,location:'Основной склад',width:600,height:100,status:'available',color:'basalt'};
+ const linked=model.changeStockLink({order,orders:[order],catalog,ledger:{items:[piece]},targetId:target.id,stockKey:piece.key});
+ const db={schemaVersion:8,devProjectsV1:true,orders:[linked.order],journal:[]};
+ const stockKey='otRemnantsV1',initial=JSON.stringify(db),stock=JSON.stringify(linked.ledger);
+ let served=candidate;
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(scope)?path.slice(scope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext(),page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+scope;
+ const state=()=>page.evaluate(keys=>keys.map(k=>localStorage.getItem(k)),[key,stockKey]);
+ try{
+  await page.addInitScript(({key,stockKey,initial,stock,origin})=>{
+   if(location.origin===origin&&localStorage.getItem(key)===null){localStorage.setItem(key,initial);localStorage.setItem(stockKey,stock);}
+  },{key,stockKey,initial,stock,origin:new URL(url).origin});
+  await page.goto(url);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  expect(await page.evaluate(k=>window.otUpdateDataSchema(localStorage.getItem(k)),key)).toBe(8);
+  await context.setOffline(true);await page.reload();
+  expect(await state()).toEqual([initial,stock]);await context.setOffline(false);
+  await page.locator('#ot-backup-button').click();
+  const [download]=await Promise.all([page.waitForEvent('download',{timeout:5000}),page.locator('#ot-export').click()]);
+  const chunks=[];for await(const chunk of await download.createReadStream())chunks.push(chunk);
+  const exported=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(exported.database).toEqual(db);
+  expect(exported.version).toBe(3);
+  expect(JSON.stringify(exported.cuttingLedger)).toBe(stock);
+  await page.locator('#ot-backup-close').click();
+  const restoredContext=await browser.newContext();
+  try{
+   const restored=await restoredContext.newPage();await restored.goto(url);
+   await restored.locator('#ot-backup-button').click();
+   const malformed={...exported,cuttingLedger:{items:[]}};
+   await restored.locator('#ot-import-file').setInputFiles({name:'invalid-stock.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(malformed))});
+   await expect(restored.locator('#ot-backup-message')).toContainText('Копия не содержит соответствующую складскую деталь заказа');
+   expect(await restored.evaluate(k=>localStorage.getItem(k),stockKey)).toBeNull();
+   restored.once('dialog',d=>d.accept());
+   await restored.locator('#ot-import-file').setInputFiles({name:'stock-backup.json',mimeType:'application/json',buffer:Buffer.concat(chunks)});
+   await expect.poll(()=>restored.evaluate(keys=>keys.map(k=>localStorage.getItem(k)),[key,stockKey])).toEqual([initial,stock]);
+  }finally{await restoredContext.close();}
+  served=old;
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting)).toBe(true);
+  const pending=page.waitForEvent('dialog',{timeout:5000}),click=page.locator('#ot-update-button').click(),rejected=await pending;
+  expect(rejected.message()).toMatch(/несовместим.*схем/i);await rejected.dismiss();await click;
+  expect(await state()).toEqual([initial,stock]);
+ }finally{
+  await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+ }
+});

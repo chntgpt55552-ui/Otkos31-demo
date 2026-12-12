@@ -192,3 +192,67 @@ test('order supplement preserves buyer and closed-invoice boundary without creat
 
 
 
+
+function reviewStockFixture(){
+ const api=require('../full-review-import.js'),source=require('./fixtures/full-review-synthetic.cjs').withSupplement();
+ const order=api.preview(source).order,catalog=[{id:'basalt'}];
+ const item={key:'ready-a',number:1,materialId:'basalt',location:'Главный склад',width:600,height:100,status:'available'};
+ const ledger={items:[item,{...item,key:'ready-b',number:2,color:'basalt'}]};
+ return {api,order,orders:[order],catalog,ledger};
+}
+function reviewStockProjectSpec(order){
+ const model=require('../measure-model.js'),geo=require('../measure-geometry.js');
+ const rows=order.windowTypes;
+ return {rows,parts:rows.flatMap(row=>model.specification(row,geo.expand))};
+}
+test('explicit stock and side selection reserves one exact item without replacing source or the other side',()=>{
+ const f=reviewStockFixture(),{api,order,ledger}=f,plan=api.stockTargets(order);
+ const [left,right]=plan.targets;
+ assert.equal(plan.required,1);assert.deepEqual([left.side,right.side],['Левая','Правая']);
+ const args={...f,targetId:right.id};
+ assert.deepEqual(api.stockCandidates(args).map(x=>x.key),['ready-a','ready-b']);
+ assert.throws(()=>api.changeStockLink(args),/конкретную/);
+ assert.throws(()=>api.changeStockLink({...args,stockKey:'ready-a'}),/цвет и направление/);
+ assert.throws(()=>api.newCutParts(order,reviewStockProjectSpec(order),ledger),/сопоставить/);
+ const bound=api.changeStockLink({...args,stockKey:'ready-b'});
+ assert.equal(bound.order.fullReviewV1,order.fullReviewV1);assert.equal(bound.order.windowTypes,order.windowTypes);
+ assert.equal(api.freshness(bound.order).fresh,true);
+ assert.equal(bound.ledger.items[0],ledger.items[0]);
+ assert.deepEqual(bound.ledger.items[1].reviewStockReservationV1,{orderId:order.id,targetId:right.id});
+ assert.equal(bound.ledger.items[1].status,'reserved');
+ const filtered=api.newCutParts(bound.order,reviewStockProjectSpec(bound.order),bound.ledger);
+ assert.equal(filtered.reduce((n,p)=>n+p.count,0),9);
+ assert.ok(filtered.some(p=>p.partId===left.partId));assert.ok(!filtered.some(p=>p.partId===right.partId));
+ assert.deepEqual(api.stockCandidates({...f,order:bound.order,ledger:bound.ledger,targetId:left.id}),[]);
+ assert.throws(()=>api.newCutParts(bound.order,reviewStockProjectSpec(bound.order),ledger),/изменилась/);
+ const moved={...bound.order,windowTypes:structuredClone(bound.order.windowTypes)};
+ moved.windowTypes.find(x=>x.id===right.typeId).parts[1].side='Верхняя';
+ assert.throws(()=>api.validateStockLinks([moved]),/не соответствует стороне/);
+ const orderedElsewhere={...bound.order,id:'another-order'};
+ assert.throws(()=>api.validateStockLinks([bound.order,orderedElsewhere]),/другому заказу/);
+ const cut={orderId:order.id};
+ assert.throws(()=>api.changeStockLink({...f,order:bound.order,ledger:{...bound.ledger,cuts:[cut]},targetId:right.id,remove:true}),/Раскрой уже проведён/);
+ const released=api.changeStockLink({...f,order:bound.order,ledger:bound.ledger,targetId:right.id,remove:true});
+ assert.deepEqual(released.ledger,ledger);assert.deepEqual(released.order.reviewStockLinksV1,[]);
+ assert.equal(order.reviewStockLinksV1,undefined);
+});
+test('stock matching requires dimensions, solid rectangular geometry, unique number, valid material and availability',()=>{
+ const f=reviewStockFixture(),{api,order,ledger}=f,t=api.stockTargets(order).targets[0],p=ledger.items[0];
+ const inventory=[p,{...p,key:'wrong-material',number:3,materialId:'other'},
+  {...p,key:'wrong-finish',number:4,color:'anthracite'}, {...p,key:'rotated',number:5,width:100,height:600},
+  {...p,key:'not-whole',number:6,cells:[{x:0,y:0,w:560,h:100}]},{...p,key:'not-available',number:7,status:'used'},
+  {...p,key:'duplicate-no-1',number:8},{...p,key:'duplicate-no-2',number:8},
+  {...p,key:'duplicate-key',number:9},{...p,key:'duplicate-key',number:10},
+  {...p,key:'other-location',number:11,location:'prepared:a'},
+  {...p,key:'overlap',number:12,cells:[{x:0,y:0,w:400,h:100},{x:200,y:0,w:200,h:100}]}];
+ assert.deepEqual(api.stockCandidates({...f,targetId:t.id,ledger:{items:inventory}}).map(x=>x.key),[p.key]);
+});
+test('binding one occurrence of an imported type leaves the corresponding side on its other opening',()=>{
+ const f=reviewStockFixture(),{api,order}=f,group=order.windowTypes.find(t=>t.sourcePools?.length);
+ group.count=2;group.openingCount=2;group.sourcePools[0].newCount=3;
+ const plan=api.stockTargets(order),right=plan.targets.find(t=>t.side==='Правая'&&t.copyNo===2);
+ const bound=api.changeStockLink({...f,targetId:right.id,stockKey:'ready-b'});
+ const parts=api.newCutParts(bound.order,reviewStockProjectSpec(bound.order),bound.ledger);
+ const actual=parts.filter(p=>p.partId.startsWith(group.id+':')).map(p=>[p.side,p.count]);
+ assert.deepEqual(actual,[['Левая',2],['Правая',1]]);
+});

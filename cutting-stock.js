@@ -29,6 +29,15 @@ function validateReceipts(t,{validDate,validId,ids=new Set()}){
 }
 const activeRemnant=x=>['available','reserved'].includes(x.status);
 const remnantArea=x=>(x.cells?x.cells.reduce((n,c)=>n+c.w*c.h,0):x.width*x.height)/1e6;
+function remnantIsCovered(piece,ledger,materials,report){
+ const material=materials.find(m=>m.id===piece.materialId);
+ const unit=material&&root.otMaterialCore.units(material).find(u=>['м²','м2'].includes(u.name));
+ if(report.issues.length||!Number.isFinite(unit?.factor)||unit.factor<=0)return false;
+ const area=ledger.items.filter(x=>activeRemnant(x)&&x.materialId===piece.materialId&&x.location===piece.location)
+  .reduce((n,x)=>n+remnantArea(x),0);
+ const qty=report.rows.find(r=>r.id===piece.materialId)?.locations?.[piece.location]??0;
+ return Number.isFinite(area)&&area>0&&qty*unit.factor+1e-8>=area;
+}
 function protectRemnants({materials,before,after,ledger,nextLedger=ledger}){
  const indexed=report=>new Map(report.rows.map(r=>[r.id,r]));
  const oldStock=indexed(before),newStock=indexed(after);
@@ -170,5 +179,5 @@ function splitConsumable({required,weights,average,factor,available}){
  positive.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);for(const p of positive)p.amount=(Math.floor(p.raw)+(left-->0?1:0))/100;
  return positive.sort((a,b)=>a.i-b.i).map(({orderId,qty,amount})=>({orderId,qty,amount}));
 }
-root.OtCutStock={purchaseReceived,receivedQuantity,pendingQuantity,validateReceipts,quantityEqual,quantityExceeds,splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,protectRemnants,shortage,allocate,pendingSheets,purchaseGroup};
+root.OtCutStock={purchaseReceived,receivedQuantity,pendingQuantity,validateReceipts,quantityEqual,quantityExceeds,splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,protectRemnants,remnantIsCovered,shortage,allocate,pendingSheets,purchaseGroup};
 })(globalThis);

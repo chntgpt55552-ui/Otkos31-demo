@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.39.0-626cbe51963007cd';
+const CACHE='otkos31-demo-v127-preview31.39.0-9c1961837dbc9285';
 const ASSETS=[
  [
   "./",
-  "sha256-CPNueegK2XKs/UuQ7c+54c/lN2ZzXyxkOknSTqeC6BI="
+  "sha256-ENKcCguqyx66aSk9K2Eg/qH/i2KDa6+C8M57bVKVCtY="
  ],
  [
   "icon-512.png",
@@ -82,7 +82,7 @@ const ASSETS=[
  ],
  [
   "cutting-stock.js",
-  "sha256-B8N5dOjY4ZO8v+bdMx1bq6ixyfLLOAf+dZNecwzyFT4="
+  "sha256-LfHZoawLLSAjkBwyN2wfWvaLrRs/ctNKnUa6uqrJF0M="
  ],
  [
   "cutting-engine.js",
@@ -162,7 +162,7 @@ const ASSETS=[
  ],
  [
   "full-review-import.js",
-  "sha256-Vp6cfVvmyYOqSV+LqPW1ZTNPKyG7aSUYgF8HCrx2uJ0="
+  "sha256-/SYQ2NiDG3DQYfntcrszojpnFZQeTcixpl7kJMbA5nA="
  ],
  [
   "cost-compare.js",
@@ -264,7 +264,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',e=>{
- if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:7});
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:8});
  if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

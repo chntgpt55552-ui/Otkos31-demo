@@ -1828,3 +1828,84 @@ test('XPS r8 joint cost preview consumes each configured allocation once',async(
  await expect(format.getByText(/^Мешки · 20 шт./)).toBeVisible();
  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(fixture);
 });
+
+test('full import binds the selected stock number to one side and excludes only that side from new cutting',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const order=require('../full-review-import.js').preview(syntheticFullReview.withSupplement()).order;order.status='В работе';
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',main='Основной склад';
+ const a={key:'ready-first',number:11,materialId:'material:сэндвич-панель',location:main,width:600,height:100,status:'available'};
+ const b={...a,key:'ready-second',number:12};
+ await page.addInitScript(({key,ledgerKey,order,items})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify({schemaVersion:7,devProjectsV1:true,orders:[order],journal:[]}));
+  localStorage.setItem(ledgerKey,JSON.stringify({items}));
+ },{key,ledgerKey,order,items:[a,b]});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.evaluate(({main,materialId})=>{
+  const t={id:'review-matching-receipt',kind:'purchase',qty:1,unit:'лист',price:600,amount:600,done:true,paid:true,
+   location:main,date:'2026-01-02',account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
+  window.otAddStockPurchase({...t,...window.otMaterialCore.bind(t,materialId,null)});
+ },{main,materialId:a.materialId});
+ const read=()=>page.evaluate(({key,ledgerKey})=>({db:JSON.parse(window.otStorage.getItem(key)),ledger:JSON.parse(window.otStorage.getItem(ledgerKey))}),{key,ledgerKey});
+ const before=await read();
+ const open=async()=>{
+  await page.locator('[data-orders-open="'+order.id+'"]').click();
+  await page.locator('#ot-order-card #oc-sheet button.vc-jump[data-oc-route="cut"]').click();
+  return page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+ };
+ let dialog=await open();
+ await dialog.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
+ await expect(dialog.locator('[data-source-cut-status]')).toContainText('сопоставить складскую деталь');
+ let panel=dialog.locator('[data-review-stock-links]');
+ const target=panel.getByLabel('Сторона или проём',{exact:true}),detail=panel.getByLabel('Складская деталь',{exact:true});
+ await expect(target).toHaveValue('');
+ await target.selectOption({label:'Учебный узел с одной готовой стойкой · проём 1 · Правая · 600 × 100 мм'});
+ await expect(detail).toHaveValue('');
+ await expect(detail.locator('option')).toHaveCount(3);
+ const button=panel.getByRole('button',{name:'Привязать деталь',exact:true});
+ await expect(button).toBeDisabled();
+ await detail.selectOption(b.key);
+ await expect(button).toBeDisabled();
+ await panel.getByLabel('Сверил цвет и направление детали').check();
+ await page.evaluate(key=>{
+  const set=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(name,value){
+   if(name===key){Storage.prototype.setItem=set;throw Error('Учебный сбой записи заказа');}
+   return set.call(this,name,value);
+  };
+ },key);
+ await button.click();
+ await expect(panel.getByRole('status')).toContainText('Учебный сбой записи заказа');
+ expect(await read()).toEqual(before);
+ await button.click();
+ await expect(panel).toContainText('Правая · 600 × 100 мм ← №12');
+ await expect(panel).toContainText('1 из 1');
+ const saved=await read(),persisted=saved.db.orders[0];
+ expect(saved.db.schemaVersion).toBe(8);expect(saved.db.journal).toEqual(before.db.journal);
+ expect(persisted.fullReviewV1).toEqual(before.db.orders[0].fullReviewV1);
+ expect(persisted.windowTypes).toEqual(before.db.orders[0].windowTypes);
+ expect(persisted.reviewStockLinksV1).toHaveLength(1);
+ expect(saved.ledger.items).toMatchObject([a,{...b,status:'reserved',reviewStockReservationV1:{orderId:order.id}}]);
+ await expect(dialog.locator('[data-source-cut-map] [data-cutting-mark]')).toHaveCount(9);
+ await page.evaluate(()=>{
+  const pack=window.OtCutting.pack;window.newStockCutParts=[];
+  window.OtCutting.pack=(parts,options)=>{window.newStockCutParts=parts;return pack(parts,options);};
+ });
+ await dialog.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
+ const newCut=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+ await expect(newCut).toContainText('Новый предварительный вариант');
+ const parts=await page.evaluate(()=>window.newStockCutParts);
+ expect(parts.reduce((n,p)=>n+p.count,0)).toBe(9);
+ expect(parts.filter(p=>p.partId.startsWith('review-supp-pooled-sides:')).map(p=>p.side)).toEqual(['Левая']);
+ expect(await read()).toEqual(saved);
+ await page.goto('http://127.0.0.1:8080/');
+ dialog=await open();panel=dialog.locator('[data-review-stock-links]');
+ await panel.locator('summary').click();
+ await expect(panel).toContainText('Правая · 600 × 100 мм ← №12');
+ await panel.getByRole('button',{name:'Снять привязку'}).click();
+ await expect(panel).toContainText('0 из 1');
+ const released=await read();
+ expect(released.ledger).toEqual(before.ledger);
+ expect(released.db.journal).toEqual(before.db.journal);
+ expect(released.db.orders[0].reviewStockLinksV1).toEqual([]);
+});
