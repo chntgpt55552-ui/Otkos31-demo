@@ -817,3 +817,71 @@ test('installed TEST identifies the exact active build after upgrade, offline re
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('XPS r8 schema 6 configuration survives offline use and rejects the exact schema-5 rollback',async({browser})=>{
+ test.setTimeout(50000);
+ const baseline='ea672c2bffcd08138fea6be235f0c8e72fd83620';
+ const old=load(name=>execFileSync('git',['show',baseline+':'+name],{cwd:root}));
+ const candidate=load(name=>readFileSync(join(root,name)));
+ const data={...fixture,schemaVersion:6,orders:fixture.orders.map(o=>o.id==='p'?{
+  ...o,cuttingSettings:{cutPlanningV1:{useProfile:false},cuttingMaterial:'laminated'},
+  windowTypes:[{id:'type',name:'Окно',planned:2,revision:1,geometry:{parts:[{side:'Верхняя',length:1000,depth:200}]}}],
+  windowAllocations:[{typeId:'type',projectId:'c',quantity:2,
+   variantsV1:[{id:'white',name:'Белые',quantity:1}],variantFinishesV1:{white:'white'}}],
+ }:o)};
+ let served=candidate;
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(scope)?path.slice(scope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});
+  res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext(),page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+scope;
+ const raw=()=>page.evaluate(k=>localStorage.getItem(k),key);
+ const measure=()=>page.evaluate(()=>projectMeasurementRows(window.otDatabaseSnapshot(),'c').map(w=>[w.count,w.cuttingMaterial,w.cutPlanningV1.useProfile]));
+ try{
+  await page.addInitScript(([k,initial,previous])=>{
+   if(localStorage.getItem(k)===null){
+    localStorage.setItem(k,initial);
+    localStorage.setItem(k+'-previous-good',previous);
+   }
+  },[key,JSON.stringify(data),bytes]);
+  await page.goto(url);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  const saved=await raw();
+  expect(await measure()).toEqual([[1,'laminated',false],[1,'white',false]]);
+  await context.setOffline(true);
+  await page.reload();
+  expect(await measure()).toEqual([[1,'laminated',false],[1,'white',false]]);
+  await context.setOffline(false);
+  served=old;
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting)).toBe(true);
+  const message=page.waitForEvent('dialog');
+  const click=page.locator('#ot-update-button').click();
+  const rejected=await message;
+  expect(rejected.message()).toMatch(/несовместим.*схем/i);
+  await rejected.dismiss();await click;
+  expect(await raw()).toBe(saved);
+  // Even an externally activated old worker must not use the older previous-good copy.
+  await page.evaluate(async()=>{
+   window.xpsOldWorker=(await navigator.serviceWorker.ready).waiting;
+   window.xpsOldWorker.postMessage('ACTIVATE_UPDATE');
+  });
+  await page.waitForFunction(()=>navigator.serviceWorker.controller===window.xpsOldWorker);
+  const warning=page.waitForEvent('dialog');
+  const reload=page.reload();
+  const blocked=await warning;
+  expect(blocked.message()).toMatch(/Запись заблокирована/);
+  await blocked.dismiss();await reload;
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(()=>window.otStockJournal())).toEqual([]);
+ } finally{
+  await context.close();
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+ }
+});

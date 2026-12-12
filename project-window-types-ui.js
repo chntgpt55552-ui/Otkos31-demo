@@ -10,14 +10,20 @@ function renderProjectWindowPanel({database,projectId,save,editCopy,opened=false
  function row(label,action){const div=document.createElement('div');div.className='oc-pass-row';const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=!action;if(action)b.onclick=()=>{try{action()}catch(e){alert(e.message)}};div.append(b);panel.append(div);}
  function numberInput(label,value,optional=false){const raw=prompt(label,value);if(raw===null)return undefined;if(!raw.trim()){if(optional)return null;throw Error('Введите количество');}if(!/^\d+$/.test(raw.trim()))throw Error('Введите целое количество');return Number(raw);}
  if(String(projectId)!==c.rootId)row('Каталог: '+owner.name);
+ if(editable)row('Комплектация по умолчанию',()=>editProjectWindowDefaults({
+  own:project.cuttingSettings,
+  inherited:projectWindowDefaults(database,project.parent),
+  save:change=>save(updateProjectWindowDefaults(database,projectId,change)),
+ }));
+
  for(const t of c.types){
  const total=totals.find(x=>x.typeId===String(t.id));
  const allocation=c.allocations.find(a=>String(a.projectId)===String(projectId)&&String(a.typeId)===String(t.id));
- const qty=allocation?.quantity??0,variants=allocation?.variantsV1??[];
+ const qty=allocation?.quantity??0,variants=windowAllocationVariants(allocation);
  const base=qty-variants.reduce((n,v)=>n+v.quantity,0);
  row(t.name+' · '+qty+' шт. здесь · '+total.allocated+'/'+(total.planned??'без плана')+' всего',editable?()=>{const n=numberInput('Количество в этом проекте',String(qty));if(n!==undefined)save(updateProjectWindowAllocation(database,projectId,t.id,n));}:null);
  if(variants.length)row('Основная комплектация · '+base+' шт.');
- const inherited=()=>inheritedWindowCutPlanning(database,projectId,t.geometry).cutPlanningV1;
+ const inherited=()=>inheritedWindowCutPlanning(database,projectId,t.geometry);
  for(const variant of variants)row(variant.name+' · '+variant.quantity+' шт.',editable?()=>editWindowVariant({
   type:t,variant,base,inherited:inherited(),
   save:change=>save(updateProjectWindowVariant(database,projectId,t.id,change)),
@@ -74,27 +80,45 @@ function windowVariantDialog(title){
  }};
 }
 
+function windowConfigurationFields(ui,own={},inherited={},dimensions=false){
+ const planning=own.cutPlanningV1,defaults=inherited.cutPlanningV1;
+ const finish=ui.select('Вид откосов',[['','Наследовать · '+(inherited.cuttingMaterial==='laminated'?'ламинированные':'белые')],['white','Белые'],['laminated','Ламинированные']]);
+ finish.value=own.cuttingMaterial??'';
+ const profile=ui.select('Оформление шва F-профилем',[['','Наследовать · '+(defaults?.useProfile===false?'без F-профиля':'с F-профилем')],['yes','С F-профилем'],['no','Без F-профиля']]);
+ profile.value=planning?.useProfile===undefined?'':planning.useProfile?'yes':'no';
+ const labels=[['length','Припуск панели по длине, мм'],['depth','Припуск панели по глубине, мм'],['allowance','Припуск F-профиля, мм']];
+ const allowances=labels.filter(([key])=>dimensions||key==='allowance').map(([key,label])=>{
+  const input=ui.field('input',label);input.type='number';input.inputMode='decimal';input.min='0';input.max='3000';input.step='any';
+  input.placeholder=defaults?.[key]===undefined?'Наследовать':('Наследовать · '+defaults[key]+' мм');
+  input.value=planning?.[key]??'';
+  return [key,input];
+ });
+ return ()=>{
+  const cutPlanningV1=dimensions?{}:Object.fromEntries(['length','depth'].filter(key=>planning?.[key]!==undefined).map(key=>[key,planning[key]]));
+  for(const [key,input] of allowances)if(input.value!=='')cutPlanningV1[key]=input.valueAsNumber;
+  if(profile.value)cutPlanningV1.useProfile=profile.value==='yes';
+  return {cutPlanningV1,...(finish.value?{cuttingMaterial:finish.value}:{})};
+ };
+}
+
+function editProjectWindowDefaults({own,inherited,save}){
+ const ui=windowVariantDialog('Комплектация по умолчанию');
+ ui.info('Для типов окон этого проекта и его подпроектов. Явные настройки типов и вариантов сохраняются. Припуски панели задаются в настройках раскроя.');
+ const read=windowConfigurationFields(ui,own,inherited);
+ ui.action('Сохранить комплектацию');
+ ui.open(()=>save(read()));
+}
+
 function editWindowVariant({type,variant,base,inherited,save}){
  const ui=windowVariantDialog(variant?'Вариант комплектации':'Добавить вариант комплектации');
  const max=base+(variant?.quantity??0),id=variant?.id??crypto.randomUUID();
  ui.info(type.name+' · доступно для этого варианта '+max+' шт. Размеры берутся из типа.');
  const name=ui.field('input','Название варианта');name.required=true;name.maxLength=120;name.value=variant?.name??'';
  const quantity=ui.field('input','Количество окон');quantity.type='number';quantity.inputMode='numeric';quantity.required=true;quantity.min='1';quantity.max=String(max);quantity.value=String(variant?.quantity??1);
- const profile=ui.select('Оформление шва F-профилем',[['','Наследовать · '+(inherited?.useProfile===false?'без F-профиля':'с F-профилем')],['yes','С F-профилем'],['no','Без F-профиля']]);
- const planning=variant?.cutPlanningV1;
- profile.value=planning?.useProfile===undefined?'':planning.useProfile?'yes':'no';
- const allowances=[['length','Припуск панели по длине, мм'],['depth','Припуск панели по глубине, мм'],['allowance','Припуск F-профиля, мм']].map(([key,label])=>{
-  const input=ui.field('input',label);input.type='number';input.inputMode='decimal';input.min='0';input.max='3000';input.step='any';input.placeholder=inherited?.[key]===undefined?'Наследовать':('Наследовать · '+inherited[key]+' мм');
-  input.value=planning?.[key]??'';
-  return [key,input];
- });
+ const read=windowConfigurationFields(ui,variant,inherited,true);
  ui.action('Сохранить вариант');
  if(variant)ui.action('Вернуть в основную комплектацию',()=>ui.run(()=>save({id,quantity:0})));
- ui.open(()=>{
-  const cutPlanningV1=Object.fromEntries(allowances.filter(([,input])=>input.value!=='').map(([key,input])=>[key,input.valueAsNumber]));
-  if(profile.value)cutPlanningV1.useProfile=profile.value==='yes';
-  save({id,name:name.value,quantity:quantity.valueAsNumber,cutPlanningV1});
- });
+ ui.open(()=>save({id,name:name.value,quantity:quantity.valueAsNumber,...read()}));
 }
 
 function moveWindowVariant({type,qty,base,variants,destinations,save}){

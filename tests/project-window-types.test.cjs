@@ -274,3 +274,79 @@ test('XPS r8 an editable copy of a custom contour has independent nodes, segment
  assert.equal(catalog(copied,'f').types[1].geometry.nodes[0].rise,150);
  assert.equal(db.journal,copied.journal);
 });
+
+test('XPS r8 project → nested project → type → variant resolves explicit false, white and zero per field',()=>{
+ const {updateProjectWindowDefaults:setDefaults,hasInheritedWindowConfiguration:needsSix}=require('../project-window-types.js');
+ const old=variantFixture(),legacy={id:'legacy',count:1,parts:measured.parts,cuttingMaterial:'white'};
+ old.orders.find(o=>o.id==='f').windowTypes=[legacy];
+ const initial=JSON.stringify(old);
+ const root={cutPlanningV1:{length:45,useProfile:false,allowance:80},cuttingMaterial:'laminated'};
+ const configured=setDefaults(setDefaults(old,'h',root),'l',{cutPlanningV1:{depth:0}});
+ assert.equal(needsSix(old),false);
+ assert.equal(needsSix(configured),true);
+ assert.equal(setDefaults(configured,'h',root),configured);
+ const testVariant={id:'personal',name:'Белые со швом',quantity:5,cutPlanningV1:{length:0,useProfile:true},cuttingMaterial:'white'};
+ const split=variant(configured,'f','t',testVariant);
+ assert.equal(measurements(split,'f')[0],legacy);
+ const [,base,individual]=measurements(split,'f');
+ assert.deepEqual([base.count,individual.count],[15,5]);
+ assert.deepEqual(base.cutPlanningV1,{length:30,depth:0,allowance:40,useProfile:false});
+ assert.equal(base.cuttingMaterial,'laminated');
+ assert.deepEqual(individual.cutPlanningV1,{length:0,depth:0,allowance:40,useProfile:true});
+ assert.equal(individual.cuttingMaterial,'white');
+ const moved=move(split,'f','r','t',2,'personal');
+ const [destination]=measurements(moved,'r');
+ assert.deepEqual(destination.cutPlanningV1,{length:0,depth:20,allowance:40,useProfile:true});
+ assert.equal(destination.cuttingMaterial,'white');
+ assert.strictEqual(destination.parts,base.parts);
+ assert.deepEqual(catalog(moved,'h').types[0].geometry.cutPlanningV1,{allowance:40});
+ const cleared=setDefaults(configured,'l',{});
+ assert.equal(measurements(cleared,'f')[1].cutPlanningV1.depth,10);
+ assert.equal(moved.journal,old.journal);
+ assert.equal(moved.orders.find(o=>o.id==='f').quoteVersionsV1[0],agreedQuote);
+ assert.equal(JSON.stringify(old),initial);
+
+ const restored=JSON.parse(JSON.stringify(moved));
+ validate(restored);
+ assert.deepEqual(measurements(restored,'r'),measurements(moved,'r'));
+ const config=restored.orders.find(o=>o.id==='h').cuttingSettings;
+ config.cuttingMaterial='invalid';
+ assert.throws(()=>validate(restored),/вид откосов/);
+ assert.throws(()=>variant(old,'f','t',{...testVariant,cuttingMaterial:null}),/вид откосов/);
+ assert.throws(()=>setDefaults(old,'h',{cutPlanningV1:{useProfile:0}}),/F-профиль/);
+});
+
+test('XPS r8 production adapter drives panel dimensions, finish and measured cost for both project scopes',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const context={structuredClone};
+ for(const file of ['order-planning-shared.js','order-planning.js'])vm.runInNewContext(fs.readFileSync(file,'utf8'),context);
+ const engine=context.OtOrderPlanning;
+ const {projectWindowSpecification:spec,updateProjectWindowDefaults:setDefaults}=require('../project-window-types.js');
+ const measurement=require('../measure-model.js'),{expand}=require('../measure-geometry.js');
+ const db=setDefaults(variantFixture(),'h',{cutPlanningV1:{useProfile:false},cuttingMaterial:'laminated'});
+ const split=variant(db,'f','t',{id:'white',name:'Белые с F',quantity:5,cutPlanningV1:{useProfile:true,allowance:0},cuttingMaterial:'white'});
+ const next=move(split,'f','r','t',2,'white'),stable=JSON.stringify(next);
+ const separate=['f','r'].map(id=>{
+  const project=next.orders.find(o=>o.id===id);
+  const local=spec(measurements(next,id),measurement,expand);
+  return {id,local,...engine.measuredCostPlan({order:project,spec:local})};
+ });
+ const joint=engine.compare({
+  rows:separate.flatMap(({local})=>local.rows),
+  parts:separate.flatMap(({id,local})=>local.parts.map(p=>({...p,orderId:id}))),
+ });
+ assert.deepEqual(separate.map(p=>p.plan.count),[18,2]);
+ assert.equal(joint.count,20);
+ assert.equal(joint.items.length,60);
+ assert.equal(joint.items.filter(p=>p.finish==='laminated'&&p.profileLength===null).length,45);
+ assert.equal(joint.items.filter(p=>p.finish==='white'&&p.profileLength!==null).length,15);
+ assert.equal(joint.items.filter(p=>p.orderId==='r'&&p.h===220).length,6);
+ assert.equal(joint.variants[0].sheets.flatMap(s=>s.parts).length,60);
+ assert.equal(joint.meters,68);
+ assert.equal(joint.variants[0].costs.find(r=>r.costKey==='material:bags').qty,20);
+ const labours=joint.variants[0].costs.filter(r=>r.qtyLocked);
+ assert.equal(labours.reduce((n,r)=>n+r.amount,0),2040000);
+ const draft=engine.quote([['Откосы','п.м.',joint.meters,1000]],{mode:'simple',vat:0});
+ assert.equal(draft.total,68000);
+ assert.equal(JSON.stringify(next),stable);
+});

@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.34.0-44f81d3c64f93087';
+const CACHE='otkos31-demo-v127-preview31.34.0-c3e9a87924c7d670';
 const ASSETS=[
  [
   "./",
-  "sha256-cHqzi65tWY0TD2XKJZPfAw0QOfNyfTU3GSgD65MfukU="
+  "sha256-y6j3ZtXXyGK0ewk5nJu4NfDC+Fk1jDHIJxSHwTfiNHo="
  ],
  [
   "icon-512.png",
@@ -114,11 +114,11 @@ const ASSETS=[
  ],
  [
   "project-window-types.js",
-  "sha256-UvCtFnOYMWRW6vcEsoIr91+F+86k3vkysDfJtbwEsl0="
+  "sha256-mSay6KRf1vKXjdpmTgy3BUbN62sHWxXdHh82zSUh0gk="
  ],
  [
   "project-window-types-ui.js",
-  "sha256-6GPay11y5xYV+v7jZEJsshu2uOphGELlE6YlzZPXc0A="
+  "sha256-yTf4dKY8FXDJPqgBjR3drvU2GhqnpLmQ/21WihimQu8="
  ],
  [
   "work-analytics.js",
@@ -244,7 +244,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',e=>{
- if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:5});
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:6});
  if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

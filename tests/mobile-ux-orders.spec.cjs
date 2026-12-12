@@ -1399,6 +1399,47 @@ for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+
   expect((await read()).orders[0].windowAllocations).toEqual(saved.orders[0].windowAllocations);
   expect((await read()).journal).toEqual(saved.journal);
   expect((await read()).orders[0].quoteVersionsV1).toEqual([quote]);
+ }else{
+  await reveal();
+  await panel.getByRole('button',{name:'Комплектация по умолчанию',exact:true}).click();
+  const defaults=page.getByRole('dialog',{name:'Комплектация по умолчанию',exact:true});
+  await defaults.getByRole('combobox',{name:'Вид откосов',exact:true}).selectOption('laminated');
+  await defaults.getByLabel('Припуск F-профиля, мм').fill('0');
+  await defaults.getByRole('button',{name:'Сохранить комплектацию'}).click();
+  await expect(defaults).toHaveCount(0);
+  await reveal();
+  await variant.click();
+  const finish=change.getByRole('combobox',{name:'Вид откосов',exact:true});
+  await expect(finish.locator('option[value=""]')).toHaveText('Наследовать · ламинированные');
+  await finish.selectOption('white');
+  await change.getByRole('button',{name:'Сохранить вариант'}).click();
+  await expect(change).toHaveCount(0);
+  await page.reload();await reveal();
+  const configured=await read();
+  expect(configured.schemaVersion).toBe(6);
+  expect(configured.orders[0].cuttingSettings).toEqual({allowance:{length:50,depth:20},cutPlanningV1:{allowance:0},cuttingMaterial:'laminated'});
+  expect(configured.orders[0].windowTypes).toEqual(fixture.orders[0].windowTypes);
+  expect(configured.journal).toEqual(fixture.journal);
+  expect(configured.orders[0].quoteVersionsV1).toEqual([quote]);
+  await card.getByRole('button',{name:'Раскрой',exact:true}).click();
+  const cutting=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+  await expect(cutting.getByText('Список деталей · 60 шт.')).toBeVisible();
+  await cutting.getByText('Список деталей · 60 шт.').click();
+  await expect(cutting.locator('[data-cutting-parts]')).toContainText('Белые · 15 шт. · Ламинированные · 45 шт.');
+  await cutting.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await card.getByRole('button',{name:'Открыть раскрой и плановые затраты',exact:true}).click();
+  const planning=page.locator('dialog[open][data-order-planning]');
+  await planning.getByRole('button',{name:'Сравнить форматы и себестоимость',exact:true}).click();
+  await expect(planning.getByText(/20 окон · 60 деталей · 68.00 п.м./)).toBeVisible();
+  await planning.getByRole('button',{name:'Коммерческое предложение',exact:true}).click();
+  await planning.getByRole('button',{name:'Добавить объём работ',exact:true}).click();
+  const draft=planning.locator('[data-quote-draft]');
+  for(const [name,metres] of [['Белые откосы','17'],['Ламинированные откосы','51']]){
+   const detail=draft.locator(':scope > details').filter({has:page.locator('summary').filter({hasText:name})});
+   await detail.locator(':scope > summary').click();
+   await expect(detail.getByLabel('Количество',{exact:true})).toHaveValue(metres);
+  }
+  expect(await read()).toEqual(configured);
  }
  expect(errors).toEqual([]);
 });
@@ -1454,4 +1495,40 @@ test('XPS r8 edits arc and segment settings in a detached window copy',async({pa
  expect(saved.orders[0].windowAllocations.map(a=>a.quantity)).toEqual([2,3]);
  expect(saved.journal).toEqual(fixture.journal);
  expect(errors).toEqual([]);
+});
+
+test('XPS r8 joint cost preview consumes each configured allocation once',async({page})=>{
+ const home='http://127.0.0.1:8080/';
+ const journal=[{id:'advance',orderId:'xps-joint',kind:'payment',name:'Аванс',date:'2026-12-01',amount:500,account:'Наличные',done:true,paid:true}];
+ const quote={project:'Объект',version:1,mode:'simple',vat:0,total:20000,rows:[['Откосы','п.м.',20,1000]]};
+ const fixture={schemaVersion:6,devProjectsV1:true,journal,orders:[
+  {id:'xps-joint',name:'Объект',parent:null,status:'В работе',quoteVersionsV1:[quote],
+   cuttingSettings:{cutPlanningV1:{allowance:0,useProfile:false},cuttingMaterial:'laminated'},
+   windowTypes:[{id:'t',name:'Тип',revision:1,planned:20,geometry:{parts:[{side:'Верхняя',length:1000,depth:200}]}}],
+   windowAllocations:[
+    {projectId:'xps-joint-a',typeId:'t',quantity:18,variantsV1:[{id:'f',name:'С F',quantity:3,cutPlanningV1:{useProfile:true}}]},
+    {projectId:'xps-joint-b',typeId:'t',quantity:2,variantsV1:[{id:'f',name:'С F',quantity:2,cutPlanningV1:{useProfile:true}}]},
+   ]},
+  {id:'xps-joint-a',name:'Первый подпроект',parent:'xps-joint',status:'Новый замер'},
+  {id:'xps-joint-b',name:'Второй подпроект',parent:'xps-joint',status:'Новый замер'},
+ ]};
+ await page.setViewportSize({width:375,height:740});
+ await page.addInitScript(db=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(db));
+ },fixture);
+ await page.goto(home);
+ await page.locator('[data-orders-open="xps-joint"]').click();
+ const card=page.locator('#ot-order-card');
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.getByRole('button',{name:'Раскрой',exact:true}).click();
+ const cut=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+ await cut.getByRole('button',{name:'Совместный раскрой подпроектов',exact:true}).click();
+ const joint=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Совместный раскрой · предварительно',exact:true})});
+ await joint.getByRole('button',{name:'Общий расчёт материалов и работ',exact:true}).click();
+ await expect(joint.getByText('20 окон · 20 п.м. · 2 профилей',{exact:true})).toBeVisible();
+ const format=joint.locator('details').filter({has:page.locator('summary').filter({hasText:/^1500×3000 ·/})});
+ await format.locator(':scope > summary').click();
+ await expect(format.getByText(/^Мешки · 20 шт./)).toBeVisible();
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(fixture);
 });

@@ -24,7 +24,7 @@ function summarizeWindowTypes(orders,rootId,types,allocations){
   const project=String(a.projectId),type=String(a.typeId),key=JSON.stringify([project,type]);
   if(!belongs(project)||!result.has(type)||seen.has(key)||!Number.isSafeInteger(a.quantity)||a.quantity<0)throw Error('Некорректное распределение');
   seen.add(key);
-  if(a.variantsV1!==undefined){
+  if(a.variantsV1!==undefined||a.variantFinishesV1!==undefined){
    if(!Array.isArray(a.variantsV1)||!catalog.get(type).geometry?.parts?.length)throw Error('Некорректные варианты комплектации');
    const variants=new Set();let remaining=a.quantity;
    for(const v of a.variantsV1){
@@ -34,6 +34,12 @@ function summarizeWindowTypes(orders,rootId,types,allocations){
     windowVariantOverrides(v);
     variants.add(v.id);remaining-=v.quantity;
     if(remaining<0)throw Error('Вариантов больше, чем окон в проекте');
+   }
+   if(a.variantFinishesV1!==undefined){
+    const finishes=a.variantFinishesV1;
+    if(!finishes||typeof finishes!=='object'||Array.isArray(finishes)||
+       Object.entries(finishes).some(([id,finish])=>!variants.has(id)||!['white','laminated'].includes(finish)))
+     throw Error('Некорректный вид откосов варианта');
    }
   }
   const r=result.get(type);r.allocated+=a.quantity;
@@ -55,21 +61,43 @@ function setWindowAllocation(orders,rootId,types,allocations,change){
  summarizeWindowTypes(orders,rootId,types,next);
  return next.filter(a=>a.quantity!==0);
 }
-function windowVariantOverrides(variant){
- // Use the same validation, including explicit false and zero, as all measured rows.
+function windowConfiguration(value){
+ // The calculation engine owns validation of the four existing cut-planning fields.
  if(!globalThis.OtOrderPlanning&&typeof module!=='undefined'&&module.exports)require('./order-planning.js');
- const planning=globalThis.OtOrderPlanning.windowCutPlanning(variant.cutPlanningV1);
- return planning?{cutPlanningV1:planning}:{};
+ const cutPlanningV1=globalThis.OtOrderPlanning.windowCutPlanning(value.cutPlanningV1);
+ const finish=value.cuttingMaterial;
+ if(finish!==undefined&&!['white','laminated'].includes(finish))throw Error('Некорректный вид откосов');
+ return {...(cutPlanningV1?{cutPlanningV1}:{}),...(finish===undefined?{}:{cuttingMaterial:finish})};
+}
+function windowVariantOverrides(variant){return windowConfiguration(variant);}
+
+// Keep the schema-5 records readable by the former build: it can see and block
+// the schema-6 envelope instead of treating its primary database as corrupt.
+function hasInheritedWindowConfiguration(database){
+ return database.orders.some(o=>o.cuttingSettings?.cutPlanningV1!==undefined||o.cuttingSettings?.cuttingMaterial!==undefined||
+  (Array.isArray(o.windowAllocations)&&o.windowAllocations.some(a=>a?.variantFinishesV1!==undefined)));
+}
+function windowAllocationVariants(allocation){
+ const finishes=allocation?.variantFinishesV1??{};
+ return (allocation?.variantsV1??[]).map(v=>Object.hasOwn(finishes,v.id)?{...v,cuttingMaterial:finishes[v.id]}:v);
+}
+function withWindowVariants(allocation,variants){
+ const {variantsV1,variantFinishesV1,...next}=allocation;
+ const finishes=Object.fromEntries(variants.filter(v=>v.cuttingMaterial!==undefined).map(v=>[v.id,v.cuttingMaterial]));
+ if(variants.length)next.variantsV1=variants.map(({cuttingMaterial,...v})=>v);
+ if(Object.keys(finishes).length)next.variantFinishesV1=finishes;
+ return next;
 }
 function hasWindowVariants(database){
- return database.orders.some(o=>Array.isArray(o.windowAllocations)&&o.windowAllocations.some(a=>a&&Object.hasOwn(a,'variantsV1')));
+ return database.orders.some(o=>Array.isArray(o.windowAllocations)&&o.windowAllocations.some(a=>a&&(Object.hasOwn(a,'variantsV1')||Object.hasOwn(a,'variantFinishesV1'))));
 }
 function validateWindowVariants(database){
  for(const owner of database.orders){
-  if(!Array.isArray(owner.windowAllocations)||!owner.windowAllocations.some(a=>a&&Object.hasOwn(a,'variantsV1')))continue;
+  if(owner.cuttingSettings)windowConfiguration(owner.cuttingSettings);
+  if(!Array.isArray(owner.windowAllocations)||!owner.windowAllocations.some(a=>a&&(Object.hasOwn(a,'variantsV1')||Object.hasOwn(a,'variantFinishesV1'))))continue;
   const c=projectWindowCatalog(database,owner.id);
   summarizeWindowTypes(database.orders,c.rootId,c.types,c.allocations);
-  for(const a of c.allocations.filter(a=>a.variantsV1!==undefined)){
+  for(const a of c.allocations.filter(a=>a.variantsV1!==undefined||a.variantFinishesV1!==undefined)){
    if(projectWindowCatalog(database,a.projectId).rootId!==c.rootId)throw Error('Вариант относится к другому каталогу');
   }
  }
@@ -98,21 +126,46 @@ function projectWindowCatalog(database,projectId){
  throw Error('Проект не найден');
 }
 
-// Resolve existing cutting allowances per measured row, preserving explicit zero and false.
-function inheritedWindowCutPlanning(database,projectId,geometry){
- const map=new Map(database.orders.map(o=>[String(o.id),o])),seen=new Set();
- let o=map.get(String(projectId)), inherited={};
+// Each explicit field wins independently. The older order-level allowance pair
+// is still read as-is. Unset fields defer to the existing calculation defaults.
+function projectWindowDefaults(database,projectId){
+ const byId=new Map(database.orders.map(o=>[String(o.id),o])),chain=[],seen=new Set();
+ let o=projectId==null?null:byId.get(String(projectId));
  while(o){
-  const id=String(o.id);if(seen.has(id))throw Error('Цикл проектов');seen.add(id);
-  const a=o.cuttingSettings?.allowance;
-  if(a&&['length','depth'].every(k=>Number.isSafeInteger(a[k])&&a[k]>=0)){
-   inherited={length:a.length,depth:a.depth};break;
-  }
-  o=o.parent==null?null:map.get(String(o.parent));
+  const id=String(o.id);
+  if(seen.has(id))throw Error('Цикл проектов');
+  seen.add(id);chain.push(o);
+  o=o.parent==null?null:byId.get(String(o.parent));
  }
- const own=geometry.cutPlanningV1??{};
- const effective={...inherited,...own};
- return Object.keys(effective).length?{...geometry,cutPlanningV1:effective}:geometry;
+ const planning={};let finish;
+ for(const project of chain.reverse()){
+  const settings=project.cuttingSettings??{},a=settings.allowance;
+  if(a&&['length','depth'].every(k=>Number.isSafeInteger(a[k])&&a[k]>=0)){
+   planning.length=a.length;planning.depth=a.depth;
+  }
+  const own=windowConfiguration(settings);
+  Object.assign(planning,own.cutPlanningV1);
+  finish=own.cuttingMaterial??finish;
+ }
+ return {...(Object.keys(planning).length?{cutPlanningV1:planning}:{}),...(finish===undefined?{}:{cuttingMaterial:finish})};
+}
+function applyWindowConfiguration(row,configuration){
+ const effective={...configuration.cutPlanningV1,...row.cutPlanningV1};
+ const finish=row.cuttingMaterial??configuration.cuttingMaterial;
+ if(!Object.keys(effective).length&&finish===undefined)return row;
+ return {...row,...(Object.keys(effective).length?{cutPlanningV1:effective}:{}),...(finish===undefined?{}:{cuttingMaterial:finish})};
+}
+function inheritedWindowCutPlanning(database,projectId,geometry){
+ return applyWindowConfiguration(geometry,projectWindowDefaults(database,projectId));
+}
+
+function updateProjectWindowDefaults(database,projectId,change){
+ const project=database.orders.find(o=>String(o.id)===String(projectId));
+ if(!project||project.archived)throw Error('Проект недоступен');
+ const {cutPlanningV1,cuttingMaterial,...other}=project.cuttingSettings??{};
+ const updates=windowConfiguration(change);
+ if(JSON.stringify(windowConfiguration({cutPlanningV1,cuttingMaterial}))===JSON.stringify(updates))return database;
+ return {...database,orders:database.orders.map(o=>o===project?{...o,cuttingSettings:{...other,...updates}}:o)};
 }
 
 function projectMeasurementRows(database,projectId){
@@ -123,23 +176,37 @@ function projectMeasurementRows(database,projectId){
  const rows=(project.windowTypes||[]).filter(t=>!isCatalogWindowType(t));
  const types=new Map(catalog.types.map(t=>[String(t.id),t]));
  const occupied=new Set([...rows,...catalog.types].map(t=>String(t.id)));
+ let defaults;
  for(const allocation of catalog.allocations){
   if(String(allocation.projectId)!==id||!allocation.quantity)continue;
   const type=types.get(String(allocation.typeId));
   if(!Array.isArray(type.geometry?.parts)||!type.geometry.parts.length)throw Error('Сохраните размеры типа «'+type.name+'» в каталоге проекта');
-  const geometry=inheritedWindowCutPlanning(database,id,type.geometry),variants=allocation.variantsV1??[];
+  defaults??=projectWindowDefaults(database,id);
+  const geometry=applyWindowConfiguration(type.geometry,defaults),variants=windowAllocationVariants(allocation);
   const base=allocation.quantity-variants.reduce((sum,v)=>sum+v.quantity,0);
   if(base)rows.push({...geometry,id:type.id,name:type.name,count:base});
   for(const v of variants){
-   const {cutPlanningV1}=windowVariantOverrides(v);
-   const effective=cutPlanningV1?{cutPlanningV1:{...geometry.cutPlanningV1,...cutPlanningV1}}:{};
+   const effective=applyWindowConfiguration({...geometry,...windowVariantOverrides(v)},geometry);
    let rowId=JSON.stringify(['window-variant',String(type.id),v.id]);
    while(occupied.has(rowId))rowId+=':';
    occupied.add(rowId);
-   rows.push({...geometry,...effective,id:rowId,name:type.name+' · '+v.name,count:v.quantity});
+   rows.push({...effective,id:rowId,name:type.name+' · '+v.name,count:v.quantity});
   }
  }
  return rows;
+}
+
+function projectWindowSpecification(rows,measurement,expand){
+ if(!globalThis.OtOrderPlanning&&typeof module!=='undefined'&&module.exports)require('./order-planning.js');
+ const parts=rows.flatMap((row,i)=>{
+  const planning=globalThis.OtOrderPlanning.windowCutPlanning(row.cutPlanningV1);
+  return measurement.specification(row,expand).map(part=>({...part,
+   windowId:row.name||('Окно '+(i+1)),material:'white',
+   finish:row.cuttingMaterial==='laminated'?'laminated':'white',
+   ...(planning?{cutPlanningV1:planning}:{}),
+  }));
+ });
+ return {rows,parts};
 }
 
 function updateProjectWindowVariant(database,projectId,typeId,change){
@@ -150,7 +217,7 @@ function updateProjectWindowVariant(database,projectId,typeId,change){
  if(!a?.quantity)throw Error('Сначала распределите окна');
  if(typeof change?.id!=='string'||!change.id.trim()||!Number.isSafeInteger(change.quantity)||change.quantity<0)
   throw Error('Некорректный вариант комплектации');
- const variants=(a.variantsV1??[]).slice(),i=variants.findIndex(v=>v.id===change.id);
+ const variants=windowAllocationVariants(a),i=variants.findIndex(v=>v.id===change.id);
  if(change.quantity===0){
   if(i<0)return database;
   variants.splice(i,1);
@@ -159,8 +226,7 @@ function updateProjectWindowVariant(database,projectId,typeId,change){
   if(i>=0&&JSON.stringify(variants[i])===JSON.stringify(variant))return database;
   if(i<0)variants.push(variant);else variants[i]=variant;
  }
- const {variantsV1,...allocation}=a;
- const next=c.allocations.map(item=>item===a?{...allocation,...(variants.length?{variantsV1:variants}:{})}:item);
+ const next=c.allocations.map(item=>item===a?withWindowVariants(a,variants):item);
  summarizeWindowTypes(database.orders,c.rootId,c.types,next);
  return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowAllocations:next}:o)};
 }
@@ -228,7 +294,7 @@ function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,va
  const source=fromAllocation?.quantity??0,destination=toAllocation?.quantity??0;
  if(quantity>source||!Number.isSafeInteger(destination+quantity))throw Error('Недостаточно окон или превышение количества');
  const incoming=[],left=[];
- const variants=fromAllocation.variantsV1??[];
+ const variants=windowAllocationVariants(fromAllocation);
  const selected=variants.find(v=>v.id===variantId);
  if(variantId!=null&&(!selected||quantity>selected.quantity))throw Error('Недостаточно окон в варианте');
  if(variantId===undefined&&quantity<source&&variants.length)throw Error('Выберите основную комплектацию или вариант');
@@ -238,7 +304,7 @@ function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,va
   if(n)incoming.push({...v,quantity:n});
   if(n<v.quantity)left.push({...v,quantity:v.quantity-n});
  }
- const targetVariants=(toAllocation?.variantsV1??[]).slice();
+ const targetVariants=windowAllocationVariants(toAllocation);
  for(const v of incoming){
   const matching=x=>x.name===v.name&&JSON.stringify(windowVariantOverrides(x))===JSON.stringify(windowVariantOverrides(v));
   const existing=targetVariants.findIndex(x=>x.id===v.id);
@@ -251,10 +317,10 @@ function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,va
    targetVariants.push({...v,id});
   }
  }
- const withVariants=(projectId,quantity,values)=>({projectId,typeId:type,quantity,...(values.length?{variantsV1:values}:{})});
+ const withVariants=(allocation,projectId,quantity,values)=>withWindowVariants({...allocation,projectId,typeId:type,quantity},values);
  const next=c.allocations.filter(a=>String(a.typeId)!==type||![from,to].includes(String(a.projectId)));
- if(source>quantity)next.push(withVariants(from,source-quantity,left));
- next.push(withVariants(to,destination+quantity,targetVariants));
+ if(source>quantity)next.push(withVariants(fromAllocation,from,source-quantity,left));
+ next.push(withVariants(toAllocation,to,destination+quantity,targetVariants));
  summarizeWindowTypes(database.orders,c.rootId,c.types,next);
  return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowAllocations:next}:o)};
 }
@@ -279,4 +345,4 @@ function copyMeasuredWindowType(database,projectId,sourceId,change){
  }
  return addMeasuredWindowType(database,projectId,{...geometry,id:change.id,name:change.name,count:change.count});
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft};
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft,projectWindowDefaults,updateProjectWindowDefaults,hasInheritedWindowConfiguration,projectWindowSpecification,windowAllocationVariants};
