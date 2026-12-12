@@ -55,7 +55,7 @@ function windowVariantDialog(title){
  make('h3',title);
  const form=make('form','');
  const field=(tag,label)=>make(tag,'',make('label',label,form));
- const select=(label,items)=>{const el=field('select',label);for(const [value,name] of items)el.add(new Option(name,value));return el;};
+ const select=(label,items)=>{const el=field('select',label);el.setAttribute('aria-label',label);for(const [value,name] of items)el.add(new Option(name,value));return el;};
  const info=text=>make('p',text,form);
  const actions=make('div','',form);actions.className='ot-window-variant-actions';
  const error=make('p','',form);error.setAttribute('role','alert');error.hidden=true;

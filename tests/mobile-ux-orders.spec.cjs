@@ -1368,7 +1368,8 @@ for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+
   await reveal();
   await panel.getByRole('button',{name:'Перенести · Тип окна XPS'}).click();
   const transfer=page.getByRole('dialog',{name:'Перенос комплектации'});
-  await transfer.getByLabel('Комплектация',{exact:true}).selectOption({label:'Без F · 5 шт.'});
+  await expect(transfer).toBeVisible({timeout:5000});
+  await transfer.getByRole('combobox',{name:'Комплектация',exact:true}).selectOption({label:'Без F · 5 шт.',timeout:5000});
   await transfer.getByLabel('Количество для переноса').fill('2');
   await transfer.getByRole('button',{name:'Перенести окна'}).click();
   await expect(transfer).toHaveCount(0);
@@ -1394,7 +1395,7 @@ for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+
   await importFile.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(malformed))});
   await expect(page.locator('#ot-backup-message')).toContainText('Вариантов больше');
   page.once('dialog',d=>d.accept());
-  await Promise.all([page.waitForNavigation(),importFile.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:raw})]);
+  await Promise.all([page.waitForEvent('load',{timeout:8000}),importFile.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:raw})]);
   expect((await read()).orders[0].windowAllocations).toEqual(saved.orders[0].windowAllocations);
   expect((await read()).journal).toEqual(saved.journal);
   expect((await read()).orders[0].quoteVersionsV1).toEqual([quote]);
