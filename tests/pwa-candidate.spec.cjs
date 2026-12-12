@@ -993,9 +993,9 @@ test('full review import reserves schema 7, retains its backup and blocks exact 
  }
 });
 
-test('schema 8 keeps the linked stock number in backup and rejects the exact schema-7 TEST rollback',async({browser})=>{
+for(const schema of [8,9])test('schema '+schema+' keeps the numbered detail in backup and rejects exact schema-'+(schema-1)+' rollback',async({browser})=>{
  test.setTimeout(45000);
- const baseline='410530c3e2359be2934f78a94ec67f643ca85a29';
+ const baseline=schema===8?'410530c3e2359be2934f78a94ec67f643ca85a29':'28dedca620046c326d9af646ba772bcb044faaa4';
  const old=load(name=>execFileSync('git',['show',baseline+':'+name],{cwd:root}));
  const candidate=load(name=>readFileSync(join(root,name)));
  const model=require('../full-review-import.js'),order=model.preview(require('./fixtures/full-review-synthetic.cjs').withSupplement()).order;
@@ -1003,8 +1003,11 @@ test('schema 8 keeps the linked stock number in backup and rejects the exact sch
  const materialId='material:сэндвич-панель',catalog=[{id:materialId}];
  const piece={key:'linked-ready-piece',number:7,materialId,location:'Основной склад',width:600,height:100,status:'available',color:'basalt'};
  const linked=model.changeStockLink({order,orders:[order],catalog,ledger:{items:[piece]},targetId:target.id,stockKey:piece.key});
- const db={schemaVersion:8,devProjectsV1:true,orders:[linked.order],journal:[]};
- const stockKey='otRemnantsV1',initial=JSON.stringify(db),stock=JSON.stringify(linked.ledger);
+ const issued=schema===9?model.issueStockDetail({order:linked.order,link:linked.order.reviewStockLinksV1[0],ledger:linked.ledger,journal:[],
+  material:{id:materialId,unit:'лист',name:'Сэндвич-панель'},unit:{name:'м²',factor:6},date:'2026-01-03'}):null;
+ const base=require('./fixtures/review-stock-issue.cjs')();
+ const db={schemaVersion:schema,devProjectsV1:true,orders:[linked.order],journal:issued?[base.db.journal[0],issued.entry]:[]};
+ const stockKey='otRemnantsV1',initial=JSON.stringify(db),stock=JSON.stringify(issued?.ledger??linked.ledger);
  let served=candidate;
  const server=createServer((req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
@@ -1021,7 +1024,7 @@ test('schema 8 keeps the linked stock number in backup and rejects the exact sch
    if(location.origin===origin&&localStorage.getItem(key)===null){localStorage.setItem(key,initial);localStorage.setItem(stockKey,stock);}
   },{key,stockKey,initial,stock,origin:new URL(url).origin});
   await page.goto(url);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-  expect(await page.evaluate(k=>window.otUpdateDataSchema(localStorage.getItem(k)),key)).toBe(8);
+  expect(await page.evaluate(k=>window.otUpdateDataSchema(localStorage.getItem(k)),key)).toBe(schema);
   await context.setOffline(true);await page.reload();
   expect(await state()).toEqual([initial,stock]);await context.setOffline(false);
   await page.locator('#ot-backup-button').click();

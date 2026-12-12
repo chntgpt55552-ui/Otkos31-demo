@@ -256,3 +256,22 @@ test('binding one occurrence of an imported type leaves the corresponding side o
  const actual=parts.filter(p=>p.partId.startsWith(group.id+':')).map(p=>[p.side,p.count]);
  assert.deepEqual(actual,[['Левая',2],['Правая',1]]);
 });
+
+test('numbered issue transfers one binding and refuses duplicate, foreign or orphan lifecycle records',()=>{
+ const fixture=require('./fixtures/review-stock-issue.cjs')(),api=require('../full-review-import.js');
+ const order=fixture.db.orders[0],link=order.reviewStockLinksV1[0],journal=fixture.db.journal;
+ const args={order,link,ledger:fixture.ledger,journal,material:{id:fixture.stock.materialId,unit:'лист',name:'Панель'},
+  unit:{name:'м²',factor:6},date:'2026-01-03'};
+ const issued=api.issueStockDetail(args);
+ assert.equal(issued.entry.amount,0);assert.equal(issued.entry.qty,.06);assert.equal(issued.entry.orderId,null);
+ assert.equal(issued.entry.preparedOrderId,order.id);
+ assert.equal(issued.ledger.items[1],fixture.ledger.items[1]);
+ const after=[...journal,issued.entry];
+ assert.equal(api.stockLifecycle(order,link,issued.ledger,after).status,'issued');
+ assert.doesNotThrow(()=>api.validateStockReservationLedger([order],issued.ledger,after));
+ assert.throws(()=>api.issueStockDetail({...args,ledger:issued.ledger,journal:after}),/уже выдана/);
+ assert.throws(()=>api.issueStockDetail({...args,order:{...order,id:'other'}}),/не принадлежит/);
+ assert.throws(()=>api.validateStockReservationLedger([order],issued.ledger,journal),/Нет связанной записи выдачи/);
+ assert.throws(()=>api.validateStockReservationLedger([order],issued.ledger,[...after,{...issued.entry,id:'new-id'}]),/без привязки/);
+ assert.throws(()=>api.changeStockLink({order,orders:[order],ledger:issued.ledger,journal:after,targetId:link.targetId,remove:true}),/верните выданную/);
+});

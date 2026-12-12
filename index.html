@@ -1171,8 +1171,9 @@ const validDatabase = d => otRecord(d) && Array.isArray(d.orders) && Array.isArr
  new Set(d.journal.map(t => String(t.id))).size === d.journal.length;
 function readDatabase(raw){if(raw===null)return null;try{const value=JSON.parse(raw);if(!validDatabase(value)||window.otJournalIntegrity(value).length)return null;validateWindowVariants(value);window.OtFullReviewImport.validateStockLinks(value.orders);return otNormalizeOrderParents(value)}catch(_){return null}}
 // An older build must not consume a database with unsupported journal or measurement semantics.
-const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4,5,6,7,8].includes(db.schemaVersion);
+const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4,5,6,7,8,9].includes(db.schemaVersion);
 const otRequiredDatabaseSchema = db => Math.max(db.schemaVersion??1,
+ db.journal.some(t=>t.reviewStockPhase)?9:
  (db.orders||[]).some(order=>order.reviewStockLinksV1!==undefined)?8:
  (db.orders||[]).some(order=>order.fullReviewV1!==undefined)?7:
  hasInheritedWindowConfiguration(db)?6:
@@ -1450,7 +1451,10 @@ function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = nu
  const candidate = JSON.parse(JSON.stringify(next));
  candidate.schemaVersion = Math.max(database.schemaVersion??1,otRequiredDatabaseSchema(candidate));
  window.OtFullReviewImport.validateStockLinks(candidate.orders);
- if(reviewStockEdit)window.OtFullReviewImport.validateStockReservationLedger(candidate.orders,cuttingLedger?.next);
+ if(!cuttingLedger&&candidate.journal.some(t=>t.reviewStockPhase&&!database.journal.some(old=>old.id===t.id)))
+  throw Error('Операция с номерной деталью должна обновить складской реестр.');
+ if(cuttingLedger&&(reviewStockEdit||candidate.orders.some(o=>o.reviewStockLinksV1?.length)))
+  window.OtFullReviewImport.validateStockReservationLedger(candidate.orders,cuttingLedger.next,candidate.journal);
  const bindings=db=>db.orders.filter(o=>o.reviewStockLinksV1?.length).map(o=>[String(o.id),o.reviewStockLinksV1]).sort(([a],[b])=>a.localeCompare(b));
  if(!reviewStockEdit&&!otSameData(bindings(candidate),bindings(database)))throw Error('Измените привязку через карту складских деталей.');
  if(preserveJournal&&((cuttingLedger&&!reviewStockEdit)||!otSameData(candidate.journal,database.journal)))throw Error('Сохранение черновика не может изменить журнал или склад.');
@@ -3003,16 +3007,58 @@ function otReviewStockContext(){
  return {items,catalog:items.filter(m=>!otRefArchived(d,'material',m.id)),report:window.otStockReport(database.journal,items)};
 }
 function otReviewStockCutParts(order,spec,raw){
- const ledger=otReviewStockLedger(raw),result=window.OtFullReviewImport.newCutParts(order,spec,ledger);
+ const ledger=otReviewStockLedger(raw),result=window.OtFullReviewImport.newCutParts(order,spec,ledger,database.journal);
  if(order.reviewStockLinksV1?.length){
   const {catalog,items,report}=otReviewStockContext();
   for(const link of order.reviewStockLinksV1){
    const piece=ledger.items.find(p=>p.key===link.key);
-   if(!catalog.some(m=>m.id===piece.materialId)||!window.OtCutStock.remnantIsCovered(piece,ledger,items,report))
+   if(piece.status!=='used'&&(!catalog.some(m=>m.id===piece.materialId)||!window.OtCutStock.remnantIsCovered(piece,ledger,items,report)))
     throw Error('Привязанная деталь больше не подтверждается складом. Проверьте привязку.');
   }
  }
  return result;
+}
+function otIssueReviewStock(order,targetId,expected){
+ if(window.otStorage.getItem('otRemnantsV1')!==expected)throw Error('Склад изменился. Откройте карточку заново.');
+ const model=window.OtFullReviewImport,ledger=otReviewStockLedger(expected);
+ const link=model.readStockLinks(order).links.find(x=>x.targetId===targetId);
+ if(!link)throw Error('Нет привязанной складской детали.');
+ const {piece}=model.stockLifecycle(order,link,ledger,database.journal),stock=otReviewStockContext();
+ const material=stock.catalog.find(m=>m.id===piece.materialId);
+ if(!material||!window.OtCutStock.remnantIsCovered(piece,ledger,stock.items,stock.report))throw Error('Складской остаток не подтверждён журналом');
+ const unit=window.otMaterialCore.units(material).find(u=>['м²','м2'].includes(u.name));
+ const result=model.issueStockDetail({order,link,ledger,journal:database.journal,material,unit,date:new Date().toLocaleDateString('sv-SE')});
+ const next={...database,journal:[...database.journal,result.entry]};
+ commitDatabase(next,{cuttingLedger:{expected,next:result.ledger}});database=next;
+}
+function otReviewStockStageItems(order,ledger){
+ if(!order?.reviewStockLinksV1?.length)return [];
+ const model=window.OtFullReviewImport,{links,targets}=model.readStockLinks(order);
+ return links.map(link=>({target:targets.get(link.targetId),link,...model.stockLifecycle(order,link,ledger,database.journal)}));
+}
+function otReviewInstallTargets({targetIds,work,event,stageEntries,brigade,materials}){
+ if(!Array.isArray(targetIds)||new Set(targetIds).size!==targetIds.length)throw Error('Деталь выбрана повторно');
+ if(!targetIds.length)return {entries:[],cuttingLedger:null};
+ const order=database.orders.find(o=>String(o.id)===String(work.orderId));
+ if(!order||order.archived||['Закрыто','Выполнено','Отказ'].includes(order.status))throw Error('Заказ недоступен для монтажа');
+ const expected=window.otStorage.getItem('otRemnantsV1'),ledger=otReviewStockLedger(expected);
+ const items=otReviewStockStageItems(order,ledger),stock=otReviewStockContext(),entries=[],keys=new Set(),model=window.OtFullReviewImport;
+ for(const targetId of targetIds){
+  const item=items.find(i=>i.target.id===targetId);
+  if(item?.status!=='issued')throw Error('Деталь не выдана или уже смонтирована');
+  if(item.issue.date>event.date)throw Error('Монтаж не может быть раньше выдачи');
+  const material=stock.catalog.find(m=>m.id===item.piece.materialId);
+  if(!material||!window.OtCutStock.remnantIsCovered(item.piece,ledger,stock.items,stock.report))throw Error('Складской остаток не подтверждён журналом');
+  const unit=window.otMaterialCore.units(material).find(u=>u.name===item.issue.unit);
+  if(!unit||unit.factor!==item.issue.materialFactor||material.unit!==item.issue.materialBaseUnit)throw Error('Единица складской детали изменилась');
+  const journal=[...database.journal,...stageEntries,...entries];
+  const row=window.OtPreparedStock.consume({id:event.id+':review:'+entries.length,orderId:order.id,material,unit:unit.name,
+   qty:item.area,date:event.date,brigadeId:brigade.id,workId:work.id},window.otStockReport(journal,materials),journal);
+  entries.push({...row,id:model.lifecycleId('install',order.id,item.link.key),stageId:event.id,reviewStockPhase:'install',
+   reviewStockKey:item.link.key,reviewStockTarget:targetId,reviewStockIssueId:item.issue.id,comment:'Монтаж складской детали №'+item.piece.number});
+  keys.add(item.link.key);
+ }
+ return {entries,cuttingLedger:{expected,next:{...ledger,items:ledger.items.map(p=>keys.has(p.key)?{...p,status:'used'}:p)}}};
 }
 function otMountReviewStockLinks(dialog,getOrder,add){
  const model=window.OtFullReviewImport;
@@ -3040,7 +3086,7 @@ function otMountReviewStockLinks(dialog,getOrder,add){
     if(fresh!==order||window.otStorage.getItem(KEY)!==snapshot||window.otStorage.getItem('otRemnantsV1')!==raw)
      throw Error('Заказ или склад изменился. Откройте привязку заново.');
     const currentStock=otReviewStockContext();
-    const replacement=model.changeStockLink({order:fresh,orders:database.orders,ledger,catalog:currentStock.catalog,...details});
+    const replacement=model.changeStockLink({order:fresh,orders:database.orders,ledger,catalog:currentStock.catalog,journal:database.journal,...details});
     if(replacement.piece&&!window.OtCutStock.remnantIsCovered(replacement.piece,ledger,currentStock.items,currentStock.report))
      throw Error('Складской остаток не подтверждён журналом');
     const next={...database,orders:database.orders.map(o=>o===fresh?replacement.order:o)};
@@ -3048,9 +3094,43 @@ function otMountReviewStockLinks(dialog,getOrder,add){
     database=next;
    }
    for(const link of links){
-    const row=add('section','',content),piece=ledger.items.find(p=>p.key===link.key);
-    add('p',describe(targets.get(link.targetId))+' ← '+labelFor(piece),row);
-    if(editable){const release=add('button','Снять привязку',row);release.type='button';
+    const row=add('section','',content),state=model.stockLifecycle(order,link,ledger,database.journal),t=targets.get(link.targetId);
+    const {piece}=state;row.dataset.reviewStockStatus=state.status;
+    add('p',describe(t)+' ← '+labelFor(piece),row);
+    add('strong',({reserved:'Зарезервирована',issued:'Выдана в заказ',installed:'Смонтирована'})[state.status],row);
+    const canWork=!order.archived&&!['Закрыто','Выполнено','Отказ'].includes(order.status);
+    const requireCurrent=()=>{
+     if(getOrder()!==order||window.otStorage.getItem(KEY)!==snapshot||window.otStorage.getItem('otRemnantsV1')!==raw)
+      throw Error('Заказ или склад изменился. Откройте карточку заново.');
+    };
+    if(state.status==='reserved'&&canWork){
+     const issue=add('button','Выдать в заказ',row);issue.type='button';
+     issue.onclick=()=>{try{
+      if(!confirm('Выдать деталь №'+piece.number+' в заказ? Это перемещение, не списание.'))return;
+      requireCurrent();otIssueReviewStock(order,link.targetId,raw);
+      status.textContent='Деталь выдана. Для списания подтвердите её монтаж.';refresh();
+     }catch(e){status.textContent=e.message;}};
+    }
+    if(state.status==='issued'&&canWork){
+     const progress=window.OtOrderFinanceBreakdown.workProgress(database.journal);
+     const works=database.journal.filter(w=>w.kind==='accrual'&&String(w.orderId)===String(order.id)&&progress.get(w)?.valid&&!progress.get(w).complete);
+     if(!works.length)add('p','Нет незавершённых работ. Добавьте работу в карточке заказа.',row);
+     else{
+      const work=add('select','',add('label','Работа для монтажа',row));work.setAttribute('aria-label','Работа для монтажа');
+      work.add(new Option('Выберите работу',''));
+      for(const entry of works)work.add(new Option(entry.name+' · '+entry.unit+' · '+entry.date,String(entry.id)));
+      const mount=add('button','Оформить монтаж',row);mount.type='button';mount.disabled=true;
+      work.onchange=()=>{mount.disabled=!work.value;};
+      mount.onclick=()=>{try{
+       requireCurrent();const source=works.find(w=>String(w.id)===work.value&&work.value);
+       if(!source)throw Error('Выберите работу для монтажа');
+       otOpenBrigadeStage(source,progress.get(source),{selectedTarget:link.targetId,onCommitted:()=>{
+        status.textContent='Монтаж проведён. Списаны только выбранные детали.';refresh();
+       }});
+      }catch(e){status.textContent=e.message;}};
+     }
+    }
+    if(state.status==='reserved'&&editable){const release=add('button','Снять привязку',row);release.type='button';
      release.onclick=()=>{try{save({targetId:link.targetId,remove:true});status.textContent='Привязка снята без складской проводки.';refresh();}catch(e){status.textContent=e.message;}};}
    }
    if(!editable){add('p','Изменение привязок для этого заказа недоступно.',content);return;}
@@ -4358,6 +4438,32 @@ ${kind==='payment'?'<div class="az-form-card">'+field('Назначение пл
 Object.entries(draft).forEach(([id,value])=>{const el=document.getElementById(id);if(el&&id!=='az-project')el.value=value});if(draft['az-project'])document.getElementById('az-project').value=draft['az-project'];
 if(['purchase','stockOut'].includes(kind))window.otBindMaterialEditor(t);
 }
+function otOpenBrigadeStage(source,progress,{selectedTarget=null,onCommitted=null}={}){
+const work={...source,qty:progress.planned};
+const done=progress.performed;const remaining=Math.max(0,work.qty-done);const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,label)=>{const e=document.createElement(tag);e.textContent=label;d.append(e);return e};add('h3','Подтверждение исполнения');add('p',work.name);add('p','Выполнено: '+done+' из '+work.qty+' '+work.unit);add('p','Осталось: '+remaining+' '+work.unit);add('label','Выполнено за этот этап');const qty=add('input','');qty.type='number';qty.setAttribute('aria-label','Объём работ за этап');qty.min='0';qty.max=remaining;qty.step='any';qty.value=selectedTarget?'':String(remaining);add('button','Полностью').onclick=()=>{qty.value=remaining;qty.focus()};add('button','Частично').onclick=()=>{qty.value='';qty.focus()};add('label','Бригада');const crew=add('select','');crew.setAttribute('aria-label','Бригада');const crews=(otReadDirectories().brigadesV1||[]).filter(x=>!x.archived);const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Выберите бригаду';crew.append(placeholder);for(const x of crews){const option=document.createElement('option');option.value=x.id;option.textContent=x.name;crew.append(option)}add('label','Тариф за '+(work.unit||'ед.')+', ₽');const rate=add('input','');rate.setAttribute('aria-label','Тариф этапа');rate.type='number';rate.min='0';rate.step='any';const preview=add('p','Начисление: —');const refresh=()=>{const n=Number(qty.value),p=Number(rate.value);preview.textContent=qty.value&&rate.value&&n>0&&n<=remaining&&p>=0?'Начисление: '+money(n*p):'Начисление: —'};qty.addEventListener('input',refresh);rate.addEventListener('input',refresh);d.addEventListener('click',refresh);const stockTitle=add('h4','Фактически использованные материалы');const stockPanel=add('div','');const stockInputs=[];
+const identified=[];
+const detailOrder=database.orders.find(o=>String(o.id)===String(work.orderId));
+const detailLedger=detailOrder?.reviewStockLinksV1?.length?otReviewStockLedger():null;
+const detailItems=detailLedger?otReviewStockStageItems(detailOrder,detailLedger).filter(x=>x.status==='issued'):[];
+if(detailItems.length){
+ const group=add('fieldset',''),legend=document.createElement('legend');legend.textContent='Выданные складские детали';group.append(legend);
+ for(const row of detailItems){
+  const label=document.createElement('label'),input=document.createElement('input');
+  input.type='checkbox';input.checked=row.target.id===selectedTarget;
+  label.append(input,' №'+row.piece.number+' · '+row.target.typeName+' · '+row.target.side+' · '+row.area+' м²');group.append(label);
+  identified.push({id:row.target.id,input});
+ }
+}
+const showStock=()=>{stockPanel.replaceChildren();stockInputs.length=0;const materials=window.otMaterialCore.read().items;const report=window.otStockReport(database.journal,materials);const sources=[...window.OtPreparedStock.balance(report,work.orderId).flatMap(x=>{
+ const m=materials.find(m=>m.id===x.materialId);
+ const held=detailItems.filter(p=>p.piece.materialId===x.materialId).reduce((n,p)=>n+p.area/p.issue.materialFactor,0);
+ const qty=x.qty-held;
+ return m&&qty>1e-9?[{...x,qty,prepared:true}]:[];
+ }),...(crew.value?window.OtObjectStock.custody(report,crew.value).filter(x=>x.qty>0).map(x=>({...x,materialId:x.id,prepared:false})):[])];for(const s of sources){const m=materials.find(x=>x.id===s.materialId);if(!m)continue;const label=document.createElement('label');label.textContent=(s.prepared?'Готовые детали: ':'У бригады: ')+m.name+' — доступно '+s.qty+' '+s.unit;const input=document.createElement('input');input.type='number';input.min='0';input.max=String(s.qty);input.step='any';input.placeholder='0';label.append(input);stockPanel.append(label);stockInputs.push({s,input});}if(!stockInputs.length)stockPanel.textContent='Нет доступных материалов заказа или выбранной бригады.';};crew.addEventListener('change',showStock);showStock();const estimateNotice=add('p','');add('button','Заполнить по спецификации').onclick=()=>{try{const specification=database.journal.filter(t=>t.kind==='stockOut'&&!t.done&&t.origin==='Спецификация');const proposed=window.OtMaterialUsagePlan.propose({work:{...work,qty:Number(work.qty)},completed:done,quantity:Number(qty.value),specification,actual:database.journal});if(!proposed.length){estimateNotice.textContent='Нет расчётного расхода для этого этапа. Проверьте спецификацию.';return;}const missing=[];for(const {input} of stockInputs)input.value='';for(const p of proposed){const field=stockInputs.find(({s})=>s.materialId===p.materialId&&s.unit===p.unit&&s.prepared===p.prepared);if(field&&p.qty<=field.s.qty)field.input.value=String(p.qty);else missing.push(p.materialId+' · '+p.qty+' '+p.unit);}estimateNotice.textContent=missing.length?'Недоступные позиции: '+missing.join('; '):'Расчёт заполнен. Проверьте фактический расход.';}catch(err){estimateNotice.textContent=err.message;}};const post=add('button','Подтвердить и начислить');post.disabled=crews.length===0;if(!crews.length)add('p','Сначала создайте бригаду в справочнике.');post.onclick=()=>{try{const n=Number(qty.value),p=Number(rate.value);if(!qty.value||!rate.value||!Number.isFinite(n)||n<=0||n>remaining||!Number.isFinite(p)||p<0)throw Error('Проверьте объём и тариф');const brigade=otActiveStageBrigade(crew.value);const fresh=database.journal.find(x=>x.id===work.id&&x.orderId===work.orderId);const latest=globalThis.OtOrderFinanceBreakdown.workProgress(database.journal).get(fresh);
+if(!latest?.valid||latest.complete||latest.planned!==work.qty||latest.performed!==done)throw Error('Исполнение изменилось. Откройте подтверждение заново.');
+const reversed=new Set(database.journal.filter(t=>t.kind==='executionReversal').map(t=>String(t.executionId)));
+const history=database.journal.filter(x=>x.kind==='salaryPlan'&&x.done&&x.stageId&&String(x.workId)===String(work.id)&&String(x.orderId)===String(work.orderId)&&!reversed.has(String(x.id)));const assignments=new Map();for(const x of history)assignments.set(x.brigadeId,(assignments.get(x.brigadeId)||0)+Number(x.qty));assignments.set(brigade.id,(assignments.get(brigade.id)||0)+n);const plan=window.OtBrigadeWork.allocate({work:{...fresh,qty:work.qty},assignments:[...assignments].map(([brigadeId,qty])=>({brigadeId,qty})),brigadeIds:[...assignments.keys()]});const usage=stockInputs.flatMap(({s,input})=>{if(!input.value||Number(input.value)===0)return [];const q=Number(input.value);if(!Number.isFinite(q)||q<0||q>s.qty)throw Error('Проверьте количество материала');return [{materialId:s.materialId,unit:s.unit,qty:q,prepared:s.prepared}];});const reviewTargetIds=identified.filter(x=>x.input.checked).map(x=>x.id);if(selectedTarget&&!reviewTargetIds.includes(selectedTarget))throw Error('Отметьте деталь, для которой открыт монтаж');if(!confirm('Подтвердить '+n+' '+work.unit+' и начислить '+money(n*p)+(reviewTargetIds.length?'? Готовых деталей к списанию: '+reviewTargetIds.length+'.':'?')))return;post.disabled=true;window.otCommitBrigadeStage({plan,event:{id:crypto.randomUUID(),workId:fresh.id,brigadeId:brigade.id,qty:n,date:new Date().toLocaleDateString('sv-SE')},work:{...fresh,qty:work.qty},rate:p,usage,reviewTargetIds});d.close();if(onCommitted)onCommitted();else{state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));closeTransaction();}renderOrders();render();}catch(err){post.disabled=false;alert(err.message)}};add('p','Укажите фактический расход. Пустые поля не списываются.');add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+}
 function handleAzClick(e){
 if(e.target.closest('#az-reset-wage-rate')){const el=$('az-wage-rate');if(el){el.value='';editor.draft=editor.draft||{};editor.draft['az-wage-rate']='';}otRefreshWagePreview();return;}
 if(e.target.closest('#az-manage-wage-tariffs')){otManageWageTariffs();return;}
@@ -4368,11 +4474,7 @@ if(otStageWageBudget(source)&&statusChoice.dataset.status==='confirmed'){$('az-e
 const progress=source?.kind==='accrual'?globalThis.OtOrderFinanceBreakdown.workProgress(database.journal).get(source):null;
 if(progress&&!progress.complete&&statusChoice.dataset.status==='confirmed'){
 if(!progress.valid||progress.performed===null){$('az-error').textContent='Проверьте журнал исполненных этапов';return;}
-const work={...source,qty:progress.planned};const menu=$('az-status-menu');menu.hidden=true;
-const done=progress.performed;const remaining=Math.max(0,work.qty-done);const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,label)=>{const e=document.createElement(tag);e.textContent=label;d.append(e);return e};add('h3','Подтверждение исполнения');add('p',work.name);add('p','Выполнено: '+done+' из '+work.qty+' '+work.unit);add('p','Осталось: '+remaining+' '+work.unit);add('label','Выполнено за этот этап');const qty=add('input','');qty.type='number';qty.min='0';qty.max=remaining;qty.step='any';qty.value=remaining;add('button','Полностью').onclick=()=>{qty.value=remaining;qty.focus()};add('button','Частично').onclick=()=>{qty.value='';qty.focus()};add('label','Бригада');const crew=add('select','');const crews=(otReadDirectories().brigadesV1||[]).filter(x=>!x.archived);const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Выберите бригаду';crew.append(placeholder);for(const x of crews){const option=document.createElement('option');option.value=x.id;option.textContent=x.name;crew.append(option)}add('label','Тариф за '+(work.unit||'ед.')+', ₽');const rate=add('input','');rate.type='number';rate.min='0';rate.step='any';const preview=add('p','Начисление: —');const refresh=()=>{const n=Number(qty.value),p=Number(rate.value);preview.textContent=qty.value&&rate.value&&n>0&&n<=remaining&&p>=0?'Начисление: '+money(n*p):'Начисление: —'};qty.addEventListener('input',refresh);rate.addEventListener('input',refresh);d.addEventListener('click',refresh);const stockTitle=add('h4','Фактически использованные материалы');const stockPanel=add('div','');const stockInputs=[];const showStock=()=>{stockPanel.replaceChildren();stockInputs.length=0;const materials=window.otMaterialCore.read().items;const report=window.otStockReport(database.journal,materials);const sources=[...window.OtPreparedStock.balance(report,work.orderId).map(x=>({...x,prepared:true})),...(crew.value?window.OtObjectStock.custody(report,crew.value).filter(x=>x.qty>0).map(x=>({...x,materialId:x.id,prepared:false})):[])];for(const s of sources){const m=materials.find(x=>x.id===s.materialId);if(!m)continue;const label=document.createElement('label');label.textContent=(s.prepared?'Готовые детали: ':'У бригады: ')+m.name+' — доступно '+s.qty+' '+s.unit;const input=document.createElement('input');input.type='number';input.min='0';input.max=String(s.qty);input.step='any';input.placeholder='0';label.append(input);stockPanel.append(label);stockInputs.push({s,input});}if(!stockInputs.length)stockPanel.textContent='Нет доступных материалов заказа или выбранной бригады.';};crew.addEventListener('change',showStock);showStock();const estimateNotice=add('p','');add('button','Заполнить по спецификации').onclick=()=>{try{const specification=database.journal.filter(t=>t.kind==='stockOut'&&!t.done&&t.origin==='Спецификация');const proposed=window.OtMaterialUsagePlan.propose({work:{...work,qty:Number(work.qty)},completed:done,quantity:Number(qty.value),specification,actual:database.journal});if(!proposed.length){estimateNotice.textContent='Нет расчётного расхода для этого этапа. Проверьте спецификацию.';return;}const missing=[];for(const {input} of stockInputs)input.value='';for(const p of proposed){const field=stockInputs.find(({s})=>s.materialId===p.materialId&&s.unit===p.unit&&s.prepared===p.prepared);if(field&&p.qty<=field.s.qty)field.input.value=String(p.qty);else missing.push(p.materialId+' · '+p.qty+' '+p.unit);}estimateNotice.textContent=missing.length?'Недоступные позиции: '+missing.join('; '):'Расчёт заполнен. Проверьте фактический расход.';}catch(err){estimateNotice.textContent=err.message;}};const post=add('button','Подтвердить и начислить');post.disabled=crews.length===0;if(!crews.length)add('p','Сначала создайте бригаду в справочнике.');post.onclick=()=>{try{const n=Number(qty.value),p=Number(rate.value);if(!qty.value||!rate.value||!Number.isFinite(n)||n<=0||n>remaining||!Number.isFinite(p)||p<0)throw Error('Проверьте объём и тариф');const brigade=otActiveStageBrigade(crew.value);const fresh=database.journal.find(x=>x.id===work.id&&x.orderId===work.orderId);const latest=globalThis.OtOrderFinanceBreakdown.workProgress(database.journal).get(fresh);
-if(!latest?.valid||latest.complete||latest.planned!==work.qty||latest.performed!==done)throw Error('Исполнение изменилось. Откройте подтверждение заново.');
-const reversed=new Set(database.journal.filter(t=>t.kind==='executionReversal').map(t=>String(t.executionId)));
-const history=database.journal.filter(x=>x.kind==='salaryPlan'&&x.done&&x.stageId&&String(x.workId)===String(work.id)&&String(x.orderId)===String(work.orderId)&&!reversed.has(String(x.id)));const assignments=new Map();for(const x of history)assignments.set(x.brigadeId,(assignments.get(x.brigadeId)||0)+Number(x.qty));assignments.set(brigade.id,(assignments.get(brigade.id)||0)+n);const plan=window.OtBrigadeWork.allocate({work:{...fresh,qty:work.qty},assignments:[...assignments].map(([brigadeId,qty])=>({brigadeId,qty})),brigadeIds:[...assignments.keys()]});const usage=stockInputs.flatMap(({s,input})=>{if(!input.value||Number(input.value)===0)return [];const q=Number(input.value);if(!Number.isFinite(q)||q<0||q>s.qty)throw Error('Проверьте количество материала');return [{materialId:s.materialId,unit:s.unit,qty:q,prepared:s.prepared}];});if(!confirm('Подтвердить '+n+' '+work.unit+' и начислить '+money(n*p)+'?'))return;post.disabled=true;window.otCommitBrigadeStage({plan,event:{id:crypto.randomUUID(),workId:fresh.id,brigadeId:brigade.id,qty:n,date:new Date().toLocaleDateString('sv-SE')},work:{...fresh,qty:work.qty},rate:p,usage});d.close();state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));closeTransaction();renderOrders();render();}catch(err){post.disabled=false;alert(err.message)}};add('p','Укажите фактический расход. Пустые поля не списываются.');add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;}editor.status=statusChoice.dataset.status;const menu=$('az-status-menu');menu.hidden=true;const selectedKind=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id))?.kind:editor.kind;const labels=CASH_KINDS.has(selectedKind)?['Не оплачено','Оплачено']:editor.kind==='stockOut'?['Не списано','Списано']:['Не исполнено','Исполнено'];const idx=['pending','confirmed'].indexOf(editor.status);$('az-status-toggle').textContent=['?','✓'][idx];$('az-status-toggle').classList.toggle('pending',idx===0);$('az-status-caption').textContent=labels[idx];return;}
+$('az-status-menu').hidden=true;otOpenBrigadeStage(source,progress);return;}editor.status=statusChoice.dataset.status;const menu=$('az-status-menu');menu.hidden=true;const selectedKind=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id))?.kind:editor.kind;const labels=CASH_KINDS.has(selectedKind)?['Не оплачено','Оплачено']:editor.kind==='stockOut'?['Не списано','Списано']:['Не исполнено','Исполнено'];const idx=['pending','confirmed'].indexOf(editor.status);$('az-status-toggle').textContent=['?','✓'][idx];$('az-status-toggle').classList.toggle('pending',idx===0);$('az-status-caption').textContent=labels[idx];return;}
 if(e.target.closest('#az-spec-link')){try{const workId=$('az-spec-work').value;if(!workId)throw Error('Выберите вид работ');const original=database.journal.find(t=>String(t.id)===String(editor.id));window.otLinkSpecification({positionId:editor.id,workId,prepared:original?.prepared===true});state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));renderEditor();}catch(err){alert(err.message)}return;}
 const favToggle=e.target.closest('#az-favorite-toggle');if(favToggle){editor.favorite=!(editor.favorite??(state.tx.find(x=>String(x.id)===String(editor.id))?.favorite||false));const button=$('az-favorite-toggle');button.textContent=editor.favorite?'★':'☆';button.classList.toggle('active',editor.favorite);const picker=$('az-fav-picker');if(picker)picker.hidden=!editor.favorite;return;}
 const favName=e.target.closest('[data-fav-name]');if(favName){const items=database.journal.filter(x=>x.favorite&&x.name).map(x=>x.name).filter((x,i,a)=>a.indexOf(x)===i);$('az-name').value=items[Number(favName.dataset.favName)]||$('az-name').value;const picker=$('az-fav-picker');if(picker)picker.hidden=true;return;}
@@ -4920,7 +5022,7 @@ window.otCommitCutting=(posting,entries,expected,joint=null)=>{if(!posting?.ledg
  commitDatabase(next);database=next;renderOrders();render();
 };
 window.otConfirmWarehouseEntry=(id,step=true)=>window.otEditWarehouseEntry(id,{},step);
-window.otStockJournal=()=>JSON.parse(JSON.stringify(database.journal));window.otStockOrderInfo=id=>{const o=database.orders.find(x=>String(x.id)===String(id));return o?{id:o.id,name:o.name,archived:!!o.archived}:null;};window.otLinkSpecification=({positionId,workId,prepared=false})=>{const journal=window.OtMaterialUsagePlan.linkJournal({journal:database.journal,positionId,workId,prepared,materials:window.otMaterialCore.read().items});const next={...database,journal};commitDatabase(next);database=next;return JSON.parse(JSON.stringify(journal.find(t=>String(t.id)===String(positionId))));};window.otCommitBrigadeStage=({plan,event,work,rate,usage=[]})=>{
+window.otStockJournal=()=>JSON.parse(JSON.stringify(database.journal));window.otStockOrderInfo=id=>{const o=database.orders.find(x=>String(x.id)===String(id));return o?{id:o.id,name:o.name,archived:!!o.archived}:null;};window.otLinkSpecification=({positionId,workId,prepared=false})=>{const journal=window.OtMaterialUsagePlan.linkJournal({journal:database.journal,positionId,workId,prepared,materials:window.otMaterialCore.read().items});const next={...database,journal};commitDatabase(next);database=next;return JSON.parse(JSON.stringify(journal.find(t=>String(t.id)===String(positionId))));};window.otCommitBrigadeStage=({plan,event,work,rate,usage=[],reviewTargetIds=[]})=>{
 // The directory can change while the confirmation dialog is open.
 const brigade=otActiveStageBrigade(event.brigadeId);const materials=window.otMaterialCore.read().items;const source=database.journal.find(t=>t.kind==='accrual'&&String(t.id)===String(work.id)&&String(t.orderId)===String(work.orderId));const progress=globalThis.OtOrderFinanceBreakdown.workProgress(database.journal).get(source);
 if(!progress?.valid||progress.complete)throw Error('Работа отсутствует, уже исполнена или этапы требуют сверки');
@@ -4928,9 +5030,9 @@ if(progress.planned!==Number(work.qty))throw Error('Объём работы из
 const reversed=new Set(database.journal.filter(t=>t.kind==='executionReversal').map(t=>String(t.executionId)));
 const persistedEvents=database.journal.filter(t=>t.kind==='salaryPlan'&&t.done&&t.stageId&&String(t.orderId)===String(work.orderId)&&String(t.workId)===String(work.id)&&!reversed.has(String(t.id))).map(t=>({id:t.stageId,workId:t.workId,brigadeId:t.brigadeId,qty:Number(t.qty),date:t.date}));
 const completed=progress.performed;
-if(completed===null||!Number.isFinite(event.qty)||completed+event.qty>progress.planned+1e-8)throw Error('Превышен объём работы по заказу');const result=window.OtBrigadeStage.prepare({journal:database.journal,materials,reporter:window.otStockReport,plan,events:persistedEvents,event,work,brigade,rate,usage});const total=completed+event.qty;const fullyCompleted=Math.abs(total-progress.planned)<=1e-8;const next={...database,journal:[...database.journal.map(t=>t===source&&fullyCompleted?{...t,done:true}:
+if(completed===null||!Number.isFinite(event.qty)||completed+event.qty>progress.planned+1e-8)throw Error('Превышен объём работы по заказу');const result=window.OtBrigadeStage.prepare({journal:database.journal,materials,reporter:window.otStockReport,plan,events:persistedEvents,event,work,brigade,rate,usage});const matching=otReviewInstallTargets({targetIds:reviewTargetIds,work:source,event,stageEntries:result.entries,brigade,materials});result.entries.push(...matching.entries);const total=completed+event.qty;const fullyCompleted=Math.abs(total-progress.planned)<=1e-8;const next={...database,journal:[...database.journal.map(t=>t===source&&fullyCompleted?{...t,done:true}:
  result.budgetId!==undefined&&String(t.id)===String(result.budgetId)&&!otStageWageBudget(t)?{...t,stageWageBudgetV1:true}:t),...result.entries]};
- commitDatabase(next);database=next;return {...result,completedQuantity:total,fullyCompleted};};window.otAccountRegistry={options:(selected)=>{const rows=window.otAccountRegistry.read().filter(r=>window.otFinanceScope(r)==='business'&&(!r.archived||r.id===selected));return rows.map(r=>({id:r.id,name:r.name}));},
+ commitDatabase(next,{cuttingLedger:matching.cuttingLedger});database=next;return {...result,completedQuantity:total,fullyCompleted};};window.otAccountRegistry={options:(selected)=>{const rows=window.otAccountRegistry.read().filter(r=>window.otFinanceScope(r)==='business'&&(!r.archived||r.id===selected));return rows.map(r=>({id:r.id,name:r.name}));},
  read:()=>window.otAccountStore(window.otStorage,window.otStockJournal()).read(),
  change:(action,entry)=>window.otAccountStore(window.otStorage,window.otStockJournal()).change(action,entry),
  report:(scope)=>{const journal=window.otStockJournal(),records=window.otAccountStore(window.otStorage,journal).read(),report=window.otAccountTreeReport(journal,records);return {tree:window.otFinanceAccountTree(records,scope,report.balances),issues:report.issues,unknown:report.unknown};}
@@ -5506,7 +5608,7 @@ function otPrepareBackup(payload) {
  validateWindowVariants(db);
  const cuttingLedger=payload.version===3?structuredClone(payload.cuttingLedger):undefined;
  if((payload.version===3||db.schemaVersion>=8)&&cuttingLedger===undefined)throw Error('Для этой копии нужен реестр складских деталей');
- if(cuttingLedger!==undefined)window.OtFullReviewImport.validateStockReservationLedger(db.orders,cuttingLedger);
+ if(cuttingLedger!==undefined)window.OtFullReviewImport.validateStockReservationLedger(db.orders,cuttingLedger,db.journal);
  else if((parse(window.otStorage.getItem(remnantsKey))?.items??[]).some(p=>p.reviewStockReservationV1))
   throw Error('В текущей базе есть складские привязки. Для восстановления нужна копия с реестром складских деталей.');
  const issues = window.otJournalIntegrity(db);
@@ -5575,10 +5677,10 @@ $('ot-export').addEventListener('click',()=>{
   return;
  }
  const payload={format:'otkos31-backup',version:2,wageTariffs:parse(window.otStorage.getItem(tariffKey))||[],exportedAt:new Date().toISOString(),database:db,directories:parse(window.otStorage.getItem(dirKey))||{},treeUI:parse(sessionStorage.getItem(uiKey))||{}};
- if(window.otUpdateDataSchema(JSON.stringify(db))===8){
+ if([8,9].includes(window.otUpdateDataSchema(JSON.stringify(db)))){
   try{
    const raw=window.otStorage.getItem(remnantsKey),ledger=raw===null?{items:[]}:JSON.parse(raw);
-   window.OtFullReviewImport.validateStockReservationLedger(db.orders,ledger);
+   window.OtFullReviewImport.validateStockReservationLedger(db.orders,ledger,db.journal);
    payload.version=3;payload.cuttingLedger=ledger;
   }catch(e){message.textContent='Ошибка копии: '+e.message;return;}
  }
@@ -5839,7 +5941,7 @@ function otStockReport(journal, materials, {unfrozen = new Set()} = {}) {
     const original = returnedToStock.get(String(t.returnOf));
     const out = original?.entry;
     const total = (original?.returned || 0) + Number(t.qty);
-    if (!out || out.stockCost == null || t.orderId !== out.orderId ||
+    if (!out || out.reviewStockPhase==='install' || out.stockCost == null || t.orderId !== out.orderId ||
         t.materialId !== out.materialId || t.unit !== out.unit ||
         t.materialFactor !== out.materialFactor || t.materialBaseUnit !== out.materialBaseUnit ||
         otQtyExceeds(total, Number(out.qty)) || !otText(t.comment) ||
@@ -5936,6 +6038,7 @@ window.otPurchaseNeeds=function(journal,materials){
 };
 
 function otMakeStockReturn(o,journal,qty,location,date,reason,id,materials){
+ if(o?.reviewStockPhase==='install')throw Error('Для номерной детали нужен отдельный возврат с восстановлением её складской записи.');
  if(journal.some(t=>String(t.id)===String(id)))throw Error('Повторный идентификатор транзакции');
  if(!o||o.kind!=='stockOut'||!o.done||o.stockCost==null||o.orderId==null||!o.materialId||!Number.isFinite(qty)||qty<=0||!location.trim()||!reason.trim()||!otDateValid(date)||date<o.date)throw Error('Некорректный возврат или списание без фиксированной стоимости');
  if(!journal.some(t=>String(t.id)===String(o.id)&&t.kind==='stockOut'&&t.done))throw Error('Исходное списание отсутствует в журнале');
@@ -5944,6 +6047,7 @@ function otMakeStockReturn(o,journal,qty,location,date,reason,id,materials){
  const before=new Set(otStockReport(journal,materials).issues);const issues=otStockReport([...journal,t],materials).issues.filter(x=>!before.has(x));if(issues.length)throw Error(issues.join('; '));return t;
 }
 function otReverseMove(original,journal,date,reason,id,materials){
+ if(original?.reviewStockPhase==='issue')throw Error('Для выданной номерной детали нужен отдельный возврат в резерв.');
  if(!original||original.kind!=='stockMove'||original.done!==true||original.correctionOf!=null)throw Error('Недоступное перемещение');
  if(journal.some(t=>String(t.correctionOf??'')===String(original.id)))throw Error('Перемещение уже исправлено');
  if(!otDateValid(date)||date<original.date||!String(reason||'').trim())throw Error('Укажите причину и дату не ранее исходной');

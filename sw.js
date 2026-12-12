@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.39.0-9c1961837dbc9285';
+const CACHE='otkos31-demo-v127-preview31.39.0-fc76b9553d773e97';
 const ASSETS=[
  [
   "./",
-  "sha256-ENKcCguqyx66aSk9K2Eg/qH/i2KDa6+C8M57bVKVCtY="
+  "sha256-Lks0w2FCH9GdkNTNtBNyYMwG5kqzqZd9Qo4v94o/sbs="
  ],
  [
   "icon-512.png",
@@ -162,7 +162,7 @@ const ASSETS=[
  ],
  [
   "full-review-import.js",
-  "sha256-/SYQ2NiDG3DQYfntcrszojpnFZQeTcixpl7kJMbA5nA="
+  "sha256-mGuI63AKYU5DV0vcu3fHanQkqQ/NHfrdTBK3rDr/UTw="
  ],
  [
   "cost-compare.js",
@@ -264,7 +264,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',e=>{
- if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:8});
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:9});
  if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

@@ -1909,3 +1909,76 @@ test('full import binds the selected stock number to one side and excludes only 
  expect(released.db.journal).toEqual(before.db.journal);
  expect(released.db.orders[0].reviewStockLinksV1).toEqual([]);
 });
+
+test('numbered stock detail is issued and installed once through the real mobile order card',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const fixture=require('./fixtures/review-stock-issue.cjs')();
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+  localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
+ },{key,ledgerKey,dirKey,fixture});
+ await page.goto('http://127.0.0.1:8080/');
+ const snapshot=()=>page.evaluate(({key,ledgerKey,id})=>{
+  const db=JSON.parse(window.otStorage.getItem(key)),ledger=JSON.parse(window.otStorage.getItem(ledgerKey));
+  const report=window.otStockReport(db.journal,window.otMaterialCore.read().items);
+  return {db,ledger,issues:report.issues,row:report.rows.find(x=>x.id===id),cash:window.otCompanyCash()};
+ },{key,ledgerKey,id:fixture.stock.materialId});
+ const open=async()=>{
+  await page.locator('[data-orders-open="'+fixture.orderId+'"]').click();
+  await page.locator('#ot-order-card #oc-sheet button.vc-jump[data-oc-route="cut"]').click();
+  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();return panel;
+ };
+ let panel=await open(),item=panel.locator('[data-review-stock-status]');
+ const before=await snapshot(),issue=item.getByRole('button',{name:'Выдать в заказ',exact:true});
+ await expect(item).toContainText('Зарезервирована');
+ await expect(item).toContainText('Правая · 600 × 100 мм ← №11');
+ await expect(item.getByRole('button',{name:'Оформить монтаж'})).toHaveCount(0);
+ const dialogMessages=[];page.on('dialog',async d=>{dialogMessages.push(d.message());if(dialogMessages.length===1)await d.dismiss();else await d.accept();});
+ await issue.click();expect(await snapshot()).toEqual(before);
+ await issue.click();
+ await expect(item).toContainText('Выдана в заказ');
+ await expect(issue).toHaveCount(0);
+ const issued=await snapshot();
+ const location='prepared:'+fixture.orderId,keyed=issued.db.journal.filter(t=>t.reviewStockPhase);
+ expect(issued.db.schemaVersion).toBe(9);
+ expect(issued.cash).toEqual(before.cash);
+ expect(keyed).toMatchObject([{kind:'stockMove',orderId:null,preparedOrderId:fixture.orderId,location:fixture.stock.location,
+  toLocation:location,amount:0,qty:0.06,reviewStockKey:fixture.stock.key,reviewStockPhase:'issue'}]);
+ expect(issued.ledger.items[0]).toMatchObject({status:'reserved',location});
+ expect(issued.ledger.items[1]).toEqual(before.ledger.items[1]);
+ const anonymous=await page.evaluate(({orderId,location,id})=>{
+  try{window.otPostStockOut({id:'numberless-issue',orderId,materialId:id,qty:0.06,unit:'м²',location,date:'2026-12-30'});return '';}
+  catch(e){return e.message;}
+ },{orderId:fixture.orderId,location,id:fixture.stock.materialId});
+ expect(anonymous).toMatch(/учтённые остатки/);
+ expect(await snapshot()).toEqual(issued);
+ await page.goto('http://127.0.0.1:8080/');
+ panel=await open();item=panel.locator('[data-review-stock-status]');
+ await expect(item).toContainText('Выдана в заказ');
+ const mount=item.getByRole('button',{name:'Оформить монтаж'});await expect(mount).toBeDisabled();
+ await item.getByLabel('Работа для монтажа').selectOption(fixture.work.id);
+ await mount.click();
+ const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+ await expect(stage.getByLabel('Объём работ за этап')).toBeEmpty();
+ await stage.getByLabel('Объём работ за этап').fill('1');
+ await stage.getByLabel('Бригада',{exact:true}).selectOption(fixture.directory.brigadesV1[0].id);
+ await stage.getByLabel('Тариф этапа').fill('200');
+ await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();
+ await expect(stage).toHaveCount(0);
+ await expect(item).toContainText('Смонтирована');
+ await expect(mount).toHaveCount(0);
+ const installed=await snapshot();
+ expect(installed.cash).toEqual(issued.cash);
+ expect(installed.issues).toEqual([]);
+ expect(installed.db.journal.filter(t=>t.reviewStockPhase)).toMatchObject([keyed[0],
+  {kind:'stockOut',orderId:fixture.orderId,workId:fixture.work.id,qty:0.06,stockCost:6,location,
+   reviewStockPhase:'install',reviewStockIssueId:keyed[0].id,reviewStockKey:fixture.stock.key}]);
+ expect(installed.db.journal.filter(t=>t.kind==='salaryPlan')).toMatchObject([{qty:1,amount:200,paid:false,workId:fixture.work.id,
+  stageId:installed.db.journal.find(t=>t.reviewStockPhase==='install').stageId}]);
+ expect(installed.ledger.items[0].status).toBe('used');
+ expect(installed.ledger.items[1]).toEqual(before.ledger.items[1]);
+ await page.reload();expect(await snapshot()).toEqual(installed);expect(errors).toEqual([]);
+});
