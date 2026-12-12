@@ -202,3 +202,69 @@ for(const [name, raw, stale] of [
   }finally{await release.close();}
  });
 }
+
+for(const width of [320,390,430]){
+ test('Seven-section card: isolated inline drafts, plan and reload '+width,async({page})=>{
+  await page.setViewportSize({width,height:820});
+  await seed(page,JSON.stringify(fixture));
+  await page.goto(home);
+  const card=page.locator('#oc-sheet');
+  const enter=()=>page.locator('[data-orders-open="calc-ui-r04"]').click();
+  await enter();
+  const before=await db(page);
+  await expect(card.locator('summary')).toHaveCount(7);
+  const field=id=>card.locator('[data-cc-field="'+id+'"]');
+  const value=id=>card.locator('[data-cc="'+id+'"]');
+  await expect(value('profit')).toContainText(/1\s172,50/);
+  for(const item of await card.locator('summary').all())await item.click();
+  await expect(card).toContainText('14,5');
+  await field('quote-0-2').fill('11,25');
+  await expect(value('revenue')).toContainText(/2\s625/);
+  await expect(value('profit')).toContainText(/1\s262,50/);
+  await field('materials-3-3').fill('');
+  await expect(value('profit')).toHaveText('—');
+  const save=card.getByRole('button',{name:'Сохранить изменения',exact:true});
+  await expect(save).toBeDisabled();
+  await field('materials-3-3').fill('200.5');
+  await expect(field('labour-0-2')).toHaveJSProperty('readOnly',true);
+  await field('labour-0-3').fill('50');
+  await expect(value('cost')).toContainText(/1\s185,50/);
+  await expect(value('profit')).toContainText(/1\s177 ₽/);
+  expect(await db(page)).toEqual(before);
+  expect(await card.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+  await save.click();
+  const expected=structuredClone(before);
+  expected.orders[0].quoteDraftsV1.simple[0][2]=11.25;
+  expected.orders[0].importedCostsV1[3][3]=200.5;
+  expected.orders[0].importedCostsV1[0][3]=50;
+  expect(await db(page)).toEqual(expected);
+  await page.goto(home);await enter();
+  await expect(value('profit')).toContainText(/1\s177 ₽/);
+  expect(await db(page)).toEqual(expected);
+ });
+}
+
+test('Seven-section card: measured overrides, cancel and preserved journal',async({page})=>{
+ const data=structuredClone(fixture);
+ delete data.orders[0].importedCostsV1;
+ await seed(page,JSON.stringify(data));
+ await page.goto(home);
+ await page.locator('[data-orders-open="calc-ui-r04"]').click();
+ const card=page.locator('#oc-sheet');
+ const before=await db(page);
+ await card.locator('summary').filter({hasText:'Материалы и закупка'}).click();
+ const price=card.locator('[data-cc-field^="materials-"][data-cc-field$="-3"]').first();
+ const initial=await price.inputValue();
+ await price.fill('1337,5');
+ await card.getByText('Отменить правки',{exact:true}).click();
+ await expect(price).toHaveValue(initial);
+ expect(await db(page)).toEqual(before);
+ await price.fill('1337,5');
+ await card.getByText('Сохранить изменения',{exact:true}).click();
+ await expect(price).toHaveValue('1337,5');
+ const after=await db(page);
+ const changes=after.orders[0].normCostOverridesV1.changes;
+ expect(Object.values(changes)).toEqual([{price:1337.5}]);
+ delete after.orders[0].normCostOverridesV1;
+ expect(after).toEqual(before);
+});

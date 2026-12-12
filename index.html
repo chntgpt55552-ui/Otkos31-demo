@@ -379,6 +379,54 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 <button type="button" role="tab" id="oc-tab-finance" data-oc-tab="finance" aria-controls="oc-tab-content">Финансы</button>
 </div>
 <div id="oc-tab-content" role="tabpanel" aria-labelledby="oc-tab-overview">
+<style>
+#oc-sheet{font-size:15px;line-height:1.35;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin:5px 0 16px;color:#f5f4ed}
+#oc-sheet *{box-sizing:border-box}
+#oc-sheet .cc-head{padding:15px;border-radius:17px;background:linear-gradient(125deg,#183538,#172426 82%);border:1px solid #335054}
+#oc-sheet .cc-caption,#oc-sheet .cc-pair,#oc-sheet .cc-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#oc-sheet .cc-caption{color:#d2e6df;font-size:14px}
+#oc-sheet .cc-caption span{color:#f8cf91;font-size:13px}
+#oc-sheet .cc-amount{display:block;font-size:clamp(23px,6.6vw,32px);letter-spacing:-.6px;margin:4px 0 11px}
+#oc-sheet .cc-stats{display:grid;grid-template-columns:1.25fr 1.15fr .8fr;gap:6px;font-size:clamp(13px,3.8vw,18px)}
+#oc-sheet .cc-stats small,#oc-sheet .cc-note,#oc-sheet .cc-content small{font-size:12px;color:#bbccc8;display:block;font-weight:400}
+#oc-sheet .cc-stats div:nth-child(2) b{color:#80e1bd}
+#oc-sheet .cc-stats div b.cc-red{color:#ffa798}
+#oc-sheet .cc-note:not(:empty){border-top:1px solid #ffffff25;margin-top:11px;padding-top:9px}
+#oc-sheet .cc-bar{height:5px;display:flex;gap:2px;overflow:hidden;border-radius:6px;background:#233c3d;margin-bottom:12px}
+#oc-sheet .cc-bar i{background:#89b5d3}
+#oc-sheet .cc-bar i:nth-child(2){background:#efbb71}
+#oc-sheet .cc-bar i:last-child{background:#62d4a9}
+#oc-sheet .cc-block{background:#1b1d1f;border:1px solid #303336;margin:7px 0;border-radius:14px}
+#oc-sheet .cc-block[open]{border-color:#516e68}
+#oc-sheet summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:24px minmax(0,1fr) 15px;align-items:center;gap:11px;padding:11px 13px;font-weight:600;min-height:60px}
+#oc-sheet summary::-webkit-details-marker{display:none}
+#oc-sheet summary svg{width:23px;fill:none;stroke:#e8bc80;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#oc-sheet summary small{display:block;color:#abc1c0;font-size:13px;font-weight:400;margin-top:3px}
+#oc-sheet summary i{font:24px/1 sans-serif;color:#cbd0d1;text-align:center}
+#oc-sheet [open] summary i{transform:rotate(90deg)}
+#oc-sheet .cc-content{padding:0 12px 12px}
+#oc-sheet .cc-pair{border-top:1px solid #333739;padding:10px 0;font-size:14px}
+#oc-sheet .cc-pair strong{text-align:right;color:#c5e4dc}
+#oc-sheet .cc-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-bottom:12px}
+#oc-sheet label{font-size:12px;color:#c6cbcc;min-width:0}
+#oc-sheet input{display:block;width:100%;min-width:0;background:#101314;color:white;border:1px solid #50575b;border-radius:9px;font-family:inherit;font-size:16px;min-height:48px;margin:4px 0;padding:8px}
+#oc-sheet input:read-only{color:#bec6c4;background:transparent}
+#oc-sheet input[aria-invalid=true]{border-color:#ff8b76}
+#oc-sheet button{border:0;border-radius:10px;padding:10px;min-height:46px;background:#303638;color:#eee;font-size:14px}
+#oc-sheet .cc-link{width:100%;margin-top:7px;color:#f4d39e}
+#oc-sheet .cc-shortcuts:not([hidden]):not(:empty){display:flex;gap:7px;margin-top:8px}
+#oc-sheet .cc-shortcuts button{flex:1;min-width:0;padding:5px;font-size:13px;border:1px solid #455b5b;background:#223d3d}
+#oc-sheet .cc-shortcuts #oc-plan-link{display:block;color:#e3eeec}
+#oc-sheet .cc-shortcuts #oc-plan-link::after{content:none}
+#oc-sheet .cc-shortcuts #oc-plan-link b{display:block}
+#oc-sheet .cc-shortcuts #oc-next-action{background:#e8c18a;color:#191712}
+#oc-sheet .cc-actions{position:sticky;bottom:6px;background:#1a3030;border:1px solid #54716a;border-radius:13px;padding:9px;z-index:1;box-shadow:0 0 20px #0006}
+#oc-sheet .cc-actions .cc-note{margin:0 0 6px;border:0;padding:0}
+#oc-sheet .cc-controls button:last-child{background:#93e5c7;color:#102a25;font-weight:650}
+#oc-sheet button:disabled{opacity:.5}
+@media(max-width:355px){#oc-sheet .cc-head{padding:11px}#oc-sheet .cc-stats small{font-size:11px}#oc-sheet summary{padding:10px;gap:8px;font-size:14px}}
+</style>
+<section id="oc-sheet" data-oc-panes="overview calculation" aria-label="Расчёт заказа"></section>
 <div class="oc-modes" role="group" aria-label="Вид карточки"><button data-oc-mode="compact">Компактный</button><button data-oc-mode="medium">Средний</button><button data-oc-mode="full">Расширенный</button></div><div id="oc-address" class="oc-muted" hidden></div><section class="oc-overview-work" data-oc-panes="overview" aria-label="Текущее состояние заказа">
 <div class="oc-measure-line"><button type="button" id="oc-volume" class="oc-summary-link" data-oc-route="windows" hidden></button>
 <button type="button" id="oc-add-window" data-oc-route="addWindow" hidden>Добавить окно</button></div>
@@ -400,7 +448,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.34.0';
+window.otVersion = '127-preview31.35.0';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -944,6 +992,7 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="order-planning-shared.js"></script>
 <script src="order-planning.js"></script>
 <script src="order-planning-ui.js"></script>
+<script src="calculation-card.js"></script>
 <script src="multi-ai-exchange.js"></script>
 <script src="cost-compare.js"></script>
 <script src="order-finance-breakdown.js"></script>
@@ -1923,10 +1972,42 @@ function showOrderCard({id}, captureScroll = true){
  }
  if(!o.archived)tiles.prepend(constructorButton);
  tiles.before($('oc-full'));
+ const sheet=$('oc-sheet');
+ const sheetBase=database;
+ const reopen=()=>{
+  const flags=Array.from(sheet.querySelectorAll('details'),d=>d.open);
+  const position=root.scrollTop;
+  showOrderCard({id:o.id},false);
+  sheet.querySelectorAll('details').forEach((d,i)=>d.open=!!flags[i]);
+  root.scrollTop=position;
+ };
+ // Keep the existing primary actions and their navigation/focus identities.
+ root.querySelector('.oc-overview-work').append(nextAction);
+ sheet.replaceChildren();
+ try{
+  let sills=null;
+  try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);}catch(_){}
+  window.otCalculationCard(sheet,{order:o,spec:measureSpec,offer,sills,
+   sourceFor:order=>otCardCostSource(order,measureSpec),variantFor:order=>otCardPlanVariant(order,measureSpec),reset:reopen,
+   save:patch=>{
+    if(sheetBase!==database||currentOrder()!==o||o.archived)throw Error('Карточка изменилась. Откройте заказ заново.');
+    const next={...database,orders:database.orders.map(row=>row===o?{...row,...structuredClone(patch)}:row)};
+    commitDatabase(next,{preserveJournal:true});
+    database=next;reopen();
+   }
+  });
+  const shortcuts=document.createElement('div');
+  shortcuts.dataset.ocPanes='overview';
+  shortcuts.className='cc-shortcuts';
+  const planLink=$('oc-plan-link');
+  if(planLink)shortcuts.append(planLink);
+  if(!nextAction.hidden)shortcuts.append(nextAction);
+  sheet.querySelector('.cc-head').append(shortcuts);
+ }catch(error){sheet.textContent='Проверьте расчёт заказа. '+error.message;}
  otSelectCardTab(cardTab||'overview');
  $('oc-notice').hidden=true;
  root.dataset.view='compact';
- if (captureScroll) ordersScroll = window.scrollY;
+ if (captureScroll) {ordersScroll = window.scrollY;root.scrollTop=0;}
  $('orders-screen').hidden=true;root.classList.add('open');window.scrollTo(0,0);
 }
 function otWindowParts(geometry){const types={rectangle:['Левая','Правая','Верхняя'],triangle:['Левая','Правая','Верхняя наклонная левая','Верхняя наклонная правая'],house:['Левая','Правая','Верхняя левая','Верхняя правая'],arch:['Левая','Правая','Арка'],halfarch:['Левая','Правая','Полуарка'],square:['Левая','Правая','Верхняя','Нижняя']};if(!Object.hasOwn(types,geometry))throw Error('Неизвестная геометрия');return types[geometry].map(side=>({side,length:0,depth:0}))}
