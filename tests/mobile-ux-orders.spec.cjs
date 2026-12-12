@@ -2049,3 +2049,98 @@ test('return to reserve keeps the exact number and ledger through cancel, write 
  expect(final.db.journal.filter(t=>t.kind==='salaryPlan')).toHaveLength(1);
  expect(final.issues).toEqual([]);
 });
+
+test('mounted numbered detail is excluded from ordinary stock return; stage reversal preserves stock, wages and order status',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const fixture=require('./fixtures/review-stock-issue.cjs')();
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+  localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
+ },{key,ledgerKey,dirKey,fixture});
+ const url='http://127.0.0.1:8080/';
+ const open=()=>page.locator('[data-orders-open="'+fixture.orderId+'"]').click();
+ const card=page.locator('#ot-order-card');
+ const read=()=>page.evaluate(({key,ledgerKey,orderId,workId})=>{
+  const raw=window.otStorage.getItem(key),stock=window.otStorage.getItem(ledgerKey),db=JSON.parse(raw);
+  const report=window.otStockReport(db.journal,window.otMaterialCore.read().items);
+  const progress=window.OtOrderFinanceBreakdown.workProgress(db.journal).get(db.journal.find(t=>t.id===workId));
+  return {raw,stock,db,progress,rows:report.rows,issues:report.issues,cash:window.otCompanyCash(),finance:window.otFinancialSummary(orderId)};
+ },{key,ledgerKey,orderId:fixture.orderId,workId:fixture.work.id});
+ await page.goto(url);
+ await open();
+ await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
+ const item=panel.locator('[data-review-stock-status]');
+ page.once('dialog',d=>d.accept());
+ await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
+ await item.getByLabel('Работа для монтажа').selectOption(fixture.work.id);
+ await item.getByRole('button',{name:'Оформить монтаж',exact:true}).click();
+ const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+ await stage.getByLabel('Объём работ за этап').fill('1');
+ await stage.getByLabel('Бригада',{exact:true}).selectOption(fixture.directory.brigadesV1[0].id);
+ await stage.getByLabel('Тариф этапа').fill('200');
+ page.once('dialog',d=>d.accept());
+ await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();
+ await expect(stage).toHaveCount(0);
+ await expect(item).toContainText('Смонтирована');
+ // Keep an ordinary, returnable material in the same list as the numbered detail.
+ await page.evaluate(({orderId,stock})=>window.otPostStockOut({id:'review-ordinary-material',orderId,materialId:stock.materialId,
+  qty:.12,unit:'м²',location:stock.location,date:new Date().toLocaleDateString('sv-SE')}),fixture);
+ const mounted=await read(),install=mounted.db.journal.find(t=>t.reviewStockPhase==='install');
+ const wage=mounted.db.journal.find(t=>t.kind==='salaryPlan'&&t.stageId===install.stageId);
+ expect(wage).toMatchObject({workId:install.workId,brigadeId:install.brigadeId,amount:200,paid:false});
+ expect(mounted.issues).toEqual([]);expect(mounted.progress.performed).toBe(1);
+ expect(JSON.parse(mounted.stock).items[0]).toMatchObject({number:11,key:install.reviewStockKey,status:'used',location:install.location});
+ await page.goto(url);
+ await page.locator('#ot-module-nav [data-module=stock]').click();
+ const returns=page.locator('#ot-module-page details').filter({has:page.locator('summary', {hasText:/^Возвраты с заказов$/})});
+ await returns.locator('summary').click();
+ await expect(returns.getByRole('button',{name:'Вернуть материал',exact:true})).toHaveCount(1);
+ await expect(returns).toContainText('Монтаж складской детали №11 · Обычный возврат недоступен');
+ await expect(page.evaluate(t=>window.otReturnStock(t.id,t.qty,'Основной склад',t.date,'Учебная проверка'),install)).rejects.toThrow(/отдельный возврат/);
+ expect(await read()).toEqual(mounted);
+
+ const modal=page.getByRole('dialog',{name:'Операция по заказу'});
+ const launch=async()=>{
+  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await card.getByRole('button',{name:'Операция по заказу',exact:true}).click();
+  await modal.getByLabel('Тип операции').selectOption('executionReversal');
+ };
+ const preview=modal.getByRole('button',{name:'Предпросмотр'});
+ await page.goto(url);await open();await launch();
+ await expect(modal.getByLabel('Исходная запись')).toHaveValue(String(wage.id));
+ await modal.getByLabel('Причина').fill('Учебное исправление объёма этапа');
+ await preview.click();
+ await expect(modal.getByRole('region',{name:'До → После'})).toContainText('1\u00a0000 ₽ → 0 ₽');
+ expect(await read()).toEqual(mounted);
+ await modal.getByRole('button',{name:'Провести'}).click();
+ await expect(modal).toHaveCount(0);
+ const corrected=await read();
+ expect(corrected.db.journal).toEqual([...mounted.db.journal,expect.objectContaining({kind:'executionReversal',
+  executionId:wage.id,workId:install.workId,qty:1,amount:0,done:true,paid:false})]);
+ expect(corrected.db.schemaVersion).toBe(mounted.db.schemaVersion);
+ expect(corrected.db.orders).toEqual(mounted.db.orders);
+ expect(corrected.stock).toBe(mounted.stock);expect(corrected.rows).toEqual(mounted.rows);
+ expect(corrected.cash).toEqual(mounted.cash);expect(corrected.issues).toEqual([]);
+ expect(corrected.finance.salaryAccrued).toBe(200);
+ expect(corrected.progress.performed).toBe(0);
+ await page.reload();expect(await read()).toEqual(corrected);
+ await expect(card).toBeVisible();await launch();await expect(preview).toBeDisabled();
+ await modal.getByRole('button',{name:'Отмена',exact:true}).click();
+
+ // An independent closed snapshot of the mounted order still contains a source stage.
+ await page.evaluate(({key,db})=>{
+  db.orders[0].status='Закрыто';
+  window.otStorage.setItem(key,JSON.stringify(db));
+ },{key,db:mounted.db});
+ await page.goto(url);await page.reload();
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips button[data-value="all"]').click();
+ const closed=await read();await open();
+ await expect(card.locator('#oc-status')).toHaveText('Закрыто');
+ await launch();await expect(preview).toBeDisabled();
+ await expect(modal.getByRole('button',{name:'Провести'})).toBeDisabled();
+ expect(await read()).toEqual(closed);
+});
