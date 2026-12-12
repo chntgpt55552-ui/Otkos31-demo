@@ -259,6 +259,11 @@ function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,va
  return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowAllocations:next}:o)};
 }
 // Copy a measured type as new planned volume, without copying posted operations.
+function measuredWindowCopyDraft(type,id){
+ const source=snapshotWindowType(type);
+ if(!Array.isArray(source.geometry.parts)||!source.geometry.parts.length)throw Error('Исходный тип без замера');
+ return {...source.geometry,id,name:'',count:1};
+}
 function copyMeasuredWindowType(database,projectId,sourceId,change){
  const c=projectWindowCatalog(database,projectId);
  const source=c.types.find(t=>String(t.id)===String(sourceId));
@@ -274,4 +279,4 @@ function copyMeasuredWindowType(database,projectId,sourceId,change){
  }
  return addMeasuredWindowType(database,projectId,{...geometry,id:change.id,name:change.name,count:change.count});
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants};
+if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft};

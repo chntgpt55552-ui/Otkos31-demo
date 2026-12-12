@@ -1304,7 +1304,7 @@ for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+
  const fixture={schemaVersion:1,devProjectsV1:true,journal:[
   {id:'xps-advance',orderId:'xps-root',kind:'payment',name:'Аванс',date:'2026-12-01',amount:500,account:'Наличные',done:true,paid:true},
  ],orders:[{
-  id:'xps-root',name:'Объект XPS',parent:null,status:'Новый замер',quoteVersionsV1:[quote],
+  id:'xps-root',name:'Объект XPS',parent:null,status:'В работе',quoteVersionsV1:[quote],
   windowTypes:[{id:'type-xps',number:1,name:'Тип окна XPS',revision:1,planned:20,geometry:{
    geometry:'rectangle',mode:'simple',width:1000,height:1200,
    parts:[{id:'l',side:'Левая',length:1200,depth:200,enabled:true},{id:'r',side:'Правая',length:1200,depth:200,enabled:true},
@@ -1312,7 +1312,7 @@ for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+
   }}],
   windowAllocations:[{projectId:'xps-root',typeId:'type-xps',quantity:20}],
   cuttingSettings:{allowance:{length:50,depth:20}},
- },{id:'xps-child',name:'Учебный подпроект',parent:'xps-root',status:'Новый замер'}]};
+ },{id:'xps-child',name:'Учебный подпроект',parent:'xps-root',status:'В работе'}]};
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.setViewportSize({width,height:740});
  await page.addInitScript(([k,db])=>{if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify(db));},[key,fixture]);
@@ -1399,5 +1399,58 @@ for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+
   expect((await read()).journal).toEqual(saved.journal);
   expect((await read()).orders[0].quoteVersionsV1).toEqual([quote]);
  }
+ expect(errors).toEqual([]);
+});
+
+test('XPS r8 edits arc and segment settings in a detached window copy',async({page})=>{
+ const {contour}=require('../measure-custom-contour.js');
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const nodes=[
+  {id:'a',x:0,y:0,depth:200,rise:100},
+  {id:'b',x:1000,y:0,depth:180,pieces:[{length:500,depth:170},{length:700,depth:180}]},
+  {id:'c',x:1000,y:1200,depth:200},
+  {id:'d',x:0,y:1200,depth:200,enabled:false},
+ ];
+ const fixture=JSON.parse(JSON.stringify({schemaVersion:1,devProjectsV1:true,journal:[],orders:[{
+  id:'xps-copy',name:'Учебный проект',parent:null,status:'В работе',
+  windowTypes:[{id:'arc',number:1,name:'Арочный тип',revision:1,planned:2,
+   geometry:{geometry:'rectangle',mode:'custom',nodes,parts:contour(nodes),cutPlanningV1:{useProfile:false}}}],
+  windowAllocations:[{projectId:'xps-copy',typeId:'arc',quantity:2}],
+ }]}));
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewportSize({width:320,height:740});
+ await page.addInitScript(([k,db])=>{if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify(db));},[key,fixture]);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="xps-copy"]').click();
+ const card=page.locator('#ot-order-card');
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.locator('[data-oc-section=measure]').getByRole('button',{name:'Дополнительно к замерам'}).click();
+ const panel=card.locator('[data-pass-group="windowTypes"]');
+ await panel.locator(':scope > summary').click();
+ const copy=panel.getByRole('button',{name:'Копировать · Арочный тип',exact:true});
+ const editor=page.getByRole('dialog',{name:'Копирование типа окна',exact:true});
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ await copy.click();
+ await editor.getByLabel('Подъём дуги',{exact:true}).first().fill('150');
+ await editor.getByRole('button',{name:'Отмена',exact:true}).click();
+ expect(await read()).toEqual(fixture);
+ await copy.click();
+ await editor.getByLabel('Название типа',{exact:true}).fill('Копия арки');
+ await editor.getByLabel('Количество окон',{exact:true}).fill('3');
+ await editor.getByLabel('Подъём дуги',{exact:true}).first().fill('150');
+ const segment=editor.getByText('Составляющая 1',{exact:true}).first().locator('..');
+ await segment.getByLabel('Глубина, мм',{exact:true}).fill('210');
+ expect(await editor.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ await editor.getByRole('button',{name:'Сохранить новый тип',exact:true}).click();
+ await expect(editor).toHaveCount(0);
+ const saved=await read(),[original,created]=saved.orders[0].windowTypes;
+ expect(original).toEqual(fixture.orders[0].windowTypes[0]);
+ expect(created.planned).toBe(3);
+ expect(created.name).toBe('Копия арки');
+ expect(created.geometry.nodes[0].rise).toBe(150);
+ expect(created.geometry.nodes[1].pieces[0].depth).toBe(210);
+ expect(created.geometry.cutPlanningV1).toEqual({useProfile:false});
+ expect(saved.orders[0].windowAllocations.map(a=>a.quantity)).toEqual([2,3]);
+ expect(saved.journal).toEqual(fixture.journal);
  expect(errors).toEqual([]);
 });

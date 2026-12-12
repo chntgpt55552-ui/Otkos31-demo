@@ -243,3 +243,34 @@ test('XPS r8 real cutting, cost and draft quote engines receive the same 20 wind
  assert.equal(draft.total,68000);
  assert.equal(moved.orders.find(o=>o.id==='f').quoteVersionsV1[0],agreedQuote);
 });
+
+test('XPS r8 an editable copy of a custom contour has independent nodes, segments and volume',()=>{
+ const {measuredWindowCopyDraft}=require('../project-window-types.js');
+ const {contour}=require('../measure-custom-contour.js');
+ const {specification}=require('../measure-model.js');
+ const {expand}=require('../measure-geometry.js');
+ const nodes=[
+  {id:'a',x:0,y:0,depth:200,rise:100},
+  {id:'b',x:1000,y:0,depth:180,pieces:[{length:500,depth:170},{length:700,depth:180}]},
+  {id:'c',x:1000,y:1200,depth:200},
+  {id:'d',x:0,y:1200,depth:200,enabled:false},
+ ];
+ const db=addMeasured({orders,journal:[]},'f',{id:'custom',name:'Арка',count:2,geometry:'rectangle',mode:'custom',nodes,parts:contour(nodes)});
+ const source=catalog(db,'f').types[0],stored=JSON.stringify(source);
+ const draft=measuredWindowCopyDraft(source,'copy');
+ draft.nodes[0].rise=150;
+ draft.nodes[1].pieces[0].depth=210;
+ draft.parts=contour(draft.nodes);
+ draft.count=3;
+ const copied=addMeasured(db,'f',draft);
+ assert.equal(JSON.stringify(source),stored);
+ assert.equal(catalog(copied,'f').types[0],source);
+ assert.deepEqual(counts(copied,'f'),[2,3]);
+ const parts=specification(measurements(copied,'f')[1],expand);
+ assert.equal(parts[0].geometry,'arch');
+ assert.equal(parts.length,4);
+ assert.equal(parts[1].depth,210);
+ assert.equal(parts[2].length,700);
+ assert.equal(catalog(copied,'f').types[1].geometry.nodes[0].rise,150);
+ assert.equal(db.journal,copied.journal);
+});
