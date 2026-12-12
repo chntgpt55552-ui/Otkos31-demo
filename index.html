@@ -1307,7 +1307,7 @@ function otProtectStagedWages(previous, next){
    throw Error(otStageWageRequired);
  }
 }
-function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null, preserveJournal = false} = {}){
+function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null, preserveJournal = false, preserveRecoverySnapshot = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
  validateWindowVariants(next);
  if (storageRecovery === 'blocked') throw Error('Сохранённые данные повреждены. Требуется восстановление.');
@@ -1351,8 +1351,10 @@ function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = nu
  financialSummary(candidate.journal);
  const json = JSON.stringify(candidate);
  const changes = [];
- if (readDatabase(previous)) changes.push([window.otStorage, BACKUP_KEY, previous]);
- else if (previous !== null) changes.push([window.otStorage, QUARANTINE_KEY, previous]);
+ if (!preserveRecoverySnapshot) {
+  if (readDatabase(previous)) changes.push([window.otStorage, BACKUP_KEY, previous]);
+  else if (previous !== null) changes.push([window.otStorage, QUARANTINE_KEY, previous]);
+ }
  if(cuttingLedger){const key='otRemnantsV1';if(window.otStorage.getItem(key)!==cuttingLedger.expected)throw Error('Реестр остатков изменился');changes.push([window.otStorage,key,JSON.stringify(cuttingLedger.next)]);}
  changes.push([window.otStorage, KEY, json]);
  otWriteStorage(changes);
@@ -4947,6 +4949,7 @@ window.otValidateFinancialJournal = journal => {
  return otAccountReport(journal).issues;
 };
 window.otDatabaseSnapshot = () => structuredClone(database);
+/* TEST_R04_INSTALL_SLOT */
 
 window.otSupplierReport = () => otSupplierSummary(otStockReport(database.journal, window.otMaterialCore.read().items));
 window.otFinancialSummary = (orderId = null) => {

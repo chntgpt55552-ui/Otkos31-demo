@@ -53,6 +53,21 @@ function buildTestPwa(read, {origin, sha}) {
  if (html.includes(buildSlot)) {
   html = replaceOnce(html, buildSlot, '<button id="ot-test-build" type="button" hidden data-source-sha="' + sha + '"></button>');
  }
+ // Only TEST receives this explicit launcher. The fixture and implementation
+ // come from the same Git commit as the app and join the existing HTML hash.
+ const fixtureSlot = '/* TEST_R04_INSTALL_SLOT */';
+ if (html.includes(fixtureSlot)) {
+  const fixture = JSON.parse(read('tests/fixtures/calc-ui-r04.json').toString());
+  if (fixture.schemaVersion !== 1 || fixture.orders?.length !== 1 ||
+      fixture.orders[0]?.id !== 'calc-ui-r04' || fixture.orders[0].parent !== null ||
+      !Array.isArray(fixture.journal) || fixture.journal.length !== 0) {
+   throw Error('R04: ожидался один синтетический корневой заказ без операций');
+  }
+  const install = read('scripts/test-r04-loader.js').toString().trim();
+  if (/<\/script/i.test(install)) throw Error('R04: недопустимый код загрузчика');
+  const argument = JSON.stringify(fixture.orders[0]).replace(/</g, '\\u003c');
+  html = replaceOnce(html, fixtureSlot, '(' + install + ')(' + argument + ');');
+ }
  const manifestData = JSON.parse(get('manifest.webmanifest'));
  files.set('manifest.webmanifest', JSON.stringify({...manifestData, name:'ОТКОС31 — ТЕСТ', short_name:'ОТКОС31 ТЕСТ'}, null, 2) + '\n');
 

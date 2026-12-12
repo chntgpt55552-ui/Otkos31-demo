@@ -23,6 +23,22 @@ test('phone test package verifies all source bytes before transformation', () =>
  assert.throws(() => buildTestPwa(read,{origin,sha:'main'}), /SHA/);
 });
 
+test('TEST packages only the fixed R04 order; unrelated data and transactions cannot be seeded', () => {
+ const path = 'tests/fixtures/calc-ui-r04.json';
+ const fixture = JSON.parse(read(path));
+ const html = buildTestPwa(read,{origin,sha}).get('index.html');
+ assert.match(html, /ot-test-add-r04/);
+ assert.doesNotMatch(read('index.html').toString(), /ot-test-add-r04|calc-ui-r04/);
+ const invalid = [
+  {...fixture, orders: [fixture.orders[0], fixture.orders[0]]},
+  {...fixture, orders: [{...fixture.orders[0], id:'other'}]},
+  {...fixture, journal: [{id:'operation'}]},
+ ];
+ for (const data of invalid) {
+  assert.throws(() => buildTestPwa(name => name === path ? Buffer.from(JSON.stringify(data)) : read(name), {origin,sha}), /R04/);
+ }
+});
+
 test('isolated snapshot has a bound entry point and worker, exact assets and a dedicated cache family', () => {
  const files = buildTestPwa(read,{origin,sha});
  const sw = files.get('sw.js');
