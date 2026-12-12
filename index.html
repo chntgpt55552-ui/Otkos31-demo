@@ -1005,6 +1005,13 @@ dialog.ot-order-operation label > :is(input,textarea,select) { min-height:48px!i
 .ot-order-operation .ot-operation-actions button[type=submit],.ot-order-operation .ot-operation-post { grid-column:1/-1; background:#40321f; color:#f4d6a5; }
 #ot-order-card [data-oc-route="order-operation"] { min-height:48px; }
 </style>
+<style>
+dialog.ot-window-variant{width:min(calc(100vw - 24px),420px);overflow-wrap:anywhere}
+dialog.ot-window-variant input:not([type=checkbox]),dialog.ot-window-variant select,
+dialog.ot-window-variant button{min-height:48px!important;margin-inline:0!important}
+.ot-window-variant-actions{display:grid;gap:4px}
+dialog.ot-window-variant [role=alert]{color:#ffb1a7}
+</style>
 <script>
 (function(){
 const $=id=>document.getElementById(id),KEY='otkos31_orders_alzex_one_journal_v1';
@@ -1030,10 +1037,11 @@ const validDatabase = d => otRecord(d) && Array.isArray(d.orders) && Array.isArr
  d.journal.every(t => otRecord(t) && otHasId(t.id) && otText(t.kind)) &&
  new Set(d.orders.map(o => String(o.id))).size === d.orders.length &&
  new Set(d.journal.map(t => String(t.id))).size === d.journal.length;
-function readDatabase(raw){if(raw===null)return null;try{const value=JSON.parse(raw);return validDatabase(value)&&!window.otJournalIntegrity(value).length?otNormalizeOrderParents(value):null}catch(_){return null}}
-// Older builds include a preserved wage budget in payables. Never let them write such a journal.
-const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4].includes(db.schemaVersion);
+function readDatabase(raw){if(raw===null)return null;try{const value=JSON.parse(raw);if(!validDatabase(value)||window.otJournalIntegrity(value).length)return null;validateWindowVariants(value);return otNormalizeOrderParents(value)}catch(_){return null}}
+// An older build must not consume a database with unsupported journal or measurement semantics.
+const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4,5].includes(db.schemaVersion);
 const otRequiredDatabaseSchema = db => Math.max(db.schemaVersion??1,
+ hasWindowVariants(db)?5:
  db.journal.some(t=>t.stageWageBudgetV1!==undefined||t.stageWageBudgetId!==undefined)?4:
  db.journal.some(t=>t.stockReceiptsV1!==undefined)?3:
  db.journal.some(t=>t.kind==='purchase'&&typeof t.stockReceived==='boolean')?2:1);
@@ -1300,6 +1308,7 @@ function otProtectStagedWages(previous, next){
 }
 function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null, preserveJournal = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
+ validateWindowVariants(next);
  if (storageRecovery === 'blocked') throw Error('Сохранённые данные повреждены. Требуется восстановление.');
  const previous = window.otStorage.getItem(KEY);
  if (previous !== expectedPrimary) throw Error('База изменилась в другой вкладке. Перезагрузите страницу.');
@@ -1655,7 +1664,12 @@ function showOrderCard({id}, captureScroll = true){
  let opened={};try{opened=JSON.parse(sessionStorage.getItem('ot-pass-open-'+o.id)||'{}')}catch(_){}
  $('oc-info').innerHTML=groups.map(([key,label,keys,sub])=>'<details class="oc-panel oc-pass-group" data-pass-group="'+key+'" '+(opened[key]?'open':'')+'><summary><span>'+safe(label)+'<small>'+safe(sub||'Не указано')+'</small></span></summary>'+fields.filter(f=>keys.includes(f[0])).map(passportRow).join('')+(key==='contacts'?otOrderContacts(o).filter(c=>effective.responsibleIds.includes(c.id)).map(c=>'<div class="oc-pass-row"><button data-staff-id="'+safe(c.id)+'">'+safe(c.name+' · '+c.role)+'</button>'+otCallLink(c.phone)+'</div>').join(''):'')+(key==='object'?'<div class="oc-pass-row"><button data-pass-add="child">Подпроекты</button><button class="oc-pass-plus" data-pass-add="child">+</button></div>'+children.map(c=>'<div class="oc-pass-row"><button data-oc-route="child:'+safe(c.id)+'">'+safe(c.name)+'<small>'+safe(c.status)+'</small></button></div>').join(''):'')+'</details>').join('');
  try{
- const panel=renderProjectWindowPanel({database,projectId:o.id,opened:!!opened.windowTypes,save:next=>{commitDatabase(next);database=next;showOrderCard({id:o.id},false);}});
+ const windowPanelBase=database;
+ const panel=renderProjectWindowPanel({database:windowPanelBase,projectId:o.id,opened:!!opened.windowTypes,save:next=>{
+  if(database!==windowPanelBase)throw Error('Заказ изменился. Откройте каталог заново.');
+  if(next===database)return;
+  commitDatabase(next,{preserveJournal:true});database=next;showOrderCard({id:o.id},false);
+ }});
  $('oc-info').append(panel);
  }catch(e){console.warn('Типы окон:',e);}
  const brigadePanel=document.createElement('details');brigadePanel.className='oc-panel oc-pass-group';brigadePanel.dataset.passGroup='brigades';brigadePanel.open=!!opened.brigades;const brigadeSummary=document.createElement('summary');brigadeSummary.textContent='Бригады · '+(o.brigadeIds||[]).length;brigadePanel.append(brigadeSummary);const brigadeRows=otReadDirectories().brigadesV1||[];for(const b of brigadeRows.filter(b=>!b.archived||(o.brigadeIds||[]).includes(b.id))){const label=document.createElement('label');label.style.cssText='display:flex;gap:12px;padding:12px;border-bottom:1px solid #333';const check=document.createElement('input');check.type='checkbox';check.checked=(o.brigadeIds||[]).includes(b.id);check.disabled=b.archived&&!check.checked;check.onchange=()=>{try{if(!check.checked&&database.journal.some(t=>String(t.orderId)===String(o.id)&&String(t.brigadeId)===String(b.id)))throw Error('Есть операции бригады: назначение сохраняется для истории');otSavePassport({brigadeIds:check.checked?[...new Set([...(o.brigadeIds||[]),b.id])]:(o.brigadeIds||[]).filter(id=>id!==b.id)})}catch(e){check.checked=!check.checked;alert(e.message)}};label.append(check,document.createTextNode(b.name+(b.archived?' · Архив':'')));brigadePanel.append(label)}if(!brigadeRows.length){const p=document.createElement('p');p.textContent='Создайте бригаду в справочнике';brigadePanel.append(p)}$('oc-info').append(brigadePanel);
@@ -4267,7 +4281,7 @@ multiAIExportButton.onclick=()=>{try{
  const warning=document.createElement('p');warning.textContent='Выгружаются расчётные поля выбранного заказа, включая сведения о ранее оплаченных работах, если они есть. Проверьте содержимое перед передачей внешнему ИИ. Экспорт не меняет базу.';d.append(warning);
  const select=document.createElement('select');for(const o of choices){const option=document.createElement('option');option.value=String(o.id);option.textContent=o.name;select.append(option);}d.append(select);
  const output=document.createElement('textarea');output.rows=8;output.readOnly=true;d.append(output);
- const generate=document.createElement('button');generate.textContent='Подготовить JSON';generate.onclick=()=>{const order=choices.find(o=>String(o.id)===select.value);output.value=JSON.stringify(window.OtMultiAI.exportOrder(order),null,2);};d.append(generate);
+ const generate=document.createElement('button');generate.textContent='Подготовить JSON';generate.onclick=()=>{try{const order=database.orders.find(o=>!o.archived&&String(o.id)===select.value);if(!order)throw Error('Заказ недоступен');const rows=projectMeasurementRows(database,order.id);output.value=JSON.stringify(window.OtMultiAI.exportOrder({...order,windowTypes:rows}),null,2);}catch(e){output.value='';alert(e.message);}};d.append(generate);
  const taskOptions=document.createElement('fieldset'),legend=document.createElement('legend');
  legend.textContent='Разделы обезличенного задания';taskOptions.append(legend);d.append(taskOptions);
  const ua=document.createElement('button');ua.type='button';ua.textContent='Обезличенное задание UA-01';
@@ -5032,6 +5046,7 @@ function otPrepareBackup(payload) {
      otText(t.person) && otText(t.unit) && (typeof t.rate === 'number' || otText(t.rate)) &&
      Number.isFinite(Number(t.rate)) && Number(t.rate) >= 0)) throw Error('Некорректные тарифы');
  const db = window.otNormalizeBackupSchema(structuredClone(payload.database));
+ validateWindowVariants(db);
  const issues = window.otJournalIntegrity(db);
  const materials = window.otMaterialCore.fromDirectories(directories);
  const stock = otStockReport(db.journal, materials);

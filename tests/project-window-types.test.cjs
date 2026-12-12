@@ -107,3 +107,139 @@ test('XPS r8 catalog rows inherit nearest existing cutting allowance and preserv
  assert.deepEqual(catalog(moved,'h').types[0].geometry.cutPlanningV1,{length:0,useProfile:false});
  assert.equal(moved.journal,db.journal);assert.equal(JSON.stringify(db),before);
 });
+
+const {
+ addMeasuredWindowType:addMeasured,updateProjectWindowVariant:variant,
+ transferProjectWindowAllocation:move,validateWindowVariants:validate,hasWindowVariants,
+}=require('../project-window-types.js');
+const measured={
+ id:'t', name:'Прямое окно', count:20, mode:'simple', geometry:'rectangle', width:1000, height:1200,
+ parts:[
+  {id:'left',side:'Левая',length:1200,depth:200,enabled:true},
+  {id:'right',side:'Правая',length:1200,depth:200,enabled:true},
+  {id:'top',side:'Верхняя',length:1000,depth:200,enabled:true},
+ ],
+ cutPlanningV1:{allowance:40},
+};
+const agreedQuote={project:'Учебный объект',version:1,mode:'simple',vat:0,total:68000,rows:[['Откосы','п.м.',68,1000]]};
+function variantFixture(){
+ const tree=orders.map(o=>o.id==='h'?{...o,cuttingSettings:{allowance:{length:50,depth:20}}}:
+  o.id==='l'?{...o,cuttingSettings:{allowance:{length:30,depth:10}}}:o.id==='f'?{...o,quoteVersionsV1:[agreedQuote]}:o);
+ return addMeasured({orders:tree,journal:[{id:'paid',kind:'payment',orderId:'f',amount:500,paid:true}]},'f',measured);
+}
+const noProfile={id:'no-f',name:'Без F',quantity:5,cutPlanningV1:{length:0,useProfile:false}};
+const counts=(db,p)=>measurements(db,p).map(r=>r.count);
+const allocation=(db,p)=>catalog(db,p).allocations.find(a=>a.projectId===p);
+test('XPS r8 20 = 15 + 5; variants contain no geometry and repeated save is a no-op',()=>{
+ const original=variantFixture(),before=JSON.stringify(original);
+ const db=variant(original,'f','t',noProfile);
+ assert.deepEqual(counts(db,'f'),[15,5]);
+ const [base,individual]=measurements(db,'f');
+ assert.notEqual(base.id,individual.id);
+ assert.equal(base.parts,individual.parts);
+ assert.deepEqual(individual.cutPlanningV1,{length:0,depth:10,allowance:40,useProfile:false});
+ assert.deepEqual(base.cutPlanningV1,{length:30,depth:10,allowance:40});
+ assert.deepEqual(allocation(db,'f').variantsV1,[noProfile]);
+ assert.equal(catalog(db,'h').types[0].planned,20);
+ assert.equal(variant(db,'f','t',noProfile),db);
+ assert.equal(JSON.stringify(original),before);
+ assert.equal(db.journal,original.journal);
+ assert.equal(db.orders.find(o=>o.id==='f').quoteVersionsV1[0],agreedQuote);
+});
+
+test('XPS r8 multiple variants, edit and return to base with no count leakage',()=>{
+ const db=variant(variantFixture(),'f','t',noProfile),before=JSON.stringify(db);
+ const two=variant(db,'f','t',{id:'shallow',name:'Глубина без припуска',quantity:3,cutPlanningV1:{depth:0}});
+ assert.deepEqual(counts(two,'f'),[12,5,3]);
+ assert.throws(()=>variant(two,'f','t',{...noProfile,quantity:18}),/больше/);
+ assert.throws(()=>update(two,'f','t',7),/больше/);
+ assert.throws(()=>update(two,'f','t',0),/больше/);
+ for(const bad of [{...noProfile,quantity:-1},{...noProfile,quantity:1.5},
+  {...noProfile,cutPlanningV1:{useProfile:'false'}},{...noProfile,cutPlanningV1:{length:3001}},
+  {...noProfile,cutPlanningV1:{parts:[]}},{...noProfile,name:' '}])assert.throws(()=>variant(two,'f','t',bad));
+ const resized=variant(two,'f','t',{...noProfile,quantity:6});
+ assert.deepEqual(counts(resized,'f'),[11,6,3]);
+ const reverted=variant(variant(resized,'f','t',{id:'shallow',quantity:0}),'f','t',{id:'no-f',quantity:0});
+ assert.deepEqual(counts(reverted,'f'),[20]);
+ assert.equal(hasWindowVariants(reverted),false);
+ assert.equal(JSON.stringify(db),before);
+});
+
+test('XPS r8 splitting and moving allocations preserves explicit settings, including independently edited copies',()=>{
+ const original=variant(variantFixture(),'f','t',noProfile);
+ for(const [qty,id] of [[2,undefined],[16,null],[6,'no-f'],[1,'missing']])
+  assert.throws(()=>move(original,'f','r','t',qty,id));
+ const partial=move(original,'f','r','t',2,'no-f');
+ assert.deepEqual(counts(partial,'f'),[15,3]);
+ assert.deepEqual(counts(partial,'r'),[2]);
+ assert.deepEqual(measurements(partial,'r')[0].cutPlanningV1,{length:0,depth:20,allowance:40,useProfile:false});
+ const complete=move(partial,'f','r','t',18);
+ assert.deepEqual(counts(complete,'r'),[15,5]);
+ assert.deepEqual(counts(complete,'f'),[]);
+ assert.equal(catalog(complete,'r').types.length,1);
+ assert.equal(complete.journal,original.journal);
+ assert.equal(complete.orders.find(o=>o.id==='f').quoteVersionsV1[0],agreedQuote);
+ const changed=variant(partial,'r','t',{...noProfile,quantity:2,cutPlanningV1:{useProfile:true}});
+ const conflict=move(changed,'f','r','t',18);
+ assert.deepEqual(counts(conflict,'r'),[15,2,3]);
+ assert.deepEqual(measurements(conflict,'r').slice(1).map(w=>w.cutPlanningV1.useProfile),[true,false]);
+ assert.notEqual(measurements(conflict,'r')[1].id,measurements(conflict,'r')[2].id);
+ const withBase=move(partial,'f','r','t',5,null);
+ assert.deepEqual(counts(withBase,'f'),[10,3]);
+ assert.deepEqual(counts(withBase,'r'),[5,2]);
+});
+
+test('XPS r8 backup roundtrip preserves definitions and rejects invalid imports',()=>{
+ const next=variant(variantFixture(),'f','t',noProfile);
+ const round=()=>JSON.parse(JSON.stringify({version:2,database:next})).database;
+ const restored=round();
+ validate(restored);
+ assert.deepEqual(measurements(restored,'f'),measurements(next,'f'));
+ for(const damage of [
+  a=>a.variantsV1.push({...noProfile}),
+  a=>a.variantsV1[0].quantity=21,
+  a=>a.variantsV1[0].parts=measured.parts,
+  a=>a.variantsV1[0].cutPlanningV1={useProfile:null},
+  a=>a.variantsV1=null,
+  a=>a.projectId='c',
+ ]){
+  const corrupt=round();damage(allocation(corrupt,'f'));assert.throws(()=>validate(corrupt));
+ }
+});
+
+test('XPS r8 real cutting, cost and draft quote engines receive the same 20 windows exactly once',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const context={structuredClone};
+ for(const file of ['order-planning-shared.js','order-planning.js'])vm.runInNewContext(fs.readFileSync(file,'utf8'),context);
+ const engine=context.OtOrderPlanning;
+ const model=require('../measure-model.js');
+ const {expand}=require('../measure-geometry.js');
+ const spec=(db,...ps)=>{
+  const rows=ps.flatMap(p=>measurements(db,p).map(w=>({...w,orderId:p})));
+  return {rows,parts:rows.flatMap(w=>model.specification(w,expand).map(part=>({
+   ...part,orderId:w.orderId,cutPlanningV1:w.cutPlanningV1,finish:'white',
+  })))};
+ };
+ const db=variantFixture(),split=variant(db,'f','t',noProfile);
+ const nice=engine.measuredCostPlan({order:{},spec:spec(split,'f')});
+ const initial=engine.measuredCostPlan({order:{},spec:spec(db,'f')});
+ assert.equal(nice.plan.count,20);
+ assert.equal(nice.plan.meters,68);
+ assert.equal(nice.plan.items.length,60);
+ assert.equal(nice.plan.items.filter(p=>p.profileLength===null).length,15);
+ assert.equal(nice.plan.items.filter(p=>p.w===1200).length,10);
+ assert(nice.plan.bars.length<initial.plan.bars.length);
+ assert.equal(nice.variant.costs.find(r=>r.costKey==='material:bags').qty,20);
+ assert.equal(nice.variant.costs.find(r=>r.qtyLocked).qty,68);
+ assert.equal(nice.variant.sheets.flatMap(s=>s.parts).length,60);
+ const moved=move(split,'f','r','t',2,'no-f');
+ const separate=['f','r'].map(p=>engine.compare(spec(moved,p))).reduce((n,plan)=>n+plan.count,0);
+ const joint=engine.compare(spec(moved,'h','f','r'));
+ assert.equal(separate,joint.count);
+ assert.equal(joint.count,20);
+ assert.equal(joint.meters,68);
+ assert.equal(joint.items.filter(p=>p.profileLength===null).length,15);
+ const draft=engine.quote([['Откосы','п.м.',joint.meters,1000]],{project:'Учебный объект',version:2,mode:'simple',vat:0});
+ assert.equal(draft.total,68000);
+ assert.equal(moved.orders.find(o=>o.id==='f').quoteVersionsV1[0],agreedQuote);
+});

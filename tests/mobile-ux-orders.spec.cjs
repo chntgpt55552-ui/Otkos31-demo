@@ -1297,3 +1297,107 @@ test('historical imported labour uses measured metres only after linking and kee
  expect(saved.orders[0].importedCostLinksV1).toHaveLength(1);
  expect(saved.journal).toEqual([]);
 });
+
+for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+' CSS px',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const quote={project:'Объект XPS',version:1,mode:'simple',vat:0,total:68000,rows:[['Откосы','п.м.',68,1000]]};
+ const fixture={schemaVersion:1,devProjectsV1:true,journal:[
+  {id:'xps-advance',orderId:'xps-root',kind:'payment',name:'Аванс',date:'2026-12-01',amount:500,account:'Наличные',done:true,paid:true},
+ ],orders:[{
+  id:'xps-root',name:'Объект XPS',parent:null,status:'Новый замер',quoteVersionsV1:[quote],
+  windowTypes:[{id:'type-xps',number:1,name:'Тип окна XPS',revision:1,planned:20,geometry:{
+   geometry:'rectangle',mode:'simple',width:1000,height:1200,
+   parts:[{id:'l',side:'Левая',length:1200,depth:200,enabled:true},{id:'r',side:'Правая',length:1200,depth:200,enabled:true},
+    {id:'t',side:'Верхняя',length:1000,depth:200,enabled:true}],
+  }}],
+  windowAllocations:[{projectId:'xps-root',typeId:'type-xps',quantity:20}],
+  cuttingSettings:{allowance:{length:50,depth:20}},
+ },{id:'xps-child',name:'Учебный подпроект',parent:'xps-root',status:'Новый замер'}]};
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewportSize({width,height:740});
+ await page.addInitScript(([k,db])=>{if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify(db));},[key,fixture]);
+ const home='http://127.0.0.1:8080/';
+ await page.goto(home);
+ await page.locator('[data-orders-open="xps-root"]').click();
+ const card=page.locator('#ot-order-card');
+ const panel=card.locator('[data-pass-group="windowTypes"]');
+ const reveal=async()=>{
+  const tab=card.getByRole('tab',{name:'Расчёт',exact:true});
+  if(await tab.getAttribute('aria-selected')!=='true')await tab.click();
+  const measure=card.locator('[data-oc-section="measure"]');
+  if(!await measure.evaluate(el=>el.open))await measure.getByRole('button',{name:'Дополнительно к замерам'}).click();
+  if(!await panel.evaluate(el=>el.open))await panel.locator(':scope > summary').click();
+ };
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const add=panel.getByRole('button',{name:'+ Вариант · Тип окна XPS',exact:true});
+ const edit=page.getByRole('dialog',{name:'Добавить вариант комплектации'});
+ await reveal();await add.click();
+ await edit.getByLabel('Название варианта').fill('Без F');
+ await edit.getByRole('button',{name:'Отмена',exact:true}).click();
+ expect(await read()).toEqual(fixture);
+ await add.click();
+ expect(await page.evaluate(()=>innerWidth)).toBe(width);
+ expect(await edit.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ expect((await edit.getByRole('button',{name:'Сохранить вариант'}).boundingBox()).height).toBeGreaterThanOrEqual(48);
+ await edit.getByLabel('Название варианта').fill('Без F');
+ await edit.getByLabel('Количество окон').fill('21');
+ await edit.getByRole('button',{name:'Сохранить вариант'}).click();
+ await expect(edit).toBeVisible();
+ expect(await read()).toEqual(fixture);
+ await edit.getByLabel('Количество окон').fill('5');
+ await edit.getByLabel('Оформление шва F-профилем').selectOption('no');
+ await edit.getByLabel('Припуск панели по длине, мм').fill('0');
+ await edit.getByRole('button',{name:'Сохранить вариант'}).click();
+ await expect(edit).toHaveCount(0);
+ await reveal();
+ await expect(panel.getByRole('button',{name:'Основная комплектация · 15 шт.'})).toBeVisible();
+ const saved=await read();
+ expect(saved.schemaVersion).toBe(5);
+ expect(saved.orders[0].windowTypes).toEqual(fixture.orders[0].windowTypes);
+ expect(saved.orders[0].quoteVersionsV1).toEqual([quote]);
+ expect(saved.journal).toEqual(fixture.journal);
+ await page.reload();await reveal();
+ const variant=panel.getByRole('button',{name:'Без F · 5 шт.'});
+ await variant.click();
+ const change=page.getByRole('dialog',{name:'Вариант комплектации',exact:true});
+ await expect(change.getByLabel('Количество окон')).toHaveValue('5');
+ await expect(change.getByLabel('Оформление шва F-профилем')).toHaveValue('no');
+ await change.getByRole('button',{name:'Сохранить вариант'}).click();
+ expect(await read()).toEqual(saved);
+ if(width===320){
+  await reveal();
+  await panel.getByRole('button',{name:'Перенести · Тип окна XPS'}).click();
+  const transfer=page.getByRole('dialog',{name:'Перенос комплектации'});
+  await transfer.getByLabel('Комплектация',{exact:true}).selectOption({label:'Без F · 5 шт.'});
+  await transfer.getByLabel('Количество для переноса').fill('2');
+  await transfer.getByRole('button',{name:'Перенести окна'}).click();
+  await expect(transfer).toHaveCount(0);
+  const moved=await read();
+  expect(moved.orders[0].windowAllocations.map(a=>[a.projectId,a.quantity,a.variantsV1[0].quantity])).toEqual([['xps-root',18,3],['xps-child',2,2]]);
+  expect(moved.journal).toEqual(saved.journal);
+  expect(moved.orders[0].quoteVersionsV1).toEqual([quote]);
+ }else if(width===375){
+  const fs=require('node:fs/promises');
+  await page.goto(home);await page.locator('#ot-backup-button').click();
+  const downloading=page.waitForEvent('download');await page.locator('#ot-export').click();
+  const downloaded=await downloading;
+  const raw=await fs.readFile(await downloaded.path());
+  const backup=JSON.parse(raw);
+  expect(backup.database.orders[0].windowAllocations).toEqual(saved.orders[0].windowAllocations);
+  await page.locator('#ot-backup-close').click();
+  await page.locator('[data-orders-open="xps-root"]').click();await reveal();await variant.click();
+  await change.getByRole('button',{name:'Вернуть в основную комплектацию'}).click();
+  expect((await read()).orders[0].windowAllocations[0].variantsV1).toBeUndefined();
+  await page.goto(home);await page.locator('#ot-backup-button').click();
+  const importFile=page.locator('#ot-import-file');
+  const malformed=structuredClone(backup);malformed.database.orders[0].windowAllocations[0].variantsV1[0].quantity=21;
+  await importFile.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(malformed))});
+  await expect(page.locator('#ot-backup-message')).toContainText('Вариантов больше');
+  page.once('dialog',d=>d.accept());
+  await Promise.all([page.waitForNavigation(),importFile.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:raw})]);
+  expect((await read()).orders[0].windowAllocations).toEqual(saved.orders[0].windowAllocations);
+  expect((await read()).journal).toEqual(saved.journal);
+  expect((await read()).orders[0].quoteVersionsV1).toEqual([quote]);
+ }
+ expect(errors).toEqual([]);
+});

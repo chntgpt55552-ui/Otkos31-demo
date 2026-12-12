@@ -38,6 +38,7 @@ function draftFromContext(context,preview){
  const windows=[],labels=[],segments=[],planning=[];
  for(const t of p.windowTypes){
   if(!plain(t)||typeof t.name!=='string'||!Array.isArray(t.parts)||t.parts.length!==3||t.geometry!=='rectangle')throw Error('Геометрия требует ручной сверки');
+  if(t.cuttingMaterial!==undefined&&t.cuttingMaterial!=='white')throw Error('Пакет черновика не сохраняет индивидуальный материал откосов. Используйте резервную копию для полного переноса.');
   const sides=t.parts;
   const [left,right,top]=sides;
   const depths=sides.map(x=>x.depth);

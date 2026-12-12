@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.34.0-c513d5e450acf1f1';
+const CACHE='otkos31-demo-v127-preview31.34.0-377953536ee815ac';
 const ASSETS=[
  [
   "./",
-  "sha256-g1wPByiX0+i1r6CIOjjghqPvh3fY82wwxZ5xn0J9dkc="
+  "sha256-x8YbGWhUEds1O95jEJDPtwl0cIROzpMUmebfPNHtCxI="
  ],
  [
   "icon-512.png",
@@ -114,11 +114,11 @@ const ASSETS=[
  ],
  [
   "project-window-types.js",
-  "sha256-tCBEIN/NsP/07h2d69vw4VOoV0gayJuv237aiYeaCU8="
+  "sha256-OqKU9GTtilnepb9+oukSyqwyb6Bxz7N1be8HBszJhI8="
  ],
  [
   "project-window-types-ui.js",
-  "sha256-Hs/j1YWSHxoMtSPwx1d097/NpM1ST5pDqRH6r5gvdIo="
+  "sha256-YbkoN27jMj5CufaItya9u9N6pQImu0gfou7dJkmpho8="
  ],
  [
   "work-analytics.js",
@@ -142,7 +142,7 @@ const ASSETS=[
  ],
  [
   "multi-ai-exchange.js",
-  "sha256-NPZmqVX74PSsePejnH7797y5ap8zNSaOQrLvvKhlNe8="
+  "sha256-1F6xwbF55ff9tOU03L5DWZZ/DvzdKhgL5s9ruoZmXC4="
  ],
  [
   "cost-compare.js",
@@ -244,7 +244,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',e=>{
- if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:4});
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:5});
  if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
