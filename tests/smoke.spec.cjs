@@ -2659,3 +2659,105 @@ test('DEV-006 partial brigade return preserves value and rejects excess and dupl
  });
  expect(result).toEqual({excess:true,duplicate:true,unchanged:true,issues:[],qty:4,value:100,main:2,brigade:2,entries:3,paid:100});
 });
+
+test('DEV-006 a specification cannot consume either of two tracked pieces without an identified cutting source',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ const main='Основной склад',materialId='detail-panel',crew={id:'detail-crew',name:'Учебная бригада',members:[]};
+ const orderId='detail-order',work={id:'detail-work',orderId,kind:'accrual',name:'Монтаж',qty:1,unit:'п/м',price:1000,amount:1000,done:false,date:'2026-01-03'};
+ const spec={id:'detail-spec',orderId,kind:'stockOut',origin:'Спецификация',name:'Учебная панель',materialId,qty:1.5,unit:'м²',
+  location:main,amount:0,price:0,done:false,prepared:true,date:'2026-01-03'};
+ await page.addInitScript(({key,dirKey,crew,materialId,orderId,work,spec})=>{
+  if(localStorage.getItem(key))return;
+  const orders=['detail-source-a','detail-source-b',orderId].map(id=>({id,name:id,parent:null,status:'В работе'}));
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders,journal:[work,spec]}));
+  localStorage.setItem(dirKey,JSON.stringify({brigadesV1:[crew],materialsV1:[{id:materialId,name:spec.name,unit:'лист',alt:'м²',factor:6}]}));
+ },{key,dirKey,crew,materialId,orderId,work,spec});
+ await page.goto('http://127.0.0.1:8080/');
+ const result=await page.evaluate(({key,ledgerKey,main,materialId,crew,orderId,work,spec})=>{
+  const materials=window.otMaterialCore.read().items,material=materials.find(m=>m.id===materialId),bindings={white:materialId};
+  const date='2026-01-04';
+  const purchase={id:'detail-purchase',kind:'purchase',qty:2,unit:'лист',price:600,amount:1200,done:true,paid:true,
+   location:main,date:'2026-01-01',account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
+  window.otAddStockPurchase({...purchase,...window.otMaterialCore.bind(purchase,materialId,null)});
+  const cut=(id,cutOrder,parts,onlyKey=null)=>{
+   const expected=window.otStorage.getItem(ledgerKey),ledger=JSON.parse(expected||'{"items":[],"next":1}');
+   const stock=window.OtCutStock.resolve({materials,report:window.otStockReport(window.otStockJournal(),materials),bindings,ledger,location:main,width:3000,height:2000});
+   const result=window.OtCutting.pack(parts,{width:3000,height:2000,remnants:onlyKey?stock.remnants.filter(x=>x.key===onlyKey):[]});
+   const posting=window.OtCutPosting.commit({result,ledger,orderId:cutOrder,cutId:id,costs:stock.costs},{stock:stock.stock,bindings,location:main});
+   const entries=window.OtCutJournal.entries(posting,{materials,bindings,orderId:cutOrder,date,location:main,prepareDetails:!!onlyKey});
+   window.otCommitCutting(posting,entries,expected);
+  };
+  for(const tag of ['a','b'])cut('detail-cut-'+tag,'detail-source-'+tag,[{id:'large-'+tag,length:3000,depth:1500,count:1,material:'white',fixed:true}]);
+  const selected=window.otLinkSpecification({positionId:spec.id,workId:work.id,prepared:true});
+  const snapshot=()=>[window.otStorage.getItem(key),window.otStorage.getItem(ledgerKey)];
+  const before=snapshot(),available=JSON.parse(before[1]).items.filter(x=>x.status==='available');
+  const direct={id:'unidentified-issue',orderId,materialId,qty:spec.qty,unit:spec.unit,location:main,date};
+  const move={id:'unidentified-move',kind:'stockMove',location:main,toLocation:'Учебная кладовая',qty:spec.qty,unit:spec.unit,date,done:true,paid:false,amount:0};
+  const rejected=[];
+  for(const run of [()=>window.otPostStockOut(direct),()=>window.otAddStockMove({...move,...window.otMaterialCore.bind(move,materialId,null)})]){
+   let error;try{run();}catch(e){error=e.message;}
+   rejected.push({error,unchanged:JSON.stringify(snapshot())===JSON.stringify(before)});
+   if(!error)return {rejected,available};
+  }
+  const chosen=available[1],left=available[0];
+  cut('detail-chosen',orderId,[{id:spec.id,length:3000,depth:500,count:1,material:'white',fixed:true}],chosen.key);
+  const prepared=window.OtPreparedStock.location(orderId);
+  const proposal=window.OtMaterialUsagePlan.propose({work,completed:0,quantity:1,specification:[selected],actual:window.otStockJournal()});
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:crew.id,qty:1}],brigadeIds:[crew.id]});
+  const record=()=>window.otCommitBrigadeStage({plan,work,rate:200,usage:proposal,
+   event:{id:'detail-install',workId:work.id,brigadeId:crew.id,qty:1,date:'2026-01-05'}});
+  record();const after=snapshot();
+  let duplicate;try{record();}catch(e){duplicate=e.message;}
+  const journal=window.otStockJournal(),report=window.otStockReport(journal,materials),row=report.rows.find(x=>x.id===materialId);
+  const ledger=JSON.parse(after[1]);
+  return {available,rejected,chosen:ledger.items.find(x=>x.key===chosen.key),left,remaining:ledger.items.find(x=>x.key===left.key),
+   linked:journal.find(x=>x.id===spec.id),installed:journal.filter(x=>x.stageId==='detail-install'),
+   prepared:row.locations[prepared],main:row.locations[main],value:row.value,issues:report.issues,
+   duplicate,unchanged:JSON.stringify(snapshot())===JSON.stringify(after),after};
+ },{key,ledgerKey,main,materialId,crew,orderId,work,spec});
+ expect(result.available.map(x=>[x.width,x.height,x.status])).toEqual([[3000,500,'available'],[3000,500,'available']]);
+ expect(result.rejected).toEqual(Array(2).fill({error:expect.stringMatching(/остат/iu),unchanged:true}));
+ expect(result.chosen.status).toBe('used');
+ expect(result.remaining).toEqual(result.left);
+ expect(result.linked).toMatchObject({workId:work.id,done:false,prepared:true});
+ expect(result.installed).toMatchObject([{kind:'salaryPlan',amount:200},{kind:'stockOut',qty:1.5,stockCost:150,preparedConsumption:true}]);
+ expect(result).toMatchObject({prepared:0,main:0.25,value:150,issues:[],duplicate:expect.any(String),unchanged:true});
+ await page.reload();
+ expect(await page.evaluate(keys=>keys.map(k=>window.otStorage.getItem(k)),[key,ledgerKey])).toEqual(result.after);
+});
+
+test('DEV-006 a pending specification does not block physical cutting confirmation in the order UI',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1',id='spec-cut-order',materialId='material:сэндвич-панель';
+ const order={id,name:'Учебный раскрой',parent:null,status:'В работе',cuttingSettings:{materialId,width:3000,height:2000,allowance:{length:0,depth:0}},
+  windowTypes:[{id:'type',name:'Учебное окно',count:1,mode:'advanced',geometry:'rectangle',parts:[{side:'Верхняя',length:900,depth:200}]}]};
+ const spec={id:'pending-cut-spec',orderId:id,kind:'stockOut',origin:'Спецификация',materialId,name:'Сэндвич-панель',
+  unit:'м²',qty:0.18,price:0,amount:0,done:false,date:'2026-01-02',location:'Основной склад',prepared:true};
+ await page.addInitScript(({key,order,spec})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[spec]}));
+ },{key,order,spec});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.evaluate(id=>{
+  const t={id:'panel-source',kind:'purchase',qty:1,unit:'лист',price:600,amount:600,paid:true,done:true,
+   location:'Основной склад',date:'2026-01-01',account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
+  window.otAddStockPurchase({...t,...window.otMaterialCore.bind(t,id,null)});
+ },materialId);
+ await page.locator('[data-orders-open="'+id+'"]').click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await page.getByRole('button',{name:'Раскрой',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+ await dialog.getByText('Формат, припуски и склад',{exact:true}).click();
+ await dialog.getByLabel('Место хранения').selectOption({label:'Основной склад'});
+ const button=dialog.getByRole('button',{name:'Подтвердить раскрой',exact:true});
+ await expect(button).toBeEnabled();
+ page.once('dialog',d=>d.accept());
+ await button.click();
+ await expect(dialog).not.toContainText('По материалу уже есть списание');
+ expect(await page.evaluate(()=>window.otStockJournal().filter(t=>t.cutMovement))).toMatchObject([
+  {kind:'stockMove',preparedOrderId:id,toLocation:'prepared:'+id,cutMovement:'detail',qty:0.18,amount:0,done:true},
+ ]);
+ await expect(dialog).toContainText('Раскрой проведён');
+ await expect(button).toHaveCount(0);
+ expect(await page.evaluate(id=>window.otStockJournal().find(t=>t.id===id),spec.id)).toMatchObject({done:false,prepared:true});
+ await page.reload();
+ expect(await page.evaluate(()=>window.otStockJournal().filter(t=>t.cutMovement==='detail').length)).toBe(1);
+});

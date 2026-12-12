@@ -64,6 +64,36 @@ test('production matches work and reversed execution within the same order',()=>
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const realShared=vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../order-planning-shared.js'),'utf8')+'\nOtOrderShared;');
 require('../cutting-stock.js');
+test('labelled remnant coverage preserves free stock, atomic consumption and historic shortfalls',()=>{
+ const stock=globalThis.OtCutStock,old=globalThis.otMaterialCore;
+ globalThis.otMaterialCore={units:()=>[{name:'м²',factor:6}]};
+ try{
+  const materials=[{id:'p',name:'Панель'}];
+  const report=(qty,other=5)=>({rows:[{id:'p',locations:{main:qty,other}}]});
+  const pieces=['a','b'].map(key=>({key,materialId:'p',location:'main',status:key==='a'?'reserved':'available',width:3000,height:500}));
+  const args={materials,before:report(1.5),after:report(0.5),ledger:{items:pieces}};
+  assert.doesNotThrow(()=>stock.protectRemnants(args));
+  assert.throws(()=>stock.protectRemnants({...args,after:report(0.25)}),/учтённые остатки/);
+  assert.doesNotThrow(()=>stock.protectRemnants({...args,before:report(0.5),after:report(0.25),
+   nextLedger:{items:[{...pieces[0],status:'used'},pieces[1]]}}));
+  assert.doesNotThrow(()=>stock.protectRemnants({...args,before:report(0.4),after:report(0.4,4)}));
+  assert.throws(()=>stock.protectRemnants({...args,before:report(0.4),after:report(0.3)}),/учтённые остатки/);
+ }finally{globalThis.otMaterialCore=old;}
+});
+test('cutting journal encodes tuple movement IDs without collisions',()=>{
+ require('../cutting-journal.js');
+ const old=globalThis.otMaterialCore;
+ globalThis.otMaterialCore={units:()=>[{name:'м²',factor:6}]};
+ try{
+  const ids=[JSON.stringify(['учебный план',0,0,'a']),JSON.stringify(['учебный%20план',0,0,'a'])];
+  const make=id=>({id,material:'white',orderId:'a',kind:'detail',area:1.5,unitCost:100,amount:150});
+  const args={materials:[{id:'p',unit:'лист',name:'Панель'}],bindings:{white:'p'},orderId:'a',date:'2026-01-03',location:'main'};
+  const rows=globalThis.OtCutJournal.entries({movements:ids.map(make)},args);
+  assert.ok(rows.every(t=>/^[^\s"'&<>]+$/.test(t.id)));
+  assert.deepEqual(rows.map(t=>decodeURIComponent(t.id.slice(4))),ids);
+  assert.throws(()=>globalThis.OtCutJournal.entries({movements:[make(ids[0]),make(ids[0])]},args),/Повторная/);
+ }finally{globalThis.otMaterialCore=old;}
+});
 test('real cutting engine: 23 and 43 windows, both sheet formats',()=>{
  const rows=[{count:23},{count:43}];
  const parts=rows.flatMap((r,i)=>['left','right','top'].map(side=>({orderId:String(i),windowId:String(i),side,length:side==='top'?1000:1600,depth:380,count:r.count,finish:'white'})));

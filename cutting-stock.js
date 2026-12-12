@@ -27,6 +27,37 @@ function validateReceipts(t,{validDate,validId,ids=new Set()}){
     (t.stockReceived?t.stockReceivedOn!==date:t.stockReceivedOn!==undefined))
   throw Error('Объём получения не соответствует закупке');
 }
+const activeRemnant=x=>['available','reserved'].includes(x.status);
+const remnantArea=x=>(x.cells?x.cells.reduce((n,c)=>n+c.w*c.h,0):x.width*x.height)/1e6;
+function protectRemnants({materials,before,after,ledger,nextLedger=ledger}){
+ const indexed=report=>new Map(report.rows.map(r=>[r.id,r]));
+ const oldStock=indexed(before),newStock=indexed(after);
+ function areas(source){
+  if(!Array.isArray(source?.items))throw Error('Некорректный реестр остатков раскроя');
+  const rows=new Map();
+  for(const item of source.items){
+   if(!activeRemnant(item)||!item.materialId||!item.location)continue;
+   const key=JSON.stringify([item.materialId,item.location]);
+   const row=rows.get(key)??{materialId:item.materialId,location:item.location,area:0};
+   row.area+=remnantArea(item);rows.set(key,row);
+  }
+  return rows;
+ }
+ const old=areas(ledger),next=areas(nextLedger);
+ for(const [key,{materialId,location,area}] of next){
+  const prevQty=oldStock.get(materialId)?.locations?.[location]??0;
+  const qty=newStock.get(materialId)?.locations?.[location]??0;
+  const prevArea=old.get(key)?.area??0;
+  if(qty>=prevQty&&area<=prevArea)continue;
+  const material=materials.find(m=>m.id===materialId);
+  const unit=material&&root.otMaterialCore.units(material).find(u=>['м²','м2'].includes(u.name));
+  if(!Number.isFinite(unit?.factor)||unit.factor<=0||![prevArea,area].every(n=>Number.isFinite(n)&&n>=0))
+   throw Error('Проверьте материал и площадь учтённых остатков');
+  const previousShortfall=Math.max(0,prevArea-prevQty*unit.factor);
+  if(area-qty*unit.factor>previousShortfall+1e-8)
+   throw Error('Операция затрагивает учтённые остатки раскроя. Укажите конкретный остаток в раскрое: '+material.name+' · '+location);
+ }
+}
 function resolve({materials,report,bindings,ledger,location,width,height}){
  if(report.issues.length)throw Error('Исправьте ошибки складского журнала');
  if(!location||![width,height].every(n=>Number.isFinite(n)&&n>0))throw Error('Укажите склад и размер листа');
@@ -40,10 +71,10 @@ function resolve({materials,report,bindings,ledger,location,width,height}){
  const sheetArea=width*height/1e6;
  if(Math.abs(u.factor-sheetArea)>1e-8)throw Error('Размер листа не соответствует площади складской единицы материала: '+type);
  const area=(r.locations[location]||0)*u.factor;
- const active=ledger.items.filter(x=>['available','reserved'].includes(x.status)&&(x.materialId===id||(!x.materialId&&x.material===type)));
+ const active=ledger.items.filter(x=>activeRemnant(x)&&(x.materialId===id||(!x.materialId&&x.material===type)));
  if(active.some(x=>!x.materialId||!x.location))throw Error('Уточните материал и склад старых остатков');
  const local=active.filter(x=>x.location===location);
- const retained=local.reduce((n,x)=>n+(x.cells?x.cells.reduce((a,c)=>a+c.w*c.h,0):x.width*x.height)/1e6,0);
+ const retained=local.reduce((n,x)=>n+remnantArea(x),0);
  if(!Number.isFinite(area)||!Number.isFinite(retained)||area+1e-8<retained)throw Error('Остатки превышают складской запас');
  costs[type]=r.average/u.factor;stock[type]=Math.floor((area-retained+1e-8)/(width*height/1e6));remnants.push(...local.filter(x=>x.status==='available').map(x=>({...x,material:type})));
  }
@@ -139,5 +170,5 @@ function splitConsumable({required,weights,average,factor,available}){
  positive.sort((a,b)=>(b.raw%1)-(a.raw%1)||a.i-b.i);for(const p of positive)p.amount=(Math.floor(p.raw)+(left-->0?1:0))/100;
  return positive.sort((a,b)=>a.i-b.i).map(({orderId,qty,amount})=>({orderId,qty,amount}));
 }
-root.OtCutStock={purchaseReceived,receivedQuantity,pendingQuantity,validateReceipts,quantityEqual,quantityExceeds,splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,shortage,allocate,pendingSheets,purchaseGroup};
+root.OtCutStock={purchaseReceived,receivedQuantity,pendingQuantity,validateReceipts,quantityEqual,quantityExceeds,splitConsumable,appendJointPurchases,jointPurchaseDraft,allocateDemand,resolve,protectRemnants,shortage,allocate,pendingSheets,purchaseGroup};
 })(globalThis);
