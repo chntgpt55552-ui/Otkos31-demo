@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.39.0-600859ef0cab64ae';
+const CACHE='otkos31-demo-v127-preview31.39.0-213fa4a2b1925ebc';
 const ASSETS=[
  [
   "./",
-  "sha256-t6kqg+KPe9RBjz9f77SWdZNFhx+GEld+n/MoilTEVoM="
+  "sha256-UYLlLgE0lW8VtgzodnP3CSSuUdJ69WBnopQVQb8Ocbo="
  ],
  [
   "icon-512.png",

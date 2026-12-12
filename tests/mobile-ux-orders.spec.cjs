@@ -2256,3 +2256,100 @@ test('measurement edits preserve the numbered opening and block ambiguous change
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  await expect(panel.locator('[data-review-stock-status]')).toContainText('Переименованный учебный проём · проём 1 · Правая · 600 × 100 мм ← №11');
 });
+
+for(const first of ['individual','group'])test(`numbered stages overlap safely when ${first} is first`,async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const fixture=require('./fixtures/review-stock-issue.cjs')(),api=require('../full-review-import.js');
+ let order=fixture.db.orders[0];
+ const detached=api.changeStockLink({order,orders:[order],ledger:fixture.ledger,targetId:fixture.target.id,remove:true});
+ order=detached.order;
+ const group=order.windowTypes.find(t=>t.id===fixture.target.typeId);
+ group.count=2;group.openingCount=2;Object.assign(group.sourcePools[0],{existingCount:2,newCount:2});
+ order.fullReviewV1.typed.geometry.sourceGroups.find(t=>t.source==='existing-stock').count=2;
+ const targets=api.stockTargets(order).targets.filter(t=>t.side==='Правая');
+ let ledger=detached.ledger;
+ for(const [i,target] of targets.entries()){
+  ({order,ledger}=api.changeStockLink({order,orders:[order],ledger,catalog:[{id:fixture.stock.materialId}],targetId:target.id,stockKey:ledger.items[i].key}));
+ }
+ fixture.db.orders=[order];fixture.ledger=ledger;
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+  localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
+ },{key,ledgerKey,dirKey,fixture});
+ const read=()=>page.evaluate(({key,ledgerKey,orderId,workId})=>{
+  const db=JSON.parse(window.otStorage.getItem(key)),work=db.journal.find(t=>t.id===workId);
+  const report=window.otStockReport(db.journal,window.otMaterialCore.read().items);
+  return {db,ledger:JSON.parse(window.otStorage.getItem(ledgerKey)),performed:window.OtOrderFinanceBreakdown.workProgress(db.journal).get(work).performed,
+   wages:window.otFinancialSummary(orderId).salaryAccrued,cash:window.otCompanyCash(),issues:report.issues};
+ },{key,ledgerKey,orderId:order.id,workId:fixture.work.id});
+ const url='http://127.0.0.1:8080/',workId=fixture.work.id,crewId=fixture.directory.brigadesV1[0].id;
+ const card=page.locator('#ot-order-card');
+ const open=async()=>{await page.goto(url);await page.locator('[data-orders-open="'+order.id+'"]').click();};
+ const cutting=async()=>{
+  await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();return panel;
+ };
+ const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+ const stockBox=(panel,number)=>panel.locator('[data-review-stock-status]').filter({hasText:'№'+number});
+ const individual=async number=>{
+  const panel=await cutting(),row=stockBox(panel,number);
+  await row.getByLabel('Работа для монтажа').selectOption(workId);
+  await row.getByRole('button',{name:'Оформить монтаж',exact:true}).click();
+  await expect(stage.getByRole('checkbox')).toHaveCount(1);
+  const selected=stage.getByRole('checkbox',{name:new RegExp('№'+number+' .*проём '+(number-10)+' .*Правая')});
+  await expect(selected).toBeChecked();await expect(selected).toBeDisabled();
+ };
+ const batch=async number=>{
+  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await card.locator('[data-oc-route="finance"]:visible').first().click();
+  await page.locator('#az-app [data-mode=list]').click();
+  await page.locator('#az-content .az-grow[data-edit="'+workId+'"]').click();
+  await page.locator('#az-status-toggle').click();
+  await page.locator('#az-status-menu [data-status="confirmed"]').click();
+  await expect(stage.getByRole('checkbox')).toHaveCount(number===11?2:1);
+  await stage.getByRole('checkbox',{name:new RegExp('№'+number+' .*проём '+(number-10)+' .*Правая')}).check();
+ };
+ const post=async(number,cancel=false)=>{
+  await stage.getByLabel('Объём работ за этап').fill('1');
+  await stage.getByLabel('Бригада',{exact:true}).selectOption(crewId);
+  await stage.getByLabel('Тариф этапа').fill('200');
+  await expect(stage).toContainText('Начисление: 200 ₽');
+  const messages=[];
+  page.once('dialog',d=>{messages.push(d.message());return cancel?d.dismiss():d.accept();});
+  await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();
+  expect(messages).toEqual([expect.stringContaining('№'+number)]);
+  if(!cancel)await expect(stage).toHaveCount(0);
+ };
+ await open();const panel=await cutting();
+ for(const number of [11,12]){
+  page.once('dialog',d=>d.accept());
+  await stockBox(panel,number).getByRole('button',{name:'Выдать в заказ',exact:true}).click();
+ }
+ const issued=await read();await page.keyboard.press('Escape');
+ await (first==='individual'?individual:batch)(11);
+ await post(11,true);expect(await read()).toEqual(issued);
+ await post(11);
+ const partial=await read();expect(partial).toMatchObject({performed:1,wages:200,issues:[],cash:issued.cash});
+ expect(partial.ledger.items.map(p=>p.status)).toEqual(['used','reserved']);
+ await open();
+ // A mixed request with one completed and one eligible target must not post anything.
+ const overlap=page.evaluate(({workId,crewId,targets})=>{
+  const work=window.otStockJournal().find(t=>t.id===workId),qty=2;
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:crewId,qty}],brigadeIds:[crewId]});
+  return window.otCommitBrigadeStage({plan,work,rate:200,event:{id:'stale-numbered-batch',workId,brigadeId:crewId,qty:1,
+   date:new Date().toLocaleDateString('sv-SE')},reviewTargetIds:targets});
+ },{workId,crewId,targets:[targets[1].id,targets[0].id]});
+ await expect(overlap).rejects.toThrow(/уже смонтирована/);
+ expect(await read()).toEqual(partial);
+ await (first==='individual'?batch:individual)(12);
+ await post(12);
+ const final=await read();expect(final).toMatchObject({performed:2,wages:400,issues:[],cash:issued.cash});
+ expect(final.ledger.items.map(p=>p.status)).toEqual(['used','used']);
+ const installs=final.db.journal.filter(t=>t.reviewStockPhase==='install'),wages=final.db.journal.filter(t=>t.kind==='salaryPlan');
+ expect(installs.map(t=>t.reviewStockTarget)).toEqual(targets.map(t=>t.id));
+ expect(installs.map(t=>[t.qty,t.stockCost])).toEqual([[.06,6],[.06,6]]);
+ expect(installs.map(t=>t.stageId)).toEqual(wages.map(t=>t.stageId));
+ await page.reload();expect(await read()).toEqual(final);
+});
