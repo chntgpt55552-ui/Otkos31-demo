@@ -493,7 +493,7 @@ const productionKeys=[...productionCosts,'revenue','fee','vat'];
 function importedCanSetMaterial(row){
  if(!Array.isArray(row))return false;
  const item={name:row[0],unit:row[1]};
- return costGroupId(item)==='unassigned'&&isInternalMeterWork(item);
+ return costGroupId(item)==='unassigned';
 }
 function taggedImportedMaterial(row,materialRows){
  return Array.isArray(materialRows)&&materialRows.some(t=>t?.name===row[0]&&t?.unit===row[1]);

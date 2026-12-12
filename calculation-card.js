@@ -1,5 +1,5 @@
 // The card edits a private working copy. Only an explicit save reaches the app.
-window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variantFor,save,reset}){
+window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variantFor,save,reset,packet}){
  const model=window.OtOrderPlanning;
  const el=(parent,tag,text,cls)=>{
   const node=document.createElement(tag);
@@ -113,6 +113,13 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  docs.value.textContent=offer?version+' · '+rub(offer.total):'Выбор документов';
  el(docs.body,'p','Несохранённые правки в документы не попадают.');
  route(docs.body,'Выбрать документы и PDF','docs');
+ const report=el(analysis.body,'div',null,'cc-report');
+ const fullCost=metric(costs.body,'С учётом комиссий');
+ const prior=window.OtCalcPacket.previous(order,hasDraft?offer:order.quoteVersionsV1?.at(-2));
+ let physical=spec;
+ try{physical=packet.measure();}catch{}
+ const packetBody=el(docs.body,'div');
+ window.OtCalcPacket.mount(packetBody,order,packet);
  const actions=el(host,'div',null,'cc-actions');
  const note=el(actions,'div',null,'cc-note');note.setAttribute('role','status');
  const buttons=el(actions,'div',null,'cc-controls');
@@ -148,6 +155,8 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   for(const n of [amount,...totals,...indicators,...breakdown,quote.value,analysis.value,materials.value,labour.value,costs.value])n.textContent='—';
   for(const p of parts)p.style.width='0';
   comparison.textContent='';
+  report.replaceChildren();fullCost.textContent='—';
+  for(const b of host.querySelectorAll('[data-edit-list],[data-packet]'))b.disabled=!!changed.length;
   try{
    for(const {sum,row} of lineSums){
     try{sum.textContent=rub(window.OtOrderShared.lineCents(row[2],row[3])/100);}catch{sum.textContent='—';}
@@ -160,6 +169,8 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    const cost=current?current.total/100:null;
    const result=q?model.savedQuoteFinance(work,q,current?.total??null):null;
    const income=q?.total,profit=result?.profit;
+   const details=window.OtCalcPacket.live(report,{q,source:current,spec:physical,sills,facts:packet.facts,prior,planOrder:work,example:order.id==='calc-ui-r04'&&order.testFixtureR04V1===true});
+   fullCost.textContent=rub(details.full);
    const linear=q?.rows?.filter(r=>/^(м|пм|мп|погм|погонныйметр)$/.test(r[1].toLowerCase().replace(/[\s./-]/g,''))).reduce((n,r)=>n+r[2],0);
    amount.textContent=income==null?'КП не заполнено':rub(income);
    [rub(cost),rub(profit),pct(result?.margin)].forEach((v,i)=>totals[i].textContent=v);
@@ -185,6 +196,12 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
     '. Сохраняются только черновик и план.';
    apply.disabled=!changed.length;
   }catch(e){note.textContent=e.message;actions.hidden=false;comparison.textContent='Расчёт неполный · '+e.message;}
+ }
+ if(editable){
+  for(const [section,kind,label] of [[quote,'quote','Редактировать КП'],[materials,'materials','Редактировать материалы']]){
+   const b=el(section.body,'button',label,'cc-link');b.type='button';b.dataset.editList=kind;section.body.prepend(b);
+   b.onclick=()=>window.otCalculationEditor({order,kind,variant,draft,source,sourceFor,save,packet});
+  }
  }
  for(const f of fields){f.input.defaultValue=f.input.value;f.input.addEventListener('input',refresh);}
  apply.onclick=()=>{

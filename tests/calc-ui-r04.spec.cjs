@@ -268,3 +268,74 @@ test('Seven-section card: measured overrides, cancel and preserved journal',asyn
  delete after.orders[0].normCostOverridesV1;
  expect(after).toEqual(before);
 });
+
+async function openPacket(page){
+ const data=structuredClone(fixture);
+ data.orders[0].testFixtureR04V1=true;
+ await page.setViewportSize({width:320,height:780});
+ await seed(page,JSON.stringify(data));
+ await page.goto(home);
+ await page.locator('[data-orders-open="calc-ui-r04"]').click();
+ return page.locator('#oc-sheet');
+}
+test('R04 edits material and sale lines independently and freezes a new revision',async({page})=>{
+ const card=await openPacket(page),before=await db(page);
+ for(const [index,kind,title] of [[2,'materials','Материал'],[1,'quote','Позиция']]){
+  await card.locator('summary').nth(index).click();
+  await card.locator('[data-edit-list="'+kind+'"]').click();
+  const editor=page.locator('#cc-editor');
+  const save=editor.getByText(/^Сохранить/);
+  await editor.getByText('＋ '+title).click();
+  const row=editor.locator('article').last();
+  await row.getByLabel('Наименование').fill('Лента тест '+kind);
+  await row.getByLabel('Количество').fill('2,5');
+  await expect(save).toBeDisabled();
+  await row.getByLabel(/Цена/).fill('16');
+  await expect(save).toBeEnabled();
+  expect(await editor.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  await page.goto(home);
+  await page.locator('[data-orders-open="calc-ui-r04"]').click();
+ }
+ const after=await db(page),o=after.orders[0];
+ expect(o.importedCostsV1.at(-1)).toEqual(['Лента тест materials','шт.',2.5,16]);
+ expect(o.quoteDraftsV1.simple.at(-1)).toEqual(['Лента тест quote','шт.',2.5,16]);
+ expect(o.quoteVersionsV1).toEqual(before.orders[0].quoteVersionsV1);
+ await page.locator('#oc-next-action').click();
+ const dlg=page.getByRole('dialog',{name:'Коммерческое предложение',exact:true});
+ for(const name of ['Зафиксировать версию КП','Подтвердить новую версию КП'])await dlg.getByRole('button',{name,exact:true}).click();
+ const frozen=await db(page);
+ expect(frozen.journal).toEqual(before.journal);
+ const record=frozen.orders[0].calcPacketsV1.at(-1);
+ expect(record.reference.total).toBe(2565);
+ expect(record.source.total).toBe(114000);
+ expect(record.layout.items).toHaveLength(6);
+});
+test('R04 separate PDF audiences, measured margins and seven-file export are read-only',async({page})=>{
+ const card=await openPacket(page),before=await db(page);
+ await card.locator('summary').nth(5).click();
+ for(const amount of ['75,75','176,75','80,86','174,14'])await expect(card.locator('.cc-report')).toContainText(amount);
+ await card.locator('summary').nth(6).click();
+ await expect(card.locator('.cc-packet-note')).toContainText('текущий');
+ await page.evaluate(()=>{
+  const orig=CanvasRenderingContext2D.prototype.fillText;
+  window.drawn=[];
+  CanvasRenderingContext2D.prototype.fillText=function(t,...a){window.drawn.push(String(t));return orig.call(this,t,...a);};
+ });
+ for(const i of [0,2,-1]){
+  const download=page.waitForEvent('download');
+  await card.locator('[data-packet="'+i+'"]').click();
+  const bytes=readFileSync(await (await download).path());
+  const printed=await page.evaluate(()=>window.drawn.splice(0).join(' '));
+  if(i===-1){
+   expect(bytes.toString('latin1').split('PK\x01\x02')).toHaveLength(8);
+   expect(printed).toContain('Прибыль');
+  }else{
+   expect(bytes.subarray(0,4).toString()).toBe('%PDF');
+   expect(printed).not.toMatch(/Комиссия|Зарплата|Прибыль|Себестоимость/);
+   if(i===2)expect(printed).not.toContain('₽');
+  }
+ }
+ expect(await db(page)).toEqual(before);
+});

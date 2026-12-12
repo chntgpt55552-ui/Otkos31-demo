@@ -380,6 +380,30 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 </div>
 <div id="oc-tab-content" role="tabpanel" aria-labelledby="oc-tab-overview">
 <style>
+#oc-sheet .cc-report table{border-collapse:collapse;font-size:12px;width:100%;table-layout:fixed;margin:14px 0;font-variant-numeric:tabular-nums}
+#oc-sheet .cc-report caption{text-align:left;font-size:14px;font-weight:650;color:#9be0ca;margin:4px 0 8px}
+#oc-sheet .cc-report td,#oc-sheet .cc-report th{padding:9px 3px;text-align:right;border-bottom:1px solid #404548;vertical-align:top}
+#oc-sheet .cc-report tr>*:first-child{text-align:left;width:39%}
+#oc-sheet .cc-report th{font-weight:500;color:#bac6c7;background:#24292c}
+#oc-sheet .cc-report tr:last-child{color:#92ddc2}
+#oc-sheet .cc-packet-note,#oc-sheet .cc-state{color:#c3cecf;font-size:13px;margin:9px 0}
+#oc-sheet select,#cc-editor select,#cc-editor input{background:#101718;color:#f6faf8;font-size:16px;border:1px solid #496161;border-radius:10px;width:100%;min-width:0;min-height:48px;padding:8px;box-sizing:border-box}
+#oc-sheet [data-packet="-1"],#oc-sheet [data-edit-list],#cc-editor button.cc-primary{background:#96e1c8;color:#112620;font-weight:650}
+#cc-editor{background:#121719;color:#eff4f4;border:none;width:min(96vw,620px);max-width:96vw;max-height:92dvh;padding:0;border-radius:16px;box-sizing:border-box;overflow:auto;overscroll-behavior:contain}
+#cc-editor::backdrop{background:#000b}
+#cc-editor header,#cc-editor footer{position:sticky;z-index:2;background:#203333;padding:12px}
+#cc-editor header{top:0;display:flex;align-items:center;justify-content:space-between}
+#cc-editor footer{bottom:0;font-size:13px}
+#cc-editor button{font:inherit;font-size:14px;background:#364949;color:white;border:0;border-radius:9px;min-height:44px;padding:8px 12px;cursor:pointer}
+#cc-editor button:disabled{opacity:.5}
+#cc-editor article{background:#202629;border-radius:13px;margin:10px;padding:12px}
+#cc-editor label{display:block;color:#bbcaca;font-size:13px;min-width:0}
+#cc-editor input[readonly]{opacity:.75}
+#cc-editor .cc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0}
+#cc-editor .cc-pair{display:flex;justify-content:space-between;align-items:center;gap:8px;overflow-wrap:anywhere}
+#cc-editor input[aria-invalid=true]{border-color:#ff9280}
+#cc-editor [role=status]{padding-bottom:8px}
+#cc-editor button[data-remove]{color:#ffb6ac;background:#422f30}
 #oc-sheet{font-size:15px;line-height:1.35;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin:5px 0 16px;color:#f5f4ed}
 #oc-sheet *{box-sizing:border-box}
 #oc-sheet .cc-head{padding:15px;border-radius:17px;background:linear-gradient(125deg,#183538,#172426 82%);border:1px solid #335054}
@@ -448,7 +472,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.35.0';
+window.otVersion = '127-preview31.36.0';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -992,6 +1016,8 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="order-planning-shared.js"></script>
 <script src="order-planning.js"></script>
 <script src="order-planning-ui.js"></script>
+<script src="calculation-packet.js"></script>
+<script src="calculation-editor.js"></script>
 <script src="calculation-card.js"></script>
 <script src="multi-ai-exchange.js"></script>
 <script src="cost-compare.js"></script>
@@ -1987,7 +2013,7 @@ function showOrderCard({id}, captureScroll = true){
  try{
   let sills=null;
   try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);}catch(_){}
-  window.otCalculationCard(sheet,{order:o,spec:measureSpec,offer,sills,
+  window.otCalculationCard(sheet,{order:o,spec:measureSpec,offer,sills,packet:otPacketContext(o,{...summary,actualProfit}),
    sourceFor:order=>otCardCostSource(order,measureSpec),variantFor:order=>otCardPlanVariant(order,measureSpec),reset:reopen,
    save:patch=>{
     if(sheetBase!==database||currentOrder()!==o||o.archived)throw Error('Карточка изменилась. Откройте заказ заново.');
@@ -2171,12 +2197,42 @@ function otMountLegacyQuote(host,load,save){
  };
  try{renderOffer(saved);}catch(e){status.textContent=e.message;}
 }
+function otPacketContext(o,facts){
+ const base=database,model=window.OtOrderPlanning;
+ const measure=()=>{
+  const rows=projectMeasurementRows(base,o.id);
+  // Older imported rows can carry finish without a cuttingMaterial override.
+  const spec=otProjectSpec(o.id,rows.map(r=>r.cuttingMaterial==null&&r.finish==='laminated'?{...r,cuttingMaterial:r.finish}:r));
+  let offset=0;
+  spec.rows.forEach((row,i)=>{
+   for(const part of window.OtMeasurementModel.specification(row,window.OtMeasureGeometry.expand))spec.parts[offset++].packetTypeIndex=i;
+  });
+  return spec;
+ };
+ return {
+  facts,measure,fresh:()=>base===database&&currentOrder()===o&&window.otStorage.getItem(KEY)===expectedPrimary,
+  sills:()=>otProjectSillSpec(base.orders,o.id,model.validateSills),
+  cost:()=>otCardCostSource(o),
+  layout:spec=>model.measuredCostPlan({order:o,spec,terms:o.calculationV1?.terms??o.importedTermsV1??{norms:otParentPlanningNorms(o)},cuttingSettings:otEffectiveCuttingSettings(base,o.id)}),
+  catalog:()=>{
+   const {d,items}=window.otMaterialCore.read();
+   return items.filter(m=>!otRefArchived(d,'material',m.id));
+  },
+  stock:a=>window.otPacketStock(base.journal,a),
+ };
+}
 function otOpenOrderPlanning(initial,onClose){
  const order=currentOrder();
  if(!order)return;
  const load=()=>database.orders.find(o=>String(o.id)===String(order.id));
  const save=patch=>{
   if(String(activeOrder)!==String(order.id)||!load()||load().archived)throw Error('Карточка заказа изменилась');
+  if(patch.quoteVersionsV1){
+   const o=load(),saved=patch.quoteVersionsV1.at(-1);
+   if(patch.quoteVersionsV1.length!==(o.quoteVersionsV1?.length??0)+1||o.calcPacketsV1?.some(x=>x.reference.version===saved.version))throw Error('Повторная редакция КП');
+   const packet=window.OtCalcPacket.snapshot(o,saved,otPacketContext(o));
+   patch={...patch,calcPacketsV1:[...(o.calcPacketsV1||[]),packet]};
+  }
   otSavePassport(structuredClone(patch));
  };
  const measure=()=>otProjectSpec(order.id);
@@ -5511,6 +5567,20 @@ function otStockReport(journal, materials, {unfrozen = new Set()} = {}) {
  };
 }
 
+window.otPacketStock=(journal,a)=>{
+ try{
+  const {items}=window.otMaterialCore.read(),m=otStockMaterial(a,items);
+  if(!m||m.unit!==a.unit)return null;
+  const report=otStockReport(journal,items),row=report.rows.find(r=>r.id===m.id);
+  if(report.issues.length||!row)return null;
+  let incoming=0;
+  for(const t of journal){
+   if(t.kind!=='purchase'||otPurchaseReceived(t)||otStockMaterial(t,items)?.id!==m.id)continue;
+   incoming+=otBaseQuantity(t,m)*otPendingQuantity(t)/Number(t.qty);
+  }
+  return {available:row.qty,incoming};
+ }catch{return null;}
+};
 window.otStockReport = otStockReport;
 window.otPurchaseNeeds=function(journal,materials){
  const report=otStockReport(journal,materials),rows=new Map(),issues=[...report.issues];
