@@ -1171,8 +1171,9 @@ const validDatabase = d => otRecord(d) && Array.isArray(d.orders) && Array.isArr
  new Set(d.journal.map(t => String(t.id))).size === d.journal.length;
 function readDatabase(raw){if(raw===null)return null;try{const value=JSON.parse(raw);if(!validDatabase(value)||window.otJournalIntegrity(value).length)return null;validateWindowVariants(value);return otNormalizeOrderParents(value)}catch(_){return null}}
 // An older build must not consume a database with unsupported journal or measurement semantics.
-const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4,5,6].includes(db.schemaVersion);
+const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4,5,6,7].includes(db.schemaVersion);
 const otRequiredDatabaseSchema = db => Math.max(db.schemaVersion??1,
+ (db.orders||[]).some(order=>order.fullReviewV1!==undefined)?7:
  hasInheritedWindowConfiguration(db)?6:
  hasWindowVariants(db)?5:
  db.journal.some(t=>t.stageWageBudgetV1!==undefined||t.stageWageBudgetId!==undefined)?4:

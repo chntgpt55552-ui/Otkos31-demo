@@ -885,3 +885,109 @@ test('XPS r8 schema 6 configuration survives offline use and rejects the exact s
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('full review import reserves schema 7, retains its backup and blocks exact TEST 31.38 writes',async({browser})=>{
+ test.setTimeout(60000);
+ const baseline='2502e19b12ec9ed246ccad24e6e6d38a53ed915a';
+ const old=load(name=>execFileSync('git',['show',baseline+':'+name],{cwd:root}));
+ const candidate=load(name=>readFileSync(join(root,name)));
+ const source=require('./fixtures/full-review-synthetic.cjs').withSupplement();
+ const originalSource=structuredClone(source);delete originalSource.supplementalGeometryV1;
+ const initial=JSON.stringify({...fixture,schemaVersion:6});
+ let served=candidate;
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(scope)?path.slice(scope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});
+  res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true}),page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+scope;
+ const raw=()=>page.evaluate(k=>localStorage.getItem(k),key);
+ const waitForWorker=async()=>{
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting)).toBe(true);
+ };
+ const activateWaiting=async()=>{
+  await page.evaluate(async()=>{
+   window.fullReviewWaitingWorker=(await navigator.serviceWorker.ready).waiting;
+   window.fullReviewWaitingWorker.postMessage('ACTIVATE_UPDATE');
+  });
+  await page.waitForFunction(()=>navigator.serviceWorker.controller===window.fullReviewWaitingWorker);
+ };
+ try{
+  await context.addInitScript(([k,initial,expectedOrigin])=>{
+   if(location.origin!==expectedOrigin||localStorage.getItem(k)!==null)return;
+   localStorage.setItem(k,initial);localStorage.setItem(k+'-previous-good',initial);
+  },[key,initial,new URL(url).origin]);
+  await page.goto(url);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  expect(await raw()).toBe(initial);
+  expect(await page.evaluate(k=>window.otUpdateDataSchema(localStorage.getItem(k)),key)).toBe(6);
+  await page.locator('.ot-create-menu > summary').click();
+  await page.getByRole('button',{name:'Импорт заказов из чата',exact:true}).click();
+  const dialog=page.locator('dialog[open]');
+  await dialog.getByLabel('JSON расчёта заказа').fill(JSON.stringify(source));
+  await dialog.getByRole('button',{name:'Проверить расчёт',exact:true}).click();
+  await dialog.getByRole('button',{name:'Добавить проверенные заказы',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  const saved=await raw(),db=JSON.parse(saved),review=db.orders.find(order=>order.fullReviewV1);
+  expect(db.schemaVersion).toBe(7);
+  expect(await page.evaluate(k=>window.otUpdateDataSchema(localStorage.getItem(k)),key)).toBe(7);
+  expect(db.orders.slice(0,fixture.orders.length)).toEqual(fixture.orders);
+  expect(db.journal).toEqual(fixture.journal);
+  expect(review.fullReviewV1.source).toEqual(originalSource);
+  expect(review.fullReviewV1.supplementalGeometryV1).toEqual(source.supplementalGeometryV1);
+  expect(review.windowTypes.flatMap(row=>row.sourcePools||[])).toContainEqual(expect.objectContaining({newCount:1,existingCount:1}));
+  const previous=await page.evaluate(k=>localStorage.getItem(k+'-previous-good'),key);
+  expect(JSON.parse(previous).schemaVersion).toBe(6);
+  await page.getByRole('button',{name:'К заказам',exact:true}).click();
+  await page.locator('#ot-backup-button').click();
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#ot-export').click()]);
+  const chunks=[];for await(const chunk of await download.createReadStream())chunks.push(chunk);
+  const external=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(external.database).toEqual(db);
+  expect(external.database.orders.find(order=>order.fullReviewV1).fullReviewV1).toEqual(review.fullReviewV1);
+  await page.locator('#ot-backup-close').click();
+  await context.setOffline(true);await page.reload();
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(db);
+  await context.setOffline(false);
+
+  served=old;await waitForWorker();
+  const pending=page.waitForEvent('dialog'),click=page.locator('#ot-update-button').click();
+  const rejected=await pending;
+  expect(rejected.message()).toMatch(/несовместим.*схем/i);
+  await rejected.dismiss();await click;
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(k=>localStorage.getItem(k+'-previous-good'),key)).toBe(previous);
+
+  // An old page activated outside the update UI must also refuse to overwrite schema 7.
+  await activateWaiting();
+  const alert=page.waitForEvent('dialog'),reload=page.reload();
+  const blocked=await alert;expect(blocked.message()).toMatch(/Запись заблокирована/);
+  await blocked.dismiss();await reload;
+  await expect(page.locator('#ot-release-label span')).toHaveText('v127-preview31.38.0');
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(()=>window.otStockJournal())).toEqual([]);
+  const writeError=await page.evaluate(()=>{
+   try{
+    window.otAddStockPurchase({id:'blocked-legacy-write',kind:'purchase',name:'Синтетическая проверка записи',
+     materialId:'synthetic-material',qty:1,unit:'шт.',amount:1,done:false,paid:false,stockReceived:false,
+     location:'Синтетический склад',date:'2026-01-03'});
+    return '';
+   }catch(error){return error.message;}
+  });
+  expect(writeError).toMatch(/Требуется восстановление/);
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(k=>localStorage.getItem(k+'-previous-good'),key)).toBe(previous);
+
+  served=candidate;await waitForWorker();await activateWaiting();await page.reload();
+  await expect(page.locator('#ot-release-label span')).toHaveText('v'+newVersion);
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(db);
+ }finally{
+  await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+ }
+});

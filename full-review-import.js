@@ -435,7 +435,7 @@ function apply(database,review){
   throw Error('Эта редакция снимка уже существует с другими данными. Заказ не изменён.');
  }
  if(database.orders.some(o=>orderKey(o.name)===orderKey(fresh.order.name)))throw Error('Заказ с таким названием уже существует. Автоматическая замена запрещена.');
- return {database:{...database,orders:[...database.orders,copy(fresh.order)]},orderId:fresh.order.id,alreadyImported:false};
+ return {database:{...database,schemaVersion:Math.max(database.schemaVersion??1,7),orders:[...database.orders,copy(fresh.order)]},orderId:fresh.order.id,alreadyImported:false};
 }
 return Object.freeze({FORMAT,VERSION,preview,apply,freshness});
 });
