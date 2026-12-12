@@ -297,9 +297,18 @@ function open(ctx,initial){
  }
  const fail=e=>{status.textContent=e.message;};
  const actions=el('div','');actions.className='ot-planning-nav';
- const body=el('div','');
+ const body=el('div','');body.className='ot-planning-body';
  const status=el('p','');
  status.setAttribute('role','status');
+ el('style',`
+  dialog[data-order-planning][data-planning-tab=quote]>:is(.ot-planning-nav,.ot-planning-body){
+   box-sizing:border-box;min-inline-size:0;max-inline-size:100%;overflow-x:clip;overflow-wrap:anywhere
+  }
+  dialog[data-order-planning][data-planning-tab=quote] :is(button,input,select,fieldset,details,summary){
+   box-sizing:border-box;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere
+  }
+  dialog[data-order-planning][data-planning-tab=quote] [data-quote-draft] input{min-block-size:48px}
+ `);
  function button(label,fn,parent=body){
   const b=el('button',label,parent);
   b.type='button';

@@ -44,6 +44,10 @@ for(const width of [320,390,430]){
   await row().getByLabel('Количество',{exact:true}).fill('11.25');
   await readMetric('quote',/2\s625,00/);
   expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await row().getByLabel('Количество',{exact:true}).evaluate(el=>{
+   const field=el.getBoundingClientRect(), body=el.closest('.ot-planning-body').getBoundingClientRect();
+   return field.width>0&&field.height>=48&&field.left>=body.left&&field.right<=body.right+1;
+  })).toBe(true);
   await page.goBack();
   await page.goto(home);
   dialog=await open(page);
