@@ -5547,7 +5547,10 @@ function otStockBrigadeAt(location) {
 }
 
 function otCheckMoveDestination(location) {
- if (otStockBrigadeAt(location)?.archived) throw Error('Бригада в архиве. Выберите другое место назначения');
+ if (typeof location !== 'string' || !location.startsWith('brigade:')) return;
+ const brigade = otStockBrigadeAt(location);
+ if (!brigade) throw Error('Бригада недоступна. Выберите другое место назначения');
+ if (brigade.archived) throw Error('Бригада в архиве. Выберите другое место назначения');
 }
 
 function otStockBrigadeLabel(brigade) {

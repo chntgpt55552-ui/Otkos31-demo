@@ -159,3 +159,61 @@ test('pending movement can be reassigned and confirmed once after its original b
  await expect(card).not.toHaveClass(/az-visible/);
  expect(await read()).toEqual({...physical,main:1,current:2,moves:[{id:movementId,to:fixture.newKey,done:true}]});
 });
+
+test('warehouse cannot post a movement to a brigade no longer in the directory',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1',dirKey='otkos31_tx_directories_v1';
+ const crew={id:'missing-move-crew',name:'Учебная бригада',members:[]};
+ await page.addInitScript(({key,dirKey,crew})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[],journal:[]}));
+  localStorage.setItem(dirKey,JSON.stringify({brigadesV1:[crew]}));
+ },{key,dirKey,crew});
+ await page.goto('http://127.0.0.1:8080/');
+ const expected=await page.evaluate(({key,dirKey,crew})=>{
+  const material=window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
+  const main='Основной склад', date='2026-01-02';
+  const purchase={id:'missing-crew-purchase',kind:'purchase',qty:4,unit:material.unit,price:25,amount:100,
+   done:true,paid:true,location:main,date,account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
+  window.otAddStockPurchase({...purchase,...window.otMaterialCore.bind(purchase,material.id,null)});
+  const move=window.OtObjectStock.movement({id:'missing-crew-pending',material,unit:material.unit,qty:1,
+   date,from:{type:'main'},to:{type:'brigade',id:crew.id}});
+  window.otAddStockMove({...move,done:false});
+  const dirs=window.otDirectoryAPI.read();
+  window.otStorage.setItem(dirKey,JSON.stringify({...dirs,brigadesV1:[]}));
+  return {journal:window.otStockJournal(),raw:window.otStorage.getItem(key),move,materialId:material.id,main};
+ },{key,dirKey,crew});
+ const read=()=>page.evaluate(key=>({journal:window.otStockJournal(),raw:window.otStorage.getItem(key)}),key);
+ const panel=page.locator('#ot-module-page');
+ await page.locator('#ot-module-nav [data-module=stock]').click();
+ await panel.locator('summary').filter({hasText:/^Перемещения$/}).click();
+ const alert=page.waitForEvent('dialog',{timeout:3000}).then(async d=>{const message=d.message();await d.dismiss();return message;},()=>null);
+ await panel.getByRole('button',{name:'✓ Подтвердить',exact:true}).click();
+ expect(await read()).toEqual({journal:expected.journal,raw:expected.raw});
+ expect(await alert).toMatch(/бригад.*недоступ/i);
+ const errors=await page.evaluate(move=>{
+  const attempts=[()=>window.otAddStockMove({...move,id:'missing-crew-new'}),
+   ()=>window.otConfirmWarehouseEntry(move.id,true)];
+  return attempts.map(run=>{try{run();return null;}catch(e){return e.message;}});
+ },expected.move);
+ expect(errors).toEqual([expect.stringMatching(/бригад.*недоступ/i),expect.stringMatching(/бригад.*недоступ/i)]);
+ expect(await read()).toEqual({journal:expected.journal,raw:expected.raw});
+ await page.evaluate(id=>window.otOpenWarehouseCard(id),expected.move.id);
+ const card=page.locator('#az-modal');
+ await card.getByLabel('Куда',{exact:true}).selectOption({label:'Другое место'});
+ await card.getByLabel('Название места назначения',{exact:true}).fill('Учебная кладовая');
+ await card.locator('.az-status-button').click();
+ await card.locator('#ot-warehouse-save').click();
+ await expect(card).not.toHaveClass(/az-visible/);
+ const result=await page.evaluate(({move,main,materialId})=>{
+  let repeat;try{window.otConfirmStockMove(move.id);}catch(e){repeat=e.message;}
+  const journal=window.otStockJournal(),report=window.otStockReport(journal,window.otMaterialCore.read().items);
+  const row=report.rows.find(x=>x.id===materialId);
+  return {repeat,journal,issues:report.issues,qty:row.qty,value:row.value,main:row.locations[main],
+   custom:row.locations['Учебная кладовая'],cash:window.otCompanyCash().purchases};
+ },expected);
+ expect(result.repeat).toMatch(/недоступно/i);
+ expect(result.journal).toEqual([expected.journal[0],{...expected.journal[1],toLocation:'Учебная кладовая',done:true}]);
+ expect(result).toMatchObject({issues:[],qty:4,value:100,main:3,custom:1,cash:100});
+ await page.reload();
+ expect((await read()).journal).toEqual(result.journal);
+});
