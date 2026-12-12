@@ -252,9 +252,27 @@ test('binding one occurrence of an imported type leaves the corresponding side o
  group.count=2;group.openingCount=2;group.sourcePools[0].newCount=3;
  const plan=api.stockTargets(order),right=plan.targets.find(t=>t.side==='Правая'&&t.copyNo===2);
  const bound=api.changeStockLink({...f,targetId:right.id,stockKey:'ready-b'});
- const parts=api.newCutParts(bound.order,reviewStockProjectSpec(bound.order),bound.ledger);
+ const regrouped={...bound.order,windowTypes:[...bound.order.windowTypes].reverse()};
+ const {links,targets}=api.readStockLinks(regrouped);
+ assert.deepEqual(links,bound.order.reviewStockLinksV1);
+ assert.equal(targets.get(links[0].targetId).copyNo,2);
+ const parts=api.newCutParts(regrouped,reviewStockProjectSpec(regrouped),bound.ledger);
  const actual=parts.filter(p=>p.partId.startsWith(group.id+':')).map(p=>[p.side,p.count]);
  assert.deepEqual(actual,[['Левая',2],['Правая',1]]);
+});
+
+test('a numbered part retains its source opening when rows are reordered and rejects substituted source grouping',()=>{
+ const f=require('./fixtures/review-stock-issue.cjs')(),api=require('../full-review-import.js');
+ const original=f.db.orders[0],link=original.reviewStockLinksV1[0];
+ const reordered={...original,windowTypes:[...original.windowTypes].reverse().map(r=>({...r,name:r.name+' · новое название'}))};
+ assert.doesNotThrow(()=>api.validateStockReservationLedger([reordered],f.ledger,f.db.journal));
+ assert.deepEqual(api.readStockLinks(reordered).links,[link]);
+ const source=original.windowTypes.find(r=>r.id===f.target.typeId);
+ const other=original.windowTypes.find(r=>r.supplementalGroupId&&r.id!==source.id);
+ for(const replacement of [other.supplementalGroupId,undefined]){
+  const changed={...original,windowTypes:original.windowTypes.map(r=>r===source?{...r,supplementalGroupId:replacement}:r)};
+  assert.throws(()=>api.validateStockReservationLedger([changed],f.ledger,f.db.journal),/исходная группа проёма/);
+ }
 });
 
 test('numbered issue transfers one binding and refuses duplicate, foreign or orphan lifecycle records',()=>{

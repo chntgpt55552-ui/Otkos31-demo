@@ -2209,3 +2209,50 @@ test('closing requires resolving a numbered detail still issued to that order',a
  expect(closed.db.journal).toEqual(returned.db.journal);expect(closed.ledger).toBe(returned.ledger);
  await page.reload();expect(await read()).toEqual(closed);
 });
+
+test('measurement edits preserve the numbered opening and block ambiguous changes to its group',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const fixture=require('./fixtures/review-stock-issue.cjs')();
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ const bound=fixture.db.orders[0].windowTypes.find(r=>r.id===fixture.target.typeId);
+ const other=fixture.db.orders[0].windowTypes.find(r=>r.id.startsWith('review-white-'));
+ await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+  localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
+ },{key,ledgerKey,dirKey,fixture});
+ const read=()=>page.evaluate(({key,ledgerKey})=>({db:JSON.parse(window.otStorage.getItem(key)),ledger:window.otStorage.getItem(ledgerKey)}),{key,ledgerKey});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+fixture.orderId+'"]').click();
+ const card=page.locator('#ot-order-card');
+ await card.locator('#oc-volume').click();
+ const editor=page.getByRole('dialog',{name:'Окна и размеры',exact:true});
+ const group=async name=>{
+  const summary=editor.locator(':scope > details > div > details > summary').filter({hasText:name});
+  await summary.click();return summary.locator('..');
+ };
+ const linked=await group(bound.name),qty=linked.getByLabel('Количество окон',{exact:true});
+ await expect(qty).toHaveJSProperty('readOnly',true);
+ await expect(linked.getByRole('button',{name:'Удалить тип',exact:true})).toHaveCount(0);
+ await expect(linked).toContainText('к проёму привязана номерная деталь');
+ const before=await read(),save=editor.getByRole('button',{name:'Сохранить замеры',exact:true});
+ // A conflicting edit from a stale screen is still rejected at the save boundary.
+ await qty.evaluate(input=>{input.value='2';input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await save.click();
+ await expect(editor).toContainText('Состав исходной складской группы изменился');
+ expect(await read()).toEqual(before);
+ await qty.evaluate(input=>{input.value='1';input.dispatchEvent(new Event('input',{bubbles:true}));});
+ await linked.getByLabel('Название типа',{exact:true}).fill('Переименованный учебный проём');
+ const unrelated=await group(other.name);
+ await unrelated.getByLabel('Количество окон',{exact:true}).fill('3');
+ await save.click();await expect(editor).toHaveCount(0);
+ const after=await read(),saved=after.db.orders[0];
+ expect(saved.windowTypes.find(r=>r.id===bound.id)).toEqual({...bound,name:'Переименованный учебный проём'});
+ expect(saved.windowTypes.find(r=>r.id===other.id).count).toBe(3);
+ expect(saved.reviewStockLinksV1).toEqual(before.db.orders[0].reviewStockLinksV1);
+ expect(after.db.journal).toEqual(before.db.journal);expect(after.ledger).toBe(before.ledger);
+ await page.reload();expect(await read()).toEqual(after);
+ await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
+ await expect(panel.locator('[data-review-stock-status]')).toContainText('Переименованный учебный проём · проём 1 · Правая · 600 × 100 мм ← №11');
+});

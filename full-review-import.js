@@ -468,10 +468,17 @@ function readStockLinks(order,plan=stockTargets(order)){
  if(!Array.isArray(links))throw Error('Некорректные привязки складских деталей');
  const targets=new Map(plan.targets.map(t=>[t.id,t])),keys=new Set(),slots=new Set(),used=new Map();
  if(targets.size!==plan.targets.length)throw Error('Стороны складской детали не уникальны');
+ const rows=new Map((links.length?order.windowTypes??[]:[]).map(row=>[row.id,row]));
+ const sourceGroups=new Map((links.length?order.fullReviewV1?.supplementalGeometryV1?.groups??[]:[]).map(g=>['review-supp-'+safeId(g.id),g.id]));
  for(const link of links){
   const t=targets.get(link?.targetId);
   if(!t||link.targetSignature!==targetSignature(t)||typeof link.key!=='string'||!link.key||slots.has(t.id)||keys.has(link.key))
    throw Error('Привязка складской детали не соответствует стороне. Сначала снимите привязку.');
+  // A mutable row ID and equal dimensions alone cannot identify a source opening.
+  const sourceGroup=sourceGroups.get(t.typeId),row=rows.get(t.typeId);
+  if((sourceGroup!==undefined||t.typeId.startsWith('review-supp-')||row?.supplementalGroupId!==undefined)&&
+     (sourceGroup===undefined||row?.supplementalGroupId!==sourceGroup))
+   throw Error('Изменилась исходная группа проёма с номерной деталью. Привязка не перенесена.');
   slots.add(t.id);keys.add(link.key);
   const n=(used.get(t.group)||0)+1;used.set(t.group,n);
   if(n>plan.groups.get(t.group))throw Error('Превышено число готовых деталей исходной группы');
