@@ -252,7 +252,7 @@ test('Seven-section card: measured overrides, cancel and preserved journal',asyn
  await page.locator('[data-orders-open="calc-ui-r04"]').click();
  const card=page.locator('#oc-sheet');
  const before=await db(page);
- await card.locator('summary').filter({hasText:'Материалы и закупка'}).click();
+ await card.locator('summary').filter({hasText:'Реестр материалов'}).click();
  const price=card.locator('[data-cc-field^="materials-"][data-cc-field$="-3"]').first();
  const initial=await price.inputValue();
  await price.fill('1337,5');
@@ -338,4 +338,40 @@ test('R04 separate PDF audiences, measured margins and seven-file export are rea
   }
  }
  expect(await db(page)).toEqual(before);
+});
+
+test('Chat layout: draft spans the four panes, cost lock, fee allocation, restore and save',async({page})=>{
+ const card=await openPacket(page),before=await db(page);
+ const pane=name=>card.locator('.vc-nav').getByText(name,{exact:true}).click();
+ const value=k=>card.locator('[data-cc="'+k+'"]');
+ const field=k=>card.locator('[data-cc-field="'+k+'"]');
+ await expect(card.locator('.vc-hub')).toContainText('Задание на ламинацию');
+ await page.locator('#oc-tab-calculation').click();
+ await expect(value('planned')).toContainText(/1\s352,50/);
+ await field('quote-0-2').fill('11,25');
+ await pane('Затраты');
+ await expect(field('materials-3-3')).toHaveJSProperty('readOnly',true);
+ await card.getByLabel('Разрешить корректировку затрат').check();
+ await field('materials-3-3').fill('190');
+ await expect(field('labour-0-2')).toHaveValue('6,5');
+ await pane('Аналитика');
+ await expect(value('profit')).toContainText(/1\s252,50/);
+ await expect(card.locator('.cc-bar i')).toHaveCount(6);
+ await expect(card.locator('.vc-legend')).toContainText('183,75');
+ await pane('Alzex');
+ await expect(card.locator('.vc-ledger')).toContainText(/2\s362,50/);
+ expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ await pane('КП');
+ await card.getByText('Восстановить КП',{exact:true}).click();
+ await expect(value('profit')).toContainText(/1\s162,50/);
+ expect(await db(page)).toEqual(before);
+ await pane('Затраты');
+ await card.getByText('Сохранить изменения',{exact:true}).click();
+ await expect(field('materials-3-3')).toBeVisible();
+ await expect(field('materials-3-3')).toHaveValue('190');
+ before.orders[0].importedCostsV1[3][3]=190;
+ expect(await db(page)).toEqual(before);
+ await page.locator('#oc-tab-overview').click();
+ await card.locator('.vc-jump').filter({hasText:'Финансы и Alzex'}).click();
+ await expect(card.locator('.vc-ledger')).toBeVisible();
 });

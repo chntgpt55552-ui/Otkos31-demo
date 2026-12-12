@@ -109,6 +109,16 @@ function live(node,data){
  }
  return r;
 }
+function netRows(q,result){
+ let cumulative=0,allocated=0;
+ const income=q.rows.map(a=>{
+  cumulative+=amount(a);
+  const share=q.total?Math.round(cents(result.fee)*cumulative/cents(q.total)):0;
+  const net=amount(a)-(share-allocated);allocated=share;
+  return [a[0],money(net/100)];
+ });
+ return income;
+}
 function dossier(order,q,ctx){
  const saved=frozen(order,q);
  const s=saved||snapshot(order,q,ctx);
@@ -180,13 +190,7 @@ function dossier(order,q,ctx){
  docs[5].blocks.push(...r.tables);
  table(5,'Детализация затрат',['Позиция','Количество','Цена','Сумма'],(s.source?.rows||[]).map(a=>[a.name,fmt(a.qty)+' '+a.unit,money(a.price),money(a.amount/100)]));
  note(6,'Только ручной перенос плана. Комиссии вычтены из дохода. Повторно их не списывать. Факт по документам.');
- let cumulative=0,allocated=0;
- const income=q.rows.map(a=>{
-  cumulative+=amount(a);
-  const share=q.total?Math.round(cents(r.result.fee)*cumulative/cents(q.total)):0;
-  const net=amount(a)-(share-allocated);allocated=share;
-  return [a[0],money(net/100)];
- });
+ const income=netRows(q,r.result),allocated=cents(r.result.fee);
  table(6,'Доходы после комиссий',['Позиция','План'],income);
  note(6,'Доход за вычетом комиссий   '+money((cents(q.total)-allocated)/100));
  table(6,'Плановые расходы без комиссий',['Позиция','План'],(s.source?.rows||[]).map(a=>[a.name,money(a.amount/100)]));
@@ -342,5 +346,5 @@ function mount(parent,order,ctx){
  action('Скачать 7 PDF одним ZIP',-1);
  titles.forEach((t,i)=>action((i+1)+'   '+t+' · PDF',i));
 }
-root.OtCalcPacket={mount,snapshot,report,previous,live,dossier,pdf,archive};
+root.OtCalcPacket={netRows,mount,snapshot,report,previous,live,dossier,pdf,archive};
 })(globalThis);

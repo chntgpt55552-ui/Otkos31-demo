@@ -380,12 +380,12 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 </div>
 <div id="oc-tab-content" role="tabpanel" aria-labelledby="oc-tab-overview">
 <style>
-#oc-sheet .cc-report table{border-collapse:collapse;font-size:12px;width:100%;table-layout:fixed;margin:14px 0;font-variant-numeric:tabular-nums}
-#oc-sheet .cc-report caption{text-align:left;font-size:14px;font-weight:650;color:#9be0ca;margin:4px 0 8px}
-#oc-sheet .cc-report td,#oc-sheet .cc-report th{padding:9px 3px;text-align:right;border-bottom:1px solid #404548;vertical-align:top}
-#oc-sheet .cc-report tr>*:first-child{text-align:left;width:39%}
+#oc-sheet :is(.cc-report,.vc-wages) table{border-collapse:collapse;font-size:12px;width:100%;table-layout:fixed;margin:14px 0;font-variant-numeric:tabular-nums}
+#oc-sheet :is(.cc-report,.vc-wages) caption{text-align:left;font-size:14px;font-weight:650;color:#9be0ca;margin:4px 0 8px}
+#oc-sheet :is(.cc-report,.vc-wages) :is(td,th){padding:9px 3px;text-align:right;border-bottom:1px solid #404548;vertical-align:top}
+#oc-sheet :is(.cc-report,.vc-wages) tr>*:first-child{text-align:left;width:39%}
 #oc-sheet .cc-report th{font-weight:500;color:#bac6c7;background:#24292c}
-#oc-sheet .cc-report tr:last-child{color:#92ddc2}
+#oc-sheet :is(.cc-report,.vc-wages) tr:last-child{color:#92ddc2}
 #oc-sheet .cc-packet-note,#oc-sheet .cc-state{color:#c3cecf;font-size:13px;margin:9px 0}
 #oc-sheet select,#cc-editor select,#cc-editor input{background:#101718;color:#f6faf8;font-size:16px;border:1px solid #496161;border-radius:10px;width:100%;min-width:0;min-height:48px;padding:8px;box-sizing:border-box}
 #oc-sheet [data-packet="-1"],#oc-sheet [data-edit-list],#cc-editor button.cc-primary{background:#96e1c8;color:#112620;font-weight:650}
@@ -449,6 +449,45 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet .cc-controls button:last-child{background:#93e5c7;color:#102a25;font-weight:650}
 #oc-sheet button:disabled{opacity:.5}
 @media(max-width:355px){#oc-sheet .cc-head{padding:11px}#oc-sheet .cc-stats small{font-size:11px}#oc-sheet summary{padding:10px;gap:8px;font-size:14px}}
+#oc-sheet{color:#fafafa;display:flex;flex-direction:column;gap:14px}
+#oc-sheet[hidden],#oc-sheet [hidden],#oc-sheet:not(.vc-calc) :is(.vc-nav,.vc-lock,.cc-content h3),#oc-sheet.vc-calc :is(.vc-title,.vc-jump,summary,.vc-wages),#oc-sheet.vc-calc:not([data-view="Аналитика"]) .vc-legend{display:none!important}
+#oc-sheet :is(.vc-hub,.cc-head,.vc-ledger){background:#1d1d1d;border:1px solid #323232;border-radius:17px;padding:14px;min-width:0}
+#oc-sheet .vc-hub{display:flex;flex-direction:column;padding-block:4px}
+#oc-sheet .vc-title{display:flex;align-items:center;justify-content:space-between;font-size:17px;gap:8px;padding:12px 0 2px}
+#oc-sheet .vc-title small{background:#353535;border-radius:20px;padding:3px 8px;white-space:nowrap;color:#ddd;font-size:12px}
+#oc-sheet .cc-block,#oc-sheet button.vc-jump{margin:0;border-radius:0;background:transparent;border:0;border-bottom:1px solid #393939}
+#oc-sheet .cc-block:last-child{border:0}
+#oc-sheet summary,#oc-sheet button.vc-jump{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center;gap:10px;min-height:74px;padding:12px 0;color:#fafafa;font:400 17px/1.35 system-ui;text-align:left}
+#oc-sheet :is(summary,.vc-jump) svg{width:18px;fill:none;stroke:#b3b3b3;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#oc-sheet :is(summary,.vc-jump) small,#oc-sheet .vc-stats small{display:block;color:#b1b1b1;font-size:14px;font-weight:400;margin-top:3px}
+#oc-sheet .cc-content{padding:0 0 14px}
+#oc-sheet h3{margin:6px 0 15px;font-size:18px}
+#oc-sheet .vc-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}
+#oc-sheet .vc-stats b{display:block;margin-top:6px;letter-spacing:-.55px;font-size:clamp(17px,5.55vw,25px);line-height:1.17}
+#oc-sheet .vc-stats div:nth-child(n+3) b,#oc-sheet [data-kind=quote] strong,#oc-sheet .vc-ledger strong{color:#20c364}
+#oc-sheet .vc-stats b.cc-red,#oc-sheet .cc-item:not([data-kind=quote]) strong,#oc-sheet .vc-ledger h4:nth-of-type(2)~div:not(:last-child) strong{color:#ff7373}
+#oc-sheet .cc-bar{height:18px;border-radius:6px;gap:0;margin:15px 0 6px;background:#363636}
+#oc-sheet .vc-legend>div{display:grid;align-items:center;grid-template-columns:10px minmax(0,1fr) auto;gap:7px;padding:7px 0;font-size:16px}
+#oc-sheet .vc-legend i{width:10px;height:10px;border-radius:50%}
+#oc-sheet .vc-wages:empty{display:none}
+#oc-sheet :is(.cc-report,.vc-wages) caption{color:white;font-size:16px}
+#oc-sheet .vc-wages tr>*:first-child{width:32%}
+#oc-sheet .vc-wages tr>*:last-child{width:26%}
+#oc-sheet .cc-shortcuts button,#oc-sheet .cc-shortcuts #oc-next-action,#oc-sheet .cc-link{background:#252525;border:1px solid #474747;color:#fff}
+#oc-sheet.vc-calc .cc-head{order:-2}
+#oc-sheet.vc-calc .vc-nav{order:-1;display:flex;border-radius:22px;background:#202020;padding:3px}
+#oc-sheet .vc-nav button{flex:1;background:none;font-size:clamp(12px,3.55vw,15px);padding:3px;border-radius:22px;min-height:44px;color:#bbb}
+#oc-sheet .vc-nav button[aria-pressed=true]{background:#414141;color:white;font-weight:600}
+#oc-sheet.vc-calc .cc-block{border:0}
+#oc-sheet.vc-calc .cc-block:has([data-edit-list=materials]){order:10!important}
+#oc-sheet.vc-calc .cc-block:has([data-cc=cost]){order:11!important}
+#oc-sheet .vc-lock{display:flex;gap:10px;align-items:center;font-size:15px;padding:12px 0}
+#oc-sheet .vc-lock input{width:21px;min-height:21px;accent-color:#eee}
+#oc-sheet input:not([type=checkbox]){background:#202020;border-radius:24px;padding:8px 13px}
+#oc-sheet input:read-only{color:#b4b4b4;border-color:#393939}
+#oc-sheet .cc-actions{background:#262626;border-color:#515151}
+#oc-sheet [data-edit-list],#oc-sheet .cc-controls button:last-child,#oc-sheet [data-packet="-1"]{background:#f1f1f1;color:#171717}
+@media(max-width:355px){#oc-sheet .vc-legend>div{font-size:14px}#oc-sheet .vc-stats small{font-size:12px}#oc-sheet :is(.cc-head,.vc-hub){padding-inline:10px}}
 </style>
 <section id="oc-sheet" data-oc-panes="overview calculation" aria-label="Расчёт заказа"></section>
 <div class="oc-modes" role="group" aria-label="Вид карточки"><button data-oc-mode="compact">Компактный</button><button data-oc-mode="medium">Средний</button><button data-oc-mode="full">Расширенный</button></div><div id="oc-address" class="oc-muted" hidden></div><section class="oc-overview-work" data-oc-panes="overview" aria-label="Текущее состояние заказа">
@@ -472,7 +511,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.36.0';
+window.otVersion = '127-preview31.37.0';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1506,6 +1545,7 @@ function otSelectCardTab(tab){
  for(const panel of root.querySelectorAll('[data-oc-panes]')){
   panel.hidden=!panel.dataset.ocPanes.split(' ').includes(tab);
  }
+ $('oc-sheet').changePane?.(tab);
  if(tab==='calculation')otRenderCalculationOverview();
 }
 const otCardTabs=$('ot-order-card').querySelector('.oc-tabs');
@@ -2001,15 +2041,17 @@ function showOrderCard({id}, captureScroll = true){
  const sheet=$('oc-sheet');
  const sheetBase=database;
  const reopen=()=>{
+  const view=sheet.dataset.view;
   const flags=Array.from(sheet.querySelectorAll('details'),d=>d.open);
   const position=root.scrollTop;
   showOrderCard({id:o.id},false);
   sheet.querySelectorAll('details').forEach((d,i)=>d.open=!!flags[i]);
+  sheet.changePane?.(root.dataset.cardTab,view);
   root.scrollTop=position;
  };
  // Keep the existing primary actions and their navigation/focus identities.
  root.querySelector('.oc-overview-work').append(nextAction);
- sheet.replaceChildren();
+ sheet.replaceChildren();sheet.classList.remove("vc-calc");delete sheet.changePane;delete sheet.dataset.view;
  try{
   let sills=null;
   try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);}catch(_){}
