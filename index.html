@@ -487,6 +487,13 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet input:read-only{color:#b4b4b4;border-color:#393939}
 #oc-sheet .cc-actions{background:#262626;border-color:#515151}
 #oc-sheet [data-edit-list],#oc-sheet .cc-controls button:last-child,#oc-sheet [data-packet="-1"]{background:#f1f1f1;color:#171717}
+#oc-sheet .cc-source{order:12;border-top:1px solid #393939;padding:8px 0;font-size:13px}
+#oc-sheet .cc-source>summary{display:block;min-height:48px;padding:12px 0;font-size:14px}
+#oc-sheet .cc-source p{margin:8px 0}
+#oc-sheet .cc-source small{display:block;color:#b1b1b1;margin:8px 0}
+#ot-order-card .oc-measure-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0 12px}
+#ot-order-card .oc-measure-actions button{min-width:0;min-height:48px;padding:10px 8px;border:1px solid #6f6049;border-radius:10px;background:#292722;color:#f0d7b1;font-size:14px}
+#ot-order-card .oc-measure-actions button:focus-visible{outline:2px solid #e8c18a;outline-offset:2px}
 @media(max-width:355px){#oc-sheet .vc-legend>div{font-size:14px}#oc-sheet .vc-stats small{font-size:12px}#oc-sheet :is(.cc-head,.vc-hub){padding-inline:10px}}
 #az-app .az-tabs{display:grid;grid-template-columns:1fr 1fr}
 #az-app button.az-nodehead,#orders-screen .az-preview button.az-nodehead{width:100%;text-align:left;color:inherit;font:inherit;border:0;min-height:44px;background:transparent}
@@ -494,10 +501,14 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #az-app .az-tx .az-grow,#orders-screen .az-preview .az-tx .az-grow{overflow-wrap:anywhere;min-width:0}
 #az-app .az-flat-empty{color:#aaa;text-align:center;padding:18px 8px}
 </style>
+<div class="oc-measure-actions" data-oc-panes="overview calculation" role="group" aria-label="Замеры и конструктор окон">
+<button type="button" id="oc-add-window" data-oc-route="addWindow">Ввести замеры</button>
+<button type="button" id="oc-window-constructor" data-oc-route="windowConstructor">Конструктор окон</button>
+</div>
+<details id="oc-photos" class="oc-panel" data-oc-panes="overview"><summary>Фото проёмов · замер, до и после</summary><div id="oc-photos-content"></div></details>
 <section id="oc-sheet" data-oc-panes="overview calculation" aria-label="Расчёт заказа"></section>
 <div class="oc-modes" role="group" aria-label="Вид карточки"><button data-oc-mode="compact">Компактный</button><button data-oc-mode="medium">Средний</button><button data-oc-mode="full">Расширенный</button></div><div id="oc-address" class="oc-muted" hidden></div><section class="oc-overview-work" data-oc-panes="overview" aria-label="Текущее состояние заказа">
-<div class="oc-measure-line"><button type="button" id="oc-volume" class="oc-summary-link" data-oc-route="windows" hidden></button>
-<button type="button" id="oc-add-window" data-oc-route="addWindow" hidden>Добавить окно</button></div>
+<div class="oc-measure-line"><button type="button" id="oc-volume" class="oc-summary-link" data-oc-route="windows" hidden></button></div>
 <div id="oc-profit" class="oc-plan-summary"></div>
 <button type="button" class="oc-next-action" id="oc-next-action" hidden></button>
 </section>
@@ -516,7 +527,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.38.0';
+window.otVersion = '127-preview31.39.0';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1063,7 +1074,9 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="calculation-packet.js"></script>
 <script src="calculation-editor.js"></script>
 <script src="calculation-card.js"></script>
+<script src="order-photos.js"></script>
 <script src="multi-ai-exchange.js"></script>
+<script src="full-review-import.js"></script>
 <script src="cost-compare.js"></script>
 <script src="order-finance-breakdown.js"></script>
 <script src="ua-measurements.js"></script>
@@ -1621,9 +1634,12 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  const draftCost=planCents, measured=document.createDocumentFragment();
  if(spec&&openings){
   const unit={one:'окно',few:'окна',many:'окон',other:'окна'}[new Intl.PluralRules('ru').select(openings)];
-  add('span',numbers(openings)+' '+unit+' · '+numbers(metres)+' п.м.',header);
+  const groupedParts=spec.rows.some(row=>row.measurementKind==='parts');
+  const knownOpenings=groupedParts?spec.rows.filter(row=>row.measurementKind!=='parts').reduce((n,row)=>n+row.count,0):openings;
+  add('span',groupedParts?'Проёмов с количеством: '+numbers(knownOpenings)+' · отдельные детали · '+numbers(metres)+' п.м.':numbers(openings)+' '+unit+' · '+numbers(metres)+' п.м.',header);
   const n=spec.rows.length, plural=new Intl.PluralRules('ru').select(n);
-  row('Окна и группы',numbers(openings)+' шт. · '+numbers(n)+' '+(plural==='one'?'группа':plural==='few'?'группы':'групп'),measured);
+  row(groupedParts?'Проёмы с указанным количеством':'Окна и группы',numbers(knownOpenings)+' шт. · '+numbers(n)+' '+(plural==='one'?'группа':plural==='few'?'группы':'групп'),measured);
+  if(groupedParts)row('Отдельные детали','Число проёмов не задано',measured);
   row('Откосы по замерам',numbers(metres)+' п.м.',measured);
   try{
    const sills=otProjectSillSpec(database.orders,order.id,model.validateSills);
@@ -1771,15 +1787,34 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  host.append(details);
 }
 
+let otOrderPhotoView=null;
+function otCardPhotoTargets(order){
+ const targets=[];
+ const members=otProjectHierarchy(database.orders,order.id,()=>true);
+ for(const row of members){
+  targets.push({orderId:String(row.id),typeId:null,label:row.name||'Заказ'});
+  for(const type of row.windowTypes||[])if(!isCatalogWindowType(type)&&type.id!=null){
+   targets.push({orderId:String(row.id),typeId:String(type.id),label:(row.name||'Заказ')+' · '+(type.name||'Тип окна')});
+  }
+  const catalog=projectWindowCatalog(database,row.id);
+  for(const type of catalog.types){
+   if(String(catalog.rootId)!==String(row.id)&&!catalog.allocations.some(a=>String(a.projectId)===String(row.id)&&String(a.typeId)===String(type.id)&&a.quantity>0))continue;
+   targets.push({orderId:String(catalog.rootId),typeId:String(type.id),label:(type.name||'Тип окна')+' · каталог заказа'});
+  }
+ }
+ if(!targets.length)targets.push({orderId:String(order.id),typeId:null,label:order.name||'Заказ'});
+ return targets;
+}
 function showOrderCard({id}, captureScroll = true){
  const o=database.orders.find(x=>String(x.id)===String(id));if(!o)return;
+ otOrderPhotoView?.destroy();otOrderPhotoView=null;
  activeOrder=o.id;
  otRenderCalculationOverview=()=>{};
  otReminderBlock(o);
  const safe=x=>String(x??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const root=$('ot-order-card');
  const cardTab=root.dataset.cardOrder===String(o.id)?root.dataset.cardTab:'overview';
- if(root.dataset.cardOrder!==String(o.id))$('oc-management').open=false;
+ if(root.dataset.cardOrder!==String(o.id)){$('oc-management').open=false;$('oc-photos').open=false;}
  root.dataset.cardOrder=String(o.id);
  root.querySelectorAll('.ot-section-card').forEach(n=>n.remove());root.classList.remove('ot-section-open');
  $('oc-code').textContent='ОТКОС31 · '+(o.parent?'ПОДПРОЕКТ':'ЗАКАЗ');
@@ -1808,7 +1843,7 @@ function showOrderCard({id}, captureScroll = true){
  $('oc-info').append(panel);
  }catch(e){console.warn('Типы окон:',e);}
  const brigadePanel=document.createElement('details');brigadePanel.className='oc-panel oc-pass-group';brigadePanel.dataset.passGroup='brigades';brigadePanel.open=!!opened.brigades;const brigadeSummary=document.createElement('summary');brigadeSummary.textContent='Бригады · '+(o.brigadeIds||[]).length;brigadePanel.append(brigadeSummary);const brigadeRows=otReadDirectories().brigadesV1||[];for(const b of brigadeRows.filter(b=>!b.archived||(o.brigadeIds||[]).includes(b.id))){const label=document.createElement('label');label.style.cssText='display:flex;gap:12px;padding:12px;border-bottom:1px solid #333';const check=document.createElement('input');check.type='checkbox';check.checked=(o.brigadeIds||[]).includes(b.id);check.disabled=b.archived&&!check.checked;check.onchange=()=>{try{if(!check.checked&&database.journal.some(t=>String(t.orderId)===String(o.id)&&String(t.brigadeId)===String(b.id)))throw Error('Есть операции бригады: назначение сохраняется для истории');otSavePassport({brigadeIds:check.checked?[...new Set([...(o.brigadeIds||[]),b.id])]:(o.brigadeIds||[]).filter(id=>id!==b.id)})}catch(e){check.checked=!check.checked;alert(e.message)}};label.append(check,document.createTextNode(b.name+(b.archived?' · Архив':'')));brigadePanel.append(label)}if(!brigadeRows.length){const p=document.createElement('p');p.textContent='Создайте бригаду в справочнике';brigadePanel.append(p)}$('oc-info').append(brigadePanel);
- for(const d of $('oc-info').querySelectorAll('details[data-pass-group]')){if(!['object','contacts','workers','schedule','brigades'].includes(d.dataset.passGroup))continue;const summary=d.querySelector('summary');const button=document.createElement('button');button.type='button';button.className='oc-section-name';button.dataset.ocRoute='passport:'+d.dataset.passGroup;while(summary.firstChild)button.append(summary.firstChild);summary.append(button);button.addEventListener('click',e=>e.preventDefault());}
+ for(const d of $('oc-info').querySelectorAll('details[data-pass-group]')){if(!['object','contacts','workers','schedule','brigades'].includes(d.dataset.passGroup))continue;const summary=d.querySelector('summary');const button=document.createElement('button');button.type='button';button.className='oc-section-name';button.dataset.ocRoute='passport:'+d.dataset.passGroup;button.setAttribute('aria-expanded',String(d.open));d.addEventListener('toggle',()=>button.setAttribute('aria-expanded',String(d.open)));while(summary.firstChild)button.append(summary.firstChild);summary.append(button);button.addEventListener('click',e=>e.preventDefault());}
  for(const d of $('oc-info').querySelectorAll('details'))d.addEventListener('toggle',()=>{try{const k='ot-pass-open-'+o.id;const v=JSON.parse(sessionStorage.getItem(k)||'{}');v[d.dataset.passGroup]=d.open;sessionStorage.setItem(k,JSON.stringify(v))}catch(_){}});
 
 
@@ -1868,6 +1903,10 @@ function showOrderCard({id}, captureScroll = true){
    const form=new Intl.PluralRules('ru').select(openings);
    const unit=form==='one'?'окно':form==='few'?'окна':'окон';
    measureSummary=numbers(openings)+' '+unit+' · '+numbers(metres)+' п.м.';
+   if(spec.rows.some(row=>row.measurementKind==='parts')){
+    const known=spec.rows.filter(row=>row.measurementKind!=='parts').reduce((n,row)=>n+row.count,0);
+    measureSummary='Проёмов с количеством: '+numbers(known)+' · остальные позиции — детали · '+numbers(metres)+' п.м.';
+   }
   }
  }catch(e){console.warn('Объём заказа:',e.message);}
  const plannedCost=planCents===null?null:planCents/100;
@@ -1879,7 +1918,9 @@ function showOrderCard({id}, captureScroll = true){
  try{savedPricing=model.savedPricingPreview(o,planCents);}
  catch(error){pricingError=error.message;}
  const volume=$('oc-volume');volume.textContent=measureSummary;volume.hidden=!measureSummary;
- $('oc-add-window').hidden=!openings||!!o.archived;
+ $('oc-add-window').hidden=!!o.archived;
+ $('oc-add-window').textContent=openings?'Добавить окно':'Ввести замеры';
+ $('oc-window-constructor').hidden=!!o.archived;
  const planSummary=$('oc-profit');
  metrics(planSummary,[
   ...(approvedPrice===null&&quoteAmount!==null&&!savedPricing?[['Черновик КП',fmt(quoteAmount)]]:[]),
@@ -1890,7 +1931,7 @@ function showOrderCard({id}, captureScroll = true){
  planSummary.hidden=!planSummary.childElementCount;
  const nextAction=$('oc-next-action');
  const hasQuote=quoteAmount!==null||!!o.preEstimate||!!o.quoteDraftsV1;
- nextAction.hidden=o.archived&&!hasQuote;
+ nextAction.hidden=(o.archived&&!hasQuote)||(!hasQuote&&!openings);
  nextAction.dataset.ocRoute=hasQuote?'kp':openings?'tab:calculation':'windows';
  nextAction.textContent=hasQuote?(offer?'Открыть КП №'+offer.version:quoteAmount!==null&&approvedPrice===null?'Открыть черновик КП' :'Открыть КП'):openings?'Открыть расчёт':'Ввести замеры';
  const calculation=$('oc-calculation');
@@ -2026,7 +2067,7 @@ function showOrderCard({id}, captureScroll = true){
    +'</summary><div class="oc-branch-items">'+links.map(([route,name])=>'<div class="oc-branch-row"><button data-oc-route="'+safe(route)+'">'+safe(name)+'</button></div>').join('')+'</div></details>';
  }
  $('oc-tiles').innerHTML=sections.map(sectionTreeRow).join('');
- const tiles=$('oc-tiles');const constructorButton=document.createElement('button');constructorButton.className='oc-tree-all';constructorButton.dataset.ocRoute='constructor';constructorButton.dataset.ocPanes='overview calculation';constructorButton.textContent='Пошаговый конструктор ›';
+ const tiles=$('oc-tiles');const constructorButton=document.createElement('button');constructorButton.className='oc-tree-all';constructorButton.dataset.ocRoute='constructor';constructorButton.dataset.ocPanes='overview calculation';constructorButton.textContent='Конструктор заказа · все этапы ›';
  tiles.querySelectorAll('details[data-oc-section]').forEach(d=>{const key=d.dataset.ocSection;const summary=d.querySelector('summary');summary.addEventListener('click',e=>{e.preventDefault();if(e.target.closest('.oc-expand'))d.open=!d.open;});summary.addEventListener('contextmenu',e=>otToggleCardFavorite(e,o.id,key));d.addEventListener('toggle',()=>{summary.querySelector('.oc-expand')?.setAttribute('aria-expanded',String(d.open));ocExpanded[o.id]=Array.from(tiles.querySelectorAll('details[data-oc-section][open]'),x=>x.dataset.ocSection);ocSaveMap('ot_card_expanded',ocExpanded);});});
  const management=$('oc-info');
  const types=management.querySelector('[data-pass-group="windowTypes"]');if(types){const measure=tiles.querySelector('[data-oc-section="measure"] .oc-branch-items');if(measure)measure.append(types);}
@@ -2067,6 +2108,7 @@ function showOrderCard({id}, captureScroll = true){
   let sills=null;
   try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);}catch(_){}
   window.otCalculationCard(sheet,{order:o,spec:measureSpec,offer,sills,packet:otPacketContext(o,{...summary,actualProfit}),
+   onDirty:dirty=>root.querySelectorAll('.oc-measure-actions button').forEach(button=>button.disabled=dirty),
    sourceFor:order=>otCardCostSource(order,measureSpec),variantFor:order=>otCardPlanVariant(order,measureSpec),reset:reopen,
    save:patch=>{
     if(sheetBase!==database||currentOrder()!==o||o.archived)throw Error('Карточка изменилась. Откройте заказ заново.');
@@ -2083,6 +2125,10 @@ function showOrderCard({id}, captureScroll = true){
   if(!nextAction.hidden)shortcuts.append(nextAction);
   sheet.querySelector('.vc-title').after(shortcuts);
  }catch(error){sheet.textContent='Проверьте расчёт заказа. '+error.message;}
+ const photoHost=$('oc-photos-content');photoHost.replaceChildren();
+ try{
+  otOrderPhotoView=window.otOrderPhotos.mount(photoHost,{targets:otCardPhotoTargets(o),defaultTarget:{orderId:String(o.id),typeId:null}});
+ }catch(error){photoHost.textContent='Фото недоступны: '+error.message;}
  otSelectCardTab(cardTab||'overview');
  $('oc-notice').hidden=true;
  root.dataset.view='compact';
@@ -2467,7 +2513,7 @@ function otPassportPick(field,create){const o=currentOrder();if(!o)return;if(fie
  const dialog=document.createElement('dialog');dialog.className='oc-picker';const search=document.createElement('input');search.placeholder='Поиск';const list=document.createElement('div');const draw=()=>{list.replaceChildren();for(const x of values.filter(x=>x.label.toLowerCase().includes(search.value.toLowerCase()))){const b=document.createElement('button');b.textContent=x.label+(field==='installer'&&(o.installers||[o.installer]).includes(x.value)?' ✓':'');b.onclick=()=>{try{apply(x.value);dialog.close()}catch(e){alert(e.message)}};list.append(b)}};search.oninput=draw;const plus=document.createElement('button');plus.textContent='+ Создать';plus.onclick=()=>{dialog.close();try{otPassportPick(field,true)}catch(e){alert(e.message)}};const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>dialog.close();dialog.append(search,list,plus,close);dialog.onclose=()=>dialog.remove();document.body.append(dialog);draw();dialog.showModal();}
 $('ot-order-card').addEventListener('click',e=>{const staff=e.target.closest('[data-staff-id]');if(staff){const c=otOrderContacts(currentOrder()).find(x=>x.id===staff.dataset.staffId);if(c)otStaffEdit(c.party,c.id,()=>showOrderCard({id:activeOrder},false));return}const b=e.target.closest('[data-pass-field],[data-pass-add]');if(!b)return;try{otPassportPick(b.dataset.passField||b.dataset.passAdd,!!b.dataset.passAdd)}catch(err){alert(err.message)}});
 $('ot-order-card').addEventListener('change',e=>{if(e.target.id==='oc-same')try{otSavePassport({customerSame:e.target.checked})}catch(err){alert(err.message)}});
-function closeOrderCard(){ const root=$('ot-order-card');root.querySelectorAll('.ot-section-card').forEach(n=>n.remove());root.classList.remove('ot-section-open');root.classList.remove('open');$('orders-screen').hidden=false;renderOrders();window.scrollTo(0,ordersScroll) }
+function closeOrderCard(){ otOrderPhotoView?.destroy();otOrderPhotoView=null;const root=$('ot-order-card');root.querySelectorAll('.ot-section-card').forEach(n=>n.remove());root.classList.remove('ot-section-open');root.classList.remove('open');$('orders-screen').hidden=false;renderOrders();window.scrollTo(0,ordersScroll) }
 const knownOrderRoute = ({id}) => database.orders.some(o => String(o.id) === String(id));
 otNavigation.register('card', {
  valid: knownOrderRoute,
@@ -2504,6 +2550,7 @@ otNavigation.register('cardQuote',{
 const otCardProductionRoutes=Object.freeze({
  windows:{slug:'measurements',section:'measure'},
  addWindow:{slug:'add-window',section:'measure'},
+ windowConstructor:{slug:'window-constructor',section:'measure'},
  cut:{slug:'cutting',section:'cutting'},
  plan:{slug:'cost',section:'cost'},
  pricing:{slug:'pricing',section:'pricing'},
@@ -2541,7 +2588,7 @@ otNavigation.register('cardProduction',{
   const card=$('ot-order-card');
   if(String(activeOrder)!==String(entry.id)||!card.classList.contains('open'))return;
   const section=entry.source||otCardProductionRoutes[entry.route].section;
-  const opener=section==='overviewNext'?$('oc-next-action'):section==='addWindow'?$('oc-add-window'):section==='volume'?$('oc-volume'):section==='overviewCost'?$('oc-plan-link'):section==='overviewPrice'?$('oc-overview-price'):
+  const opener=section==='overviewNext'?$('oc-next-action'):section==='addWindow'?$('oc-add-window'):section==='windowConstructor'?$('oc-window-constructor'):section==='volume'?$('oc-volume'):section==='overviewCost'?$('oc-plan-link'):section==='overviewPrice'?$('oc-overview-price'):
    section==='pricing'?card.querySelector('#oc-calculation-overview [data-oc-route="pricing"]'):
    card.querySelector('[data-oc-section="'+CSS.escape(section)+'"] [data-oc-route="'+entry.route+'"]');
   opener?.focus({preventScroll:true});
@@ -2931,10 +2978,73 @@ function otQuickWindowEditor(order){
  title.textContent=nextName();if(title.textContent==='Окно 1')title.textContent='Первое окно';
  refresh();dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();height.focus();return dialog;
 }
-function otOpenProductionEditor(route,initialRows,saveCopy){
+function otOpenSourceCutPreview(order){
+ const archive=order.fullReviewV1;
+ const dialog=document.createElement('dialog');dialog.className='oc-picker';dialog.setAttribute('aria-label','Раскрой заказа');dialog.dataset.sourceCut='';
+ const add=(tag,text,parent=dialog)=>{const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;};
+ add('h3','Раскрой · исходные карты');
+ add('p',order.name+' · '+archive.sourceId+' · '+(archive.summary?.date||'Дата не указана'));
+ const state=window.OtFullReviewImport.freshness(order);
+ add('p',state.fresh?'Карты перенесены из полного расчёта. Показаны только новые детали; существующая складская деталь в новую потребность не включена.':'Исходные карты сохранены для сверки. Данные заказа изменены; эти карты не подтверждают текущий план.');
+ const maps=archive.typed?.geometry?.maps||{};
+ const select=add('select','',add('label','Формат исходной карты'));select.dataset.sourceCutFormat='';
+ for(const [key,map] of Object.entries(maps))select.add(new Option(map.width+' × '+map.height+' мм · '+map.sheets+' лист.',key));
+ const preferred=order.cuttingSettings?.height+'x'+order.cuttingSettings?.width;
+ if(Object.hasOwn(maps,preferred))select.value=preferred;
+ const summary=add('p','');summary.dataset.sourceCutSummary='';
+ const host=add('div','');host.dataset.sourceCutMap='';
+ const render=()=>{
+  host.replaceChildren();const source=maps[select.value];
+  if(!source){summary.textContent='Исходная карта для этого формата не сохранена.';return;}
+  const colors=archive.source?.['геометрия']?.['коды_цветов']||{};
+  const numeric=value=>Number(typeof value==='string'?value.replace(',','.'):value);
+  const result={unplaced:[],sheets:source.placements.map(sheet=>({
+   width:source.width,height:source.height,material:'Сэндвич',free:[],
+   parts:sheet['детали'].map(part=>({
+    id:'source:'+part['марка'],sourceMark:part['марка'],windowId:part['марка'],partId:part['марка'],
+    side:colors[part['цветовой_код']]||part['цветовой_код'],finish:part['цветовой_код']==='W'?'white':'laminated',
+    length:numeric(part['длина_мм']),depth:numeric(part['глубина_мм']),x:numeric(part['x_мм']),y:numeric(part['y_мм']),w:numeric(part['проекция_x_мм']),h:numeric(part['проекция_y_мм']),
+   })),
+  }))};
+  const count=result.sheets.reduce((n,sheet)=>n+sheet.parts.length,0);
+  summary.textContent='Исходная карта · '+result.sheets.length+' лист. · '+count+' новых деталей. Складская деталь отдельно. Просмотр не проводит операции.';
+  window.OtCuttingMap.mount(host,result,{orderName:order.name,statusLabel:'Исходная карта полного расчёта · '+archive.sourceId+' · '+source.width+' × '+source.height+' мм'});
+ };
+ select.onchange=render;
+ try{
+  const history=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts?.filter(cut=>String(cut.orderId)===String(order.id))||[];
+  if(history.length){
+   const saved=add('details','');add('summary','Подтверждённые карты раскроя · '+history.length,saved);
+   for(const cut of history){
+    const item=add('section','',saved);
+    add('h4','Подтверждённый раскрой · '+new Date(cut.date).toLocaleDateString('ru-RU'),item);
+    add('p','Склад: '+(cut.location||'Не указан'),item);
+    add('p','Себестоимость: '+cut.movements.reduce((sum,row)=>sum+row.amount,0).toFixed(2)+' ₽',item);
+    window.OtCuttingMap.mount(add('div','',item),cut.result,{orderName:order.name,confirmed:true});
+   }
+  }
+ }catch(error){add('p','История подтверждённого раскроя требует проверки: '+error.message);}
+ const status=add('p','');status.setAttribute('role','status');status.dataset.sourceCutStatus='';
+ const automatic=add('button','Новый предварительный расчёт');automatic.type='button';
+ automatic.onclick=()=>{
+  const current=currentOrder();
+  if(current!==order){status.textContent='Карточка изменилась. Откройте раскрой заново.';return;}
+  const groups=archive.typed?.geometry?.sourceGroups;
+  if(!Array.isArray(groups)||groups.some(group=>group.source==='existing-stock'&&group.count>0)){
+   status.textContent='Новый автоматический раскрой недоступен: сначала нужно сопоставить складскую деталь с замером и исключить её из новых заготовок. Для пары сторон с одной складской деталью сторона не выбирается автоматически. Исходная карта сохранена без изменений.';
+   return;
+  }
+  dialog.close();otOpenProductionEditor('cut',undefined,undefined,{sourceAuto:true});
+ };
+ const close=add('button','Закрыть');close.type='button';close.onclick=()=>dialog.close();
+ dialog.onclose=()=>dialog.remove();document.body.append(dialog);render();dialog.showModal();return dialog;
+}
+function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='addWindow'){const order=currentOrder();if(order&&!order.archived)return otQuickWindowEditor(order);return;}
+ if(route==='windowConstructor')return otOpenProductionEditor('windows',[]);
+ if(route==='cut'&&currentOrder()?.fullReviewV1&&!options.sourceAuto)return otOpenSourceCutPreview(currentOrder());
  if(route==='plan'||route==='docs'||route==='pricing')return otOpenOrderPlanning(route);
-if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Раскрой заказа');const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}add('p','Предварительный расчёт · без списания со склада');
+if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Раскрой заказа');const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}add('p',options.sourceAuto?'Новый предварительный вариант · не исходная карта · без списания со склада':'Предварительный расчёт · без списания со склада');
  const settings=add('details','');settings.className='ot-cut-settings';
  add('summary','Формат, припуски и склад',settings);
  const field=(label,value)=>{const l=add('label',label,settings),e=add('input','',l);e.type='number';e.min=1;e.value=value;return e};const inheritedCut=otEffectiveCuttingSettings(database,o.id);const width=field('Длина листа, мм',inheritedCut.width),height=field('Ширина листа, мм',inheritedCut.height);add('p',inheritedCut.sourceId==null?'Формат по умолчанию':String(inheritedCut.sourceId)===String(o.id)?'Собственный формат листа':'Формат унаследован от родительского проекта',settings);const saveFormat=(inherit)=>{try{const w=Number(width.value),h=Number(height.value);if(!inherit&&(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<=0||h<=0))throw Error('Введите положительные целые размеры листа');const current=currentOrder();if(!current||String(current.id)!==String(o.id))throw Error('Заказ изменился');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:inherit?{...x.cuttingSettings,width:null,height:null}:{...x.cuttingSettings,width:w,height:h}}:x)};commitDatabase(next);database=next;d.close();otOpenProductionEditor('cut')}catch(e){alert(e.message)}};add('button','Сохранить формат для проекта',settings).onclick=()=>saveFormat(false);add('button','Наследовать формат',settings).onclick=()=>saveFormat(true);const inheritedAllowance=otInheritedCutAllowance(database,o.id)||{length:0,depth:0};const al=field('Припуск длины, мм',inheritedAllowance.length),ad=field('Припуск глубины, мм',inheritedAllowance.depth);al.min=ad.min=0;const saveAllowance=inherit=>{try{const length=Number(al.value),depth=Number(ad.value);if(!inherit&&(!Number.isSafeInteger(length)||!Number.isSafeInteger(depth)||length<0||depth<0))throw Error('Некорректные припуски');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:{...x.cuttingSettings,allowance:inherit?null:{length,depth}}}:x)};commitDatabase(next);database=next;d.close();otOpenProductionEditor('cut')}catch(e){alert(e.message)}};add('button','Сохранить припуски',settings).onclick=()=>saveAllowance(false);add('button','Наследовать припуски',settings).onclick=()=>saveAllowance(true);const materials=window.otMaterialCore.read().items;const report=window.otStockReport(window.otStockJournal(),materials);const material=add('select','',add('label','Исходный материал',settings));material.add(new Option('Выберите сэндвич',''));for(const m of materials.filter(m=>window.otMaterialCore.units(m).some(u=>['м²','м2'].includes(u.name))))material.add(new Option(m.name,m.id));const location=add('select','',add('label','Место хранения',settings));const locations=()=>{location.replaceChildren();location.add(new Option('Выберите склад',''));const r=report.rows.find(r=>String(r.id)===material.value);for(const l of Object.keys(r?.locations||{}))location.add(new Option(l,l))};const inheritedMaterial=otInheritedCutMaterial(database,o.id);if(inheritedMaterial!=null&&Array.from(material.options).some(x=>x.value===String(inheritedMaterial)))material.value=String(inheritedMaterial);
@@ -2950,6 +3060,10 @@ if(route==='windows'){const o=currentOrder();if(!o)return;const copying=typeof s
 $('ot-order-card').addEventListener('click',e=>{
  const b=e.target.closest('[data-oc-route]');if(!b)return;const route=b.dataset.ocRoute;
  if(!$('ot-order-card').classList.contains('ot-section-open'))ocScroll[activeOrder]=window.scrollY;
+ if(route.startsWith('passport:')&&b.closest('#oc-info')){
+  const group=b.closest('details[data-pass-group]');
+  if(group){group.open=!group.open;b.setAttribute('aria-expanded',String(group.open));return;}
+ }
  if(route.startsWith('passport:')){const key=route.slice(9),root=$('ot-order-card'),source=$('oc-info').querySelector('[data-pass-group="'+CSS.escape(key)+'"]');if(!source)return;const scroll=window.scrollY,card=document.createElement('section'),header=document.createElement('div'),back=document.createElement('button'),title=document.createElement('strong'),body=document.createElement('div');card.className='ot-section-card';header.className='oc-top';back.className='oc-back';back.textContent='‹';back.setAttribute('aria-label','Назад к проекту');title.textContent=({object:'Проект',contacts:'Контрагенты и контакты',workers:'Исполнители',schedule:'Планирование',brigades:'Бригады'})[key];header.append(back,title);body.className='oc-body';const parent=document.createElement('p');parent.textContent=currentOrder()?.name||'';body.append(parent);const placeholder=document.createComment('passport');source.before(placeholder);const wasOpen=source.open;source.open=true;body.append(source);card.append(header,body);root.append(card);root.classList.add('ot-section-open');window.scrollTo(0,0);back.onclick=()=>{placeholder.replaceWith(source);source.open=wasOpen;card.remove();root.classList.remove('ot-section-open');window.scrollTo(0,scroll)};return;}
  if(route.startsWith('section:')){const key=route.slice(8);$('ot-order-card').querySelectorAll('.ot-section-card').forEach(n=>n.remove());const source=$('oc-tiles').querySelector('[data-oc-section="'+CSS.escape(key)+'"]');if(!source)return;const card=document.createElement('section');card.className='ot-section-card';const header=document.createElement('div');header.className='oc-top';const back=document.createElement('button');back.className='oc-back';back.textContent='‹';back.setAttribute('aria-label','Назад к проекту');const title=document.createElement('strong');title.textContent=source.querySelector('.oc-section-name').textContent;header.append(back,title);const body=document.createElement('div');body.className='oc-body';const parent=document.createElement('p');parent.className='oc-muted';parent.textContent=currentOrder()?.name||'';const total=document.createElement('p');total.textContent=source.querySelector('summary small')?.textContent||'';body.append(parent,total);if(key==='finance'){const metrics=$('oc-summary').cloneNode(true);metrics.removeAttribute('id');body.append(metrics);const profit=$('oc-profit').cloneNode(true);profit.removeAttribute('id');body.append(profit);}body.append(source.querySelector('.oc-branch-items').cloneNode(true));card.append(header,body);const root=$('ot-order-card');root.append(card);root.classList.add('ot-section-open');window.scrollTo(0,0);back.onclick=()=>{card.remove();root.classList.remove('ot-section-open');window.scrollTo(0,ocScroll[activeOrder]||0)};return;}
  if(route.startsWith('filter:')){loadOrder(activeOrder,'card',route.slice(7),b);return;}
@@ -3008,7 +3122,7 @@ if(route==='installation'){const o=currentOrder();if(!o)return;const d=document.
  try{
   if(b.closest('#oc-tab-content')&&!otNavigation.active('constructorEditor')){
    const card=$('ot-order-card');
-   const source=b.id==='oc-next-action'?'overviewNext':b.id==='oc-add-window'?'addWindow':b.id==='oc-volume'?'volume':b.id==='oc-plan-link'?'overviewCost':b.id==='oc-overview-price'?'overviewPrice':b.closest('[data-oc-section]')?.dataset.ocSection;
+   const source=b.id==='oc-next-action'?'overviewNext':b.id==='oc-add-window'?'addWindow':b.id==='oc-window-constructor'?'windowConstructor':b.id==='oc-volume'?'volume':b.id==='oc-plan-link'?'overviewCost':b.id==='oc-overview-price'?'overviewPrice':b.closest('[data-oc-section]')?.dataset.ocSection;
    otNavigation.open('cardProduction',{id:activeOrder,route,tab:card.dataset.cardTab,position:card.scrollTop,source});
   }else otOpenProductionEditor(route);
  }catch(error){alert(error.message);}
@@ -4539,6 +4653,11 @@ chatImportButton.onclick=()=>{
    const raw=rawInput.value.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');
    if(raw.length>2000000)throw Error('Пакет слишком большой');
    const parsed=JSON.parse(raw);
+   if(parsed?.['формат']==='otkos31.private.review-snapshot'){
+    const review=window.OtFullReviewImport.preview(parsed);
+    batch={fullReview:review};msg.textContent=[...review.summary.lines,'',...review.warnings].join('\n');
+    msg.style.whiteSpace='pre-wrap';apply.disabled=false;return;
+   }
    const candidate=parsed?.format==='otkos31-ai-exchange'
     ?window.OtMultiAI.inspect(parsed.intent==='calculation-context'?window.OtMultiAI.draftFromContext(parsed,window.OtOrderPlanning.previewChatOrders):parsed,window.OtOrderPlanning.previewChatOrders)
     :window.OtOrderPlanning.previewChatOrders(parsed);
@@ -4560,6 +4679,11 @@ chatImportButton.onclick=()=>{
  }catch(e){msg.textContent=e.message;}};
  apply.onclick=()=>{try{
   if(!batch)return;
+  if(batch.fullReview){
+   const result=window.OtFullReviewImport.apply(database,batch.fullReview);
+   if(!result.alreadyImported){commitDatabase(result.database,{preserveJournal:true});database=result.database;renderOrders();}
+   d.close();openOrderCard(result.orderId);return;
+  }
   const id=otMergeChatOrders(batch,false,true);if(id){d.close();openOrderCard(id);}else msg.textContent='Нет новых или пустых заказов для заполнения';
  }catch(e){msg.textContent=e.message;}};
  d.onclose=()=>d.remove();document.body.append(d);d.showModal();
@@ -5217,6 +5341,9 @@ draw();
 #ot-backup-panel .ot-bp button{border:1px solid #565656;border-radius:10px;background:#353535;color:white;padding:12px;margin:5px 3px;cursor:pointer}
 #ot-backup-panel .ot-bp p{line-height:1.5;color:#c7c7c7}
 </style>
+<style>
+#ot-backup-panel .ot-bp{max-height:calc(100dvh - 40px);overflow:auto}
+</style>
 <button type="button" id="ot-backup-button" aria-label="Настройки резервного копирования" title="Резервное копирование">⚙</button>
 <div id="ot-backup-panel" hidden role="dialog" aria-modal="true" aria-label="Резервная копия ОТКОС31"><div class="ot-bp"><h3>Резервная копия ОТКОС31</h3><p>Сохраняйте копию перед обновлением HTML. Восстановление заменит текущие данные после подтверждения.</p><button type="button" id="ot-export">Скачать копию</button><button type="button" id="ot-import">Восстановить из файла</button><button type="button" id="ot-backup-close">Закрыть</button><input type="file" id="ot-import-file" accept="application/json,.json" hidden/><button type="button" id="ot-update-restore" hidden>Восстановить копию перед обновлением</button><p id="ot-backup-message" role="status"></p></div></div>
 <script>
@@ -5224,6 +5351,7 @@ draw();
 'use strict';
 const key='otkos31_orders_alzex_one_journal_v1',dirKey='otkos31_tx_directories_v1',uiKey='otkos31-v22-tree-ui',tariffKey='otkos31_wage_tariffs_v1';
 const $=id=>document.getElementById(id), panel=$('ot-backup-panel'), message=$('ot-backup-message');
+window.otOrderPhotos.mountBackup(panel.querySelector('.ot-bp'));
 const valid=db=>db&&typeof db==='object'&&Array.isArray(db.orders)&&Array.isArray(db.journal)&&db.orders.every(x=>x&&x.id!=null)&&db.journal.every(x=>x&&x.id!=null&&typeof x.kind==='string');
 function parse(raw){try{return JSON.parse(raw)}catch(e){return null}}
 function otValidateDirectoryData(d) {

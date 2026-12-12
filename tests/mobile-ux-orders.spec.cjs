@@ -1,4 +1,300 @@
 const {test,expect}=require('@playwright/test');
+const syntheticFullReview=require('./fixtures/full-review-synthetic.cjs');
+const {readFileSync}=require('node:fs');
+
+test('full review cutting opens original formats and marks without reordering stock as new',async({page})=>{
+ await page.setViewportSize({width:320,height:800});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const source=syntheticFullReview.withSupplement();
+ source['геометрия']['карты_без_пересечений']['1500x3000']=structuredClone(source['геометрия']['карты_без_пересечений']['2000x3000']);
+ for(const sheet of source['геометрия']['карты_без_пересечений']['1500x3000'])for(const part of sheet['детали']){
+  for(const field of ['длина_мм','глубина_мм','x_мм','y_мм','проекция_x_мм','проекция_y_мм'])part[field]=String(part[field]);
+ }
+ const order=require('../full-review-import.js').preview(source).order;order.status='В работе';
+ await page.addInitScript(order=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+ },order);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+order.id+'"]').click();
+ const card=page.locator('#ot-order-card');
+ const before=await page.evaluate(()=>window.otDatabaseSnapshot());
+ expect(before.orders[0].windowTypes.flatMap(row=>row.sourcePools||[])).toContainEqual(expect.objectContaining({newCount:1,existingCount:1}));
+ await page.evaluate(()=>{
+  window.sourceCutPackCalls=0;const pack=window.OtCutting.pack;
+  window.OtCutting.pack=(...args)=>{window.sourceCutPackCalls++;return pack(...args);};
+  window.print=()=>{window.sourceCutPrinted=document.querySelector('[data-cutting-print-document]').textContent;window.dispatchEvent(new Event('afterprint'));};
+ });
+ await card.locator('#oc-sheet button.vc-jump[data-oc-route="cut"]').click();
+ const dialog=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+ await expect(dialog).toHaveAttribute('data-source-cut','');
+ await expect(page.locator('dialog[open]')).toHaveCount(1);
+ await expect(dialog.locator('[data-source-cut-summary]')).toContainText('9 новых деталей');
+ const format=dialog.getByLabel('Формат исходной карты');
+ await expect(format.locator('option')).toHaveCount(2);
+ await expect(format).toHaveValue('2000x3000');
+ const expectedMarks=source['геометрия']['карты_без_пересечений']['2000x3000'][0]['детали'].map(part=>part['марка']);
+ const marks=()=>dialog.locator('[data-cutting-mark]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-cutting-mark')));
+ expect(await marks()).toEqual(expectedMarks);
+ await expect(dialog.locator('[data-source-cut-map] svg')).toHaveAttribute('viewBox','0 0 3000 2000');
+ await format.selectOption('1500x3000');
+ await expect(dialog.locator('[data-source-cut-map] svg')).toHaveAttribute('viewBox','0 0 3000 1500');
+ await expect(dialog.locator('[data-cutting-mark="W-S0"]')).toHaveAttribute('x','600');
+ await expect(dialog.locator('[data-cutting-mark="W-S0"]')).toHaveAttribute('y','50');
+ expect(await marks()).toEqual(expectedMarks);
+ await dialog.getByRole('button',{name:'Печать / PDF',exact:true}).click();
+ const printed=await page.evaluate(()=>window.sourceCutPrinted);
+ expect(printed).toContain('Исходная карта полного расчёта · synthetic-review-1 · 3000 × 1500 мм');
+ for(const mark of expectedMarks)expect(printed).toContain(mark);
+ await dialog.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
+ await expect(dialog.locator('[data-source-cut-status]')).toContainText('сопоставить складскую деталь с замером и исключить её из новых заготовок');
+ await expect(dialog.locator('[data-source-cut-summary]')).toContainText('9 новых деталей');
+ await expect(dialog.getByRole('button',{name:'Подтвердить раскрой',exact:true})).toHaveCount(0);
+ expect(await page.evaluate(()=>window.sourceCutPackCalls)).toBe(0);
+ expect(await marks()).toEqual(expectedMarks);
+ expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ await expect(dialog).not.toContainText(/NaN|undefined/);
+ await page.goBack();await expect(dialog).toHaveCount(0);
+ await expect(card).toBeVisible();
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
+ expect(errors).toEqual([]);
+});
+
+test('full review saved quote keeps source cutting map in seven PDFs and ZIP without posting',async({page})=>{
+ test.setTimeout(60000);
+ await page.setViewportSize({width:320,height:800});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const order=require('../full-review-import.js').preview(syntheticFullReview()).order;
+ order.status='В работе';
+ await page.addInitScript(order=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+ },order);
+ await page.goto('http://127.0.0.1:8080/');
+ // Capture the real card's read-only packet adapter, including its stock and journal readers.
+ await page.evaluate(()=>{
+  const render=window.otCalculationCard;
+  window.otCalculationCard=(host,args)=>{window.fullReviewPacketContext=args;return render(host,args);};
+ });
+ await page.locator('[data-orders-open="'+order.id+'"]').click();
+ const card=page.locator('#ot-order-card');
+ const initial=await page.evaluate(()=>window.otDatabaseSnapshot());
+ await card.locator('#oc-next-action').click();
+ const editor=page.getByRole('dialog',{name:'Коммерческое предложение',exact:true});
+ await editor.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
+ await editor.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
+ await expect(editor).toContainText('КП №1 зафиксировано');
+ await page.goBack();
+ await expect(editor).toHaveCount(0);
+ const saved=await page.evaluate(()=>window.otDatabaseSnapshot());
+ expect(saved.orders[0].quoteVersionsV1).toHaveLength(1);
+ expect(saved.orders[0].quoteVersionsV1[0]).toMatchObject({version:1,total:269,fee:14});
+ expect(saved.journal).toEqual(initial.journal);
+ expect(saved.orders[0].windowTypes).toEqual(initial.orders[0].windowTypes);
+ expect(saved.orders[0].importedCostsV1).toEqual(initial.orders[0].importedCostsV1);
+ expect(saved.orders[0].calcPacketsV1).toHaveLength(1);
+ const frozen=saved.orders[0].calcPacketsV1[0];
+ expect(frozen.sourceReview).toMatchObject({sourceId:'synthetic-review-1',fresh:true,incompleteCost:true});
+ expect(frozen.layout).toMatchObject({origin:'review-source',format:'2000x3000'});
+ expect(frozen.layout.items).toHaveLength(9);
+ expect(frozen.layout.sheets.flatMap(sheet=>sheet.parts)).toHaveLength(9);
+ expect(frozen.sourceReview.commissions.map(row=>row.rate)).toEqual([4,10]);
+ const dossier=await page.evaluate(()=>{
+  const {order,packet}=window.fullReviewPacketContext;
+  const docs=window.OtCalcPacket.dossier(order,order.quoteVersionsV1[0],packet);
+  const invalid=[];
+  for(const [i,doc] of docs.entries())for(const [j,block] of doc.blocks.entries()){
+   for(const cell of [...(block.headers||[]),...(block.rows||[]).flat(),...(block.text?[block.text]:[])]){
+    if(cell===undefined||typeof cell==='number'&&!Number.isFinite(cell)||/NaN|undefined/.test(String(cell)))invalid.push([i,j,String(cell)]);
+   }
+  }
+  return {invalid,titles:docs.map(doc=>doc.title),texts:docs.map(doc=>doc.blocks.map(b=>b.text||[b.title,...b.rows||[]].flat().join(' ')).join('\n')),
+   detailRows:docs[4].blocks.find(block=>block.title==='Ведомость деталей')?.rows,
+   sheetParts:docs[4].blocks.filter(block=>block.sheet).flatMap(block=>block.sheet.parts).length};
+ });
+ expect(dossier.invalid).toEqual([]);expect(dossier.titles).toHaveLength(7);
+ expect(dossier.detailRows).toHaveLength(9);expect(dossier.sheetParts).toBe(9);
+ expect(dossier.detailRows.map(row=>row[0])).toEqual(frozen.layout.items.map(part=>part.sourceMark));
+ expect(dossier.texts[4]).toContain('готовая складская деталь в раскрой не включена');
+ for(const i of [2,5,6])expect(dossier.texts[i]).toContain('Себестоимость существующей складской детали неизвестна');
+ expect(dossier.texts[5]).toContain('Банк 4 %');
+ expect(dossier.texts[5]).toContain('Посредник 10 %');
+ for(const i of [0,1])expect(dossier.texts[i]).not.toMatch(/Себестоимость|Прибыль|Зарплата/);
+ await card.locator('#oc-sheet .cc-block > summary').filter({hasText:/^Документы/}).click();
+ await page.evaluate(()=>{
+  window.fullReviewPrinted=[];const original=CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText=function(text,...args){window.fullReviewPrinted.push(String(text));return original.call(this,text,...args);};
+ });
+ for(const i of [0,1,2,3,4,5,6,-1]){
+  const downloading=page.waitForEvent('download');
+  await card.locator('[data-packet="'+i+'"]').click();
+  const file=await downloading,bytes=readFileSync(await file.path());
+  const printed=await page.evaluate(()=>window.fullReviewPrinted.splice(0).join(''));
+  expect(printed).not.toMatch(/NaN|undefined/);
+  if(i>=0){
+   expect(file.suggestedFilename()).toMatch(/\.pdf$/);expect(bytes.subarray(0,4).toString()).toBe('%PDF');
+   if(i===5)expect(printed).toContain('Себестоимость существующей складской детали неизвестна');
+   if(i===0)expect(printed).not.toMatch(/Себестоимость|Прибыль|Зарплата/);
+  }else{
+   expect(file.suggestedFilename()).toMatch(/\.zip$/);
+   let offset=0,pdfs=0,sources=0;
+   while(bytes.readUInt32LE(offset)===0x04034b50){
+    expect(bytes.readUInt16LE(offset+8)).toBe(0);
+    const size=bytes.readUInt32LE(offset+18),nameLength=bytes.readUInt16LE(offset+26),extra=bytes.readUInt16LE(offset+28),start=offset+30+nameLength+extra;
+    const name=bytes.subarray(offset+30,offset+30+nameLength).toString();
+    if(name.endsWith('.pdf')){
+     expect(bytes.subarray(start,start+4).toString()).toBe('%PDF');expect(size).toBeGreaterThan(1000);pdfs++;
+    }else{
+     expect(name).toBe('Исходный полный расчёт.json');
+     expect(JSON.parse(bytes.subarray(start,start+size).toString())).toEqual(order.fullReviewV1.source);sources++;
+    }
+    offset=start+size;
+   }
+   expect(pdfs).toBe(7);expect(sources).toBe(1);expect(bytes.readUInt32LE(offset)).toBe(0x02014b50);
+  }
+ }
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(saved);
+ expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ expect(errors).toEqual([]);
+});
+
+test('full review import uses one preview, keeps physical measurements and preserves existing data',async({page})=>{
+ await page.setViewportSize({width:320,height:800});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,journal:[],orders:[{id:'retained-order',name:'Учебный сохранённый заказ',status:'В работе',parent:null}]}));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ const before=await page.evaluate(()=>window.otDatabaseSnapshot());
+ const source=syntheticFullReview();
+ async function importSnapshot(){
+  const menu=page.locator('.ot-create-menu');
+  if(!await menu.evaluate(el=>el.open))await menu.locator('summary').click();
+  await page.getByRole('button',{name:'Импорт заказов из чата',exact:true}).click();
+  const dialog=page.locator('dialog[open]');
+  await expect(dialog).toHaveCount(1);
+  await dialog.getByLabel('JSON расчёта заказа').fill(JSON.stringify(source));
+  await dialog.getByRole('button',{name:'Проверить расчёт',exact:true}).click();
+  await expect(dialog).toContainText('Проёмы / узлы с указанным количеством: 2');
+  await expect(dialog).toContainText('Себестоимость существующей складской детали неизвестна');
+  await dialog.getByRole('button',{name:'Добавить проверенные заказы',exact:true}).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+ }
+ await importSnapshot();
+ const card=page.locator('#ot-order-card');
+ await expect(card).toBeVisible();
+ await expect(card.locator('[data-cc="revenue"]')).toHaveText('269 ₽');
+ await expect(card.locator('[data-cc="planned"]')).toHaveText('213,06 ₽');
+ await expect(card.locator('[data-cc="profit"]')).toHaveText('55,94 ₽');
+ await expect(card.locator('#oc-volume')).toContainText('Проёмов с количеством: 2');
+ await expect(card.locator('#oc-volume')).toContainText('9,4 п.м.');
+ await expect(card.locator('.cc-head')).toContainText('Известные плановые затраты');
+ const snapshot=card.locator('.cc-source');
+ await snapshot.locator('summary').click();
+ await expect(snapshot).toContainText('Суммы сверены с черновиком');
+ await expect(snapshot).toContainText('4%');await expect(snapshot).toContainText('10%');
+ await card.locator('#oc-sheet .cc-block > summary').filter({hasText:/^Замеры/}).click();
+ await expect(card.locator('#oc-sheet')).not.toContainText('undefined');
+ const imported=await page.evaluate(()=>window.otDatabaseSnapshot());
+ expect(imported.orders).toHaveLength(before.orders.length+1);
+ expect(imported.orders[0]).toEqual(before.orders[0]);expect(imported.journal).toEqual(before.journal);
+ const added=imported.orders.find(order=>order.fullReviewV1);
+ expect(added.fullReviewV1.source).toEqual(source);expect(added.quoteVersionsV1).toEqual([]);
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.locator('[data-cc-field="quote-0-3"]').fill('21');
+ await expect(card.locator('#oc-add-window')).toBeDisabled();
+ await expect(card.locator('#oc-window-constructor')).toBeDisabled();
+ await card.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
+ if(!await snapshot.evaluate(el=>el.open))await snapshot.locator('summary').click();
+ await expect(snapshot).toContainText('Данные заказа изменены; суммы ниже исторические');
+ await expect(card.locator('[data-cc="revenue"]')).toHaveText('276 ₽');
+ const edited=await page.evaluate(()=>window.otDatabaseSnapshot());
+ await card.getByRole('button',{name:'К заказам',exact:true}).click();
+ await importSnapshot();
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(edited);
+ expect(edited.journal).toEqual(before.journal);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+ expect(errors).toEqual([]);
+});
+
+for(const width of [320,430,1024]){
+ test('UX direct measurements and optional window constructor preserve data at '+width+'px',async({page})=>{
+  await page.setViewportSize({width,height:800});
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.addInitScript(()=>{
+   const key='otkos31_orders_alzex_one_journal_v1';
+   if(localStorage.getItem(key))return;
+   localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,journal:[],orders:[{
+    id:'direct-measure',name:'Учебный прямой ввод',status:'В работе',parent:null,
+    windowTypes:[{id:'direct-type',name:'Окно 1',count:1,mode:'simple',geometry:'rectangle',width:1000,height:1500,depth:200,
+     parts:[{side:'Левая',length:1500,depth:200},{side:'Правая',length:1500,depth:200},{side:'Верхняя',length:1000,depth:200}]}]
+   }]}));
+  });
+  await page.goto('http://127.0.0.1:8080/');
+  await page.locator('[data-orders-open="direct-measure"]').click();
+  const card=page.locator('#ot-order-card');
+  const before=await page.evaluate(()=>window.otDatabaseSnapshot());
+  const quick=card.locator('#oc-add-window');
+  const construct=card.getByRole('button',{name:'Конструктор окон',exact:true});
+  await expect(card.getByRole('tab')).toHaveCount(3);
+  await expect(quick).toBeVisible();await expect(construct).toBeVisible();
+  for(const launch of [quick,construct]){
+   const bounds=await launch.boundingBox();expect(bounds.height).toBeGreaterThanOrEqual(48);
+   expect(bounds.y).toBeLessThan(350);
+  }
+  await quick.click();
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await expect(page.getByRole('dialog',{name:'Окна и размеры'}).getByLabel('Высота, мм',{exact:true})).toBeVisible();
+  await page.goBack();await expect(quick).toBeFocused();
+  await construct.click();
+  await expect(page).toHaveURL(/\/window-constructor$/);
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await expect(card.locator('#ot-project-constructor')).toHaveCount(0);
+  const editor=page.getByRole('dialog',{name:'Окна и размеры'});
+  const mode=editor.getByLabel('Режим замера');
+  await mode.selectOption('custom');
+  await expect(mode).toHaveValue('custom');
+  expect(await editor.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.goBack();await expect(construct).toBeFocused();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(card.getByRole('tab',{name:'Обзор',exact:true})).toHaveAttribute('aria-selected','true');
+  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+ });
+}
+
+test('UX empty measurements have one primary entry and passport expands inside the order',async({page})=>{
+ await page.setViewportSize({width:320,height:800});
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,journal:[],orders:[{id:'direct-empty',name:'Учебный пустой замер',status:'В работе',parent:null}]}));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="direct-empty"]').click();
+ const card=page.locator('#ot-order-card');
+ const before=await page.evaluate(()=>window.otDatabaseSnapshot());
+ await expect(card.getByRole('button',{name:'Ввести замеры',exact:true})).toHaveCount(1);
+ await card.getByRole('button',{name:'Конструктор окон',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'Окна и размеры'});
+ await expect(editor.getByRole('button',{name:'+ Добавить тип окна',exact:true})).toBeVisible();
+ await expect(editor.getByLabel('Высота, мм',{exact:true})).toHaveCount(0);
+ await page.goBack();
+ await card.locator('#oc-management > summary').click();
+ const object=card.locator('#oc-info > [data-pass-group="object"]');
+ const heading=object.locator('summary .oc-section-name');
+ const wasOpen=await object.evaluate(el=>el.open);
+ await heading.click();
+ await expect(heading).toHaveAttribute('aria-expanded',String(!wasOpen));
+ expect(await object.evaluate(el=>el.open)).toBe(!wasOpen);
+ await expect(card.locator('.ot-section-card')).toHaveCount(0);
+ await expect(page.locator('dialog[open]')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
+ await expect(card.locator('.vc-wages')).toHaveCount(0);
+});
+
 for(const width of [320,375,390,430,1024]){
  test('UX-02: opt-in order list preserves filters and controls at '+width+'px',async({page})=>{
   await page.setViewportSize({width,height:800});

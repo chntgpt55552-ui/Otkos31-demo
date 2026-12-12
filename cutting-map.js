@@ -28,7 +28,7 @@ function clearPrint() {
  root.removeEventListener('afterprint',clearPrint);
 }
 
-function printCutting(content,{orderName,confirmed}) {
+function printCutting(content,{orderName,confirmed,statusLabel}) {
  clearPrint();
  const report = document.createElement('article');
  report.dataset.cuttingPrintDocument = '';
@@ -38,7 +38,7 @@ function printCutting(content,{orderName,confirmed}) {
  const title = document.createElement('h1');
  title.textContent = orderName ? 'Раскрой · '+orderName : 'Раскрой';
  const status = document.createElement('p');
- status.textContent = confirmed ? 'Подтверждённый раскрой' : 'Предварительный раскрой';
+ status.textContent = statusLabel || (confirmed ? 'Подтверждённый раскрой' : 'Предварительный раскрой');
  const layout = content.cloneNode(true);
  for (const list of layout.querySelectorAll('details')) list.open = true;
  for(const section of layout.querySelectorAll('section'))section.hidden=false;
@@ -104,7 +104,7 @@ function mountPartsList(host,{counts,ordered}) {
  const table = document.createElement('table');
  table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left';
  const heading = table.createTHead().insertRow();
- for (const name of ['№','Деталь','Размер, мм','Шт.']) {
+ for (const name of [ordered.some(row=>row.part.sourceMark)?'Марка':'№','Деталь','Размер, мм','Шт.']) {
   const th = document.createElement('th');
   th.scope = 'col';
   th.textContent = name;
@@ -116,8 +116,8 @@ function mountPartsList(host,{counts,ordered}) {
   const row = body.insertRow();
   row.style.cssText = 'vertical-align:top;border-top:1px solid #444';
   const marker = row.insertCell();
-  marker.style.cssText = 'font-weight:600;padding:6px 8px 6px 0';
-  marker.textContent = number;
+  marker.style.cssText = 'font-weight:600;padding:6px 8px 6px 0;overflow-wrap:anywhere;max-width:90px';
+  marker.textContent = part.sourceMark || number;
   const entry = row.insertCell();
   entry.style.cssText = 'overflow-wrap:anywhere;padding:6px 8px 6px 0';
   entry.textContent = part.windowId || 'Окно';
@@ -187,7 +187,7 @@ function mount(host,result,context = {}) {
 
   for (const p of s.parts) {
    const number = parts.groups.get(partKey(p)).number;
-   const mark = '№'+number;
+   const mark = p.sourceMark || '№'+number;
    const size = dimensions.format(p.length)+' × '+dimensions.format(p.depth);
    const label = [mark,p.windowId,p.side,size].filter(Boolean).join(' · ');
    const rect = draw('rect',{x:p.x,y:p.y,width:p.w,height:p.h,
@@ -202,7 +202,7 @@ function mount(host,result,context = {}) {
    const showLabel = labelFont >= s.width/55;
    const x = p.x+p.w/2, y = p.y+p.h/2;
    const t = draw('text',{x,y,'font-size':showLabel ? labelFont : Math.min(maxFont,along/(mark.length*.7+1)),
-    fill:'#222','text-anchor':'middle','dominant-baseline':'central','font-weight':600,'data-cutting-mark':number});
+    fill:'#222','text-anchor':'middle','dominant-baseline':'central','font-weight':600,'data-cutting-mark':p.sourceMark||number});
    if (p.h>p.w) t.setAttribute('transform','rotate(-90 '+x+' '+y+')');
    t.textContent = showLabel ? label : mark;
   }

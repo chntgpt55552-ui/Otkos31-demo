@@ -1,5 +1,5 @@
 // The card edits a private working copy. Only an explicit save reaches the app.
-window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variantFor,save,reset,packet}){
+window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variantFor,save,reset,packet,onDirty}){
  const model=window.OtOrderPlanning;
  const el=(parent,tag,text,cls)=>{
   const node=document.createElement(tag);
@@ -35,17 +35,28 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  const head=el(hub,'div',null,'vc-title');
  el(head,'b',order.name||'Заказ');
  el(head,'small',hasDraft?'Черновик':offer?version:'Без КП');
+ const fullReview=order.fullReviewV1;
+ const incompleteCost=fullReview?.summary?.stockCostCents===null;
+ let sourceStatus=null;
+ if(fullReview?.summary?.lines){
+  if(incompleteCost)el(host,'p','Себестоимость существующей складской детали неизвестна. Прибыль и маржа рассчитаны по известным затратам.','cc-note');
+  const source=el(hub,'details',null,'cc-source');
+  source.dataset.ocPanes='overview';
+  el(source,'summary','Исходный полный расчёт');
+  sourceStatus=el(source,'small');
+  for(const line of fullReview.summary.lines)el(source,'p',line);
+  for(const warning of fullReview.warnings||[])el(source,'small',warning);
+ }
  const top=el(host,'div',null,'cc-head');
  el(top,'h3','Финансовая сводка');
  const stats=el(top,'div',null,'vc-stats');
- const [amount,planned,earn,margin]=['Стоимость заказа','Плановая себестоимость','Прибыль до налогов','Маржинальность'].map((name,i)=>{
+ const [amount,planned,earn,margin]=['Стоимость заказа',incompleteCost?'Известные плановые затраты':'Плановая себестоимость',incompleteCost?'Прибыль по известным затратам':'Прибыль до налогов',incompleteCost?'Маржа по известным затратам':'Маржинальность'].map((name,i)=>{
   const cell=el(stats,'div');el(cell,'small',name);
   const value=el(cell,'b');value.dataset.cc=['revenue','planned','profit','margin'][i];return value;
  });
  const bar=el(top,'div',null,'cc-bar');
  const legend=el(top,'div',null,'vc-legend');
  const comparison=el(top,'div',null,'cc-note');
- const wages=el(host,'div',null,'vc-wages');
  const nav=el(host,'div',null,'vc-nav');
  const sections=[];
  const iconRow=(h,name,icon)=>{
@@ -118,6 +129,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   for(const f of fields)if(f.kind!=='quote')f.input.readOnly=calc&&!allow.checked;
   const b=materials.body.querySelector('[data-edit-list]');
   const dirty=fields.some(f=>f.input.value!==f.input.defaultValue);
+  onDirty?.(dirty);
   if(b)b.disabled=(calc&&!allow.checked)||dirty;
   for(const link of host.querySelectorAll('[data-oc-route]'))link.disabled=dirty||(calc&&!allow.checked&&link.dataset.ocRoute==='plan');
  }
@@ -137,7 +149,15 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  const sillLength=sills?.reduce((n,s)=>n+s.length*s.count/1000,0);
  const measured=metres&&sills?metres.metres+sillLength:null;
  measure.value.textContent=metres?'Окон — '+metres.openings+' · '+num(metres.metres)+' п.м. откосов':'Проверьте замеры';
- for(const w of spec?.rows||[])metric(measure.body,w.name||'Окно').textContent=w.width+' × '+w.height+' мм · '+w.count+' шт.';
+ if(spec?.rows.some(row=>row.measurementKind==='parts')){
+  const known=spec.rows.filter(row=>row.measurementKind!=='parts').reduce((n,row)=>n+row.count,0);
+  measure.value.textContent='Проёмов с количеством — '+num(known)+' · остальные позиции — детали · '+num(metres.metres)+' п.м.';
+ }
+ for(const w of spec?.rows||[]){
+  const dimensions=Number.isFinite(w.width)&&Number.isFinite(w.height)?w.width+' × '+w.height+' мм':
+   w.parts?.filter(p=>p.enabled!==false).map(p=>p.side+' '+p.length+' × '+p.depth+' мм').join(' · ')||'Индивидуальный контур';
+  metric(measure.body,w.name||'Окно').textContent=dimensions+' · '+w.count+' шт.';
+ }
  for(const s of sills||[])metric(measure.body,s.label||'Подоконник').textContent=s.length+' × '+s.depth+' мм · '+s.count+' шт.';
  route(measure.body,'Размеры окон','windows');route(measure.body,'Размеры подоконников','sills');route(measure.body,'Открыть раскрой','cut');
  const fields=[],lineSums=[];
@@ -223,13 +243,6 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   }
   if(f?.vat)el(legend,'small','НДС в цене вычтен отдельно от себестоимости.');
   if(f?.profit<0)el(legend,'small','Убыток. Полоса показывает состав расходов.');
-  const wageRows=r.rows('labour');
-  if(wageRows.length){
-   const table=el(wages,'table');table.createCaption().textContent='Зарплата монтажников';
-   for(const [i,cols] of [['Работы','Объём','Ставка','Сумма'],...wageRows.map(a=>[a.name,num(a.qty)+' '+a.unit,rub(a.price),rub(a.amount/100)]),['Итого','','',rub(by('labour'))]].entries()){
-    const tr=table.insertRow();for(const v of cols)el(tr,i?'td':'th',v);
-   }
-  }
   if(!q)return;
   quoteText=[order.name,...q.rows.map(a=>a[0]+' · '+num(a[2])+' '+a[1]+' × '+rub(a[3])+' = '+money(window.OtOrderShared.lineCents(a[2],a[3])/100)),'Итого '+money(q.total),q.vat?'В том числе НДС '+money(f.vat):'Без НДС'].join('\n');
  }
@@ -266,7 +279,8 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    }
   }
   for(const n of [amount,...totals,...indicators,...breakdown,quote.value,analysis.value,materials.value,labour.value,costs.value])n.textContent='—';
-  for(const p of [bar,legend,wages])p.replaceChildren();
+  for(const p of [bar,legend])p.replaceChildren();
+  if(sourceStatus)sourceStatus.textContent=window.OtFullReviewImport.freshness(work).label;
   planned.textContent='—';quoteText='';
   comparison.textContent='';
   report.replaceChildren();fullCost.textContent='—';calcCopy.disabled=true;
