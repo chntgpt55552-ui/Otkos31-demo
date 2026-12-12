@@ -2070,7 +2070,7 @@ function showOrderCard({id}, captureScroll = true){
   const planLink=$('oc-plan-link');
   if(planLink&&offer)shortcuts.append(planLink);
   if(!nextAction.hidden)shortcuts.append(nextAction);
-  sheet.querySelector('.cc-head').append(shortcuts);
+  sheet.querySelector('.vc-title').after(shortcuts);
  }catch(error){sheet.textContent='Проверьте расчёт заказа. '+error.message;}
  otSelectCardTab(cardTab||'overview');
  $('oc-notice').hidden=true;
