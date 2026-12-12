@@ -340,7 +340,7 @@ test('R04 separate PDF audiences, measured margins and seven-file export are rea
  expect(await db(page)).toEqual(before);
 });
 
-test('Chat layout: draft spans the four panes, cost lock, fee allocation, restore and save',async({page})=>{
+test('Chat layout: draft spans the three calculation panes, cost lock, fee allocation, restore and save',async({page})=>{
  const card=await openPacket(page),before=await db(page);
  const pane=name=>card.locator('.vc-nav').getByText(name,{exact:true}).click();
  const value=k=>card.locator('[data-cc="'+k+'"]');
@@ -358,8 +358,7 @@ test('Chat layout: draft spans the four panes, cost lock, fee allocation, restor
  await expect(value('profit')).toContainText(/1\s252,50/);
  await expect(card.locator('.cc-bar i')).toHaveCount(6);
  await expect(card.locator('.vc-legend')).toContainText('183,75');
- await pane('Alzex');
- await expect(card.locator('.vc-ledger')).toContainText(/2\s362,50/);
+ await expect(card.locator('.vc-nav button')).toHaveText(['КП','Затраты','Аналитика']);
  expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
  await pane('КП');
  await card.getByText('Восстановить КП',{exact:true}).click();
@@ -372,6 +371,52 @@ test('Chat layout: draft spans the four panes, cost lock, fee allocation, restor
  before.orders[0].importedCostsV1[3][3]=190;
  expect(await db(page)).toEqual(before);
  await page.locator('#oc-tab-overview').click();
- await card.locator('.vc-jump').filter({hasText:'Финансы и Alzex'}).click();
- await expect(card.locator('.vc-ledger')).toBeVisible();
+ await card.locator('summary').nth(6).click();
+ await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+ await card.getByText('Копировать план для Alzex').click();
+ await expect(card).toContainText('План скопирован');
+ const plan=await page.evaluate(()=>navigator.clipboard.readText());
+ expect(plan).toMatch(/2\s272,50/);
+ expect(plan).toContain('КП №4');
+ await page.locator('#oc-tab-finance').click();
+ await page.locator('[data-oc-route="finance"]:visible').click();
+ await expect(page.locator('#az-content')).toContainText('Нет транзакций');
+ await expect(page.locator('#az-content .az-tx')).toHaveCount(0);
+ expect(await db(page)).toEqual(before);
+});
+
+test('Alzex shows each transaction once across project and children, preserving equal payments',async({page})=>{
+ await page.setViewportSize({width:320,height:780});
+ const d=structuredClone(baseline);
+ d.orders.push({id:'child',name:'Учебный этаж',parent:'retained',status:'В работе'});
+ const tx=d.journal[0];
+ tx.name='Аванс';
+ d.journal.push({...tx,id:'same-value',orderId:'child'},
+  {...tx,id:'one-purchase',kind:'purchase',name:'Панель',qty:1,unit:'лист',price:42,stockReceived:true,stockReceivedOn:tx.date},
+  {...tx,id:'other-stock',kind:'stockOut',name:'Лента',article:'Другая категория',qty:1,unit:'шт.',price:42,paid:false},
+  {...tx,id:'planned',kind:'expense',name:'Доставка',paid:false,done:false});
+ await seed(page,JSON.stringify(d));await page.goto(home);
+ await page.locator('[data-orders-open="retained"]').click();
+ const before=await db(page);
+ await page.locator('#oc-tab-finance').click();
+ await page.getByRole('button',{name:'Alzex · Дерево транзакций'}).click();
+ const app=page.locator('#az-app'),content=page.locator('#az-content');
+ await expect(content.locator('.az-grow[data-edit="same-value"]')).toContainText('Учебный этаж');
+ await expect(content.locator('.az-grow[data-edit="same-value"]')).toContainText('01.12.2026');
+ const ids=async()=>content.locator('.az-tx .az-grow[data-edit]').evaluateAll(nodes=>nodes.map(n=>n.dataset.edit).sort());
+ const expected=d.journal.map(t=>t.id).sort();
+ expect(await ids()).toEqual(expected);
+ await expect(content.locator('[data-toggle="Доходы"]')).toContainText('84 ₽');
+ await expect(content.locator('[data-toggle="Расходы"]')).toContainText('0 ₽');
+ await expect(content.locator('[data-toggle="Склад"]')).toContainText('42 ₽');
+ await expect(content).not.toContainText('Иванов');
+ await content.locator('[data-toggle="Склад"]').click();
+ await expect(content.locator('.az-tx')).toHaveCount(3);
+ await app.locator('[data-mode=list]').click();
+ expect(await ids()).toEqual(expected);
+ await app.locator('[data-mode=tree]').click();
+ await expect(content.locator('[data-toggle="Склад"]')).toHaveAttribute('aria-expanded','false');
+ await content.locator('[data-toggle="Склад"]').click();
+ expect(await ids()).toEqual(expected);
+ expect(await db(page)).toEqual(before);
 });

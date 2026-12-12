@@ -6,7 +6,7 @@ const money=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{minimumFractionDigit
 const cents=n=>Math.round(n*100);
 const metre=u=>/^(м|пм|мп|погм|мпог|погонныйметр)$/iu.test(u.replace(/[.\s/-]/g,''));
 const rate=(a,b)=>a!=null&&b>0?money(a/b):'—';
-const titles=['КП заказчику','Задание бухгалтеру','Закупка расходников','Задание на ламинацию','Монтаж и раскрой','Аналитика руководителю','Alzex Finance'];
+const titles=['КП заказчику','Задание бухгалтеру','Закупка расходников','Задание на ламинацию','Монтаж и раскрой','Аналитика руководителю','План для переноса в Alzex'];
 const sum=(list,fn)=>list.reduce((s,r)=>s+fn(r),0);
 const amount=r=>root.OtOrderShared.lineCents(r[2],r[3]);
 function report({q,source,spec,sills,facts,example,prior,planOrder}){
@@ -345,6 +345,16 @@ function mount(parent,order,ctx){
  }
  action('Скачать 7 PDF одним ZIP',-1);
  titles.forEach((t,i)=>action((i+1)+'   '+t+' · PDF',i));
+ const copy=add('button','Копировать план для Alzex');copy.type='button';copy.className='cc-link';copy.dataset.packet='copy';
+ copy.onclick=async()=>{
+  try{
+   if(!ctx.fresh())throw Error('Карточка изменилась. Откройте заказ заново.');
+   const doc=dossier(order,selected(),ctx)[6];
+   const lines=doc.blocks.flatMap(b=>b.text?[b.text]:[b.title,...b.rows.map(row=>row.join(' · '))]);
+   await navigator.clipboard.writeText([doc.project,doc.tag,...lines].join('\n'));
+   status.textContent='План скопирован. Транзакции не созданы.';
+  }catch(e){status.textContent=e.message;}
+ };
 }
-root.OtCalcPacket={netRows,mount,snapshot,report,previous,live,dossier,pdf,archive};
+root.OtCalcPacket={mount,snapshot,report,previous,live,dossier,pdf,archive};
 })(globalThis);

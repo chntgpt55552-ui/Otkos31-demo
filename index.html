@@ -346,7 +346,7 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 @media(max-width:390px){#az-modal #az-modal-content{padding-left:17px!important;padding-right:17px!important}}
 </style>
 <style id="ot-date-debt-visibility">
-#az-app [data-ot-datebar][hidden],#az-app [data-mode="calc"][hidden]{display:none}
+#az-app [data-ot-datebar][hidden]{display:none}
 </style>
 <style id="ot-date-alzex-v70">
 .ot-datebar{position:relative;display:flex;align-items:center;justify-content:space-between;background:#101010;color:#eee;min-height:39px;margin:9px 0 12px;border-bottom:1px solid #292929;font-size:12px}
@@ -451,7 +451,7 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 @media(max-width:355px){#oc-sheet .cc-head{padding:11px}#oc-sheet .cc-stats small{font-size:11px}#oc-sheet summary{padding:10px;gap:8px;font-size:14px}}
 #oc-sheet{color:#fafafa;display:flex;flex-direction:column;gap:14px}
 #oc-sheet[hidden],#oc-sheet [hidden],#oc-sheet:not(.vc-calc) :is(.vc-nav,.vc-lock,.cc-content h3),#oc-sheet.vc-calc :is(.vc-title,.vc-jump,summary,.vc-wages),#oc-sheet.vc-calc:not([data-view="Аналитика"]) .vc-legend{display:none!important}
-#oc-sheet :is(.vc-hub,.cc-head,.vc-ledger){background:#1d1d1d;border:1px solid #323232;border-radius:17px;padding:14px;min-width:0}
+#oc-sheet :is(.vc-hub,.cc-head){background:#1d1d1d;border:1px solid #323232;border-radius:17px;padding:14px;min-width:0}
 #oc-sheet .vc-hub{display:flex;flex-direction:column;padding-block:4px}
 #oc-sheet .vc-title{display:flex;align-items:center;justify-content:space-between;font-size:17px;gap:8px;padding:12px 0 2px}
 #oc-sheet .vc-title small{background:#353535;border-radius:20px;padding:3px 8px;white-space:nowrap;color:#ddd;font-size:12px}
@@ -464,8 +464,8 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet h3{margin:6px 0 15px;font-size:18px}
 #oc-sheet .vc-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}
 #oc-sheet .vc-stats b{display:block;margin-top:6px;letter-spacing:-.55px;font-size:clamp(17px,5.55vw,25px);line-height:1.17}
-#oc-sheet .vc-stats div:nth-child(n+3) b,#oc-sheet [data-kind=quote] strong,#oc-sheet .vc-ledger strong{color:#20c364}
-#oc-sheet .vc-stats b.cc-red,#oc-sheet .cc-item:not([data-kind=quote]) strong,#oc-sheet .vc-ledger h4:nth-of-type(2)~div:not(:last-child) strong{color:#ff7373}
+#oc-sheet .vc-stats div:nth-child(n+3) b,#oc-sheet [data-kind=quote] strong{color:#20c364}
+#oc-sheet .vc-stats b.cc-red,#oc-sheet .cc-item:not([data-kind=quote]) strong{color:#ff7373}
 #oc-sheet .cc-bar{height:18px;border-radius:6px;gap:0;margin:15px 0 6px;background:#363636}
 #oc-sheet .vc-legend>div{display:grid;align-items:center;grid-template-columns:10px minmax(0,1fr) auto;gap:7px;padding:7px 0;font-size:16px}
 #oc-sheet .vc-legend i{width:10px;height:10px;border-radius:50%}
@@ -488,6 +488,11 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet .cc-actions{background:#262626;border-color:#515151}
 #oc-sheet [data-edit-list],#oc-sheet .cc-controls button:last-child,#oc-sheet [data-packet="-1"]{background:#f1f1f1;color:#171717}
 @media(max-width:355px){#oc-sheet .vc-legend>div{font-size:14px}#oc-sheet .vc-stats small{font-size:12px}#oc-sheet :is(.cc-head,.vc-hub){padding-inline:10px}}
+#az-app .az-tabs{display:grid;grid-template-columns:1fr 1fr}
+#az-app button.az-nodehead,#orders-screen .az-preview button.az-nodehead{width:100%;text-align:left;color:inherit;font:inherit;border:0;min-height:44px;background:transparent}
+#az-app .az-reconcile summary{padding:16px 10px;color:#ccc;cursor:pointer}
+#az-app .az-tx .az-grow,#orders-screen .az-preview .az-tx .az-grow{overflow-wrap:anywhere;min-width:0}
+#az-app .az-flat-empty{color:#aaa;text-align:center;padding:18px 8px}
 </style>
 <section id="oc-sheet" data-oc-panes="overview calculation" aria-label="Расчёт заказа"></section>
 <div class="oc-modes" role="group" aria-label="Вид карточки"><button data-oc-mode="compact">Компактный</button><button data-oc-mode="medium">Средний</button><button data-oc-mode="full">Расширенный</button></div><div id="oc-address" class="oc-muted" hidden></div><section class="oc-overview-work" data-oc-panes="overview" aria-label="Текущее состояние заказа">
@@ -504,14 +509,14 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 <button type="button" class="ot-accordion" data-ot-accordion="margin"><span>Финансовый результат</span><span class="ot-chevron">›</span><div class="ot-accordion-body" id="oc-acc-margin"></div></button>
 </div><div hidden id="oc-stats"></div><div hidden id="oc-extra-stats"></div></div>
 
-</div></div></section><button hidden="hidden" id="az-launch" type="button">▤ Дерево Alzex · проект</button><div aria-label="Транзакции проекта в стиле Alzex" id="az-app"><div class="az-top"><button class="az-icon" id="az-back">‹</button><div class="az-grow"><div class="az-muted" id="az-project-code">ОТКОС31 · ПРОЕКТ №001</div><div class="az-title" id="az-project-name">Коттедж Иванова</div></div><button class="az-icon" id="az-reset" title="Сбросить демонстрацию">↺</button></div><div class="az-body"><div class="az-muted" id="az-project-subtitle">Коттеджи / Коттедж Иванова / 1 этаж · Просчёт</div><div class="ot-datebar" data-ot-datebar><button type="button" class="ot-date-nav" data-date-shift="-1">‹</button><button type="button" class="ot-date-title" data-date-open>Все даты ▾</button><button type="button" class="ot-date-nav" data-date-shift="1">›</button><div class="ot-date-pop" hidden></div></div><div class="az-grid" id="az-stats" style="margin-top:12px"></div><div class="az-tabs" style="margin-top:14px"><button class="active" data-mode="tree">Дерево</button><button data-mode="list">Все операции</button><button data-mode="calc">Просчёт</button></div><div id="az-content"></div><div id="az-editor"></div><div class="az-card"><button class="az-btn" id="az-add" style="width:auto;padding:8px 14px;min-height:36px">＋ Транзакция</button> <button type="button" class="az-btn" id="az-order-operation" style="width:auto;min-height:48px">Корректировка и возврат</button><p class="az-hint">Операции этого заказа сохраняются в общем журнале браузера.</p></div></div></div><div aria-label="Карточка транзакции" id="az-modal"><div class="az-modal-top"><button aria-label="Назад" id="az-modal-close" type="button">×</button><strong>Транзакция</strong><button id="az-modal-save-top" title="Сохранить" type="button">✓</button><span style="font-size:20px">⋮</span></div><div class="az-modal-tabs"><button data-txtype="expense" type="button">РАСХОД</button><button data-txtype="income" type="button">ДОХОД</button><button data-txtype="transfer" type="button">ПЕРЕВОД</button></div><div id="az-modal-content"></div></div><script src="assistant-rules.js"></script><script src="lamination-plan.js"></script><script src="measure-geometry.js"></script><script src="measure-model.js"></script><script src="cutting-material-cost.js"></script><script src="cutting-confirmation.js"></script><script src="cutting-posting.js"></script><script src="prepared-stock.js"></script><script src="cutting-journal.js"></script><script src="object-stock.js"></script><script src="brigade-directory.js"></script><script src="brigade-work.js"></script><script src="brigade-stage.js"></script><script src="material-usage-plan.js"></script><script src="brigade-card.js"></script><script src="cutting-stock.js"></script><script src="cutting-engine.js"></script><script src="cutting-map.js"></script><script src="cutting-remnant-shape.js"></script><script src="cutting-remnants.js"></script><script src="measure-custom-contour.js"></script><script src="measure-contour-editor.js"></script><script src="measure-segment-editor.js"></script><script>
+</div></div></section><button hidden="hidden" id="az-launch" type="button">▤ Дерево Alzex · проект</button><div aria-label="Транзакции проекта в стиле Alzex" id="az-app"><div class="az-top"><button class="az-icon" id="az-back">‹</button><div class="az-grow"><div class="az-muted" id="az-project-code">ОТКОС31 · ПРОЕКТ №001</div><div class="az-title" id="az-project-name">Коттедж Иванова</div></div><button class="az-icon" id="az-reset" title="Восстановить вид дерева">↺</button></div><div class="az-body"><div class="az-muted" id="az-project-subtitle">Коттеджи / Коттедж Иванова / 1 этаж · Просчёт</div><div class="ot-datebar" data-ot-datebar><button type="button" class="ot-date-nav" data-date-shift="-1">‹</button><button type="button" class="ot-date-title" data-date-open>Все даты ▾</button><button type="button" class="ot-date-nav" data-date-shift="1">›</button><div class="ot-date-pop" hidden></div></div><div class="az-grid" id="az-stats" style="margin-top:12px"></div><div class="az-tabs" style="margin-top:14px"><button class="active" data-mode="tree">Дерево</button><button data-mode="list">Все операции</button></div><div id="az-content"></div><div id="az-editor"></div><div class="az-card"><button class="az-btn" id="az-add" style="width:auto;padding:8px 14px;min-height:36px">＋ Транзакция</button> <button type="button" class="az-btn" id="az-order-operation" style="width:auto;min-height:48px">Корректировка и возврат</button><p class="az-hint">Операции этого заказа сохраняются в общем журнале браузера.</p></div></div></div><div aria-label="Карточка транзакции" id="az-modal"><div class="az-modal-top"><button aria-label="Назад" id="az-modal-close" type="button">×</button><strong>Транзакция</strong><button id="az-modal-save-top" title="Сохранить" type="button">✓</button><span style="font-size:20px">⋮</span></div><div class="az-modal-tabs"><button data-txtype="expense" type="button">РАСХОД</button><button data-txtype="income" type="button">ДОХОД</button><button data-txtype="transfer" type="button">ПЕРЕВОД</button></div><div id="az-modal-content"></div></div><script src="assistant-rules.js"></script><script src="lamination-plan.js"></script><script src="measure-geometry.js"></script><script src="measure-model.js"></script><script src="cutting-material-cost.js"></script><script src="cutting-confirmation.js"></script><script src="cutting-posting.js"></script><script src="prepared-stock.js"></script><script src="cutting-journal.js"></script><script src="object-stock.js"></script><script src="brigade-directory.js"></script><script src="brigade-work.js"></script><script src="brigade-stage.js"></script><script src="material-usage-plan.js"></script><script src="brigade-card.js"></script><script src="cutting-stock.js"></script><script src="cutting-engine.js"></script><script src="cutting-map.js"></script><script src="cutting-remnant-shape.js"></script><script src="cutting-remnants.js"></script><script src="measure-custom-contour.js"></script><script src="measure-contour-editor.js"></script><script src="measure-segment-editor.js"></script><script>
 // Synchronous browser adapter; native SQLite requires an asynchronous migration layer.
 window.otStorage = Object.freeze({
  getItem(key) { return window.localStorage.getItem(key); },
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.37.0';
+window.otVersion = '127-preview31.38.0';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1505,7 +1510,8 @@ const CASH_KINDS = otCashKinds;
 const WORK_KINDS=new Set(['accrual']);
 function txSettled(t){return otSettled(t);}
 function normalizeTxFlags(t,checked){if(CASH_KINDS.has(t.kind)){t.paid=checked;t.done=checked}else{t.done=checked;if(WORK_KINDS.has(t.kind))delete t.paid}return t}
-let activeOrder='cottage';let state={tx:[],mode:'tree',open:['Доходы','Расходы','Работы','Откосы','Оплата заказчика','Зарплата','Выплата зарплаты','Склад','Списание со склада','Основные материалы','Расходники','Дополнительные расходы']};
+const otDefaultBranches=['Работы','Стоимость работ','Доходы','Оплата заказчика','Зарплата','Начисления зарплаты','Расходы','Выплата зарплаты','Дополнительные расходы','Склад','Основные материалы','Расходники','Прочие списания','Закупка материалов','Возврат материалов','Прочее','Прочие операции'];
+let activeOrder='cottage';let state={tx:[],mode:'tree',open:otDefaultBranches};
 let orderExpansion={},orderFinanceExpansion={},orderCategoryExpansion={};
 // UI state is kept separate from the transaction journal.
 const TREE_UI_KEY='otkos31-v22-tree-ui';
@@ -1516,6 +1522,11 @@ try { const ui=JSON.parse(sessionStorage.getItem(TREE_UI_KEY)||'{}');
     orderCategoryExpansion=ui.categories&&typeof ui.categories==='object'?ui.categories:{};
   }
 } catch(_e) {}
+for(const labels of Object.values(orderCategoryExpansion)){
+ if(!Array.isArray(labels))continue;
+ if(labels.includes('Откосы')&&!labels.includes('Стоимость работ'))labels.push('Стоимость работ');
+ if(labels.includes('Списание со склада')&&!labels.includes('Прочие списания'))labels.push('Прочие списания');
+}
 function rememberTreeUI(){try{sessionStorage.setItem(TREE_UI_KEY,JSON.stringify({projects:orderExpansion,finances:orderFinanceExpansion,categories:orderCategoryExpansion}));}catch(_e){}}
 
 let financeMode='fact';let ordersScroll=0;
@@ -1999,7 +2010,7 @@ function showOrderCard({id}, captureScroll = true){
   ['cutting','Раскрой','',[['cut','Карты листов'],['plan','Сравнение форматов']]],
   ['commercial','Коммерческое предложение',approvedQuote,[['kp','Редактор КП'],...(otProjectHierarchy(database.orders,o.id,x=>!x.archived&&!['Отказ','Отказан','Отказанные'].includes(x.status)).some(x=>String(x.id)!==String(o.id)&&x.quoteVersionsV1?.length)?[['jointQuote','Единое КП подпроектов']]:[])]],
   ['analysis','Расчёт и аналитика',predicted===null?'':fmt(predicted),[...(o.quoteDraftsV1||o.importedCostsV1?[]:[['estimateCalc','Просчёт и прибыль']]),['filter:profit','Детализация текущей прибыли']]],
-  ['finance','Единый журнал транзакций','',[['finance','Все транзакции']]],
+  ['finance','Alzex · Дерево транзакций','',[['finance','Все транзакции']]],
   ['docs','Документы и PDF','',[['docs','Документы и PDF']]],
  ];
  const quickActions=root.querySelector('.oc-quick');if(quickActions)$('oc-tiles').before(quickActions);
@@ -3194,7 +3205,7 @@ function loadOrder(id, entry, branch='finance', opener=null) {
 function showFinance({id, entry, branch}) {
  if (entry === 'card') $('ot-order-card').classList.remove('open');
  if(entry==='tree')ordersScroll=window.scrollY;
- otFinanceBranch=otBranchLabels[branch]?branch:'finance';otFinanceSubtree=entry==='card';activeOrder=id;state.open=[...(orderCategoryExpansion[id]||['Доходы','Расходы','Работы','Откосы','Оплата заказчика','Зарплата','Выплата зарплаты','Склад','Списание со склада','Основные материалы','Расходники','Дополнительные расходы'])];state.tx=otScopedEntries(database.orders,database.journal,id,otFinanceSubtree).filter(otTxInPeriod);state.mode=branch==='calc'?'calc':'tree';const focus={work:['Доходы','Работы','Откосы'],materials:['Склад','Списание со склада','Основные материалы','Расходники','Закупка материалов','Возврат материалов'],salary:['Расходы','Зарплата','Выплата зарплаты','Монтажники · Иванов И.И.','Другие монтажники'],payments:['Доходы','Оплата заказчика']}[branch];if(focus)state.open=focus;branchMode={root:'transactions'};const o=currentOrder();$('az-project-name').textContent=o.name;$('az-project-subtitle').textContent='Заказы / '+o.name+(otFinanceBranch!=='finance'?' / '+otBranchLabels[otFinanceBranch]+'':'');$('az-project-code').textContent='ОТКОС31 · ЗАКАЗ';$('az-app').classList.add('az-on');$('orders-screen').hidden=true;render();
+ otFinanceBranch=otBranchLabels[branch]?branch:'finance';otFinanceSubtree=entry==='card';activeOrder=id;state.open=[...(orderCategoryExpansion[id]||otDefaultBranches)];state.tx=otScopedEntries(database.orders,database.journal,id,otFinanceSubtree).filter(otTxInPeriod);state.mode='tree';const focus={work:['Работы','Стоимость работ','Скидки','Корректировки заказа','Сторно выполнения'],materials:['Склад','Прочие списания','Основные материалы','Расходники','Закупка материалов','Возврат материалов'],salary:['Расходы','Зарплата','Выплата зарплаты','Начисления зарплаты','План зарплаты'],payments:['Доходы','Оплата заказчика']}[branch];if(focus)state.open=focus;const o=currentOrder();$('az-project-name').textContent=o.name;$('az-project-subtitle').textContent='Заказы / '+o.name+(otFinanceBranch!=='finance'?' / '+otBranchLabels[otFinanceBranch]+'':'');$('az-project-code').textContent='ОТКОС31 · ЗАКАЗ';$('az-app').classList.add('az-on');$('orders-screen').hidden=true;render();
 }
 otNavigation.register('finance', {
  valid: knownOrderRoute,
@@ -3588,8 +3599,8 @@ function financePreview(id){
  const previousTx=state.tx,previousOpen=state.open;
  try{
    state.tx=database.journal.filter(t=>String(t.orderId)===String(id)&&otTxInPeriod(t));
-   state.open=orderCategoryExpansion[id]||['Доходы','Расходы','Работы','Откосы','Оплата заказчика','Зарплата','Выплата зарплаты','Склад','Списание со склада','Основные материалы','Расходники','Дополнительные расходы'];
-   const html=projectTransactions(state.tx)+orderTotalsFooter(state.tx);
+   state.open=orderCategoryExpansion[id]||otDefaultBranches;
+   const html=projectTransactions(state.tx)+(state.tx.length?orderTotalsFooter(state.tx):'');
    return `<div class="az-preview" data-preview-order="${escape(id)}">${html}</div>`;
  }finally{state.tx=previousTx;state.open=previousOpen}
 }
@@ -3731,79 +3742,99 @@ document.querySelectorAll('#orders-screen [data-finance-mode]').forEach(b=>b.cla
  const totals=document.createElement('details');totals.className='ot-unified-totals';const heading=document.createElement('summary');heading.textContent='Подробные итоги';totals.append(heading,summary);$('orders-tree').appendChild(totals);
 
 }
-let editor=null;let branchMode={root:'transactions'};const money=n=>n===null?'—':Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';const sum=t=>Number.isFinite(Number(t.amount))&&t.amount!==null&&t.amount!==undefined?Number(t.amount):(Number(t.qty)||0)*(Number(t.price)||0);const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const save=()=>{const previous=database.journal;try{commitDatabase(database);return true}catch(e){database.journal=previous;console.error('Не удалось сохранить журнал',e);return false}};const items=(kind)=>state.tx.filter(t=>t.kind===kind);const total=(kind)=>items(kind).reduce((a,t)=>a+sum(t),0);const done=(kind)=>items(kind).filter(t=>txSettled(t)).reduce((a,t)=>a+sum(t),0);
-function txRow(t){const val=sum(t),cls=['payment'].includes(t.kind)?'az-green':['salaryPay','expense','purchase','customerRefund'].includes(t.kind)?'az-red':'';return `<div class="az-row az-tx">${(!otOrderOperationKinds.has(t.kind)&&(CASH_KINDS.has(t.kind)||t.kind==='accrual'||t.kind==='stockOut'))?`<input class="az-check" type="checkbox" data-check="${t.id}" ${txSettled(t)?'checked':''} title="${CASH_KINDS.has(t.kind)?'Оплачено':t.kind==='stockOut'?'Списано':'Исполнено'}">`:'<span class="az-check-placeholder"></span>'}<div class="az-grow" data-edit="${t.id}"><strong>${escape(t.name)}</strong><div class="az-muted">${t.qty!=null?escape(t.qty+' '+t.unit+' × '+money(t.price))+' · ':''}${escape(t.person? t.person+' · ':'')}${escape(t.origin||'Вручную')} · ${txStatusText(t)}</div></div><div class="az-amount az-num ${cls}" data-edit="${t.id}">${t.kind==='payment'?'+':cls==='az-red'?'−':''}${money(val)}</div></div>`}
-function node(name,children,level=0){const expanded=state.open.includes(name),value=children.reduce((a,t)=>a+sum(t),0);return `<div class="az-node"><div class="az-nodehead" data-toggle="${escape(name)}" style="padding-left:${8+level*7}px"><span class="az-gold">${expanded?'▾':'▸'}</span><strong class="az-grow">${escape(name)}</strong><span class="az-muted az-num">${money(value)}</span></div>${expanded?`<div class="az-children">${children.map(txRow).join('')}</div>`:''}</div>`}
-function subgroup(label,filter,level=0){return node(label,state.tx.filter(filter),level)}
-function section(label,inner){const expanded=state.open.includes(label);return `<div class="az-node"><div class="az-nodehead" data-toggle="${escape(label)}"><span class="az-gold">${expanded?'▾':'▸'}</span><strong class="az-grow">${escape(label)}</strong></div>${expanded?`<div class="az-children">${inner}</div>`:''}</div>`}
-function projectBranch(id,label,depth){
- const mode=branchMode[id]||'none',kids=id==='root'?['floor1','floor2']:[];
- const floorTx=id==='floor2'?state.tx.filter(t=>t.project==='floor2'):id==='floor1'?state.tx.filter(t=>t.project!=='floor2'):state.tx;
- const subtotal=floorTx.filter(t=>t.kind==='payment').reduce((a,t)=>a+sum(t),0);
- let inner='';
- if(mode==='children')inner=kids.map(k=>projectBranch(k,k==='floor1'?'1 этаж · откосы':'2 этаж · монтаж',depth+1)).join('');
- if(mode==='transactions')inner=`<div class="az-branch-contents">${projectTransactions(floorTx)}</div>`;
- return `<div class="az-project"><div class="az-project-head" style="padding-left:${8+depth*14}px"><button class="az-side ${mode==='children'?'az-active':''}" data-branch="${id}" data-side="children" title="Подпроекты" aria-label="Подпроекты">${mode==='children'?'▾':'▸'}</button><button class="az-project-title" data-branch="${id}" data-side="transactions"><strong>${escape(label)}</strong><small>${depth?'Подпроект':'Коттеджи · Просчёт'} · ${floorTx.length} операций</small></button><span class="az-project-sum az-num">${money(subtotal)}</span><button class="az-side ${mode==='transactions'?'az-active':''}" data-branch="${id}" data-side="transactions" title="Транзакции" aria-label="Транзакции">${mode==='transactions'?'▾':'›'}</button></div>${inner}</div>`;
+let editor=null;const money=n=>n===null?'—':Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';const sum=t=>Number.isFinite(Number(t.amount))&&t.amount!==null&&t.amount!==undefined?Number(t.amount):(Number(t.qty)||0)*(Number(t.price)||0);const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const save=()=>{const previous=database.journal;try{commitDatabase(database);return true}catch(e){database.journal=previous;console.error('Не удалось сохранить журнал',e);return false}};const items=(kind)=>state.tx.filter(t=>t.kind===kind);const total=(kind)=>items(kind).reduce((a,t)=>a+sum(t),0);const done=(kind)=>items(kind).filter(t=>txSettled(t)).reduce((a,t)=>a+sum(t),0);
+function txRow(t){
+ const child=otFinanceSubtree&&String(t.orderId)!==String(activeOrder)&&$('az-app').classList.contains('az-on')
+  ?database.orders.find(o=>String(o.id)===String(t.orderId))?.name:null;
+ const stamp=[child,otDateValid(t.date)?t.date.split('-').reverse().join('.'):null].filter(Boolean).join(' · ');
+ const val=sum(t),cls=['payment'].includes(t.kind)?'az-green':['salaryPay','expense','purchase','customerRefund'].includes(t.kind)?'az-red':'';return `<div class="az-row az-tx">${(!otOrderOperationKinds.has(t.kind)&&(CASH_KINDS.has(t.kind)||t.kind==='accrual'||t.kind==='stockOut'))?`<input class="az-check" type="checkbox" data-check="${escape(t.id)}" ${txSettled(t)?'checked':''} title="${CASH_KINDS.has(t.kind)?'Оплачено':t.kind==='stockOut'?'Списано':'Исполнено'}">`:'<span class="az-check-placeholder"></span>'}<div class="az-grow" data-edit="${escape(t.id)}"><strong>${escape(t.name||t.article||t.kind)}</strong>${stamp?'<div class="az-muted">'+escape(stamp)+'</div>':''}<div class="az-muted">${t.qty!=null?escape(t.qty+' '+t.unit+' × '+money(t.price))+' · ':''}${escape(t.person? t.person+' · ':'')}${escape(t.origin||'Вручную')} · ${escape(txStatusText(t))}</div></div><div class="az-amount az-num ${cls}" data-edit="${escape(t.id)}">${t.kind==='payment'?'+':cls==='az-red'?'−':''}${money(val)}</div></div>`}
+// Each journal entry has exactly one display path. No grouping by name or amount.
+const otLedgerPaths={
+ accrual:['Работы','Стоимость работ','Начисленная стоимость работ'],
+ orderDiscount:['Работы','Скидки'],
+ orderAdjustment:['Работы','Корректировки заказа'],
+ executionReversal:['Работы','Сторно выполнения'],
+ payment:['Доходы','Оплата заказчика','Оплаты заказчиков'],
+ salaryPlan:['Зарплата','Начисления зарплаты'],
+ salaryPay:['Расходы','Выплата зарплаты','Выплаты зарплаты'],
+ expense:['Расходы','Дополнительные расходы'],
+ customerRefund:['Расходы','Возвраты заказчику','Возвраты заказчикам'],
+ purchase:['Склад','Закупка материалов','Закупки'],
+ stockReturn:['Склад','Возврат материалов'],
+ stockMove:['Склад','Перемещения'],
+ supplierReturn:['Склад','Возвраты поставщику'],
+ purchaseReversal:['Склад','Сторно закупок'],
+ purchasePaymentReversal:['Расчёты с поставщиками','Сторно оплат'],
+ supplierRefund:['Расчёты с поставщиками','Возвраты от поставщиков'],
+ transfer:['Счета','Переводы между счетами'],
+ openingBalance:['Счета','Начальные остатки'],
+ balanceAdjustment:['Счета','Корректировки остатков'],
+ toolPurchase:['Инструменты','Закупки инструмента']
+};
+
+function otLedgerGroups(entries){
+ const sections=new Map();
+ for(const t of entries){
+  let path=Object.hasOwn(otLedgerPaths,t.kind)?otLedgerPaths[t.kind]:['Прочее','Прочие операции'];
+  if(t.kind==='stockOut')path=['Склад',['Основные материалы','Расходники'].includes(t.article)?t.article:'Прочие списания'];
+  if(t.kind==='salaryPlan'&&otStageWageBudget(t))path=['Зарплата','План зарплаты'];
+  const [section,label,flat=label]=path;
+  if(!sections.has(section))sections.set(section,new Map());
+  const children=sections.get(section);
+  if(!children.has(label))children.set(label,{label,flat,entries:[]});
+  children.get(label).entries.push(t);
+ }
+ return ['Доходы','Расходы','Работы','Зарплата','Склад','Расчёты с поставщиками','Счета','Инструменты','Прочее']
+  .filter(name=>sections.has(name)).map(name=>({name,groups:[...sections.get(name).values()]}));
 }
-function projectTransactions(arr){
- const group=(label,filter)=>node(label,arr.filter(filter));
- const sectionLocal=(label,inner)=>{const opened=state.open.includes(label);
-  // Итоги считаются из записей текущей ветки, а не из HTML дочерних строк.
-  // Расходы включают оплаченные закупки; Склад показывает выполненные списания в себестоимость заказа без повторного денежного расхода.
-  const sectionKinds=label==='Доходы'?['payment']:label==='Расходы'?['salaryPay','expense','customerRefund']:label==='Склад'?['stockOut','stockReturn']:label==='Работы'?['accrual','orderDiscount']:label==='Зарплата'?['salaryPlan']:label==='Списание со склада'?['stockOut']:null;
-  const sectionValue=label==='Работы'?financialSummary(arr).accrued:label==='Зарплата'?financialSummary(arr).salaryAccrued:sectionKinds?arr.filter(t=>sectionKinds.includes(t.kind)&&(['Работы','Зарплата'].includes(label)||txSettled(t))).reduce((n,t)=>n+sum(t),0):null;
-  const tone=label==='Доходы'?'az-green':label==='Расходы'?'az-red':'az-gold';
-  const amountHtml=sectionValue===null?'':`<span class="az-num ${tone}">${money(sectionValue)}</span>`;
-  return `<div class="az-node ${['Доходы','Расходы','Склад'].includes(label)?'az-major-section':''}"><div class="az-nodehead" data-toggle="${escape(label)}"><span class="az-gold">${opened?'▾':'▸'}</span><strong class="az-grow">${escape(label)}</strong>${amountHtml}</div>${opened?`<div class="az-children">${inner}</div>`:''}</div>`};
- return sectionLocal('Доходы',sectionLocal('Работы',group('Откосы',t=>t.kind==='accrual')+group('Скидки',t=>t.kind==='orderDiscount')+group('Корректировки исполнения и плана',t=>['orderAdjustment','executionReversal'].includes(t.kind)))+group('Оплата заказчика',t=>t.kind==='payment'))+sectionLocal('Расходы',sectionLocal('Зарплата',group('Монтажники · Иванов И.И.',t=>t.kind==='salaryPlan'&&!otStageWageBudget(t)&&(!t.person||t.person==='Иванов И.И.'))+group('Другие монтажники',t=>t.kind==='salaryPlan'&&!otStageWageBudget(t)&&t.person&&t.person!=='Иванов И.И.')+(arr.some(otStageWageBudget)?group('План зарплаты',otStageWageBudget):''))+group('Выплата зарплаты',t=>t.kind==='salaryPay')+group('Возвраты заказчику',t=>t.kind==='customerRefund')+group('Дополнительные расходы',t=>t.kind==='expense')+group('Общие закупки (не расходы заказа)',t=>t.kind==='purchase')+group('Переводы между счетами',t=>t.kind==='transfer'))+sectionLocal('Склад',group('Закупка материалов',t=>t.kind==='purchase')+sectionLocal('Списание со склада',group('Основные материалы',t=>t.kind==='stockOut'&&t.article==='Основные материалы')+group('Расходники',t=>t.kind==='stockOut'&&t.article==='Расходники'))+group('Возврат материалов',t=>t.kind==='stockReturn'));
+function otGroupTotal(rows){
+ return otTotalCents(rows)/100;
 }
-function flatOperations(){
- // A presentation-only grouping of the same journal entries; no duplicated records.
- const groups=[
-  {label:'Начисленная стоимость работ',tone:'az-green',kinds:['accrual']},
-  {label:'Оплаты заказчиков',tone:'az-green',kinds:['payment']},
-  {label:'Возвраты заказчикам',tone:'az-red',kinds:['customerRefund']},
-  {label:'Корректировки заказов и исполнения',tone:'',kinds:['orderAdjustment','executionReversal']},
-  {label:'Начисления зарплаты',tone:'az-red',kinds:['salaryPlan'],accept:t=>!otStageWageBudget(t)},
-  ...(state.tx.some(otStageWageBudget)?[{label:'План зарплаты',tone:'',kinds:['salaryPlan'],accept:otStageWageBudget}]:[]),
-  {label:'Выплаты зарплаты',tone:'az-red',kinds:['salaryPay']},
-  {label:'Дополнительные расходы',tone:'az-red',kinds:['expense']},
-  {label:'Закупки',tone:'az-red',kinds:['purchase']},
-  {label:'Склад · списано',tone:'az-gold',kinds:['stockOut','stockReturn']},
-  {label:'Переводы между счетами',tone:'',kinds:['transfer']}
- ];
- const used=new Set(groups.flatMap(g=>g.kinds));
- const other=state.tx.filter(t=>!used.has(t.kind));
- if(other.length)groups.push({label:'Прочие операции',tone:'',kinds:[]});
- return groups.map(g=>{
-  const entries=g.label==='Прочие операции'?other:state.tx.filter(t=>g.kinds.includes(t.kind)&&(!g.accept||g.accept(t)));
-  const amount=g.kinds.includes('accrual')?financialSummary(state.tx).accrued:entries.filter(t=>g.label!=='Склад · списано'||txSettled(t)).reduce((a,t)=>a+sum(t),0);
-  const purchaseGroups=new Map();
-  for(const t of entries)if(t.purchaseGroupId){
-   const key=String(t.purchaseGroupId);
-   if(!purchaseGroups.has(key))purchaseGroups.set(key,[]);
-   purchaseGroups.get(key).push(t);
-  }
-  const shown=new Set();
-  const rows=entries.length?entries.map(t=>{
-   const key=String(t.purchaseGroupId??'');
-   const group=purchaseGroups.get(key);
-   if(!group)return txRow(t);
-   if(shown.has(key))return '';
-   shown.add(key);
-   const name=t.counterparty?' · '+escape(t.counterparty):'';
-   return '<details><summary>Закупка'+name+' · '+group.length+' поз. · '+money(group.reduce((n,t)=>n+sum(t),0))+'</summary>'+group.map(txRow).join('')+'</details>';
-  }).join(''):'<div class="az-flat-empty">Операций пока нет</div>';
-  return `<section class="az-flat-group"><div class="az-flat-heading"><span>${g.label}</span><span class="az-num ${g.tone}">${money(amount)}</span></div>${rows}</section>`;
+function otLedgerRows(entries,flat){
+ if(!flat)return entries.map(txRow).join('');
+ const purchases=new Map();
+ for(const t of entries)if(t.kind==='purchase'&&t.purchaseGroupId){
+  const key=JSON.stringify([t.orderId,t.purchaseGroupId,t.counterparty]);
+  if(!purchases.has(key))purchases.set(key,[]);
+  purchases.get(key).push(t);
+ }
+ return entries.map(t=>{
+  if(t.kind!=='purchase'||!t.purchaseGroupId)return txRow(t);
+  const rows=purchases.get(JSON.stringify([t.orderId,t.purchaseGroupId,t.counterparty]));
+  if(rows.length===1)return txRow(t);
+  if(rows[0]!==t)return '';
+  const name=t.counterparty?' · '+escape(t.counterparty):'';
+  return '<details><summary>Закупка'+name+' · '+rows.length+' поз. · '+money(otGroupTotal(rows))+'</summary>'+rows.map(txRow).join('')+'</details>';
  }).join('');
 }
-function treeTotalFooter(){const {balance}=cashTotalsFor(state.tx,{orderScope:true});return `<div class="az-total-footer"><div>Итог<small>Получено − оплаченные расходы заказа, без общих закупок склада</small></div><strong class="${balance>=0?'az-green':'az-red'}">${money(balance)}</strong></div>`}
+function otLedgerNode(name,total,body,major=false){
+ const open=state.open.includes(name);
+ const tone=name==='Доходы'?'az-green':name==='Расходы'?'az-red':major?'az-gold':'az-muted';
+ const amount=total===undefined?'':'<span class="az-num '+tone+'">'+money(total)+'</span>';
+ return '<div class="az-node'+(major?' az-major-section':'')+'"><button type="button" class="az-nodehead" aria-expanded="'+open+'" data-toggle="'+escape(name)+'"><span class="az-gold">'+(open?'▾':'▸')+'</span><strong class="az-grow">'+escape(name)+'</strong>'+amount+'</button>'+(open?'<div class="az-children">'+body()+'</div>':'')+'</div>';
+}
+const otEmptyJournal='<p class="az-flat-empty">Нет транзакций за выбранный период</p>';
+function projectTransactions(arr){
+ if(!arr.length)return otEmptyJournal;
+ const summary=financialSummary(arr);
+ const paid=kinds=>otGroupTotal(arr.filter(t=>kinds.includes(t.kind)&&txSettled(t)));
+ const totals={'Доходы':paid(['payment']),'Расходы':paid(['salaryPay','expense','customerRefund']),
+  'Зарплата':summary.salaryAccrued,'Работы':summary.accrued,'Склад':paid(['stockOut','stockReturn'])};
+ return otLedgerGroups(arr).map(({name,groups})=>otLedgerNode(name,totals[name],()=>groups.map(({label,entries})=>
+  otLedgerNode(label,entries.length===1||groups.length===1&&otGroupTotal(entries)===totals[name]?undefined:otGroupTotal(entries),()=>otLedgerRows(entries,false))).join(''),true)).join('');
+}
+function flatOperations(){
+ if(!state.tx.length)return otEmptyJournal;
+ return otLedgerGroups(state.tx).flatMap(({groups})=>groups.map(({flat,entries})=>{
+  const tone=entries[0].kind==='payment'?'az-green':['expense','salaryPay','customerRefund'].includes(entries[0].kind)?'az-red':'';
+  return '<section class="az-flat-group"><div class="az-flat-heading"><span>'+escape(flat)+'</span><span class="az-num '+tone+'">'+money(otGroupTotal(entries))+'</span></div>'+otLedgerRows(entries,true)+'</section>';
+ })).join('');
+}
 function render(){
  const app=$('az-app'),scoped=app.classList.contains('az-on');
  const debtScope=scoped&&otFinanceBranch==='receivable'?otReceivableScope(activeOrder):null;
  app.querySelector('[data-ot-datebar]').hidden=!!debtScope;
- app.querySelector('[data-mode="calc"]').hidden=!!debtScope;
- if(debtScope&&state.mode==='calc')state.mode='tree';
+
  if(scoped)state.tx=debtScope?.entries??otScopedEntries(database.orders,database.journal,activeOrder,otFinanceSubtree).filter(otTxInPeriod);
  const filtered=scoped&&otFinanceBranch!=='finance';
  const full=state.tx;
@@ -3816,17 +3847,21 @@ function render(){
  if(filtered){const values={profit:f.currentProfit,contract:f.accrued,receivable:f.receivable,obligations:f.obligations,work:f.accrued,payments:f.received,salary:f.salaryOwed};const value=Object.prototype.hasOwnProperty.call(values,otFinanceBranch)?values[otFinanceBranch]:state.tx.reduce((n,t)=>n+sum(t),0);$('az-stats').innerHTML='<div class="az-stat"><span class="az-muted">'+escape(otBranchLabels[otFinanceBranch])+'</span><strong>'+(value==null?'Не рассчитано':money(value))+'</strong></div>';}
  document.querySelectorAll('#az-app [data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===state.mode));
  let html='';
- if(state.mode==='tree'||state.mode==='list'){
+ {
   const all=state.tx;
   if(!scoped)state.tx=all.filter(otTxInPeriod);
   try{html=state.mode==='tree'?projectTransactions(state.tx):flatOperations()}
   finally{state.tx=all}
-  if(!filtered)html+=orderTotalsFooter(all);
+  if(!filtered&&all.length)html+=orderTotalsFooter(all);
  }
- else{state.tx=full;html=calcView()}
+ if(scoped&&!filtered&&full.length)html+='<details class="az-reconcile"><summary>Сверка заказа за всё время</summary></details>';
  const debtNote=debtScope?'<p class="az-hint">Долг за всё время · '+escape(debtScope.name)+'. Фильтр дат действует в общем журнале.</p>':'';
  state.tx=full;
  $('az-content').innerHTML=debtNote+(filtered?'<button id="ot-clear-branch" class="az-branch-clear">Все транзакции ›</button>':'')+html;
+ const audit=$('az-content').querySelector('.az-reconcile');
+ if(audit)audit.ontoggle=()=>{
+  if(audit.open&&audit.isConnected&&audit.childElementCount===1)audit.insertAdjacentHTML('beforeend',calcView());
+ };
  if(filtered)$('ot-clear-branch').onclick=()=>{otFinanceBranch='finance';$('az-project-subtitle').textContent='Заказы / '+currentOrder().name;render()};
  renderEditor();
 }
@@ -4116,7 +4151,7 @@ const history=database.journal.filter(x=>x.kind==='salaryPlan'&&x.done&&x.stageI
 if(e.target.closest('#az-spec-link')){try{const workId=$('az-spec-work').value;if(!workId)throw Error('Выберите вид работ');const original=database.journal.find(t=>String(t.id)===String(editor.id));window.otLinkSpecification({positionId:editor.id,workId,prepared:original?.prepared===true});state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));renderEditor();}catch(err){alert(err.message)}return;}
 const favToggle=e.target.closest('#az-favorite-toggle');if(favToggle){editor.favorite=!(editor.favorite??(state.tx.find(x=>String(x.id)===String(editor.id))?.favorite||false));const button=$('az-favorite-toggle');button.textContent=editor.favorite?'★':'☆';button.classList.toggle('active',editor.favorite);const picker=$('az-fav-picker');if(picker)picker.hidden=!editor.favorite;return;}
 const favName=e.target.closest('[data-fav-name]');if(favName){const items=database.journal.filter(x=>x.favorite&&x.name).map(x=>x.name).filter((x,i,a)=>a.indexOf(x)===i);$('az-name').value=items[Number(favName.dataset.favName)]||$('az-name').value;const picker=$('az-fav-picker');if(picker)picker.hidden=true;return;}
-const target=e.target.closest('[data-txtype],[data-branch],[data-toggle],[data-edit],[data-mode],#az-save,#az-cancel,#az-add,#az-toggle-quantity');if(!target)return;if(target.id==='az-toggle-quantity'){if(['purchase','stockOut'].includes($('az-kind')?.value))return;const amount=$('az-amount');editor.quantityShown=!editor.quantityShown;const panel=$('az-quantity-fields');panel.hidden=!editor.quantityShown;target.textContent=editor.quantityShown?'⌃':'⌄';target.setAttribute('aria-expanded',String(editor.quantityShown));if(editor.quantityShown){$('az-qty').value='1';$('az-price').value=amount.value||'0';}return;}if(target.dataset.txtype){if(editor&&editor.id==null){const mode=target.dataset.txtype;otCaptureEditor();editor.kind=mode==='income'?'payment':mode==='expense'?'expense':'transfer';renderEditor()}return}else if(target.dataset.branch){const id=target.dataset.branch,side=target.dataset.side;branchMode[id]=branchMode[id]===side?'none':side;render()}else if(target.dataset.toggle){const k=target.dataset.toggle;state.open=state.open.includes(k)?state.open.filter(x=>x!==k):[...state.open,k];orderCategoryExpansion[activeOrder]=[...state.open];rememberTreeUI();const y=window.scrollY;render();window.scrollTo(0,y)}else if(target.dataset.edit){otOpenOrderJournalEntry(target.dataset.edit)}else if(target.dataset.mode){state.mode=target.dataset.mode;render()}else if(target.id==='az-add'){editor={kind:({work:'accrual',salary:'salaryPlan',payments:'payment',materials:'stockOut',contract:'payment',receivable:'payment'})[otFinanceBranch]||'payment'};openTransaction()}else if(target.id==='az-cancel'){closeTransaction();render()}else if(target.id==='az-save'){const kind=(editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id))?.kind:($('az-kind').value==='bonus'?'salaryPlan':$('az-kind').value)),qty=editor.quantityShown?Number($('az-qty').value):1,price=editor.quantityShown?Number($('az-price').value):Number($('az-amount').value),name=(editor.bonusMode?'Премия':$('az-name').value.trim());if(!name||!Number.isFinite(qty)||!Number.isFinite(price)||qty<=0||price<0||(CASH_KINDS.has(kind)&&price===0)){$('az-error').textContent='Проверьте описание, количество и цену';return}const amount=Number($('az-amount').value);if($('az-amount').value.trim()===''||!Number.isFinite(amount)||amount<0||(CASH_KINDS.has(kind)&&amount<0.01)||Math.abs(amount-Math.round(amount*100)/100)>0.000001||Math.abs(amount-Math.round(qty*price*100)/100)>0.011){$('az-error').textContent='Проверьте сумму, количество и цену';return}
+const target=e.target.closest('[data-txtype],[data-toggle],[data-edit],[data-mode],#az-save,#az-cancel,#az-add,#az-toggle-quantity');if(!target)return;if(target.id==='az-toggle-quantity'){if(['purchase','stockOut'].includes($('az-kind')?.value))return;const amount=$('az-amount');editor.quantityShown=!editor.quantityShown;const panel=$('az-quantity-fields');panel.hidden=!editor.quantityShown;target.textContent=editor.quantityShown?'⌃':'⌄';target.setAttribute('aria-expanded',String(editor.quantityShown));if(editor.quantityShown){$('az-qty').value='1';$('az-price').value=amount.value||'0';}return;}if(target.dataset.txtype){if(editor&&editor.id==null){const mode=target.dataset.txtype;otCaptureEditor();editor.kind=mode==='income'?'payment':mode==='expense'?'expense':'transfer';renderEditor()}return}else if(target.dataset.toggle){const k=target.dataset.toggle;state.open=state.open.includes(k)?state.open.filter(x=>x!==k):[...state.open,k];orderCategoryExpansion[activeOrder]=[...state.open];rememberTreeUI();const y=window.scrollY;render();window.scrollTo(0,y)}else if(target.dataset.edit){otOpenOrderJournalEntry(target.dataset.edit)}else if(target.dataset.mode){state.mode=target.dataset.mode;render()}else if(target.id==='az-add'){editor={kind:({work:'accrual',salary:'salaryPlan',payments:'payment',materials:'stockOut',contract:'payment',receivable:'payment'})[otFinanceBranch]||'payment'};openTransaction()}else if(target.id==='az-cancel'){closeTransaction();render()}else if(target.id==='az-save'){const kind=(editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id))?.kind:($('az-kind').value==='bonus'?'salaryPlan':$('az-kind').value)),qty=editor.quantityShown?Number($('az-qty').value):1,price=editor.quantityShown?Number($('az-price').value):Number($('az-amount').value),name=(editor.bonusMode?'Премия':$('az-name').value.trim());if(!name||!Number.isFinite(qty)||!Number.isFinite(price)||qty<=0||price<0||(CASH_KINDS.has(kind)&&price===0)){$('az-error').textContent='Проверьте описание, количество и цену';return}const amount=Number($('az-amount').value);if($('az-amount').value.trim()===''||!Number.isFinite(amount)||amount<0||(CASH_KINDS.has(kind)&&amount<0.01)||Math.abs(amount-Math.round(amount*100)/100)>0.000001||Math.abs(amount-Math.round(qty*price*100)/100)>0.011){$('az-error').textContent='Проверьте сумму, количество и цену';return}
 let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):null;const old=existing?JSON.parse(JSON.stringify(existing)):null;const snapshot=JSON.parse(JSON.stringify(state.tx));const account=$('az-account')?.value||(existing?.account||'Наличные'),settled=editor.status!=='pending',done=settled,paid=CASH_KINDS.has(kind)?settled:false;let t=existing?{...existing}:{id:Date.now()+Math.random(),kind,origin:'Вручную'};Object.assign(t,{name,amount,qty,unit:editor.quantityShown?$('az-unit').value:'шт',price,account,date:$('az-date').value,time:$('az-time').value,category:$('az-category').value,counterparty:$('az-counterparty').value,person:$('az-person').value,comment:$('az-comment').value,project:$('az-project').value,done,paid,reconciled:false,favorite:editor.favorite??existing?.favorite??false,purpose:kind==='payment'?(document.getElementById('az-purpose')?.value||'Аванс'):null});if(kind==='payment'){const order=database.orders.find(o=>String(o.id)===String(t.project));const contract=(window.otDirectoryAPI.read().partyProfiles||[]).find(p=>p.id===otEffective(order).contractPartyId);if(contract){const payer=t.counterparty||contract.name;const profile=window.otDirectoryAPI.party(payer);const basis=$('az-payer-basis')?.value.trim()||'';if(payer!==contract.name&&(!profile||!basis)){$('az-error').textContent='Выберите карточку плательщика и укажите основание оплаты третьим лицом';return;}t.counterparty=payer;t.payerPartyId=profile?.id||contract.id;t.contractPartyId=contract.id;t.customerGroupId=otEffective(order).customerGroupId??null;t.payerBasis=basis;}}if(['purchase','stockOut'].includes(kind)){try{Object.assign(t,window.otMaterialCore.bind(t,$('az-material')?.value,old));}catch(e){$('az-error').textContent=e.message;return;}}if(kind==='transfer'){t.destination=$('az-destination')?.value;if(!t.destination||t.destination===account||account==='Основной склад'){$('az-error').textContent='Для перевода выберите разные денежные счета';state.tx=snapshot;return}}else delete t.destination;const matchingWorks=kind==='salaryPlan'?database.journal.filter(w=>w.kind==='accrual'&&w.name===name&&String(w.orderId)===String($('az-project').value)):[];if(kind==='salaryPlan'){const selectedWorkId=name==='Премия'?'':(existing?.workId|| (matchingWorks.length===1?String(matchingWorks[0].id):''));if(selectedWorkId){const work=database.journal.find(w=>w.kind==='accrual'&&String(w.id)===selectedWorkId&&String(w.orderId)===String($('az-project').value));if(!work){$('az-error').textContent='Работа для начисления не найдена в выбранном проекте';state.tx=snapshot;return}t.workId=work.id;}else delete t.workId;}if(kind==='salaryPlan'&&name!=='Премия'&&matchingWorks.length>1&&!existing?.workId){$('az-error').textContent='В заказе несколько одинаковых работ. Начисление нужно создавать из конкретной работы, чтобы не допустить двойного учёта.';state.tx=snapshot;return}if(kind==='payment')delete t.allocations;if(!CASH_KINDS.has(kind))delete t.paid;if(kind==='salaryPlan'){t.article=name==='Премия'?'Премии':(t.person||'Монтажники');t.group='Начисление зарплаты';}if(existing){state.tx=state.tx.map(x=>String(x.id)===String(t.id)?t:x)}if(!existing){t.orderId=activeOrder;t.group=({payment:'Оплата заказчика',salaryPay:'Выплата зарплаты',purchase:'Закупка материалов',stockOut:'Списание со склада',expense:'Дополнительные расходы',accrual:'Работы',salaryPlan:'Начисление зарплаты',transfer:'Переводы'})[kind]||'Дополнительные расходы';t.article=kind==='salaryPlan'&&name==='Премия'?'Премии':kind==='salaryPay'||kind==='salaryPlan'?(t.person||'Монтажники'):kind==='stockOut'||kind==='purchase'?'Основные материалы':kind==='accrual'?'Откосы':'Прочее';state.tx.push(t)}if(existing&&txSettled(old)&&Math.abs(sum(old)-amount)>0.001){$('az-error').textContent='Сумму исполненной операции нельзя изменять. Создайте корректирующую транзакцию.';state.tx=snapshot;return}// Payments are independent journal entries; do not fabricate cash transactions.
  if(kind==='purchase'&&!existing){state.tx=snapshot;$('az-error').textContent='Закупка должна поступать на общий склад, без привязки к заказу. Создание закупок будет доступно в модуле «Склад».';return}
  const destination=String(t.project||activeOrder);
@@ -4303,7 +4338,7 @@ document.getElementById('az-modal-close').onclick=closeTransaction;document.getE
 // Amount fields use one input handler above; avoid duplicate rounding and event processing.
 $('az-launch').onclick=()=>otNavigation.back('finance');
 $('az-back').onclick=()=>otNavigation.back('finance');
-$('az-reset').onclick=()=>{state.mode='tree';state.open=['Доходы','Расходы','Работы','Откосы','Оплата заказчика','Зарплата','Выплата зарплаты','Склад','Списание со склада','Основные материалы','Расходники','Дополнительные расходы'];orderCategoryExpansion[activeOrder]=[...state.open];rememberTreeUI();render()};
+$('az-reset').onclick=()=>{state.mode='tree';state.open=otDefaultBranches;orderCategoryExpansion[activeOrder]=[...state.open];rememberTreeUI();render()};
 document.getElementById('orders-screen').addEventListener('click',e=>{const b=e.target.closest('[data-finance-mode]');if(!b)return;financeMode=b.dataset.financeMode;renderOrders()});
 // Import private chat backups locally, without posting financial transactions.
 function otReconcileImportedPaidWorks(previous,incoming){
@@ -4677,7 +4712,7 @@ document.getElementById('orders-screen').addEventListener('click',e=>{
  e.preventDefault();e.stopPropagation();
  if(target.dataset.toggle){
    const k=target.dataset.toggle;
-   const initial=['Доходы','Расходы','Работы','Откосы','Оплата заказчика','Зарплата','Выплата зарплаты','Склад','Списание со склада','Основные материалы','Расходники','Дополнительные расходы'];
+   const initial=otDefaultBranches;
    const open=orderCategoryExpansion[orderId]||initial;
    orderCategoryExpansion[orderId]=open.includes(k)?open.filter(x=>x!==k):[...open,k];rememberTreeUI();
    const y=window.scrollY;renderOrders();window.scrollTo(0,y);

@@ -84,10 +84,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  }
  const lam=link('Задание на ламинацию','M2 9l10-6 10 6-10 5z M3 14l9 5 9-5 M4 19l8 4 8-4',3,()=>focusDoc(3));
  const purchase=link('Закупки','M2 4h3l3 12h11l3-9H6 M11 20a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0M20 20a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',5,()=>focusDoc(2));
- const alz=link('Финансы и Alzex',wallet,8,()=>{select('Alzex');document.getElementById('oc-tab-calculation').click();});
- alz.textContent='План · журнал для переноса';
- const ledger=el(host,'div',null,'vc-ledger');ledger.hidden=true;
- const switches=['КП','Затраты','Аналитика','Alzex'].map(k=>button(nav,k,()=>select(k)));
+ const switches=['КП','Затраты','Аналитика'].map(k=>button(nav,k,()=>select(k)));
  const lock=el(hub,'label',null,'vc-lock');
  const allow=el(lock,'input');allow.type='checkbox';lock.append('Разрешить корректировку затрат');
  el(quote.body,'h3','Поступления от заказчика');
@@ -111,9 +108,9 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   active=key;host.dataset.view=key;
   for(const b of switches)b.setAttribute('aria-pressed',String(b.textContent===key));
   if(!calc)return;
-  const visible={'КП':[quote],'Затраты':[labour,materials,costs],'Аналитика':[analysis],Alzex:[]}[key];
+  const visible={'КП':[quote],'Затраты':[labour,materials,costs],'Аналитика':[analysis]}[key];
   for(const s of sections){s.d.hidden=!visible.includes(s);s.d.open=!s.d.hidden;}
-  hub.hidden=key==='Alzex';ledger.hidden=!hub.hidden;
+
   lock.hidden=key!=='Затраты'||!editable;
   gate();
  }
@@ -133,7 +130,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   }else if(calc){
    calc=false;host.classList.remove('vc-calc');allow.checked=false;
    for(const [i,s] of sections.entries()){s.d.hidden=false;s.d.open=flags[i];}
-   ledger.hidden=true;hub.hidden=false;gate();
+   gate();
   }
  };
  const metres=spec?model.measurementVolume(spec):null;
@@ -233,21 +230,8 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
     const tr=table.insertRow();for(const v of cols)el(tr,i?'td':'th',v);
    }
   }
-  if(!q){el(ledger,'p','Заполните КП');return;}
+  if(!q)return;
   quoteText=[order.name,...q.rows.map(a=>a[0]+' · '+num(a[2])+' '+a[1]+' × '+rub(a[3])+' = '+money(window.OtOrderShared.lineCents(a[2],a[3])/100)),'Итого '+money(q.total),q.vat?'В том числе НДС '+money(f.vat):'Без НДС'].join('\n');
-  el(ledger,'h3','Alzex Finance — журнал');
-  el(ledger,'small','План для ручного переноса. Комиссии уже вычтены из доходов.');
-  const journal=el(ledger,'div');
-  el(journal,'h4','Доходы за вычетом комиссий');
-  const net=window.OtCalcPacket.netRows(q,f);
-  for(const [name,sum] of net)metric(journal,name).textContent='+'+sum;
-  metric(journal,'Всего доходы').textContent=money((Math.round(q.total*100)-Math.round(f.fee*100))/100);
-  el(journal,'h4','Расходы');
-  for(const a of source?.rows||[])metric(journal,a.name).textContent='−'+money(a.amount/100);
-  if(f.vat)metric(journal,'НДС в цене').textContent=money(f.vat);
-  metric(journal,'Всего расходы без НДС').textContent=money(f.cost);
-  metric(journal,'Прибыль до налогов').textContent=money(f.profit);
-  if(source)copy(ledger,'Копировать журнал Alzex',()=>journal.innerText);
  }
  const actions=el(host,'div',null,'cc-actions');
  const note=el(actions,'div',null,'cc-note');note.setAttribute('role','status');
@@ -282,7 +266,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    }
   }
   for(const n of [amount,...totals,...indicators,...breakdown,quote.value,analysis.value,materials.value,labour.value,costs.value])n.textContent='—';
-  for(const p of [bar,legend,wages,ledger])p.replaceChildren();
+  for(const p of [bar,legend,wages])p.replaceChildren();
   planned.textContent='—';quoteText='';
   comparison.textContent='';
   report.replaceChildren();fullCost.textContent='—';calcCopy.disabled=true;
