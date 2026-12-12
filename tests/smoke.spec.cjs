@@ -359,6 +359,129 @@ test('control order: partial wage survives repeated reload without duplication',
  expect(again.reduce((sum,t)=>sum+Number(t.amount),0)).toBe(rows[0].amount);
 });
 
+const stageDirectoryKey='otkos31_tx_directories_v1';
+const stageDbKey='otkos31_orders_alzex_one_journal_v1';
+const stageCrew={id:'stage-catalogue-crew',name:'Учебная бригада',members:['Учебный монтажник'],archived:false};
+const stageWork={id:'catalogue-work',orderId:'catalogue-order',kind:'accrual',financeCentre:'slopes',name:'Белые откосы',
+ qty:4,unit:'п/м',price:1000,amount:4000,done:false,date:'2026-01-02'};
+
+async function openCatalogueStage(page){
+ await page.addInitScript(({key,dirKey,crew,work})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(dirKey,JSON.stringify({brigadesV1:[crew]}));
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,
+   orders:[{id:work.orderId,name:'Учебный заказ',parent:null,status:'В работе'}],journal:[work]}));
+ },{key:stageDbKey,dirKey:stageDirectoryKey,crew:stageCrew,work:stageWork});
+ await page.goto('http://127.0.0.1:8080/');
+ const stock=await page.evaluate(crew=>{
+  const material=window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
+  const purchase={id:'catalogue-purchase',kind:'purchase',qty:3,unit:material.unit,price:25,amount:75,
+   done:true,paid:true,location:'Основной склад',date:'2026-01-01',account:window.otAccountRegistry.options()[0].id,
+   counterparty:'Учебный поставщик'};
+  window.otAddStockPurchase({...purchase,...window.otMaterialCore.bind(purchase,material.id,null)});
+  window.otAddStockMove(window.OtObjectStock.movement({id:'catalogue-move',material,unit:material.unit,
+   qty:3,date:'2026-01-02',from:{type:'main'},to:{type:'brigade',id:crew.id}}));
+  return {materialId:material.id,unit:material.unit,qty:2};
+ },stageCrew);
+ await page.locator('[data-orders-open="'+stageWork.orderId+'"]').click();
+ await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await page.locator('[data-oc-route="finance"]:visible').first().click();
+ await page.locator('#az-app [data-mode=list]').click();
+ await page.locator('#az-content .az-grow[data-edit="'+stageWork.id+'"]').click();
+ await page.locator('#az-status-toggle').click();
+ await page.locator('#az-status-menu [data-status="confirmed"]').click();
+ const form=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+ await form.locator('select').selectOption(stageCrew.id);
+ await form.locator('input[type=number]').nth(0).fill('2');
+ await form.locator('input[type=number]').nth(1).fill('200');
+ await form.getByLabel(/У бригады:/).fill('2');
+ return {form,stock};
+}
+
+const stageState=(page,stock)=>page.evaluate(({key,stock,crewId})=>{
+ const journal=window.otStockJournal();
+ const report=window.otStockReport(journal,window.otMaterialCore.read().items);
+ return {journal,stored:window.otStorage.getItem(key),cash:window.otCompanyCash(),
+  custody:window.OtObjectStock.custody(report,crewId).find(x=>x.id===stock.materialId)?.qty??0};
+},{key:stageDbKey,stock,crewId:stageCrew.id});
+
+test('stage form rejects a brigade archived after opening in the real directory',async({page,context})=>{
+ const {form,stock}=await openCatalogueStage(page);
+ const before=await stageState(page,stock);
+ const directory=await context.newPage();
+ await directory.goto('http://127.0.0.1:8080/');
+ await directory.locator('#ot-module-nav [data-ux-more]').click();
+ await directory.locator('#ot-ux-more-menu [data-ux-target=directories]').click();
+ const panel=directory.locator('#ot-module-page');
+ await panel.getByRole('button',{name:'Бригады ›',exact:true}).click();
+ await panel.getByRole('button',{name:stageCrew.name,exact:true}).click();
+ await panel.getByRole('button',{name:'Редактировать',exact:true}).click();
+ await panel.locator('input[type=checkbox]').last().check();
+ await panel.getByRole('button',{name:'Сохранить',exact:true}).click();
+ await expect(panel.getByRole('button',{name:stageCrew.name+' · Архив',exact:true})).toBeVisible();
+ const alert=page.waitForEvent('dialog').then(async d=>{const message=d.message();await d.dismiss();return message;});
+ await form.getByRole('button',{name:'Подтвердить и начислить'}).click();
+ expect(await alert).toMatch(/бригад/i);
+ expect(await stageState(page,stock)).toEqual(before);
+ await directory.close();
+});
+
+test('stage confirmation rechecks a brigade archived after the final preview',async({page})=>{
+ const {form,stock}=await openCatalogueStage(page);
+ const before=await stageState(page,stock);
+ await page.evaluate(({key,crew})=>{
+  window.confirm=()=>{
+   const dirs=window.otDirectoryAPI.read();
+   dirs.brigadesV1=window.OtBrigadeDirectory.change(dirs.brigadesV1,{...crew,archived:true,date:'2026-01-03'});
+   window.otStorage.setItem(key,JSON.stringify(dirs));
+   return true;
+  };
+  window.alert=message=>{window.stageRefusal=message;};
+ },{key:stageDirectoryKey,crew:stageCrew});
+ await form.getByRole('button',{name:'Подтвердить и начислить'}).click();
+ expect(await stageState(page,stock)).toEqual(before);
+ expect(await page.evaluate(()=>window.stageRefusal)).toMatch(/бригад.*архив/i);
+ await expect(form).toBeVisible();
+ await page.reload();
+ expect(await stageState(page,stock)).toEqual(before);
+});
+
+test('stage commit uses the current brigade directory, not submitted details',async({page})=>{
+ const {stock}=await openCatalogueStage(page);
+ const before=await stageState(page,stock);
+ const args={key:stageDirectoryKey,crew:stageCrew,work:stageWork,stock};
+ const result=await page.evaluate(({key,crew,work,stock})=>{
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:crew.id,qty:4}],brigadeIds:[crew.id]});
+  const attempt=(id='current')=>window.otCommitBrigadeStage({plan,work,brigade:crew,rate:200,usage:[stock],
+   event:{id:'catalogue-stage-'+id,workId:work.id,brigadeId:crew.id,qty:2,date:'2026-01-03'}});
+  const dirs=window.otDirectoryAPI.read();
+  const cases=[[],[{...crew,archived:true}]];
+  const refused=cases.map((brigadesV1,i)=>{
+   window.otStorage.setItem(key,JSON.stringify({...dirs,brigadesV1}));
+   let error='';try{attempt(i);}catch(e){error=e.message;}
+   return {error,journal:window.otStockJournal()};
+  });
+  if(refused.some(x=>!x.error))return {refused};
+  const current={...crew,name:'Новое название',members:['Новый состав']};
+  window.otStorage.setItem(key,JSON.stringify({...dirs,brigadesV1:[current]}));
+  const entries=attempt().entries;
+  let duplicateRefused=false;try{attempt();}catch(e){duplicateRefused=true;}
+  return {refused,entries,duplicateRefused};
+ },args);
+ expect(result.refused.map(x=>x.error)).toEqual([expect.stringMatching(/бригад/i),expect.stringMatching(/бригад.*архив/i)]);
+ for(const x of result.refused)expect(x.journal).toEqual(before.journal);
+ expect(result.entries).toMatchObject([{kind:'salaryPlan',person:'Бригада: Новое название',brigadeMembers:['Новый состав'],amount:400,paid:false},
+  {kind:'stockOut',qty:2,brigadeId:stageCrew.id}]);
+ expect(result.duplicateRefused).toBe(true);
+ const after=await stageState(page,stock);
+ const [wage,issue]=result.entries;
+ expect(after.journal).toEqual([...before.journal,wage,{...issue,price:25,amount:50,stockCost:50}]);
+ expect(after.custody).toBe(1);
+ expect(after.cash).toEqual(before.cash);
+ await page.reload();
+ expect(await stageState(page,stock)).toEqual(after);
+});
+
 test('real stage commit rejects insufficient stock without changing journal',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  const result=await page.evaluate(()=>{
@@ -368,13 +491,14 @@ test('real stage commit rejects insufficient stock without changing journal',asy
   if(!work||!material)throw Error('Missing control fixture');
   const unit=window.otMaterialCore.units(material).find(u=>u.factor>0).name;
   const brigade={id:'atomic-test-empty-crew',name:'Контроль',members:['Монтажник']};
+  window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({...window.otDirectoryAPI.read(),brigadesV1:[brigade]}));
   const qty=Number(work.qty)/2;
   const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty}],brigadeIds:[brigade.id]});
   let error='';
   try{window.otCommitBrigadeStage({plan,event:{id:'atomic-test-stage',workId:work.id,brigadeId:brigade.id,qty,date:'2026-11-27'},work,brigade,rate:300,usage:[{materialId:material.id,unit,qty:1000000000}]});}catch(e){error=e.message;}
   return {error,unchanged:JSON.stringify(journal)===JSON.stringify(window.otStockJournal()),before:journal};
  });
- expect(result.error).not.toBe('');
+ expect(result.error).toMatch(/Недостаток/);
  expect(result.unchanged).toBe(true);
  await page.reload();
  expect(await page.evaluate(()=>window.otStockJournal())).toEqual(result.before);
@@ -389,6 +513,7 @@ test('stage consumes available brigade stock and posts wage once',async({page})=
   const material=materials.find(m=>window.otMaterialCore.units(m).some(u=>u.name===m.unit&&u.factor===1));
   if(!work||!material)throw Error('Missing work or material fixture');
   const brigade={id:'control-stock-crew',name:'Контроль',members:['Монтажник']};
+  window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({...window.otDirectoryAPI.read(),brigadesV1:[brigade]}));
   const date=new Date().toLocaleDateString('sv-SE');
   const purchase={id:'control-stock-purchase',kind:'purchase',group:'Закупка материалов',article:'Основные материалы',qty:10,unit:material.unit,price:100,amount:1000,grossAmount:1000,discountAmount:0,discountMode:'percent',discountValue:0,account:window.otAccountRegistry.options()[0].id,location:'Основной склад',counterparty:'Контрольный поставщик',date,done:true,paid:true,origin:'Вручную'};
   Object.assign(purchase,window.otMaterialCore.bind(purchase,material.id,null));
@@ -428,6 +553,7 @@ test('specification proposal drives two persisted partial stages',async({page})=
   const material=materials.find(m=>window.otMaterialCore.units(m).some(u=>u.name===m.unit&&u.factor===1));
   if(!work||!material)throw Error('Missing work or material fixture');
   const brigade={id:'control-stock-crew',name:'Контроль',members:['Монтажник']};
+  window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({...window.otDirectoryAPI.read(),brigadesV1:[brigade]}));
   const date=new Date().toLocaleDateString('sv-SE');
   const purchase={id:'control-stock-purchase',kind:'purchase',group:'Закупка материалов',article:'Основные материалы',qty:10,unit:material.unit,price:100,amount:1000,grossAmount:1000,discountAmount:0,discountMode:'percent',discountValue:0,account:window.otAccountRegistry.options()[0].id,location:'Основной склад',counterparty:'Контрольный поставщик',date,done:true,paid:true,origin:'Вручную'};
   Object.assign(purchase,window.otMaterialCore.bind(purchase,material.id,null));
@@ -1728,6 +1854,7 @@ test('a project reconciles partial work, parent payments and returns in the same
   Object.assign(purchase,window.otMaterialCore.bind(purchase,material.id,null));
   window.otAddStockPurchase(purchase);
   const brigade={id:'ledger-brigade',name:'Тест',members:['Тестовый монтажник']};
+  window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({...window.otDirectoryAPI.read(),brigadesV1:[brigade]}));
   window.otAddStockMove(window.OtObjectStock.movement({id:'ledger-move',material,unit:material.unit,
    qty:4,date,from:{type:'main'},to:{type:'brigade',id:brigade.id}}));
   const event={id:'ledger-stage',workId:work.id,brigadeId:brigade.id,qty:4,date};

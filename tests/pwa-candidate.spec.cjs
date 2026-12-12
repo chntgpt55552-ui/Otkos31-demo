@@ -687,8 +687,9 @@ test('staged wages preserve the legacy budget and prevent old PWA from editing s
   expect(JSON.parse(await raw())).toEqual(initial);
   const post=n=>page.evaluate(({n,work})=>{
    const brigade={id:'recovery-crew',name:'Синтетическая бригада',members:[]};
+   if(n===1)window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({...window.otDirectoryAPI.read(),brigadesV1:[brigade]}));
    const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:4}],brigadeIds:[brigade.id]});
-   return window.otCommitBrigadeStage({plan,work,brigade,rate:200,event:{
+   return window.otCommitBrigadeStage({plan,work,rate:200,event:{
     id:'recovery-'+n,workId:work.id,brigadeId:brigade.id,qty:2,date:'2026-01-03',
    }});
   },{n,work});

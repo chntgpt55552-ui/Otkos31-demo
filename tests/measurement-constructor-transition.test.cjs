@@ -181,6 +181,19 @@ test('two brigades complete 60 metres in stages without duplicate wages',()=>{
  assert.throws(()=>globalThis.OtBrigadeWork.confirm({plan,events,event:{id:'e4',workId:'w',brigadeId:'b2',qty:1,date:'2026-11-27'}}));
 });
 
+test('stage preparation refuses an archived brigade before planning wages or stock',()=>{
+ require('../brigade-work.js');require('../brigade-stage.js');
+ const work={kind:'accrual',id:'w',orderId:'case',name:'Откосы',qty:4,unit:'п/м'};
+ const brigade={id:'crew',name:'Бригада',members:[],archived:true};
+ const plan=globalThis.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:4}],brigadeIds:[brigade.id]});
+ const journal=[work],events=[];
+ const args={plan,events,event:{id:'s',workId:work.id,brigadeId:brigade.id,qty:2,date:'2026-01-03'},
+  work,brigade,rate:200,materials:[],journal,usage:[{materialId:'m',unit:'лист',qty:2}]};
+ const before=JSON.stringify(args);
+ assert.throws(()=>globalThis.OtBrigadeStage.prepare(args),/Бригада в архиве/);
+ assert.equal(JSON.stringify(args),before);
+});
+
 test('only one unposted automatic wage budget may coexist with staged accruals',()=>{
  require('../order-finance-breakdown.js');
  require('../brigade-stage.js');
