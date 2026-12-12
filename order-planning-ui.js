@@ -855,8 +855,12 @@ function open(ctx,initial){
      if(JSON.stringify(latest)+JSON.stringify(get())!==estimates.key)throw Error('Данные изменились. Повторите сравнение.');
      const o=current();
      normative?.assertCurrent();
-     ctx.save({calculationV1:{terms:cfg,chosen:v.index,measurements:JSON.stringify(latest)},
-      cuttingSettings:{...o.cuttingSettings,width:v.format.length,height:v.format.width}});
+     const calculationV1={terms:cfg,chosen:v.index,measurements:JSON.stringify(latest)};
+     const cuttingSettings={...o.cuttingSettings,width:v.format.length,height:v.format.width};
+     if(JSON.stringify(calculationV1)!==JSON.stringify(o.calculationV1)||
+        JSON.stringify(cuttingSettings)!==JSON.stringify(o.cuttingSettings)){
+      ctx.save({calculationV1,cuttingSettings});
+     }
      normative?.load();
      status.textContent='Выбран формат '+v.title+' · '+rub(v.total/100);
     },row);
@@ -1126,6 +1130,9 @@ function open(ctx,initial){
   el('h3','Просчёт и коммерческие предложения',body);
   el('p',current().name,body);
   const state=el('div','',body);state.className='ot-quote-summary';state.dataset.quoteState='';state.setAttribute('aria-live','polite');
+  const planPreview=fold(body,'Что изменится в расчёте',true);
+  planPreview.dataset.quotePlanPreview='';
+  const planMetrics=el('div','',planPreview);
   const savedDetails=fold(body,'Позиции зафиксированного КП');
   const group=el('div','',body);
   for(const [key,title] of [['simple','Простое КП'],['extended','Расширенное КП']]){
@@ -1177,6 +1184,7 @@ function open(ctx,initial){
    drawCustomerForms?.();
    state.replaceChildren();
    costs.replaceChildren();
+   planMetrics.replaceChildren();
    const order=current(),saved=order.quoteVersionsV1?.at(-1);
    savedDetails.hidden=!saved;
    if(saved&&savedDetails.dataset.version!==String(saved.version)){
@@ -1194,6 +1202,26 @@ function open(ctx,initial){
     el('p',lines.length?'Проверьте черновик: '+e.message:saved?'Черновика нет':'Добавьте позиции КП',state);return;
    }
    const fee=draft.fee??cfg.fee;
+   const preview=estimate(offer.total,optionalCost(),fee);
+   const length=value=>value>0?value.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:3})+' п.м.':'—';
+   const linearRows=offer.rows.filter(([,unit])=>/^(м|пм|мп|погм|погонныйметр)$/iu.test(unit.replace(/[.\s/]/g,'')));
+   const details=[
+    ['quote','Цена заказчику',rub(preview.revenue)],
+    ['linear','Сумма погонных строк КП',length(linearRows.reduce((n,r)=>n+r[2],0))],
+   ];
+   try{
+    const slopes=model.measurementVolume(ctx.measure()).metres;
+    const sills=(ctx.sills?.()??[]).reduce((n,s)=>n+s.length*s.count/1000,0);
+    details.push(['slopes','Откосы по замерам',length(slopes)],['sills','Подоконники по замерам',length(sills)],
+     ['measured','Итого производственный метраж',length(slopes+sills)]);
+   }catch{/* Invalid measurements cannot supply a production volume. */}
+   details.push(['cost','Производственные затраты без удержаний',rub(preview.cost)],
+    ['fee','Комиссия по черновику',rub(preview.fee)]);
+   if(draft.vat)details.push(['vat','Включённый НДС',rub(preview.vat)]);
+   details.push(['profit','Плановая прибыль по черновику',rub(preview.profit)],
+    ['margin','Маржинальность по черновику',percent(preview.margin)]);
+   for(const [key,label,value] of details)el('p',label+' · '+value,planMetrics).dataset.quotePlanMetric=key;
+   if(preview.cost===null)el('p','Производственные затраты не определены. Прибыль и маржинальность не рассчитаны.',planMetrics);
    const savedFee=saved?.fee??model.terms(order.importedTermsV1??order.calculationV1?.terms).fee;
    const volume=quoteVolume(offer);
    const basis=draft.pricingVolumeV1?.[draft.mode];
@@ -1237,9 +1265,11 @@ function open(ctx,initial){
    };
    const detail=fold(list,title());
    for(const [k,label] of ['Название','Единица','Количество','Цена, ₽'].entries()){
-    const f=input(detail,label,row[k],k<2?'text':'number');
+    const f=input(detail,label,row[k]??'','text');
+    if(k>=2)f.inputMode='decimal';
     f.oninput=()=>{
-     row[k]=k<2?f.value:f.value===''?null:Number(f.value);
+     const value=f.value.trim().replace(',','.');
+     row[k]=k<2?f.value:/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(value)?Number(value):null;
      detail.querySelector('summary').textContent=title();refresh();
     };
    }
