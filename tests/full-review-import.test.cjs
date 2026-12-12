@@ -275,3 +275,35 @@ test('numbered issue transfers one binding and refuses duplicate, foreign or orp
  assert.throws(()=>api.validateStockReservationLedger([order],issued.ledger,[...after,{...issued.entry,id:'new-id'}]),/без привязки/);
  assert.throws(()=>api.changeStockLink({order,orders:[order],ledger:issued.ledger,journal:after,targetId:link.targetId,remove:true}),/верните выданную/);
 });
+
+test('numbered return reverses only the current issue and preserves the reservation through reissue or release',()=>{
+ const fixture=require('./fixtures/review-stock-issue.cjs')(),api=require('../full-review-import.js');
+ const order=fixture.db.orders[0],link=order.reviewStockLinksV1[0];
+ const args={order,link,ledger:fixture.ledger,journal:fixture.db.journal,
+  material:{id:fixture.stock.materialId,unit:'лист',name:'Панель'},unit:{name:'м²',factor:6},date:'2026-01-03'};
+ const issue=api.issueStockDetail(args),issued={...args,ledger:issue.ledger,journal:[...args.journal,issue.entry]};
+ assert.throws(()=>api.returnStockDetail({...issued,date:'2026-01-02'}),/раньше выдачи/);
+ assert.throws(()=>api.returnStockDetail({...issued,order:{...order,archived:true}}),/недоступен/);
+ const returned=api.returnStockDetail(issued),after={...issued,ledger:returned.ledger,journal:[...issued.journal,returned.entry]};
+ assert.equal(returned.entry.correctionOf,issue.entry.id);
+ assert.deepEqual(returned.ledger,fixture.ledger);
+ assert.equal(returned.entry.location,issue.entry.toLocation);
+ assert.equal(returned.entry.toLocation,issue.entry.location);
+ assert.equal(returned.entry.amount,0);assert.equal(returned.entry.qty,issue.entry.qty);
+ assert.equal(api.stockLifecycle(order,link,after.ledger,after.journal).status,'reserved');
+ assert.throws(()=>api.returnStockDetail(after),/только для выданной/);
+ for(const patch of [{reviewStockIssueId:'other'},{qty:.05},{toLocation:'other'},{materialFactor:1},{reviewStockTarget:'other'}])
+  assert.throws(()=>api.validateStockReservationLedger([order],after.ledger,[...issued.journal,{...returned.entry,...patch}]),/неверной историей/);
+ assert.throws(()=>api.validateStockReservationLedger([order],after.ledger,[...after.journal,returned.entry]),/неверной историей/);
+ assert.throws(()=>api.validateStockReservationLedger([order],after.ledger,[...args.journal,returned.entry]),/неверной историей/);
+ const released=api.changeStockLink({...after,orders:[order],targetId:link.targetId,remove:true});
+ assert.equal(released.ledger.items[0].status,'available');
+ assert.doesNotThrow(()=>api.validateStockReservationLedger([released.order],released.ledger,after.journal));
+ const again=api.issueStockDetail(after);
+ assert.notEqual(again.entry.id,issue.entry.id);
+ const reissued={...after,ledger:again.ledger,journal:[...after.journal,again.entry]};
+ const returnedAgain=api.returnStockDetail(reissued);
+ assert.notEqual(returnedAgain.entry.id,returned.entry.id);
+ assert.equal(returnedAgain.entry.correctionOf,again.entry.id);
+ assert.doesNotThrow(()=>api.validateStockReservationLedger([order],returnedAgain.ledger,[...reissued.journal,returnedAgain.entry]));
+});

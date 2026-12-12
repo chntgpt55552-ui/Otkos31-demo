@@ -508,59 +508,104 @@ function coversDetail(piece,t,allowPrepared=false){
 }
 const reservationMatches=(piece,order,link)=>piece?.status==='reserved'&&
  piece.reviewStockReservationV1?.orderId===String(order.id)&&piece.reviewStockReservationV1?.targetId===link.targetId;
-const lifecycleId=(phase,orderId,stockKey)=>'review-stock:'+phase+':'+encodeURIComponent(JSON.stringify([String(orderId),stockKey]));
-function stockLifecycle(order,link,ledger,journal){
+const lifecycleId=(phase,orderId,stockKey,attempt=1)=>'review-stock:'+phase+':'+
+ encodeURIComponent(JSON.stringify(attempt===1?[String(orderId),stockKey]:[String(orderId),stockKey,attempt]));
+const preparedLocation=orderId=>'prepared:'+encodeURIComponent(String(orderId));
+const attemptKey=(orderId,key)=>JSON.stringify([String(orderId),key]);
+const stockDate=date=>/^\d{4}-\d{2}-\d{2}$/.test(date);
+function stockHistory(journal){
+ const active=new Map(),attempts=new Map(),lastReturns=new Map(),ids=new Set();
+ const invalid=()=>{throw Error('Проводка складской детали без привязки к выдаче или с неверной историей');};
+ for(const t of journal){
+  const phase=t.reviewStockPhase;
+  if(!phase)continue;
+  const key=t.reviewStockKey,target=t.reviewStockTarget,now=active.get(key),issue=now?.issue;
+  if(typeof key!=='string'||!key||typeof target!=='string'||!target||ids.has(t.id)||!stockDate(t.date))invalid();
+  ids.add(t.id);
+  if(phase==='issue'){
+   const orderId=t.preparedOrderId,slot=attemptKey(orderId,key),attempt=(attempts.get(slot)??0)+1;
+   if(orderId==null||!String(orderId).trim()||now||t.id!==lifecycleId('issue',orderId,key,attempt)||
+    t.kind!=='stockMove'||t.orderId!==null||t.toLocation!==preparedLocation(orderId)||
+    typeof t.location!=='string'||!t.location.trim()||t.location.startsWith('prepared:')||
+    typeof t.materialId!=='string'||!t.materialId||!['м²','м2'].includes(t.unit)||!Number.isFinite(t.qty)||t.qty<=0||
+    !Number.isFinite(t.materialFactor)||t.materialFactor<=0||typeof t.materialBaseUnit!=='string'||!t.materialBaseUnit||
+    t.amount!==0||t.price!==0||t.done!==true||t.paid!==false||t.correctionOf!=null||
+    t.date<(lastReturns.get(key)?.date??''))invalid();
+   attempts.set(slot,attempt);active.set(key,{issue:t,attempt});
+  }else if(phase==='return'){
+   if(!issue||now.install||t.id!==lifecycleId('return',issue.preparedOrderId,key,now.attempt)||
+    t.kind!=='stockMove'||t.orderId!==null||t.preparedOrderId!==issue.preparedOrderId||t.date<issue.date||
+    t.correctionOf!==issue.id||t.reviewStockIssueId!==issue.id||target!==issue.reviewStockTarget||
+    t.location!==issue.toLocation||t.toLocation!==issue.location||t.materialId!==issue.materialId||
+    t.unit!==issue.unit||t.materialFactor!==issue.materialFactor||t.materialBaseUnit!==issue.materialBaseUnit||
+    t.qty!==issue.qty||t.amount!==0||t.price!==0||t.done!==true||t.paid!==false||!String(t.comment??'').trim())invalid();
+   active.delete(key);lastReturns.set(key,t);
+  }else if(phase==='install'){
+   if(!issue||now.install||t.id!==lifecycleId('install',issue.preparedOrderId,key)||t.reviewStockIssueId!==issue.id)invalid();
+   now.install=t;
+  }else invalid();
+ }
+ return {active,attempts,lastReturns};
+}
+function stockLifecycle(order,link,ledger,journal,history=stockHistory(journal)){
  const stock=ledger?.items?.filter(p=>p.key===link.key)??[];
- const issue=journal.find(t=>t.id===lifecycleId('issue',order.id,link.key));
- const install=journal.find(t=>t.id===lifecycleId('install',order.id,link.key));
- const owner=stock[0]?.reviewStockReservationV1,loc='prepared:'+encodeURIComponent(String(order.id));
+ const {issue,install,attempt}=history.active.get(link.key)??{};
+ const owner=stock[0]?.reviewStockReservationV1,loc=preparedLocation(order.id);
  if(stock.length!==1||owner?.orderId!==String(order.id)||owner.targetId!==link.targetId)throw Error('Складская деталь не принадлежит этой привязке');
  const piece=stock[0],area=piece.width*piece.height/1e6;
- const tagged=(t,phase)=>t?.reviewStockPhase===phase&&t.reviewStockKey===link.key&&t.reviewStockTarget===link.targetId&&
-  t.materialId===piece.materialId&&['м²','м2'].includes(t.unit)&&t.qty===area&&t.done===true;
- if(issue&&(!tagged(issue,'issue')||issue.kind!=='stockMove'||issue.orderId!==null||issue.preparedOrderId!==order.id||
-  issue.toLocation!==loc||issue.location===loc||issue.amount!==0||piece.location!==loc))throw Error('Проверьте запись выдачи складской детали');
- if(!issue&&(install||piece.location.startsWith('prepared:')))throw Error('Нет связанной записи выдачи складской детали');
- if(install&&(!tagged(install,'install')||install.kind!=='stockOut'||install.orderId!==order.id||install.location!==loc||
-  install.reviewStockIssueId!==issue.id||install.date<issue.date||install.unit!==issue.unit||install.materialFactor!==issue.materialFactor||
+ const tagged=t=>t?.reviewStockTarget===link.targetId&&t.materialId===piece.materialId&&['м²','м2'].includes(t.unit)&&t.qty===area&&t.done===true;
+ if(issue&&(!tagged(issue)||issue.preparedOrderId!==order.id||piece.location!==loc))throw Error('Проверьте запись выдачи складской детали');
+ if(!issue&&piece.location.startsWith('prepared:'))throw Error('Нет связанной записи выдачи складской детали');
+ if(install&&(!tagged(install)||install.kind!=='stockOut'||install.orderId!==order.id||install.location!==loc||
+  install.date<issue.date||install.unit!==issue.unit||install.materialFactor!==issue.materialFactor||
   install.materialBaseUnit!==issue.materialBaseUnit||!install.stageId||install.workId==null||!install.brigadeId||
   !journal.some(t=>t.kind==='salaryPlan'&&t.done===true&&t.stageId===install.stageId&&
    t.orderId===install.orderId&&t.workId===install.workId&&t.brigadeId===install.brigadeId)))throw Error('Проверьте связь детали с этапом монтажа');
  if(piece.status!==(install?'used':'reserved'))throw Error('Состояние складской детали не соответствует журналу');
- return {piece,issue,install,status:install?'installed':issue?'issued':'reserved',area,location:loc};
+ return {piece,issue,install,attempt,status:install?'installed':issue?'issued':'reserved',area,location:loc};
 }
 function issueStockDetail({order,link,ledger,journal,material,unit,date}){
  if(order.archived||['Закрыто','Выполнено','Отказ'].includes(order.status))throw Error('Заказ недоступен для выдачи');
- const state=stockLifecycle(order,link,ledger,journal),{piece,location,area}=state;
+ const history=stockHistory(journal),state=stockLifecycle(order,link,ledger,journal,history),{piece,location,area}=state;
  if(state.status!=='reserved')throw Error('Деталь уже выдана');
  if(piece.materialId!==material?.id||!['м²','м2'].includes(unit?.name)||!(unit.factor>0)||!Number.isFinite(unit.factor)||
-  !/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Проверьте материал, единицу и дату выдачи');
- const entry={id:lifecycleId('issue',order.id,link.key),kind:'stockMove',orderId:null,preparedOrderId:order.id,
+  !stockDate(date))throw Error('Проверьте материал, единицу и дату выдачи');
+ if(date<(history.lastReturns.get(link.key)?.date??''))throw Error('Выдача не может быть раньше возврата детали');
+ const attempt=(history.attempts.get(attemptKey(order.id,link.key))??0)+1;
+ const entry={id:lifecycleId('issue',order.id,link.key,attempt),kind:'stockMove',orderId:null,preparedOrderId:order.id,
   materialId:material.id,materialBaseUnit:material.unit,materialFactor:unit.factor,unit:unit.name,qty:area,
   date,location:piece.location,toLocation:location,amount:0,price:0,done:true,paid:false,name:material.name,
   category:'Перемещение материалов',comment:'Выдача готовой детали №'+piece.number+' в заказ',
   reviewStockPhase:'issue',reviewStockKey:link.key,reviewStockTarget:link.targetId};
  return {entry,ledger:{...ledger,items:ledger.items.map(p=>p===piece?{...p,location}:p)}};
 }
+function returnStockDetail({order,link,ledger,journal,date}){
+ if(order.archived||['Закрыто','Выполнено','Отказ'].includes(order.status))throw Error('Заказ недоступен для возврата');
+ const state=stockLifecycle(order,link,ledger,journal),{piece,issue,attempt}=state;
+ if(state.status!=='issued')throw Error('Возврат возможен только для выданной, ещё не смонтированной детали');
+ if(!stockDate(date)||date<issue.date)throw Error('Дата возврата не может быть раньше выдачи');
+ const entry={...issue,id:lifecycleId('return',order.id,link.key,attempt),date,location:issue.toLocation,toLocation:issue.location,
+  correctionOf:issue.id,reviewStockIssueId:issue.id,reviewStockPhase:'return',comment:'Возврат детали №'+piece.number+' в резерв до монтажа'};
+ delete entry.favorite;
+ return {entry,ledger:{...ledger,items:ledger.items.map(p=>p===piece?{...p,location:issue.location}:p)}};
+}
 function validateStockReservationLedger(orders,ledger,journal=[]){
  validateStockLinks(orders);
  if(!record(ledger)||!Array.isArray(ledger.items)||ledger.items.some(p=>!record(p)))throw Error('Некорректный реестр складских деталей');
- const reservations=new Map(),lifecycleEntries=new Set();
+ const history=stockHistory(journal),reservations=new Map();
  for(const order of orders){
   if(!order.reviewStockLinksV1?.length)continue;
   const {links,targets}=readStockLinks(order);
   for(const link of links){
    let state;
-   try{state=stockLifecycle(order,link,ledger,journal);}
+   try{state=stockLifecycle(order,link,ledger,journal,history);}
    catch(e){throw Error('Копия не содержит соответствующую складскую деталь заказа. '+e.message);}
    if(!coversDetail(state.piece,targets.get(link.targetId),!!state.issue))throw Error('Размеры привязанной складской детали изменились');
-   if(state.issue)lifecycleEntries.add(state.issue.id);
-   if(state.install)lifecycleEntries.add(state.install.id);
    reservations.set(link.key,state.piece);
   }
  }
  if(ledger.items.some(p=>p.reviewStockReservationV1&&reservations.get(p.key)!==p))throw Error('Копия содержит резерв без привязки к заказу');
- if(journal.some(t=>t.reviewStockPhase&&!lifecycleEntries.has(t.id)))throw Error('Проводка складской детали без привязки к заказу');
+ if([...history.active.keys()].some(key=>!reservations.has(key)))throw Error('Проводка складской детали без привязки к заказу');
 }
 function stockCandidates({order,orders,ledger,catalog,targetId}){
  if(!Array.isArray(ledger?.items))throw Error('Некорректный реестр складских деталей');
@@ -584,7 +629,7 @@ function changeStockLink({order,orders,ledger,catalog,targetId,stockKey,confirmA
  if(remove){
   const link=links.find(x=>x.targetId===targetId);
   if(!link)throw Error('Привязка уже снята');
-  if(journal.some(t=>t.id===lifecycleId('issue',order.id,link.key)))throw Error('Сначала верните выданную деталь.');
+  if(stockHistory(journal).active.has(link.key))throw Error('Сначала верните выданную деталь.');
   const matching=ledger.items.filter(p=>p.key===link.key&&reservationMatches(p,order,link));
   if(matching.length>1)throw Error('Повтор идентификатора на складе');
   const items=ledger.items.map(p=>{if(p!==matching[0])return p;const {reviewStockReservationV1,...rest}=p;return {...rest,status:'available'};});
@@ -605,8 +650,9 @@ function newCutParts(order,spec,ledger,journal=[]){
  if(links.length!==plan.required)throw Error('Сначала нужно сопоставить складскую деталь с замером и исключить её из новых заготовок. Сторона не выбирается автоматически.');
  if(!links.length)return spec.parts;
  if(!Array.isArray(ledger?.items))throw Error('Некорректный реестр складских деталей');
+ const history=stockHistory(journal);
  for(const link of links){
-  try{const state=stockLifecycle(order,link,ledger,journal);if(!coversDetail(state.piece,targets.get(link.targetId),!!state.issue))throw Error();}
+  try{const state=stockLifecycle(order,link,ledger,journal,history);if(!coversDetail(state.piece,targets.get(link.targetId),!!state.issue))throw Error();}
   catch{throw Error('Привязанная складская деталь изменилась. Откройте привязку заново.');}
  }
  const actual=new Set();let offset=0;
@@ -655,6 +701,6 @@ function apply(database,review){
  if(database.orders.some(o=>orderKey(o.name)===orderKey(fresh.order.name)))throw Error('Заказ с таким названием уже существует. Автоматическая замена запрещена.');
  return {database:{...database,schemaVersion:Math.max(database.schemaVersion??1,7),orders:[...database.orders,copy(fresh.order)]},orderId:fresh.order.id,alreadyImported:false};
 }
-return Object.freeze({FORMAT,VERSION,preview,apply,freshness,stockTargets,readStockLinks,validateStockLinks,validateStockReservationLedger,stockCandidates,changeStockLink,newCutParts,stockLifecycle,issueStockDetail,lifecycleId});
+return Object.freeze({FORMAT,VERSION,preview,apply,freshness,stockTargets,readStockLinks,validateStockLinks,validateStockReservationLedger,stockCandidates,changeStockLink,newCutParts,stockLifecycle,issueStockDetail,returnStockDetail,lifecycleId});
 });
 
