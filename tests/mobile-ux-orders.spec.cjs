@@ -2353,3 +2353,69 @@ for(const first of ['individual','group'])test(`numbered stages overlap safely w
  expect(installs.map(t=>t.stageId)).toEqual(wages.map(t=>t.stageId));
  await page.reload();expect(await read()).toEqual(final);
 });
+
+test('decimal remaining metres after numbered installation finish without a second stock deduction',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const fixture=require('./fixtures/review-stock-issue.cjs')();
+ Object.assign(fixture.work,{qty:.3,amount:300});
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+  localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
+ },{key,ledgerKey,dirKey,fixture});
+ const read=()=>page.evaluate(({key,ledgerKey,orderId,workId})=>{
+  const raw=window.otStorage.getItem(key),ledger=window.otStorage.getItem(ledgerKey),db=JSON.parse(raw);
+  const work=db.journal.find(t=>t.id===workId);
+  const report=window.otStockReport(db.journal,window.otMaterialCore.read().items);
+  return {raw,ledger,work,stock:report.rows,issues:report.issues,journal:db.journal,cash:window.otCompanyCash(),
+   finance:window.otFinancialSummary(orderId),metres:window.OtOrderFinanceBreakdown.ledgerMetres(db.journal,true).slopes};
+ },{key,ledgerKey,orderId:fixture.orderId,workId:fixture.work.id});
+ const open=async()=>{
+  await page.goto('http://127.0.0.1:8080/');
+  await page.locator('[data-orders-open="'+fixture.orderId+'"]').click();
+ };
+ const card=page.locator('#ot-order-card');
+ const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+ const enterWage=async()=>{
+  await stage.getByLabel('Бригада',{exact:true}).selectOption(fixture.directory.brigadesV1[0].id);
+  await stage.getByLabel('Тариф этапа').fill('500');
+ };
+ const quantity=stage.getByLabel('Объём работ за этап');
+ const submit=stage.getByRole('button',{name:'Подтвердить и начислить'});
+ await open();await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
+ const item=panel.locator('[data-review-stock-status]');
+ page.once('dialog',d=>d.accept());
+ await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
+ await item.getByLabel('Работа для монтажа').selectOption(fixture.work.id);
+ await item.getByRole('button',{name:'Оформить монтаж',exact:true}).click();
+ await quantity.fill('0.1');await enterWage();
+ page.once('dialog',d=>d.accept());await submit.click();await expect(stage).toHaveCount(0);
+ const partial=await read();
+ expect(partial.metres).toBe(.1);expect(partial.finance).toMatchObject({performed:100,salaryAccrued:50});
+ expect(partial.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
+ await open();
+ await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await card.locator('[data-oc-route="finance"]:visible').first().click();
+ await page.locator('#az-app [data-mode=list]').click();
+ await page.locator('#az-content .az-grow[data-edit="'+fixture.work.id+'"]').click();
+ await page.locator('#az-status-toggle').click();
+ await page.locator('#az-status-menu [data-status="confirmed"]').click();
+ await expect(quantity).toHaveValue('0.2');
+ await expect(quantity).toHaveAttribute('max','0.2');
+ await expect(stage.getByRole('checkbox')).toHaveCount(0);
+ await enterWage();await quantity.fill('0.20001');
+ const messages=[];page.once('dialog',d=>{messages.push(d.message());return d.dismiss();});
+ await submit.click();expect(messages).toEqual(['Проверьте объём и тариф']);
+ expect(await read()).toEqual(partial);
+ await quantity.fill('0.2');await expect(stage).toContainText('Начисление: 100 ₽');
+ page.once('dialog',d=>d.accept());await submit.click();await expect(stage).toHaveCount(0);
+ const done=await read();
+ expect(done.work.done).toBe(true);expect(done.metres).toBe(.3);
+ expect(done.finance).toMatchObject({performed:300,salaryAccrued:150});
+ expect(done).toMatchObject({issues:[],stock:partial.stock,ledger:partial.ledger,cash:partial.cash});
+ expect(done.journal.slice(0,-1).filter(t=>t.id!==fixture.work.id)).toEqual(partial.journal.filter(t=>t.id!==fixture.work.id));
+ expect(done.journal.at(-1)).toMatchObject({kind:'salaryPlan',qty:.2,amount:100,paid:false});
+ await page.reload();expect(await read()).toEqual(done);
+});

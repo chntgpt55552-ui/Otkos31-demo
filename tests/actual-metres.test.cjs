@@ -21,6 +21,14 @@ function section(start, end) {
  assert.ok(from >= 0 && to > from, start);
  return html.slice(from, to);
 }
+test('stage remainder corrects floating-point noise without rounding genuine fractional quantities',()=>{
+ const remaining=vm.runInNewContext(section('function otStageRemaining(', 'function otOpenBrigadeStage(')+'\notStageRemaining');
+ assert.equal(remaining(.3,.1),.2);
+ assert.equal(remaining(.8,.7),.1);
+ assert.equal(remaining(.3,.3),0);
+ assert.equal(remaining(1.234567890123,0),1.234567890123);
+ assert.equal(remaining(1e-10,0),1e-10);
+});
 // Load the shipped settlement, kopeck arithmetic and profit functions together.
 const profitFor = vm.runInNewContext([
  section('const otCashKinds =', 'function otSameData('),
