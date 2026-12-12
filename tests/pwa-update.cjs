@@ -129,7 +129,8 @@ async function run() {
    } finally { Storage.prototype.setItem=original; localStorage.setItem(k,snapshot); }
   },backup);
   assert.deepEqual(rollback,[false,'old',null,true]);
-  const future = JSON.stringify({...stable,schemaVersion:9});
+  // Schema 9 is supported after numbered stock is issued. Verify the next unsupported schema.
+  const future = JSON.stringify({...stable,schemaVersion:10});
   await page.evaluate(([k,v])=>localStorage.setItem(k,v),[key,future]);
   await page.reload();
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),future);
