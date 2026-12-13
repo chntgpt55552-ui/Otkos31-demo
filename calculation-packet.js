@@ -136,7 +136,7 @@ function frozen(order,q){
  return s;
 }
 // Client geometry is independent of cutting, costs, stock and order history.
-function customerGeometry(order,q,{draft=false,measure,sills}={}){
+function customerGeometry(order,q,{draft=false,measure,sills,ownOnly=false}={}){
  const src=draft?{spec:measure?.(),sills:sills?.()}:frozen(order,q);
  const positive=n=>Number.isFinite(n)&&n>0;
  const rectangle=(w,h)=>[[0,0],[w,0],[w,h],[0,h]];
@@ -154,11 +154,24 @@ function customerGeometry(order,q,{draft=false,measure,sills}={}){
   if(dimensions.length||outline)result.push({label:w.name||'Окно '+(i+1),count:w.count,dimensions,outline});
  }
  for(const row of src?.sills??[]){
+  if(ownOnly&&row.orderId!=null&&String(row.orderId)!==String(order.id))continue;
   const {length,depth,count}=row;
   if(!positive(length)||!positive(depth)||!Number.isSafeInteger(count)||count<1)continue;
   result.push({label:row.label||'Подоконник',count,dimensions:[length+' × '+depth+' мм (длина × глубина)'],outline:rectangle(length,depth)});
  }
  return result;
+}
+function jointCustomerGeometry(projects,sources){
+ const orders=new Map(projects.map(o=>[String(o.id),o]));
+ return sources.map(({id,name,version,quote})=>{
+  const order=orders.get(String(id));
+  let rows=[];
+  if(order&&quote?.version===version){
+   // A missing or mismatched packet must not replace the saved quote with live geometry.
+   try{rows=customerGeometry(order,quote,{ownOnly:true});}catch{/* The commercial quote is still usable. */}
+  }
+  return {id,name,version,rows};
+ });
 }
 function previous(order,q){
  if(!q)return null;
@@ -443,5 +456,5 @@ function mount(parent,order,ctx){
   }catch(e){status.textContent=e.message;}
  };
 }
-root.OtCalcPacket={mount,snapshot,report,previous,live,dossier,pdf,archive,customerGeometry};
+root.OtCalcPacket={mount,snapshot,report,previous,live,dossier,pdf,archive,customerGeometry,jointCustomerGeometry};
 })(globalThis);
