@@ -2761,3 +2761,124 @@ test('DEV-006 a pending specification does not block physical cutting confirmati
  await page.reload();
  expect(await page.evaluate(()=>window.otStockJournal().filter(t=>t.cutMovement==='detail').length)).toBe(1);
 });
+
+test('project closing keeps customer payments on the parent and settles each crew in its own child order',async({page})=>{
+ await page.setViewportSize({width:320,height:844});
+ const key='otkos31_orders_alzex_one_journal_v1',dirKey='otkos31_tx_directories_v1',date='2026-01-02';
+ const root={id:'review-tree-root',name:'Учебный проект',status:'В работе',parent:null};
+ const kids=['А','Б'].map((name,i)=>({id:'review-tree-child-'+i,name:'Учебный участок '+name,status:'В работе',parent:root.id}));
+ const crews=['А','Б'].map((name,i)=>({id:'review-tree-crew-'+i,name:'Учебная бригада '+name,members:['Учебный монтажник '+name]}));
+ const work=kids.map((o,i)=>({id:'review-tree-work-'+i,orderId:o.id,kind:'accrual',name:'Монтаж откосов',financeCentre:'slopes',
+  amount:i===0?1000:1600,price:i===0?250:800,qty:i===0?4:2,unit:'п/м',done:false,date}));
+ const advance={id:'review-tree-advance',orderId:root.id,kind:'payment',name:'Аванс проекта',date,amount:500,done:true,paid:true,account:'Наличные'};
+ await page.addInitScript(({key,dirKey,crews,db})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(db));
+  if(!localStorage.getItem(dirKey))localStorage.setItem(dirKey,JSON.stringify({brigadesV1:crews}));
+ },{key,dirKey,crews,db:{schemaVersion:1,devProjectsV1:true,orders:[root,...kids],journal:[...work,advance]}});
+ const card=page.locator('#ot-order-card'),status=card.locator('#oc-status'),az=page.locator('#az-app'),modal=page.locator('#az-modal');
+ const menu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус ·'});
+ const read=()=>page.evaluate(id=>{
+  const db=window.otDatabaseSnapshot(),a=window.otJointAnalytics(id);
+  const stock=window.otStockReport(db.journal,window.otMaterialCore.read().items);
+  return {db,summary:a.summary,byOrder:a.rows.map(r=>({id:r.id,summary:r.summary})),cash:window.otCompanyCash(),stock:stock.rows,
+   issues:window.otJournalIntegrity(db),stockIssues:stock.issues};
+ },root.id);
+ const open=async order=>{
+  await page.goto('http://127.0.0.1:8080/');
+  const chip=page.locator('#ot-status-chips button[data-value="all"]');
+  if(!await chip.isVisible())await page.locator('#ot-status-summary').click();
+  await chip.click();
+  const row=page.locator('[data-orders-open="'+order.id+'"]');
+  if(order.parent&&!await row.isVisible())await page.locator('[data-orders-kids="'+order.parent+'"]').click();
+  await row.click();
+ };
+ const change=async(value)=>{
+  await status.click();
+  page.once('dialog',d=>d.accept('Учебная сверка'));
+  await menu.getByRole('button',{name:value+' · Доступно',exact:true}).click();
+  await expect(status).toHaveText(value);
+ };
+ const blocked=async(value,...reasons)=>{
+  const before=await read();
+  await status.click();
+  await expect(menu.getByRole('button',{name:value+' · Заблокировано',exact:true})).toBeDisabled();
+  for(const reason of reasons)await expect(menu).toContainText(reason);
+  await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
+  expect(await read()).toEqual(before);
+ };
+ const finance=()=>card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ const complete=async(i,qty,rate)=>{
+  await open(kids[i]);await finance();
+  await card.locator('[data-oc-route="finance"]:visible').first().click();
+  await az.locator('[data-mode=list]').click();
+  await az.locator('#az-content .az-grow[data-edit="'+work[i].id+'"]').click();
+  await modal.locator('#az-status-toggle').click();
+  await modal.locator('#az-status-menu [data-status="confirmed"]').click();
+  const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+  await stage.getByLabel('Бригада',{exact:true}).selectOption(crews[i].id);
+  await stage.getByLabel('Объём работ за этап').fill(String(qty));
+  await stage.getByLabel('Тариф этапа').fill(String(rate));
+  page.once('dialog',d=>d.accept());
+  await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();
+  await expect(stage).toHaveCount(0);
+  await az.locator('#az-back').click();
+ };
+ const pay=async(order,amount,crew)=>{
+  await open(order);await finance();
+  await card.locator('[data-oc-route="quick:payment"]').click();
+  await modal.locator('#az-kind').selectOption(crew?'salaryPay':'payment');
+  await modal.locator('#az-name').selectOption({label:work[0].name});
+  await modal.locator('#az-amount').fill(String(amount));
+  if(crew)await modal.locator('#az-person').selectOption({label:'Бригада: '+crew.name});
+  else await modal.locator('#az-purpose').selectOption('Окончательный расчёт');
+  await modal.locator('#az-save').click();
+  await expect(modal).not.toHaveClass(/az-visible/);
+  const draft=(await read()).db.journal.at(-1);
+  expect(draft).toMatchObject({orderId:order.id,kind:crew?'salaryPay':'payment',amount});
+  await az.locator('[data-mode=list]').click();
+  await az.locator('input[data-check="'+draft.id+'"]').check();
+  await expect(az.locator('input[data-check="'+draft.id+'"]')).toBeChecked();
+ };
+ await open(root);const start=await read();
+ await complete(0,2,100);
+ expect((await read()).summary).toMatchObject({performed:500,salaryAccrued:200,received:500});
+ await blocked('Исполнено','Не выполнены работы');
+ await complete(0,2,100);await change('Исполнено');
+ await open(root);await blocked('Исполнено','Не завершены подпроекты');
+ await complete(1,2,300);await change('Исполнено');
+ const accepted=await read();
+ expect(accepted.cash).toEqual(start.cash);
+ expect(accepted.summary).toMatchObject({accrued:2600,performed:2600,received:500,receivable:2100,salaryAccrued:1000,salaryOwed:1000});
+ const wages=accepted.db.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId);
+ expect(wages).toMatchObject([...[200,200].map(amount=>({orderId:kids[0].id,workId:work[0].id,person:'Бригада: '+crews[0].name,amount})),
+  {orderId:kids[1].id,workId:work[1].id,person:'Бригада: '+crews[1].name,amount:600}]);
+ expect(new Set(wages.map(t=>t.stageId)).size).toBe(3);
+ await open(root);await change('Исполнено');
+ await blocked('Закрыто','Не завершены подпроекты','Долг заказчика по проекту: 2\u00a0100 ₽');
+ await pay(kids[0],400,crews[0]);
+ await pay(kids[1],200,crews[1]);
+ const partPaid=await read();
+ expect(partPaid.byOrder.slice(1).map(r=>r.summary.salaryOwed)).toEqual([0,400]);
+ expect(partPaid.summary).toMatchObject({salaryPaid:600,salaryOwed:400,receivable:2100});
+ await open(kids[0]);await blocked('Закрыто','Долг заказчика по проекту: 2\u00a0100 ₽');
+ await pay(root,2100);
+ const customerPaid=await read();
+ expect(customerPaid.summary).toMatchObject({received:2600,receivable:0,salaryOwed:400});
+ expect(customerPaid.db.journal.filter(t=>t.kind==='payment')).toEqual([advance,expect.objectContaining({orderId:root.id,paid:true,amount:2100})]);
+ await open(kids[0]);await change('Закрыто');
+ await open(kids[1]);await blocked('Закрыто','Не оплачены обязательства: 400 ₽');
+ await open(root);await blocked('Закрыто','Не завершены подпроекты');
+ await pay(kids[1],400,crews[1]);
+ const paid=await read();
+ expect(paid.summary).toMatchObject({received:2600,receivable:0,salaryAccrued:1000,salaryPaid:1000,salaryOwed:0,obligations:0});
+ expect(paid.cash.balance).toBe(start.cash.balance+2100-1000);
+ await open(kids[1]);await change('Закрыто');
+ await open(root);await change('Закрыто');
+ const closed=await read();
+ expect(closed.db.orders).toEqual(paid.db.orders.map(o=>o.status==='Закрыто'?o:{...o,status:'Закрыто',
+  statusHistory:[...o.statusHistory,{from:'Исполнено',to:'Закрыто',reason:'Учебная сверка',date:expect.any(String)}]}));
+ expect(closed.db.journal).toEqual(paid.db.journal);
+ expect(closed).toMatchObject({summary:paid.summary,cash:paid.cash,stock:paid.stock,issues:[],stockIssues:[]});
+ await open(root);await expect(status).toHaveText('Закрыто');
+ expect(await read()).toEqual(closed);
+});
