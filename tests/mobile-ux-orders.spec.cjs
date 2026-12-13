@@ -2492,7 +2492,7 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  await page.reload();expect(await read()).toEqual(corrected);
 });
 
-for(const settle of [false,true,'advance','firstAdvance'])test(settle==='firstAdvance'?'crew advance before the first stage survives reload and reduces the first debt':settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
+for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(settle==='closeAdvance'?'closing an order after a crew advance requires both final payments and preserves the journal':settle==='firstAdvance'?'crew advance before the first stage survives reload and reduces the first debt':settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
  await page.setViewportSize({width:320,height:820});
  const fixture=require('./fixtures/review-stock-issue.cjs')(),order=fixture.db.orders[0],work=fixture.work;
  order.quoteVersionsV1=[{mode:'simple',rows:[[work.name,'п/м',4,1000]],version:1,total:4000,vat:0}];
@@ -2515,7 +2515,15 @@ for(const settle of [false,true,'advance','firstAdvance'])test(settle==='firstAd
    actual:window.OtOrderFinanceBreakdown.ledgerMetres(db.journal,true).slopes};
  },{key,ledgerKey,id:order.id});
  const url='http://127.0.0.1:8080/',card=page.locator('#ot-order-card');
- const open=async()=>{await page.goto(url);await page.locator('[data-orders-open="'+order.id+'"]').click();};
+ const open=async(filter)=>{
+  await page.goto(url);
+  if(filter){
+   const chip=page.locator('#ot-status-chips button[data-value="'+filter+'"]');
+   if(!(await chip.isVisible()))await page.locator('#ot-status-summary').click();
+   await chip.click();
+  }
+  await page.locator('[data-orders-open="'+order.id+'"]').click();
+ };
  const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
  const postStage=async(qty,rate)=>{
   await stage.getByLabel('Объём работ за этап').fill(String(qty));
@@ -2526,6 +2534,7 @@ for(const settle of [false,true,'advance','firstAdvance'])test(settle==='firstAd
  };
  const modal=page.locator('#az-modal');
  const crew='Бригада: '+fixture.directory.brigadesV1[0].name,az=page.locator('#az-app');
+ const earlyAdvance=settle==='firstAdvance'||settle==='closeAdvance';
  const draftPayment=async sum=>{
   if(await az.isVisible())await az.locator('#az-back').click();
   await card.getByRole('tab',{name:'Финансы',exact:true}).click();
@@ -2533,7 +2542,7 @@ for(const settle of [false,true,'advance','firstAdvance'])test(settle==='firstAd
   await modal.locator('#az-kind').selectOption('salaryPay');
   await modal.locator('#az-name').selectOption({label:work.name});
   await modal.locator('#az-amount').fill(String(sum));
-  if(settle==='firstAdvance'){
+  if(earlyAdvance){
    await expect(modal.locator('#az-person option').filter({hasText:crew})).toHaveCount(1);
    await expect(modal.locator('#az-person option').filter({hasText:'Архивная учебная бригада'})).toHaveCount(0);
   }
@@ -2549,7 +2558,7 @@ for(const settle of [false,true,'advance','firstAdvance'])test(settle==='firstAd
   return (await read()).db.journal.at(-1);
  };
  let advanceBeforeStage;
- if(settle==='firstAdvance'){
+ if(earlyAdvance){
   await open();const initial=await read();
   const draft=await draftPayment(250.25),draftState=await read();
   expect(draftState.summary).toMatchObject({salaryAccrued:0,salaryPaid:0,salaryOwed:0});
@@ -2577,13 +2586,71 @@ for(const settle of [false,true,'advance','firstAdvance'])test(settle==='firstAd
  expect(first).toMatchObject({planned:4,actual:4,stockIssues:[],issues:[],summary:{accrued:4000,performed:4000,salaryAccrued:800,received:500}});
  expect(first.db.journal.find(t=>t.id===work.id).done).toBe(true);
  expect(first.db.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
- if(settle==='firstAdvance'){
+ if(earlyAdvance){
   expect(first.summary).toMatchObject({salaryAccrued:800,salaryPaid:250.25,salaryOwed:549.75});
   expect(first.cash).toEqual(advanceBeforeStage.cash);
   const previous=advanceBeforeStage.db.journal.at(-1);
   expect(first.db.journal.find(t=>t.id===previous.id)).toEqual(previous);
   expect(first.db.orders).toEqual(advanceBeforeStage.db.orders);
   await page.reload();expect(await read()).toEqual(first);
+  if(settle!=='closeAdvance')return;
+  await open();
+  const status=card.locator('#oc-status');
+  const statusMenu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус ·'});
+  const changeStatus=async (target,reason)=>{
+   await status.click();
+   page.once('dialog',d=>d.accept(reason));
+   await statusMenu.getByRole('button',{name:target+' · Доступно',exact:true}).click();
+   await expect(status).toHaveText(target);
+  };
+  const closeCheck=async()=>{
+   await status.click();
+   await expect(statusMenu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
+   await expect(statusMenu).toContainText('Долг заказчика по проекту: 3\u00a0500 ₽');
+  };
+  await changeStatus('Исполнено','Работы приняты');
+  const accepted=await read();
+  expect(accepted.db.journal).toEqual(first.db.journal);
+  await closeCheck();
+  await expect(statusMenu).toContainText('Не оплачены обязательства: 549,75 ₽');
+  await statusMenu.getByRole('button',{name:'Закрыть',exact:true}).click();
+  expect(await read()).toEqual(accepted);
+  const wageRest=await draftPayment(549.75);
+  await az.locator('input[data-check="'+wageRest.id+'"]').check();
+  const wagesPaid=await read();
+  expect(wagesPaid.summary).toMatchObject({salaryAccrued:800,salaryPaid:800,salaryOwed:0,obligations:0,receivable:3500});
+  expect(wagesPaid.db.journal.at(-1)).toMatchObject({kind:'salaryPay',paid:true,brigadeAllocation:{unallocated:54975,members:[],advance:0}});
+  expect(wagesPaid.db.journal.slice(0,-1)).toEqual(accepted.db.journal);
+  expect(wagesPaid.cash.balance).toBe(accepted.cash.balance-549.75);
+  await open('Исполнено');await closeCheck();
+  await expect(statusMenu).not.toContainText('Не оплачены обязательства');
+  await statusMenu.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await card.locator('[data-oc-route="quick:payment"]').click();
+  await modal.locator('#az-kind').selectOption('payment');
+  await modal.locator('#az-name').selectOption({label:work.name});
+  await modal.locator('#az-amount').fill('3500');
+  await modal.locator('#az-purpose').selectOption('Окончательный расчёт');
+  await modal.locator('#az-save').click();
+  await expect(modal).not.toHaveClass(/az-visible/);
+  await az.locator('[data-mode=list]').click();
+  const customerRest=(await read()).db.journal.at(-1);
+  expect(customerRest).toMatchObject({kind:'payment',amount:3500});
+  expect((await read()).summary.receivable).toBe(3500);
+  await az.locator('input[data-check="'+customerRest.id+'"]').check();
+  const paid=await read();
+  expect(paid.summary).toMatchObject({performed:4000,received:4000,receivable:0,salaryOwed:0,obligations:0});
+  expect(paid.cash.balance).toBe(wagesPaid.cash.balance+3500);
+  await open('Исполнено');await changeStatus('Закрыто','Расчёты сверены');
+  const closed=await read();
+  expect(closed).toMatchObject({ledger:paid.ledger,stock:paid.stock,cash:paid.cash,summary:paid.summary,issues:[],stockIssues:[]});
+  expect(closed.db.journal).toEqual(paid.db.journal);
+  expect(closed.db.orders[0]).toEqual({...paid.db.orders[0],status:'Закрыто',statusHistory:[
+   {from:'В работе',to:'Исполнено',reason:'Работы приняты',date:expect.any(String)},
+   {from:'Исполнено',to:'Закрыто',reason:'Расчёты сверены',date:expect.any(String)},
+  ]});
+  await open('Закрыто');await expect(status).toHaveText('Закрыто');
+  expect(await read()).toEqual(closed);
   return;
  }
  if(settle==='advance'){
