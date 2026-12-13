@@ -733,16 +733,19 @@ test('staged wages preserve the legacy budget and prevent old PWA from editing s
  }
 });
 
-test('installed TEST identifies the exact active build after upgrade, offline reopening and rollback',async({browser})=>{
+for(const [baselineSha,packageDigest,sameVersion] of [
+ ['15ec2a3d1c20c5a0acebb58408c0bd28ff5ff774','003555235c8433d1cf6cfde8fada1ee153e50a2965811bb8d032b7bda7550776',false],
+ ['410530c3e2359be2934f78a94ec67f643ca85a29','531fc3861fec3364146defb908541319475231cce12026cb355dfde1b2fbd515',true],
+])test(sameVersion?'current published TEST keeps schema 7 through same-number update, offline and code rollback':'installed TEST identifies the exact active build after upgrade, offline reopening and rollback',async({browser})=>{
  test.setTimeout(50000);
- const baselineSha='15ec2a3d1c20c5a0acebb58408c0bd28ff5ff774';
+ const initial=sameVersion?JSON.stringify({...fixture,schemaVersion:7}):bytes;
  const baselineRead=name=>execFileSync('git',['show',baselineSha+':'+name],{cwd:root});
  const targetSha=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
  // The current packager must produce the existing published TEST byte for byte.
  const productionBaseline=buildTestPwa(baselineRead,{origin:'https://otkos31org.github.io',sha:baselineSha});
  expect(digest(JSON.stringify([...productionBaseline.keys()].sort().map(name=>[name,digest(productionBaseline.get(name))]))))
-  .toBe('003555235c8433d1cf6cfde8fada1ee153e50a2965811bb8d032b7bda7550776');
+  .toBe(packageDigest);
  let served,buildFileRequests=0;
  const server=createServer((req,res)=>{
   const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
@@ -771,28 +774,34 @@ test('installed TEST identifies the exact active build after upgrade, offline re
   await Promise.all([page.waitForEvent('load'),prompt,page.locator('#ot-update-button').click()]);
  };
  const badge=page=>page.locator('#ot-test-build');
+ const expectBaselineBadge=async page=>{
+  if(sameVersion){
+   await expect(page.locator('#ot-release-label span')).toHaveText('ТЕСТ · v'+newVersion);
+   await expect(badge(page)).toHaveAttribute('data-source-sha',baselineSha);
+  }else await expect(badge(page)).toHaveCount(0);
+ };
  const data=page=>page.evaluate(k=>localStorage.getItem(k),key);
  served=baseline;
  try{
   await context.addInitScript(([k,initial,expectedOrigin])=>{
    if(location.origin===expectedOrigin && localStorage.getItem(k)===null)localStorage.setItem(k,initial);
-  },[key,bytes,origin]);
+  },[key,initial,origin]);
   let page=await context.newPage();
   await page.goto(origin);
   await stable(page,baseline);
-  await expect(badge(page)).toHaveCount(0);
-  expect(await data(page)).toBe(bytes);
+  await expectBaselineBadge(page);
+  expect(await data(page)).toBe(initial);
   served=candidate;
   await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
   await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
-  await expect(badge(page)).toHaveCount(0);
+  await expectBaselineBadge(page);
   await update(page);
   await stable(page,candidate);
   await expect(page.locator('#ot-release-label span')).toHaveText('ТЕСТ · v'+newVersion);
   await expect(badge(page)).toHaveText(targetSha.slice(0,7));
   await expect(badge(page)).toHaveAttribute('data-source-sha',targetSha);
   expect(await page.locator('#ot-release-label').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
-  expect(await data(page)).toBe(bytes);
+  expect(await data(page)).toBe(initial);
   await page.close();
 
   await context.setOffline(true);
@@ -806,14 +815,14 @@ test('installed TEST identifies the exact active build after upgrade, offline re
   });
   await Promise.all([full,badge(page).click()]);
   expect(buildFileRequests).toBe(0);
-  expect(await data(page)).toBe(bytes);
+  expect(await data(page)).toBe(initial);
 
   await context.setOffline(false);
   served=baseline;
   await update(page);
   await stable(page,baseline);
-  await expect(badge(page)).toHaveCount(0);
-  expect(await data(page)).toBe(bytes);
+  await expectBaselineBadge(page);
+  expect(await data(page)).toBe(initial);
  }finally{
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }

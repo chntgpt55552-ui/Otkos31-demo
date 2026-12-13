@@ -60,7 +60,7 @@ test('full review cutting opens original formats and marks without reordering st
  expect(errors).toEqual([]);
 });
 
-test('full review saved quote keeps source cutting map in seven PDFs and ZIP without posting',async({page})=>{
+test('full review saved quote keeps customer terms and source cutting map in seven PDFs and ZIP without posting',async({page})=>{
  test.setTimeout(60000);
  await page.setViewportSize({width:320,height:800});
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -81,6 +81,12 @@ test('full review saved quote keeps source cutting map in seven PDFs and ZIP wit
  const initial=await page.evaluate(()=>window.otDatabaseSnapshot());
  await card.locator('#oc-next-action').click();
  const editor=page.getByRole('dialog',{name:'Коммерческое предложение',exact:true});
+ const conditions=[
+  ['Условия оплаты','Аванс после согласования заявки.','customerPaymentTermsV1'],
+  ['Сроки выполнения','Монтаж в согласованную дату.','customerWorkTimelineV1'],
+  ['Гарантийные условия','Условия гарантии по договору.','customerWarrantyTermsV1'],
+ ];
+ for(const [label,value] of conditions)await editor.getByLabel(label+' для клиента',{exact:true}).fill(value);
  await editor.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
  await editor.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
  await expect(editor).toContainText('КП №1 зафиксировано');
@@ -89,6 +95,7 @@ test('full review saved quote keeps source cutting map in seven PDFs and ZIP wit
  const saved=await page.evaluate(()=>window.otDatabaseSnapshot());
  expect(saved.orders[0].quoteVersionsV1).toHaveLength(1);
  expect(saved.orders[0].quoteVersionsV1[0]).toMatchObject({version:1,total:269,fee:14});
+ for(const [,value,key] of conditions)expect(saved.orders[0].quoteVersionsV1[0][key]).toBe(value);
  expect(saved.journal).toEqual(initial.journal);
  expect(saved.orders[0].windowTypes).toEqual(initial.orders[0].windowTypes);
  expect(saved.orders[0].importedCostsV1).toEqual(initial.orders[0].importedCostsV1);
@@ -120,11 +127,16 @@ test('full review saved quote keeps source cutting map in seven PDFs and ZIP wit
  expect(dossier.texts[5]).toContain('Банк 4 %');
  expect(dossier.texts[5]).toContain('Посредник 10 %');
  for(const i of [0,1])expect(dossier.texts[i]).not.toMatch(/Себестоимость|Прибыль|Зарплата/);
+ for(const [label,value] of conditions){
+  expect(dossier.texts[0]).toContain(label+':\n'+value);
+  for(const text of dossier.texts.slice(1))expect(text).not.toContain(value);
+ }
  await card.locator('#oc-sheet .cc-block > summary').filter({hasText:/^Документы/}).click();
  await page.evaluate(()=>{
   window.fullReviewPrinted=[];const original=CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText=function(text,...args){window.fullReviewPrinted.push(String(text));return original.call(this,text,...args);};
  });
+ let customerPdfBytes=null;
  for(const i of [0,1,2,3,4,5,6,-1]){
   const downloading=page.waitForEvent('download');
   await card.locator('[data-packet="'+i+'"]').click();
@@ -134,23 +146,31 @@ test('full review saved quote keeps source cutting map in seven PDFs and ZIP wit
   if(i>=0){
    expect(file.suggestedFilename()).toMatch(/\.pdf$/);expect(bytes.subarray(0,4).toString()).toBe('%PDF');
    if(i===5)expect(printed).toContain('Себестоимость существующей складской детали неизвестна');
-   if(i===0)expect(printed).not.toMatch(/Себестоимость|Прибыль|Зарплата/);
+   if(i===0){
+    customerPdfBytes=bytes;
+    expect(printed).not.toMatch(/Себестоимость|Прибыль|Зарплата|Расходы плана|Банк 4 %|Посредник 10 %/);
+    for(const [label,value] of conditions){expect(printed).toContain(label+':');expect(printed).toContain(value);}
+   }
   }else{
    expect(file.suggestedFilename()).toMatch(/\.zip$/);
-   let offset=0,pdfs=0,sources=0;
+   let offset=0,pdfs=0,sources=0,customerPdfs=0;
    while(bytes.readUInt32LE(offset)===0x04034b50){
     expect(bytes.readUInt16LE(offset+8)).toBe(0);
     const size=bytes.readUInt32LE(offset+18),nameLength=bytes.readUInt16LE(offset+26),extra=bytes.readUInt16LE(offset+28),start=offset+30+nameLength+extra;
     const name=bytes.subarray(offset+30,offset+30+nameLength).toString();
     if(name.endsWith('.pdf')){
      expect(bytes.subarray(start,start+4).toString()).toBe('%PDF');expect(size).toBeGreaterThan(1000);pdfs++;
+     if(name.includes('КП заказчику')){
+      expect(bytes.subarray(start,start+size).equals(customerPdfBytes)).toBe(true);
+      customerPdfs++;
+     }
     }else{
      expect(name).toBe('Исходный полный расчёт.json');
      expect(JSON.parse(bytes.subarray(start,start+size).toString())).toEqual(order.fullReviewV1.source);sources++;
     }
     offset=start+size;
    }
-   expect(pdfs).toBe(7);expect(sources).toBe(1);expect(bytes.readUInt32LE(offset)).toBe(0x02014b50);
+   expect(pdfs).toBe(7);expect(customerPdfs).toBe(1);expect(sources).toBe(1);expect(bytes.readUInt32LE(offset)).toBe(0x02014b50);
   }
  }
  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(saved);
