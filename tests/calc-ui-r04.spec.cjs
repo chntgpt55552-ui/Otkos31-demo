@@ -345,14 +345,17 @@ test('Chat layout: draft spans the three calculation panes, cost lock, fee alloc
  const pane=name=>card.locator('.vc-nav').getByText(name,{exact:true}).click();
  const value=k=>card.locator('[data-cc="'+k+'"]');
  const field=k=>card.locator('[data-cc-field="'+k+'"]');
+ const group=id=>card.locator('[data-cost-group="'+id+'"] > summary');
  await expect(card.locator('.vc-hub')).toContainText('Задание на ламинацию');
  await page.locator('#oc-tab-calculation').click();
  await expect(value('planned')).toContainText(/1\s352,50/);
  await field('quote-0-2').fill('11,25');
  await pane('Затраты');
+ await group('materials').click();
  await expect(field('materials-3-3')).toHaveJSProperty('readOnly',true);
  await card.getByLabel('Разрешить корректировку затрат').check();
  await field('materials-3-3').fill('190');
+ await group('labour').click();
  await expect(field('labour-0-2')).toHaveValue('6,5');
  await pane('Аналитика');
  await expect(value('profit')).toContainText(/1\s252,50/);

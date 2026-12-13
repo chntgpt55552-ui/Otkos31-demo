@@ -250,6 +250,47 @@ test('full review import uses one preview, keeps physical measurements and prese
  expect(errors).toEqual([]);
 });
 
+test('one live calculation summary edits the quote and classified costs without duplicating the plan',async({page})=>{
+ await page.setViewportSize({width:320,height:800});
+ const model=require('../full-review-import.js'),review=model.preview(syntheticFullReview.withSupplement());
+ const seed={schemaVersion:7,devProjectsV1:true,orders:[],journal:[]};
+ const imported=model.apply(seed,review);
+ await page.addInitScript(db=>localStorage.setItem('otkos31_orders_alzex_one_journal_v1',JSON.stringify(db)),imported.database);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips [data-value="Просчёт"]').click();
+ await page.locator('[data-orders-open="'+imported.orderId+'"]').click();
+ const card=page.locator('#ot-order-card'), read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read();
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ const stack=card.locator('[data-calc-costs]'), total=key=>card.locator('[data-cc="'+key+'"]');
+ await expect(stack).toHaveCount(1);
+ await expect(total('cost')).toHaveText('175,40 ₽');
+ await expect(total('planned')).toHaveText('213,06 ₽');
+ await card.locator('[data-cc-field="quote-0-3"]').fill('21');
+ await card.locator('.vc-nav').getByRole('button',{name:'Затраты',exact:true}).click();
+ const labour=stack.locator('[data-cost-group=labour]');
+ await expect(labour).not.toHaveAttribute('open','');
+ await labour.locator(':scope > summary').click();
+ const rate=labour.getByRole('textbox',{name:'Ставка, ₽'}).first();
+ await expect(rate).toHaveJSProperty('readOnly',true);
+ await stack.getByLabel('Разрешить корректировку затрат').check();
+ await rate.fill('300');
+ await expect(total('revenue')).toHaveText('276 ₽');
+ await expect(total('cost')).toHaveText(/2\s201,80 ₽/);
+ await expect(total('planned')).toHaveText(/2\s240,44 ₽/);
+ await expect(total('profit')).toHaveCSS('color','rgb(255, 115, 115)');
+ await expect(total('margin')).toHaveCSS('color','rgb(255, 115, 115)');
+ expect(await read()).toEqual(before);
+ await card.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+ const after=await read();
+ expect(after.journal).toEqual(before.journal);
+ expect(after.orders[0].quoteVersionsV1).toEqual(before.orders[0].quoteVersionsV1);
+ expect(after.orders[0].quoteDraftsV1.simple[0][3]).toBe(21);
+ await expect(total('planned')).toHaveText(/2\s240,44 ₽/);
+ expect(await card.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 for(const width of [320,430,1024]){
  test('UX direct measurements and optional window constructor preserve data at '+width+'px',async({page})=>{
   await page.setViewportSize({width,height:800});

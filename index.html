@@ -450,7 +450,7 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet button:disabled{opacity:.5}
 @media(max-width:355px){#oc-sheet .cc-head{padding:11px}#oc-sheet .cc-stats small{font-size:11px}#oc-sheet summary{padding:10px;gap:8px;font-size:14px}}
 #oc-sheet{color:#fafafa;display:flex;flex-direction:column;gap:14px}
-#oc-sheet[hidden],#oc-sheet [hidden],#oc-sheet:not(.vc-calc) :is(.vc-nav,.vc-lock,.cc-content h3),#oc-sheet.vc-calc :is(.vc-title,.vc-jump,summary,.vc-wages),#oc-sheet.vc-calc:not([data-view="Аналитика"]) .vc-legend{display:none!important}
+#oc-sheet[hidden],#oc-sheet [hidden],#oc-sheet:not(.vc-calc) :is(.vc-nav,.vc-lock,.cc-content h3),#oc-sheet.vc-calc :is(.vc-title,.vc-jump,.vc-wages),#oc-sheet.vc-calc:not([data-view="Аналитика"]) .vc-legend{display:none!important}
 #oc-sheet :is(.vc-hub,.cc-head){background:#1d1d1d;border:1px solid #323232;border-radius:17px;padding:14px;min-width:0}
 #oc-sheet .vc-hub{display:flex;flex-direction:column;padding-block:4px}
 #oc-sheet .vc-title{display:flex;align-items:center;justify-content:space-between;font-size:17px;gap:8px;padding:12px 0 2px}
@@ -465,7 +465,7 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet .vc-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}
 #oc-sheet .vc-stats b{display:block;margin-top:6px;letter-spacing:-.55px;font-size:clamp(17px,5.55vw,25px);line-height:1.17}
 #oc-sheet .vc-stats div:nth-child(n+3) b,#oc-sheet [data-kind=quote] strong{color:#20c364}
-#oc-sheet .vc-stats b.cc-red,#oc-sheet .cc-item:not([data-kind=quote]) strong{color:#ff7373}
+#oc-sheet .vc-stats div:nth-child(n+3) b.cc-red,#oc-sheet .cc-item:not([data-kind=quote]) strong{color:#ff7373}
 #oc-sheet .cc-bar{height:18px;border-radius:6px;gap:0;margin:15px 0 6px;background:#363636}
 #oc-sheet .vc-legend>div{display:grid;align-items:center;grid-template-columns:10px minmax(0,1fr) auto;gap:7px;padding:7px 0;font-size:16px}
 #oc-sheet .vc-legend i{width:10px;height:10px;border-radius:50%}
@@ -480,8 +480,18 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet .vc-nav button{flex:1;background:none;font-size:clamp(12px,3.55vw,15px);padding:3px;border-radius:22px;min-height:44px;color:#bbb}
 #oc-sheet .vc-nav button[aria-pressed=true]{background:#414141;color:white;font-weight:600}
 #oc-sheet.vc-calc .cc-block{border:0}
-#oc-sheet.vc-calc .cc-block:has([data-edit-list=materials]){order:10!important}
-#oc-sheet.vc-calc .cc-block:has([data-cc=cost]){order:11!important}
+#oc-sheet.vc-calc .vc-hub{gap:6px;padding-block:8px}
+#oc-sheet.vc-calc :is(.cc-block,.cc-cost-stack)>summary{min-height:48px;box-sizing:border-box;padding:6px 9px;border-radius:8px;background:#282c2d;font-size:15px;cursor:pointer}
+#oc-sheet.vc-calc .cc-block>summary{grid-template-columns:18px minmax(0,1fr) 12px}
+#oc-sheet.vc-calc [data-cost-group]>summary{grid-template-columns:18px minmax(0,1fr) max-content 12px}
+#oc-sheet.vc-calc [data-cost-group]>summary>b small{margin:0;color:inherit;font-weight:650;font-size:13px}
+#oc-sheet.vc-calc .cc-cost-stack>summary{grid-template-columns:minmax(0,1fr) max-content 12px}
+#oc-sheet.vc-calc .cc-block>summary::after{content:'›';color:#deb47e;text-align:center}
+#oc-sheet.vc-calc .cc-block[open]>summary::after,#oc-sheet .cc-cost-stack[open]>summary .oc-cost-chevron{transform:rotate(90deg)}
+#oc-sheet .cc-cost-body{display:grid;gap:6px;padding:4px 0}
+#oc-sheet .cc-cost-body .cc-content{padding:0 6px 8px}
+#oc-sheet .cc-deductions:empty{display:none}
+#oc-sheet .cc-deductions{border-top:1px solid #444;padding:3px 8px}
 #oc-sheet .vc-lock{display:flex;gap:10px;align-items:center;font-size:15px;padding:12px 0}
 #oc-sheet .vc-lock input{width:21px;min-height:21px;accent-color:#eee}
 #oc-sheet input:not([type=checkbox]){background:#202020;border-radius:24px;padding:8px 13px}
@@ -1654,13 +1664,13 @@ function otToggleCardFavorite(event,id,key){
   ocSaveMap('ot_card_favorites',ocFavorites);
  }
 }
-function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approvedPrice,planCents,forecast,savedPricing,pricingError,numbers,fmt}){
+function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approvedPrice,planCents,forecast,savedPricing,pricingError,numbers,fmt,integrated}){
  const model=window.OtOrderPlanning, details=document.createDocumentFragment();
  const add=(tag,label,parent=host)=>{const el=document.createElement(tag);el.textContent=label;parent.append(el);return el};
  const row=(label,value,parent=host)=>{const line=add('div','',parent);line.className='oc-metric';add('span',label,line);add('b',value,line);return line};
  const link=(label,route,parent=host)=>{const b=add('button',label,parent);b.type='button';b.className='oc-tree-all';b.dataset.ocRoute=route;return b};
  const header=add('header','');header.className='oc-calc-heading';
- const heading=add('h3','Сводка расчёта',header);heading.id='oc-calculation-heading';
+ const heading=add('h3',integrated?'Замеры и параметры расчёта':'Сводка расчёта',header);heading.id='oc-calculation-heading';
  const imported=Array.isArray(order.importedCostsV1), saved=order.calculationV1;
  const stale=!!saved&&!!spec&&saved.measurements!==JSON.stringify(spec);
  const draftCost=planCents, measured=document.createDocumentFragment();
@@ -1711,6 +1721,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
   }
   link('Открыть редактор замеров','windows',fold);
  }
+ if(!integrated){
  let costs=null;
  try{
   // An imported plan and a layout preview are alternative sources, not additive.
@@ -1746,6 +1757,11 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  const costEdit=link('Править','plan',costBar);
  costEdit.setAttribute('aria-label','Открыть раскрой и плановые затраты');
  costBlock.querySelector('summary').addEventListener('contextmenu',event=>otToggleCardFavorite(event,order.id,'cost'));
+ }else{
+  const costLink=add('div','');costLink.dataset.ocSection='cost';
+  const costEdit=link('Смета и раскрой','plan',costLink);
+  costEdit.setAttribute('aria-label','Открыть раскрой и плановые затраты');
+ }
  const pricing=link('','pricing');
  const title=add('span','Цена и маржинальность',pricing);title.className='oc-pricing-title';
  pricing.setAttribute('aria-labelledby',title.id='oc-pricing-title');
@@ -1813,6 +1829,8 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
   }
  }else if(!draft&&!savedPricing&&!pricingError)add('span','Подобрать цену для заказчика',summary).className='oc-muted';
  if(pricingError)add('small','Сохранённый подбор: '+pricingError,summary).className='oc-muted';
+ // The current draft totals already live above in the editable summary.
+ if(integrated&&!savedPricing&&!pricingError)summary.hidden=true;
  const manual=order.materialsDraftV1;
  if(Array.isArray(manual)&&manual.some(x=>x.price==null))add('p','В ручных материалах есть строки без цены. Черновик ручных материалов не включён в смету.').className='oc-muted';
  if(Array.isArray(manual)&&manual.length&&!order.archived)link('Сравнить ручные материалы','manualMaterials');
@@ -1974,7 +1992,7 @@ function showOrderCard({id}, captureScroll = true){
   if(current?.id===o.id&&current.materialsDraftV1!==o.materialsDraftV1){showOrderCard({id:o.id},false);return;}
   if(overview.childElementCount)return;
   otFillCalculationOverview(overview,{order:o,spec:measureSpec,openings,metres,offer,
-   approvedPrice,planCents,forecast,savedPricing,pricingError,numbers,fmt});
+   approvedPrice,planCents,forecast,savedPricing,pricingError,numbers,fmt,integrated:typeof $('oc-sheet').changePane==='function'});
  };
  calculation.replaceChildren();
  const base=o.costCompareBaselineV1;
@@ -2140,6 +2158,7 @@ function showOrderCard({id}, captureScroll = true){
   let sills=null;
   try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);}catch(_){}
   window.otCalculationCard(sheet,{order:o,spec:measureSpec,offer,sills,packet:otPacketContext(o,{...summary,actualProfit}),
+   favoriteCosts:event=>otToggleCardFavorite(event,o.id,'cost'),
    onDirty:dirty=>root.querySelectorAll('.oc-measure-actions button').forEach(button=>button.disabled=dirty),
    sourceFor:order=>otCardCostSource(order,measureSpec),variantFor:order=>otCardPlanVariant(order,measureSpec),reset:reopen,
    save:patch=>{

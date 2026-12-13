@@ -82,7 +82,8 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await expect(card.locator('#oc-profit')).toContainText(/20\s472,5 ₽/);
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  const overview=card.locator('#oc-calculation-overview');
- await expect(overview.getByRole('heading',{name:'Сводка расчёта'})).toBeVisible();
+ await expect(card.getByRole('heading',{name:'Сводка расчёта',exact:true})).toBeVisible();
+ await expect(overview.getByRole('heading',{name:'Замеры и параметры расчёта'})).toBeVisible();
  await expect(overview).toContainText('7 шт. · 2 группы');
  await expect(overview).toContainText('36,95 п.м.');
  await expect(overview).toContainText('3 лист. · 21 дет.');
@@ -198,7 +199,9 @@ test('calculation overview keeps Prometey geometry, quote and a hypothetical pur
  await expect(overview).toContainText('117,3 п.м.');
  await expect(overview).toContainText('17,7 п.м.');
  await expect(overview).toContainText('10 лист. · 60 дет.');
- const costs=overview.locator('[data-calc-costs]');
+ const costs=card.locator('[data-calc-costs]');
+ await expect(costs).toHaveCount(1);
+ await expect(overview.locator('[data-calc-costs]')).toHaveCount(0);
  await expect(costs).not.toHaveAttribute('open','');
  await costs.locator(':scope > summary').click();
  await expect(costs.locator(':scope > summary > b')).toContainText(/86\s185,25 ₽/);
@@ -207,7 +210,7 @@ test('calculation overview keeps Prometey geometry, quote and a hypothetical pur
   ['materials','Материалы и сэндвич','Сэндвич 2000×3000'],
   ['extras','Прочие расходы','Доставка'],
  ]){
-  const group=costs.locator('[data-cost-group="'+id+'"]'), heading=group.locator('summary');
+  const group=costs.locator('[data-cost-group="'+id+'"]'), heading=group.locator(':scope > summary');
   await expect(heading).toContainText(title);
   expect(await heading.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(48);
   await expect(group.getByText(match,{exact:false})).toBeHidden();
