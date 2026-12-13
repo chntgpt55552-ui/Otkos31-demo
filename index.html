@@ -4662,7 +4662,8 @@ let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):
  }else delete savedTx.brigadePayTo;
  if(existing&&txSettled(existing)&&(existing.person!==savedTx.person||(existing.brigadePayTo||'')!==(savedTx.brigadePayTo||''))){state.tx=snapshot;$('az-error').textContent='Получателя подтверждённой выплаты менять нельзя';return;}
  }
- if(kind==='salaryPay'&&!(existing&&txSettled(existing))){
+ // A draft does not pay or allocate money; confirm an advance only when posting.
+ if(kind==='salaryPay'&&txSettled(savedTx)&&!(existing&&txSettled(existing))){
  const base=previousJournal.filter(x=>String(x.id)!==String(savedTx.id)&&String(x.orderId)===String(destination));
  const warning=otWagePaymentWarning(base,savedTx);
  if(warning&&!window.confirm(warning+' Продолжить и учесть сумму как аванс?')){state.tx=snapshot;return;}

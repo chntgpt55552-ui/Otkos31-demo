@@ -2492,7 +2492,7 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  await page.reload();expect(await read()).toEqual(corrected);
 });
 
-test('adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
+for(const settle of [false,true])test(settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
  await page.setViewportSize({width:320,height:820});
  const fixture=require('./fixtures/review-stock-issue.cjs')(),order=fixture.db.orders[0],work=fixture.work;
  order.quoteVersionsV1=[{mode:'simple',rows:[[work.name,'п/м',4,1000]],version:1,total:4000,vat:0}];
@@ -2569,4 +2569,47 @@ test('adding the same work after numbered completion uses a separate plan and a 
  expect(final).toMatchObject({planned:6,actual:6,issues:[],stockIssues:[],stock:first.stock,ledger:first.ledger,cash:first.cash,
   summary:{accrued:6400,performed:6400,salaryAccrued:1100,received:500}});
  await page.reload();expect(await read()).toEqual(final);
+ if(!settle)return;
+ expect(final.summary).toMatchObject({salaryPaid:0,salaryOwed:1100});
+ const crew='Бригада: '+fixture.directory.brigadesV1[0].name,az=page.locator('#az-app');
+ const draftPayment=async sum=>{
+  if(await az.isVisible())await az.locator('#az-back').click();
+  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await card.locator('[data-oc-route="quick:payment"]').click();
+  await modal.locator('#az-kind').selectOption('salaryPay');
+  await modal.locator('#az-name').selectOption({label:work.name});
+  await modal.locator('#az-amount').fill(String(sum));
+  await modal.locator('#az-person').selectOption({label:crew});
+  const prompts=[];
+  const onDialog=d=>{prompts.push(d.message());return d.dismiss();};
+  page.on('dialog',onDialog);
+  await modal.locator('#az-save').click();
+  page.off('dialog',onDialog);
+  expect(prompts).toEqual([]);
+  await expect(modal).not.toHaveClass(/az-visible/);
+  await az.locator('[data-mode=list]').click();
+  return (await read()).db.journal.at(-1);
+ };
+ const draft=await draftPayment(450.25),draftState=await read();
+ expect(draft).toMatchObject({kind:'salaryPay',person:crew,amount:450.25,paid:false});
+ expect(draftState.summary).toMatchObject({salaryAccrued:1100,salaryPaid:0,salaryOwed:1100});
+ expect(draftState.cash).toEqual(final.cash);
+ const box=az.locator('input[data-check="'+draft.id+'"]');
+ await box.check();
+ const paid=await read(),posted=paid.db.journal.find(t=>t.id===draft.id);
+ expect(posted).toMatchObject({paid:true,brigadeAllocation:{unallocated:45025,members:[],advance:0}});
+ expect(paid.summary).toMatchObject({salaryAccrued:1100,salaryPaid:450.25,salaryOwed:649.75,
+  currentProfit:final.summary.currentProfit,performed:6400,received:500,receivable:5900});
+ expect(paid.cash).toMatchObject({balance:final.cash.balance-450.25,expenses:final.cash.expenses+450.25});
+ expect(paid.db.journal.slice(0,final.db.journal.length)).toEqual(final.db.journal);
+ expect(paid).toMatchObject({planned:6,actual:6,stock:final.stock,ledger:final.ledger,stockIssues:[],issues:[]});
+ expect(paid.db.orders).toEqual(final.db.orders);
+ const tooMuch=await draftPayment(649.76),beforeDecline=await read();
+ const warnings=[];
+ page.once('dialog',d=>{warnings.push(d.message());return d.dismiss();});
+ const over=az.locator('input[data-check="'+tooMuch.id+'"]');
+ await over.click();await expect(over).not.toBeChecked();
+ expect(warnings).toEqual([expect.stringContaining('Выплата превышает остаток долга')]);
+ expect(await read()).toEqual(beforeDecline);
+ await page.reload();expect(await read()).toEqual(beforeDecline);
 });
