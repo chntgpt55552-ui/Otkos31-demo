@@ -864,12 +864,37 @@ function allocateOverheads(costs,projects,mode='meters',individual=[]){
  for(const c of individual){const i=projects.findIndex(p=>String(p.id)===String(c.orderId));if(i<0)throw Error('Расход относится к другому проекту');add(i,c.name,c.amount);}
  return result;
 }
-function jointQuote(projects,{project,version,grouped=false},shared=root.OtOrderShared){
+function jointQuote(projects,{project,version,grouped=false,format='source'},shared=root.OtOrderShared){
  if(!Array.isArray(projects)||!projects.length||new Set(projects.map(p=>String(p.id))).size!==projects.length)throw Error('Некорректный состав КП');
+ if(!['source','simple','extended'].includes(format))throw Error('Неизвестная форма сводного КП');
  const sources=[],rows=[],groups=new Map();let vat=null,expected=0;
- for(const p of projects){if(!p.quoteVersionsV1?.length)throw Error('Нет сохранённого КП: '+p.name);const offer=orderQuote(p,shared);const q=quote(offer.rows,{project:p.name,version:offer.version,mode:offer.mode,vat:offer.vat},shared);if(vat!==null&&vat!==q.vat)throw Error('Разные ставки НДС: '+p.name);vat=q.vat;const cents=shared.lineCents(1,q.total);if(cents!==shared.lineCents(1,offer.total))throw Error('Итог КП изменился: '+p.name);expected+=cents;sources.push({id:p.id,name:p.name,version:offer.version,quote:structuredClone(offer)});for(const row of q.rows){if(!grouped){rows.push([p.name+' / '+row[0],...row.slice(1)]);continue;}const key=JSON.stringify([row[0],row[1],row[3]]);const g=groups.get(key)||{row:[...row],cents:0,qty:0};g.qty+=row[2];g.cents+=shared.lineCents(row[2],row[3]);groups.set(key,g);}}
+ for(const p of projects){
+  if(!p.quoteVersionsV1?.length)throw Error('Нет сохранённого КП: '+p.name);
+  const offer=orderQuote(p,shared);
+  let q=quote(offer.rows,{...offer,project:p.name},shared);
+  if(vat!==null&&vat!==q.vat)throw Error('Разные ставки НДС: '+p.name);
+  vat=q.vat;
+  const cents=shared.lineCents(1,q.total);
+  if(cents!==shared.lineCents(1,offer.total))throw Error('Итог КП изменился: '+p.name);
+  if(format==='extended'&&q.mode!=='extended')throw Error('Нет сохранённого расширенного КП: '+p.name);
+  if(format==='simple'&&q.mode!=='simple'){
+   if(!offer.customerFormV1)throw Error('В сохранённом КП не настроена простая форма: '+p.name);
+   try{q=customerQuoteForms(offer,offer.customerFormV1,shared).simple;}
+   catch(e){throw Error(p.name+': '+e.message);}
+  }
+  expected+=cents;
+  sources.push({id:p.id,name:p.name,version:offer.version,quote:structuredClone(offer)});
+  for(const row of q.rows){
+   if(!grouped){rows.push([p.name+' / '+row[0],...row.slice(1)]);continue;}
+   const key=JSON.stringify([row[0],row[1],row[3]]);
+   const g=groups.get(key)||{row:[...row],cents:0,qty:0};
+   g.qty+=row[2];g.cents+=shared.lineCents(row[2],row[3]);groups.set(key,g);
+  }
+ }
  if(grouped)for(const g of groups.values()){g.row[2]=round(g.qty);if(shared.lineCents(g.row[2],g.row[3])!==g.cents)throw Error('Объединение меняет округление. Используйте разбивку по заказам.');rows.push(g.row);}
- const result=quote(rows,{project,version,mode:'extended',vat},shared);if(shared.lineCents(1,result.total)!==expected)throw Error('Итог объединённого КП не совпадает');return {...result,sources,grouped};
+ const result=quote(rows,{project,version,mode:format==='simple'?'simple':'extended',vat},shared);
+ if(shared.lineCents(1,result.total)!==expected)throw Error('Итог объединённого КП не совпадает');
+ return {...result,sources,grouped,...(format==='source'?{}:{format})};
 }
 function commercialScenario(rows,{cost,meters,fee,vat,newFee=fee,discount=0,scope='none',categories=[],selected=[],overrides={}},shared=root.OtOrderShared){
  number(fee,'комиссия',false,100);number(newFee,'новая комиссия',false,100);number(vat,'НДС',false,100);number(discount,'снижение цены',false,100);number(meters,'метраж');

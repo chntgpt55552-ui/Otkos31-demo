@@ -14,6 +14,36 @@ test('reject duplicate participants and different VAT',()=>{
  const a=project('a',23);assert.throws(()=>model.jointQuote([a,a],{project:'x',version:1},shared));
  assert.throws(()=>model.jointQuote([a,project('b',43,20)],{project:'x',version:1},shared));
 });
+test('joint quote formats preserve cents and use only the saved sales rows and explicit grouping',()=>{
+ const create=(id,rows,roles)=>({id,name:'Участок '+id,quoteVersionsV1:[{
+  ...model.quote(rows,{project:id,version:2,mode:'extended',vat:0},shared),
+  customerFormV1:rows.map(([name,unit],i)=>({name,unit,role:roles[i]})),
+ }],quoteDraftsV1:{mode:'extended',extended:[['Черновик','шт.',1,1]],vat:0}});
+ const a=create('А',[['Монтаж откосов','п.м.',3.25,123.45],['Панель','шт.',2,71.13]],['slopes:metres','slopes']);
+ const b=create('Б',[['Монтаж подоконников','п.м.',2.5,240.10],['Подоконник','шт.',1.25,57.64],['Доставка','усл.',1,99.99]],['sills:metres','sills','separate']);
+ const before=structuredClone([a,b]);
+ for(const grouped of [false,true]){
+  const build=format=>model.jointQuote([a,b],{project:'Учебный проект',version:1,grouped,format},shared);
+  const simple=build('simple'),extended=build('extended');
+  assert.equal(simple.total,1315.76);assert.equal(simple.total,extended.total);
+  assert.equal(simple.mode,'simple');assert.equal(extended.mode,'extended');
+  assert.equal(simple.rows.length,3);assert.equal(extended.rows.length,5);
+  assert.match(simple.rows[0][0],/Откосы под ключ/);
+  assert.match(extended.rows[1][0],/Панель/);
+  assert.deepEqual(simple.sources,extended.sources);
+ }
+ assert.deepEqual([a,b],before);
+ const opts={project:'Учебный проект',version:1};
+ const legacy=project('legacy',2);
+ assert.equal(model.jointQuote([legacy],{...opts,format:'simple'},shared).total,2000);
+ assert.throws(()=>model.jointQuote([legacy],{...opts,format:'extended'},shared),/Нет сохранённого расширенного КП/);
+ const noGroups=structuredClone(a);
+ delete noGroups.quoteVersionsV1[0].customerFormV1;
+ noGroups.quoteDraftsV1.customerFormV1=a.quoteVersionsV1[0].customerFormV1;
+ assert.equal(model.jointQuote([noGroups],opts,shared).total,543.47);
+ assert.equal(model.jointQuote([noGroups],{...opts,format:'extended'},shared).total,543.47);
+ assert.throws(()=>model.jointQuote([noGroups],{...opts,format:'simple'},shared),/В сохранённом КП не настроена простая форма: Участок А/);
+});
 test('production counts unique project dates and separate brigade dates',()=>{
  const entries=[{id:'w1',orderId:'a',kind:'accrual',qty:42,unit:'п/м',done:true},{id:'w2',orderId:'b',kind:'accrual',qty:35,unit:'п/м',done:true},...['a','b'].map((id,i)=>({id:'s'+i,orderId:id,kind:'salaryPlan',done:true,stageId:'s'+i,workId:'w'+(i+1),brigadeId:id,date:'2026-12-01',qty:i?35:42}))];
  const k=productionKpi(entries,()=>({current:10000,earned:20000}));

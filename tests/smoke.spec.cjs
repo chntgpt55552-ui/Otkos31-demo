@@ -2882,3 +2882,98 @@ test('project closing keeps customer payments on the parent and settles each cre
  await open(root);await expect(status).toHaveText('Закрыто');
  expect(await read()).toEqual(closed);
 });
+
+test('joint quote shows simple and extended forms from the same saved subprojects without transactions',async({page})=>{
+ await page.setViewportSize({width:320,height:844});
+ const key='otkos31_orders_alzex_one_journal_v1';
+ const root={id:'joint-forms-root',name:'Учебный проект КП',parent:null,status:'В работе'};
+ const salesA=[['Монтаж откосов','п.м.',3.25,123.45],['Панель продажная','шт.',2,71.13]];
+ const salesB=[['Монтаж подоконников','п.м.',2.5,240.10],['Подоконник продажный','шт.',1.25,57.64],['Доставка','усл.',1,99.99]];
+ const child=(id,name,rows,total,roles)=>({id,name,parent:root.id,status:'В работе',
+  importedCostsV1:[['Внутренняя закупочная строка','шт.',1,7948]],
+  quoteDraftsV1:{mode:'extended',extended:[['Несогласованный черновик','шт.',1,1]],vat:0},
+  quoteVersionsV1:[{rows,project:name,version:2,total,mode:'extended',vat:0,fee:16,
+   customerFormV1:rows.map(([name,unit],i)=>({name,unit,role:roles[i]}))}],
+ });
+ const a=child('joint-form-a','Участок А',salesA,543.47,['slopes:metres','slopes']);
+ const b=child('joint-form-b','Участок Б',salesB,772.29,['sills:metres','sills','separate']);
+ const journal=[{id:'quote-prior-payment',kind:'payment',orderId:root.id,amount:500,done:true,paid:true,date:'2026-01-02',account:'Наличные'}];
+ await page.addInitScript(({key,fixture})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(fixture));
+  window.quoteCanvasLines=[];
+  const inner=CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+   window.quoteCanvasLines.push(String(text));return inner.call(this,text,...args);
+  };
+ },{key,fixture:{schemaVersion:1,devProjectsV1:true,orders:[root,a,b],journal}});
+ const card=page.locator('#ot-order-card');
+ const open=async()=>{
+  await page.goto('http://127.0.0.1:8080/');
+  await page.locator('[data-orders-open="'+root.id+'"]').click();
+  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+  const button=card.getByRole('button',{name:'Единое КП подпроектов',exact:true});
+  if(!await button.isVisible())await card.locator('[data-oc-section="commercial"] .oc-expand').click();
+  await button.click();
+ };
+ const read=()=>page.evaluate(()=>{
+  const db=window.otDatabaseSnapshot();
+  return {db,cash:window.otCompanyCash(),stock:window.otStockReport(db.journal,window.otMaterialCore.read().items).rows};
+ });
+ await open();const initial=await read();
+ const dialog=page.locator('dialog[open]').filter({hasText:'Единое коммерческое предложение'});
+ const format=dialog.getByRole('combobox',{name:'Форма сводного КП'});
+ const preview=dialog.getByRole('button',{name:'Предпросмотр',exact:true});
+ const save=dialog.getByRole('button',{name:'Сохранить версию единого КП'});
+ const total=/Итого 1\s315,76 ₽/;
+ const pdf=async expected=>{
+  await page.evaluate(()=>window.quoteCanvasLines=[]);
+  await dialog.getByRole('button',{name:'Предпросмотр PDF',exact:true}).click();
+  await expect(dialog.getByAltText('Страница КП',{exact:true})).toBeVisible();
+  const lines=await page.evaluate(()=>window.quoteCanvasLines.join('\n'));
+  expect(lines).toContain(expected);
+  expect(lines).toMatch(/Итого: 1315\.76 ₽/);
+  expect(lines).not.toMatch(/Несогласованный черновик|Внутренняя закупочная строка|7948|Комиссия|Прибыль/);
+  return lines;
+ };
+ await format.selectOption('simple');await preview.click();
+ await expect(dialog).toContainText(total);
+ await expect(dialog).toContainText('Участок А / Откосы под ключ');
+ await expect(dialog).toContainText('Участок Б / Подоконники под ключ');
+ await expect(dialog).not.toContainText('Панель продажная');
+ const simple=(await pdf('Откосы под ключ'));
+ expect(simple).not.toContain('Панель продажная');
+ expect(await read()).toEqual(initial);
+ await save.click();
+ const savedSimple=await read();
+ expect(savedSimple.db.orders[0].jointQuoteVersionsV1).toMatchObject([{version:1,format:'simple',mode:'simple',total:1315.76}]);
+ await format.selectOption('extended');
+ await save.click();
+ await expect(dialog).toContainText('Повторите предпросмотр');
+ expect(await read()).toEqual(savedSimple);
+ await preview.click();
+ await expect(dialog).toContainText(total);
+ await expect(dialog).toContainText('Участок А / Панель продажная');
+ await expect(dialog).toContainText('Участок Б / Подоконник продажный');
+ await expect(dialog).not.toContainText('Откосы под ключ');
+ await pdf('Панель продажная');
+ const download=page.waitForEvent('download');
+ await dialog.getByRole('button',{name:'Скачать единое КП (PDF)',exact:true}).click();
+ const file=await download;
+ expect(require('node:fs').readFileSync(await file.path()).subarray(0,5).toString()).toBe('%PDF-');
+ expect(await read()).toEqual(savedSimple);
+ await save.click();
+ const saved=await read(),versions=saved.db.orders[0].jointQuoteVersionsV1;
+ expect(versions).toMatchObject([{version:1,format:'simple',total:1315.76},{version:2,format:'extended',total:1315.76}]);
+ expect(versions[0]).toEqual(savedSimple.db.orders[0].jointQuoteVersionsV1[0]);
+ expect(versions[0].sources).toEqual(versions[1].sources);
+ expect(versions[0].sources.map(s=>[s.id,s.version,s.quote.rows])).toEqual([[a.id,2,salesA],[b.id,2,salesB]]);
+ expect(saved).toMatchObject({cash:initial.cash,stock:initial.stock,db:{journal:initial.db.journal}});
+ expect(saved.db.orders.slice(1)).toEqual(initial.db.orders.slice(1));
+ await open();
+ await dialog.getByText(/Версия 1 · 1\s315,76 ₽/).click();
+ const old=dialog.locator('details[open]').filter({hasText:/Версия 1 ·/});
+ await old.getByRole('button',{name:'Открыть сохранённую версию'}).click();
+ await expect(dialog).toContainText('Откосы под ключ');
+ await expect(dialog).toContainText(total);
+ expect(await read()).toEqual(saved);
+});
