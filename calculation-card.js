@@ -116,6 +116,8 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    return {item,id,title,anchor,label,original:label.firstChild.textContent};
   });
  const deductions=el(costBody,'div',null,'cc-deductions');
+ const overviewCost=metric(costs.body,'Производственные затраты');overviewCost.dataset.cc='cost';
+ const overviewCostRow=overviewCost.parentElement;
  costStack.remove();
  el(quote.body,'h3','Позиции КП');
  el(quote.body,'small','Коммерческие объёмы и цены не меняют замеры.');
@@ -163,6 +165,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   if(tab==='calculation'){
    if(!calc){
     flags=sections.map(s=>s.d.open);
+    overviewCostRow.remove();
     hub.append(costStack);
     costStack.hidden=false;
     costBody.prepend(lock,...costSections.filter(g=>g.hasRows).map(g=>g.item.d));
@@ -180,6 +183,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    calc=false;host.classList.remove('vc-calc');allow.checked=false;
    hub.append(lock);
    costStack.remove();
+   costs.body.prepend(overviewCostRow);
    for(const g of costSections){
     if(g.hasRows)g.anchor.after(g.item.d);
     delete g.item.d.dataset.costGroup;
@@ -334,7 +338,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
     }
    }
   }
-  for(const n of [amount,...totals,...indicators,quote.value,analysis.value,materials.value,labour.value,costs.value,unassigned.value])n.textContent='—';
+  for(const n of [amount,...totals,overviewCost,...indicators,quote.value,analysis.value,materials.value,labour.value,costs.value,unassigned.value])n.textContent='—';
   extraTotal='—';
   for(const p of [bar,legend,deductions])p.replaceChildren();
   if(sourceStatus)sourceStatus.textContent=window.OtFullReviewImport.freshness(work).label;
@@ -359,6 +363,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    const linear=q?.rows?.filter(r=>/^(м|пм|мп|погм|погонныйметр)$/.test(r[1].toLowerCase().replace(/[\s./-]/g,''))).reduce((n,r)=>n+r[2],0);
    amount.textContent=income==null?'КП не заполнено':rub(income);
    [rub(cost),rub(profit),pct(result?.margin)].forEach((v,i)=>totals[i].textContent=v);
+   overviewCost.textContent=costTotal.textContent;
    totals[1].className=profit<0?'cc-red':'';
    summary(q,details,by,current);calcCopy.disabled=!q;
    quote.value.textContent=q?rub(income)+(linear?' · '+num(linear)+' п.м.':''):'Заполнить КП';

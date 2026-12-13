@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.39.0-a6fb0781e7e961e9';
+const CACHE='otkos31-demo-v127-preview31.39.0-3427fabd2c47dd74';
 const ASSETS=[
  [
   "./",
@@ -150,7 +150,7 @@ const ASSETS=[
  ],
  [
   "calculation-card.js",
-  "sha256-LeF7GZGo+y7teISIgWoBkhm8na6CeyvNmLCMgcMZlDA="
+  "sha256-Cl8jlktXEwaeb5MCZZ4nmEo4HR4CGDZgZZBU1Sp8vlI="
  ],
  [
   "order-photos.js",
