@@ -2897,6 +2897,11 @@ test('joint quote forms and optional sketches stay fixed after approval of a new
  });
  const a=child('joint-form-a','Участок А',salesA,543.47,['slopes:metres','slopes']);
  const b=child('joint-form-b','Участок Б',salesB,772.29,['sills:metres','sills','separate']);
+ const paymentA='Аванс после заявки.';
+ const paymentB='Оплата после приёмки.';
+ const newPaymentA='Оплата по акту.';
+ a.quoteVersionsV1[0].customerPaymentTermsV1=paymentA;
+ b.quoteVersionsV1[0].customerPaymentTermsV1=paymentB;
  const window=(id,name,width,height)=>({id,name,count:1,mode:'simple',geometry:'rectangle',width,height,depth:210,
   parts:[{side:'Левая',length:height,depth:210},{side:'Правая',length:height,depth:210},{side:'Верхняя',length:width,depth:210}]});
  const packet=(o,rows,sills=[])=>({reference:o.quoteVersionsV1[0],spec:{rows,parts:[]},sills});
@@ -2984,11 +2989,15 @@ test('joint quote forms and optional sketches stay fixed after approval of a new
  await expect(dialog).not.toContainText('Панель продажная');
  const simple=(await pdf('Откосы под ключ'));
  expect(simple).not.toContain('Панель продажная');
+ expect(simple).toContain('Участок А — '+paymentA);
+ expect(simple).toContain('Участок Б — '+paymentB);
  expect(simple).not.toContain('Приложение · размеры и эскизы');
  await copy.click();
  const simpleText=(await writes()).at(-1);
  expect(simpleText).toContain('Итого: 1 315,76 ₽');
  expect(simpleText).toContain('Участок А / Откосы под ключ');
+ expect(simpleText).toContain('Участок А — '+paymentA);
+ expect(simpleText).toContain('Участок Б — '+paymentB);
  expect(simpleText).not.toMatch(/Панель продажная|Несогласованный черновик|Внутренняя закупочная строка|7948|себестоимость|комиссия|прибыль|зарплата/i);
  const simpleBytes=await downloadPdf();
  const simpleWithSketches=await appendices();
@@ -3007,7 +3016,9 @@ test('joint quote forms and optional sketches stay fixed after approval of a new
  await expect(dialog).toContainText('Участок А / Панель продажная');
  await expect(dialog).toContainText('Участок Б / Подоконник продажный');
  await expect(dialog).not.toContainText('Откосы под ключ');
- await pdf('Панель продажная');
+ const extended=await pdf('Панель продажная');
+ expect(extended).toContain('Участок А — '+paymentA);
+ expect(extended).toContain('Участок Б — '+paymentB);
  await copy.click();
  const extendedText=(await writes()).at(-1);
  expect(extendedText).toContain('Участок А / Панель продажная · 2 шт. × 71,13 ₽ = 142,26 ₽');
@@ -3038,12 +3049,13 @@ test('joint quote forms and optional sketches stay fixed after approval of a new
  await line.locator('summary').click();
  await line.getByLabel('Название',{exact:true}).fill('Монтаж · новая редакция');
  await line.getByLabel('Цена, ₽',{exact:true}).fill('700');
+ await editor.getByLabel('Условия оплаты для клиента',{exact:true}).fill(newPaymentA);
  await editor.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
  await editor.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
  await expect(editor).toContainText('КП №3 зафиксировано');
  const childApproved=await read();
  const fresh=childApproved.db.orders[1].quoteVersionsV1.at(-1);
- expect(fresh).toMatchObject({version:3,mode:'extended',total:700,rows:[['Монтаж · новая редакция','шт.',1,700]]});
+ expect(fresh).toMatchObject({version:3,mode:'extended',total:700,customerPaymentTermsV1:newPaymentA,rows:[['Монтаж · новая редакция','шт.',1,700]]});
  expect(childApproved.db.orders[1].quoteVersionsV1.slice(0,-1)).toEqual(a.quoteVersionsV1);
  expect(childApproved.db.orders[0]).toEqual(saved.db.orders[0]);
  expect(childApproved.db.orders[2]).toEqual(saved.db.orders[2]);
@@ -3075,6 +3087,9 @@ test('joint quote forms and optional sketches stay fixed after approval of a new
  expect(newPDF).toContain('Участок А / Добавленное окно А');
  expect(newPDF).toContain('1555 × 1777 мм');
  expect(newPDF).not.toContain('1280 × 1460 мм');
+ expect(newPDF).toContain('Участок А — '+newPaymentA);
+ expect(newPDF).toContain('Участок Б — '+paymentB);
+ expect(newPDF).not.toContain(paymentA);
  expect(await read()).toEqual(childApproved);
  await save.click();
  const rebuilt=await read(),all=rebuilt.db.orders[0].jointQuoteVersionsV1;

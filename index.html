@@ -2225,7 +2225,12 @@ function otJointQuoteOpen(rootId){
  const geometry=add('input','',add('label','Размеры и эскизы в PDF'));geometry.type='checkbox';geometry.disabled=true;
  const geometryStatus=add('p','');geometryStatus.setAttribute('role','status');
  const pdfBox=add('div','');geometry.onchange=clearPdfView;
- const clientQuote=()=>{if(!displayed)throw Error('Откройте КП');const {project,version,rows,vat,total}=displayed;return {project,version,rows:rows.map(r=>[...r]),vat,total};};
+ const clientQuote=()=>{
+  if(!displayed)throw Error('Откройте КП');
+  const {project,version,rows,vat,total,sources}=displayed;
+  const payment=(sources??[]).map(s=>({name:s.name,text:window.OtOrderPlanning.customerPaymentTerms(s.quote?.customerPaymentTermsV1)})).filter(s=>s.text);
+  return {project,version,rows:rows.map(r=>[...r]),vat,total,...(payment.length?{customerPaymentTermsByProjectV1:payment}:{})};
+ };
  const pdfPages=()=>{
   const quote=clientQuote();geometryStatus.textContent='';
   if(!geometry.checked)return window.OtOrderShared.renderDocumentPages({quote},0);

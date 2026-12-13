@@ -1390,6 +1390,14 @@ function open(ctx,initial){
     draft[draft.mode]=b.next;render();
    },result);
   },adjust);
+  const payment=el('textarea','',el('label','Условия оплаты для клиента',body));
+  payment.setAttribute('aria-label','Условия оплаты для клиента');
+  payment.rows=3;payment.value=draft.customerPaymentTermsV1??'';
+  payment.oninput=()=>{
+   if(payment.value.trim())draft.customerPaymentTermsV1=payment.value;
+   else delete draft.customerPaymentTermsV1;
+  };
+  el('small','Необязательный текст для клиентского КП. Не проводит оплаты и не меняет начисления.',body);
   el('small','Черновик сохраняется только в этом заказе и не меняет зафиксированное КП.',body);
   button('Сохранить черновик',()=>{
    model.quote(lines,{project:current().name,version:'черновик',mode:draft.mode,vat:draft.vat});
@@ -1410,7 +1418,7 @@ function open(ctx,initial){
   const approval=el('div','',body);
   const offerForApproval=()=>{
    const o=current(), versions=o.quoteVersionsV1||[];
-   const snapshot={...model.quote(lines,{project:o.name,version:(versions.at(-1)?.version??0)+1,mode:draft.mode,vat:draft.vat}),fee:draft.fee??cfg.fee};
+   const snapshot={...model.quote(lines,{project:o.name,version:(versions.at(-1)?.version??0)+1,mode:draft.mode,vat:draft.vat,customerPaymentTermsV1:draft.customerPaymentTermsV1}),fee:draft.fee??cfg.fee};
    if(draft.mode==='extended'&&draft.customerFormV1){
     model.customerQuoteForms(snapshot,draft.customerFormV1);
     snapshot.customerFormV1=structuredClone(draft.customerFormV1);
@@ -1429,6 +1437,9 @@ function open(ctx,initial){
    approval.replaceChildren();
    const plan=offerForApproval(), previous=plan.versions.at(-1);
    el('p','Стоимость КП · '+(previous?rub(previous.total):'—')+' → '+rub(plan.snapshot.total),approval);
+   if(plan.snapshot.customerPaymentTermsV1||previous?.customerPaymentTermsV1){
+    el('p','Условия оплаты в новой версии · '+(plan.snapshot.customerPaymentTermsV1||'не указаны'),approval);
+   }
    for(const [key,label] of [['metres','Оплачиваемый объём всего КП, п.м.'],['openings','Окон в этом КП, шт.']]){
     const before=previous?.pricingVolumeV1?.[key],after=plan.snapshot.pricingVolumeV1[key];
     if(before!=null||after!==null)el('p',label+' · '+(before??'—')+' → '+(after??'—'),approval);

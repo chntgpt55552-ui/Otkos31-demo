@@ -245,6 +245,8 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   if(f?.profit<0)el(legend,'small','Убыток. Полоса показывает состав расходов.');
   if(!q)return;
   quoteText=[order.name,...q.rows.map(a=>a[0]+' · '+num(a[2])+' '+a[1]+' × '+rub(a[3])+' = '+money(window.OtOrderShared.lineCents(a[2],a[3])/100)),'Итого '+money(q.total),q.vat?'В том числе НДС '+money(f.vat):'Без НДС'].join('\n');
+  const payment=model.customerPaymentTerms(q.customerPaymentTermsV1);
+  if(payment)quoteText+='\nУсловия оплаты:\n'+payment;
  }
  const actions=el(host,'div',null,'cc-actions');
  const note=el(actions,'div',null,'cc-note');note.setAttribute('role','status');

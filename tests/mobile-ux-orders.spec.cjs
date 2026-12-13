@@ -2857,3 +2857,89 @@ test('client PDF optionally prints versioned dimensions and sketches for both qu
  expect(readFileSync(await (await pending).path()).subarray(0,5).toString()).toBe('%PDF-');
  expect(await read()).toEqual(before);
 });
+
+test('manual payment terms are frozen per customer quote version without payment transactions',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const key='otkos31_orders_alzex_one_journal_v1',id='client-quote-payment';
+ const rows=[['Монтаж откосов','п.м.',4,500],['Панель по КП','шт.',2,350]];
+ const roles=rows.map(([name,unit],i)=>({name,unit,role:i?'slopes':'slopes:metres'}));
+ const order={id,name:'Учебный заказ с условиями оплаты',parent:null,status:'В работе',
+  quoteDraftsV1:{mode:'extended',extended:rows,vat:0,fee:16,customerFormV1:roles},
+  quoteVersionsV1:[{project:'Учебный заказ с условиями оплаты',version:1,mode:'extended',rows,total:2700,vat:0,fee:16,customerFormV1:roles}],
+  importedCostsV1:[['Внутренняя закупочная строка','шт.',1,791]]};
+ const journal=[{id:'quote-prior',kind:'payment',orderId:id,amount:500,done:true,paid:true,date:'2026-01-02',account:'Наличные'}];
+ await page.addInitScript(({key,order,journal})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal}));
+  window.paymentPdf=[];window.paymentCopied='';
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.paymentCopied=text;}}});
+  const proto=CanvasRenderingContext2D.prototype, draw=proto.fillText;
+  proto.fillText=function(text,...args){window.paymentPdf.push(String(text));return draw.call(this,text,...args);};
+ },{key,order,journal});
+ const card=page.locator('#ot-order-card'),planning=page.locator('dialog[data-order-planning][open]');
+ const read=()=>page.evaluate(()=>{
+  const db=window.otDatabaseSnapshot();
+  return {db,cash:window.otCompanyCash(),stock:window.otStockReport(db.journal,window.otMaterialCore.read().items).rows};
+ });
+ const open=async()=>{await page.goto('http://127.0.0.1:8080/');await page.locator('[data-orders-open="'+id+'"]').click();};
+ const edit=async()=>{
+  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+  await card.locator('[data-oc-section=commercial] [data-oc-route=kp]').click();
+ };
+ const docs=async()=>{
+  await card.getByRole('tab',{name:'Обзор',exact:true}).click();
+  await card.locator('[data-oc-section=docs] [data-oc-route=docs]').click();
+ };
+ const original='Аванс после согласования заявки.\nОстаток после приёмки.';
+ const revision='Оплата после подписания акта.';
+ await open();const initial=await read();await edit();
+ const term=planning.getByLabel('Условия оплаты для клиента',{exact:true});
+ await term.fill(original);
+ await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ let state=await read();
+ expect(state.db.orders[0].quoteDraftsV1.customerPaymentTermsV1).toBe(original);
+ expect(state.db.orders[0].quoteVersionsV1).toEqual(order.quoteVersionsV1);
+ await planning.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
+ await expect(planning).toContainText('Условия оплаты в новой версии');
+ await term.fill(revision);
+ await planning.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
+ await expect(planning).toContainText('Данные изменились. Повторите сравнение.');
+ expect((await read()).db.orders[0].quoteVersionsV1).toEqual(order.quoteVersionsV1);
+ await term.fill(original);
+ await planning.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
+ await planning.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
+ await expect(planning).toContainText('КП №2 зафиксировано');
+ const approved=await read();
+ expect(approved.db.orders[0].quoteVersionsV1[1]).toMatchObject({total:2700,customerPaymentTermsV1:original});
+ await term.fill(revision);
+ await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ await open();await docs();
+ const before=await read();
+ const version=planning.getByLabel('Версия КП для PDF');
+ const form=planning.getByRole('combobox',{name:'Форма из продажной сметы'});
+ const render=async()=>{
+  await page.evaluate(()=>window.paymentPdf=[]);
+  await planning.getByRole('button',{name:'Открыть предпросмотр',exact:true}).click();
+  await expect(planning.getByAltText('Страница документа')).toBeVisible();
+  await planning.getByRole('button',{name:'Копировать клиентское КП',exact:true}).click();
+  return page.evaluate(()=>[window.paymentPdf.join('\n'),window.paymentCopied]);
+ };
+ for(const [v,expected] of [['1',''],['2',original],['draft',revision]]){
+  await version.selectOption(v);
+  for(const kind of ['simple','extended']){
+   await form.selectOption(kind);
+   const [pdf,text]=await render();
+   expect(pdf).toContain('Итого: 2700.00 ₽');
+   expect(text).toMatch(/Итого: 2\s700,00 ₽/);
+   for(const body of [pdf,text]){
+    if(expected)expect(body).toContain('Условия оплаты:\n'+expected);
+    else expect(body).not.toContain('Условия оплаты:');
+    expect(body).not.toContain(v==='2'?revision:original);
+    expect(body).not.toMatch(/Внутренняя закупочная строка|себестоимость|комиссия|прибыль/i);
+   }
+  }
+ }
+ state=await read();
+ expect(state).toEqual(before);
+ expect(state).toMatchObject({cash:initial.cash,stock:initial.stock,db:{journal:initial.db.journal}});
+ expect(state.db.orders[0].quoteVersionsV1).toEqual(approved.db.orders[0].quoteVersionsV1);
+});

@@ -89,6 +89,15 @@ export function renderDocumentPages(s,i){
  page();const rows=a=>a.forEach(r=>line(r.join(" | ")));
  if(i===0){
   quoteTable();
+  const payment=s.quote.customerPaymentTermsV1, byProject=s.quote.customerPaymentTermsByProjectV1;
+  if(payment||byProject?.length){
+   if(y+72>1590)page();
+   if(payment){line("Условия оплаты:");line(payment);}
+   if(byProject?.length){
+    line("Условия оплаты по подпроектам:");
+    for(const {name,text} of byProject)line(name+" — "+text);
+   }
+  }
   if(s.customerGeometry?.length){
    page();
    ctx.font="bold 28px Arial";line("Приложение · размеры и эскизы");
