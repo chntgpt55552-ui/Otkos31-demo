@@ -47,6 +47,24 @@ test('a frozen common crew advance offsets only unallocated wages of the same cr
  assert.equal(debt([slope,payment,{...later,amount:200}]),49.75);
  assert.deepEqual(payment.brigadeAllocation,{unallocated:0,members:[],advance:15025});
 });
+test('a crew with no wage stage keeps a new advance without migrating unrelated legacy payments',()=>{
+ const {freezeBrigadePayment,brigadeMemberBalances,brigadeCommonBalance,migrateLegacyBrigadePayments}=vm.runInNewContext([
+  section('const otCashKinds =','function otSameData('),
+  section('function txSettled(', '\n'),
+  section('function brigadeCommonBalance(', 'function orderProfitFor('),
+  '({freezeBrigadePayment,brigadeMemberBalances,brigadeCommonBalance,migrateLegacyBrigadePayments})',
+ ].join('\n'),{OtOrderFinanceBreakdown:api});
+ const pay={kind:'salaryPay',id:'new',orderId:'o',person:'Бригада: Учебная',amount:250.25,done:true,paid:true};
+ const frozen=freezeBrigadePayment(pay,[],true);
+ assert.deepEqual(JSON.parse(JSON.stringify(frozen.brigadeAllocation)),{unallocated:0,members:[],advance:25025});
+ const [group]=brigadeMemberBalances([frozen]);
+ assert.equal(brigadeCommonBalance(group).advance,25025);
+ assert.equal(brigadeCommonBalance(group).due,0);
+ const legacy={...pay,id:'legacy',amount:100};
+ const rows=[legacy,frozen];
+ assert.equal(migrateLegacyBrigadePayments(rows)[0].brigadeAllocation,undefined);
+ assert.equal(pay.brigadeAllocation,undefined);
+});
 // Load the shipped settlement, kopeck arithmetic and profit functions together.
 const profitFor = vm.runInNewContext([
  section('const otCashKinds =', 'function otSameData('),

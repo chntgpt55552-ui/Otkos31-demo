@@ -2492,11 +2492,12 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  await page.reload();expect(await read()).toEqual(corrected);
 });
 
-for(const settle of [false,true,'advance'])test(settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
+for(const settle of [false,true,'advance','firstAdvance'])test(settle==='firstAdvance'?'crew advance before the first stage survives reload and reduces the first debt':settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
  await page.setViewportSize({width:320,height:820});
  const fixture=require('./fixtures/review-stock-issue.cjs')(),order=fixture.db.orders[0],work=fixture.work;
  order.quoteVersionsV1=[{mode:'simple',rows:[[work.name,'п/м',4,1000]],version:1,total:4000,vat:0}];
  fixture.directory.person=['Учебный монтажник'];
+ fixture.directory.brigadesV1.push({id:'archived-review-crew',name:'Архивная учебная бригада',archived:true,members:['Другой монтажник']});
  fixture.db.journal.push({id:'extra-advance',orderId:order.id,kind:'payment',name:'Аванс',date:work.date,
   amount:500,done:true,paid:true,account:'Наличные'});
  const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
@@ -2532,6 +2533,10 @@ for(const settle of [false,true,'advance'])test(settle==='advance'?'crew advance
   await modal.locator('#az-kind').selectOption('salaryPay');
   await modal.locator('#az-name').selectOption({label:work.name});
   await modal.locator('#az-amount').fill(String(sum));
+  if(settle==='firstAdvance'){
+   await expect(modal.locator('#az-person option').filter({hasText:crew})).toHaveCount(1);
+   await expect(modal.locator('#az-person option').filter({hasText:'Архивная учебная бригада'})).toHaveCount(0);
+  }
   await modal.locator('#az-person').selectOption({label:crew});
   const prompts=[];
   const onDialog=d=>{prompts.push(d.message());return d.dismiss();};
@@ -2543,6 +2548,24 @@ for(const settle of [false,true,'advance'])test(settle==='advance'?'crew advance
   await az.locator('[data-mode=list]').click();
   return (await read()).db.journal.at(-1);
  };
+ let advanceBeforeStage;
+ if(settle==='firstAdvance'){
+  await open();const initial=await read();
+  const draft=await draftPayment(250.25),draftState=await read();
+  expect(draftState.summary).toMatchObject({salaryAccrued:0,salaryPaid:0,salaryOwed:0});
+  expect(draftState.cash).toEqual(initial.cash);
+  const warnings=[];
+  page.once('dialog',d=>{warnings.push(d.message());return d.accept();});
+  await az.locator('input[data-check="'+draft.id+'"]').check();
+  expect(warnings).toEqual([expect.stringContaining('учесть сумму как аванс')]);
+  advanceBeforeStage=await read();
+  expect(advanceBeforeStage.db.journal.at(-1)).toMatchObject({id:draft.id,kind:'salaryPay',paid:true,amount:250.25,
+   brigadeAllocation:{unallocated:0,members:[],advance:25025}});
+  expect(advanceBeforeStage.summary).toMatchObject({salaryAccrued:0,salaryPaid:250.25,salaryOwed:0,performed:0});
+  expect(advanceBeforeStage.cash.balance).toBe(initial.cash.balance-250.25);
+  expect(advanceBeforeStage.db.journal.slice(0,-1)).toEqual(initial.db.journal);
+  await page.reload();expect(await read()).toEqual(advanceBeforeStage);
+ }
  await open();await card.locator('button.vc-jump[data-oc-route="cut"]').click();
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  const item=panel.locator('[data-review-stock-status]');
@@ -2554,6 +2577,15 @@ for(const settle of [false,true,'advance'])test(settle==='advance'?'crew advance
  expect(first).toMatchObject({planned:4,actual:4,stockIssues:[],issues:[],summary:{accrued:4000,performed:4000,salaryAccrued:800,received:500}});
  expect(first.db.journal.find(t=>t.id===work.id).done).toBe(true);
  expect(first.db.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
+ if(settle==='firstAdvance'){
+  expect(first.summary).toMatchObject({salaryAccrued:800,salaryPaid:250.25,salaryOwed:549.75});
+  expect(first.cash).toEqual(advanceBeforeStage.cash);
+  const previous=advanceBeforeStage.db.journal.at(-1);
+  expect(first.db.journal.find(t=>t.id===previous.id)).toEqual(previous);
+  expect(first.db.orders).toEqual(advanceBeforeStage.db.orders);
+  await page.reload();expect(await read()).toEqual(first);
+  return;
+ }
  if(settle==='advance'){
   await open();
   const advance=await draftPayment(950.25),warnings=[];

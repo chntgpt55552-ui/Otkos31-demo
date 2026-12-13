@@ -3662,11 +3662,16 @@ function otWagePaymentWarning(arr,t){
  }
  return '';
 }
-function brigadeMemberBalances(arr){
+function brigadeMemberBalances(arr,{includeAdvanceOnly=true}={}){
  const groups=new Map();
  const key=(order,crew)=>JSON.stringify([String(order),crew]);
+ const groupFor=(order,crew)=>{
+  const k=key(order,crew);
+  if(!groups.has(k))groups.set(k,{crew,order,members:new Map(),unallocated:0,commonPaid:0});
+  return groups.get(k);
+ };
  for(const t of arr.filter(x=>x.kind==='salaryPlan'&&!otStageWageBudget(x)&&String(x.person||'').startsWith('Бригада: '))){
-  const k=key(t.orderId,t.person), g=groups.get(k)||{crew:t.person,order:t.orderId,members:new Map(),unallocated:0,commonPaid:0};groups.set(k,g);
+  const g=groupFor(t.orderId,t.person);
   const w=arr.find(x=>x.kind==='accrual'&&String(x.id)===String(t.workId)&&String(x.orderId)===String(t.orderId));
   const total=otLineCents(t), names=w?.brigadeMembers||[], mode=w?.brigadeSplitMode;
   let cents=null;
@@ -3675,7 +3680,12 @@ function brigadeMemberBalances(arr){
   if(!cents){g.unallocated+=total;continue;}
   names.forEach((name,i)=>{const m=g.members.get(name)||{name,earned:0,paid:0};m.earned+=cents[i];g.members.set(name,m)});
  }
- for(const t of arr.filter(x=>x.kind==='salaryPay'&&txSettled(x))){const g=groups.get(key(t.orderId,t.brigadePayTo||t.person));if(!g)continue;const cents=otLineCents(t);if(t.person===g.crew)g.commonPaid+=cents;else{const m=g.members.get(t.person)||{name:t.person,earned:0,paid:0};m.paid+=cents;g.members.set(t.person,m)}}
+ const paid=arr.filter(x=>x.kind==='salaryPay'&&txSettled(x));
+ if(includeAdvanceOnly)for(const t of paid){
+  if(t.brigadeAllocation?.advance>0&&String(t.person||'').startsWith('Бригада: ')&&(!t.brigadePayTo||t.brigadePayTo===t.person))
+   groupFor(t.orderId,t.person);
+ }
+ for(const t of paid){const g=groups.get(key(t.orderId,t.brigadePayTo||t.person));if(!g)continue;const cents=otLineCents(t);if(t.person===g.crew)g.commonPaid+=cents;else{const m=g.members.get(t.person)||{name:t.person,earned:0,paid:0};m.paid+=cents;g.members.set(t.person,m)}}
  // Apply common payments to unallocated wages first, then proportionally to outstanding member balances.
  for(const g of groups.values()){
   let remaining=Math.max(0,g.commonPaid);
@@ -3698,7 +3708,7 @@ function brigadeMemberBalances(arr){
  return [...groups.values()];
 }
 function migrateLegacyBrigadePayments(journal){
- const groups=brigadeMemberBalances(journal);
+ const groups=brigadeMemberBalances(journal,{includeAdvanceOnly:false});
  const next=journal.map(t=>({...t}));
  for(const g of groups){
   const rows=next.filter(t=>t.kind==='salaryPay'&&txSettled(t)&&String(t.orderId)===String(g.order)&&t.person===g.crew&&!t.brigadeAllocation);
@@ -3725,7 +3735,7 @@ function freezeBrigadePayment(t, journal, confirmed){
  if(t.person!==crew||!String(crew||'').startsWith('Бригада: '))return result;
  const base=journal.filter(x=>String(x.id)!==String(t.id)&&String(x.orderId)===String(t.orderId));
  const g=brigadeMemberBalances(base).find(x=>x.crew===crew);
- if(!g)return result;
+ if(!g){result.brigadeAllocation={unallocated:0,members:[],advance:otLineCents(t)};return result;}
  let remaining=otLineCents(t);
  const unallocated=Math.min(remaining,brigadeCommonBalance(g).due);remaining-=unallocated;
  const members=[...g.members.values()], debts=members.map(m=>Math.max(0,m.earned-m.paid));
@@ -4442,7 +4452,7 @@ ${field('Единица измерения',`<select id="az-unit">${[...new Set(
 <div class="az-form-card">${otSelectRow('Категория','az-category',['Коттеджи','Квартиры','Объектовки','Коммерческие объекты',...database.journal.map(x=>x.category)],val('az-category',t?.category||'Коттеджи'),'category')}
 ${otSelectRow(kind==='payment'?'Фактический плательщик':'Контрагент','az-counterparty',database.journal.map(x=>x.counterparty),val('az-counterparty',t?.counterparty||''),'counterparty')}
 ${kind==='payment'?field('Основание оплаты третьим лицом',input('az-payer-basis',val('az-payer-basis',t?.payerBasis||''))):''}
-${otSelectRow('Монтажник / член команды','az-person',database.journal.map(x=>x.person),val('az-person',t?.person||''),'person')}
+${otSelectRow('Монтажник / член команды','az-person',[...database.journal.map(x=>x.person),...(kind==='salaryPay'?(otReadDirectories().brigadesV1||[]).filter(x=>!x.archived&&otText(x.name)).map(x=>'Бригада: '+x.name):[])],val('az-person',t?.person||''),'person')}
 ${kind==='salaryPay'?field('В счёт долга бригады (необязательно)',otSelect('az-brigade-pay-to',['',...new Set(database.journal.filter(x=>x.kind==='salaryPlan'&&String(x.person||'').startsWith('Бригада: ')).map(x=>x.person))],val('az-brigade-pay-to',t?.brigadePayTo||''))):''}
 <div class="az-directory-row">${field('Проект',`<select id="az-project">${projectOptions(t)}</select>`)}<button type="button" class="az-directory-plus" data-create-directory="project" aria-label="Создать проект">+</button></div></div>
 
