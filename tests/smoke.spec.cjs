@@ -2883,7 +2883,7 @@ test('project closing keeps customer payments on the parent and settles each cre
  expect(await read()).toEqual(closed);
 });
 
-test('joint quote shows simple and extended forms from the same saved subprojects without transactions',async({page})=>{
+test('joint quote forms and PDFs stay fixed after approval of a new child quote',async({page})=>{
  await page.setViewportSize({width:320,height:844});
  const key='otkos31_orders_alzex_one_journal_v1';
  const root={id:'joint-forms-root',name:'Учебный проект КП',parent:null,status:'В работе'};
@@ -2935,6 +2935,14 @@ test('joint quote shows simple and extended forms from the same saved subproject
   expect(lines).not.toMatch(/Несогласованный черновик|Внутренняя закупочная строка|7948|Комиссия|Прибыль/);
   return lines;
  };
+ const downloadPdf=async()=>{
+  const pending=page.waitForEvent('download');
+  await dialog.getByRole('button',{name:'Скачать единое КП (PDF)',exact:true}).click();
+  const file=await pending;
+  const bytes=require('node:fs').readFileSync(await file.path());
+  expect(bytes.subarray(0,5).toString()).toBe('%PDF-');
+  return bytes;
+ };
  await format.selectOption('simple');await preview.click();
  await expect(dialog).toContainText(total);
  await expect(dialog).toContainText('Участок А / Откосы под ключ');
@@ -2942,6 +2950,7 @@ test('joint quote shows simple and extended forms from the same saved subproject
  await expect(dialog).not.toContainText('Панель продажная');
  const simple=(await pdf('Откосы под ключ'));
  expect(simple).not.toContain('Панель продажная');
+ const simpleBytes=await downloadPdf();
  expect(await read()).toEqual(initial);
  await save.click();
  const savedSimple=await read();
@@ -2956,10 +2965,7 @@ test('joint quote shows simple and extended forms from the same saved subproject
  await expect(dialog).toContainText('Участок Б / Подоконник продажный');
  await expect(dialog).not.toContainText('Откосы под ключ');
  await pdf('Панель продажная');
- const download=page.waitForEvent('download');
- await dialog.getByRole('button',{name:'Скачать единое КП (PDF)',exact:true}).click();
- const file=await download;
- expect(require('node:fs').readFileSync(await file.path()).subarray(0,5).toString()).toBe('%PDF-');
+ const extendedBytes=await downloadPdf();
  expect(await read()).toEqual(savedSimple);
  await save.click();
  const saved=await read(),versions=saved.db.orders[0].jointQuoteVersionsV1;
@@ -2969,11 +2975,52 @@ test('joint quote shows simple and extended forms from the same saved subproject
  expect(versions[0].sources.map(s=>[s.id,s.version,s.quote.rows])).toEqual([[a.id,2,salesA],[b.id,2,salesB]]);
  expect(saved).toMatchObject({cash:initial.cash,stock:initial.stock,db:{journal:initial.db.journal}});
  expect(saved.db.orders.slice(1)).toEqual(initial.db.orders.slice(1));
+
+ // Approve an actual new sales version through the child order editor.
+ await page.goto('http://127.0.0.1:8080/');
+ const childRow=page.locator('[data-orders-open="'+a.id+'"]');
+ if(!await childRow.isVisible())await page.locator('[data-orders-kids="'+root.id+'"]').click();
+ await childRow.click();
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.locator('[data-oc-section="commercial"] [data-oc-route="kp"]').click();
+ const editor=page.getByRole('dialog',{name:'Коммерческое предложение',exact:true});
+ const line=editor.locator('[data-quote-draft] > details').first();
+ await line.locator('summary').click();
+ await line.getByLabel('Название',{exact:true}).fill('Монтаж · новая редакция');
+ await line.getByLabel('Цена, ₽',{exact:true}).fill('700');
+ await editor.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
+ await editor.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
+ await expect(editor).toContainText('КП №3 зафиксировано');
+ const childApproved=await read();
+ const fresh=childApproved.db.orders[1].quoteVersionsV1.at(-1);
+ expect(fresh).toMatchObject({version:3,mode:'extended',total:700,rows:[['Монтаж · новая редакция','шт.',1,700]]});
+ expect(childApproved.db.orders[1].quoteVersionsV1.slice(0,-1)).toEqual(a.quoteVersionsV1);
+ expect(childApproved.db.orders[0]).toEqual(saved.db.orders[0]);
+ expect(childApproved.db.orders[2]).toEqual(saved.db.orders[2]);
+ expect(childApproved).toMatchObject({cash:saved.cash,stock:saved.stock,db:{journal:saved.db.journal}});
+
  await open();
- await dialog.getByText(/Версия 1 · 1\s315,76 ₽/).click();
- const old=dialog.locator('details[open]').filter({hasText:/Версия 1 ·/});
- await old.getByRole('button',{name:'Открыть сохранённую версию'}).click();
- await expect(dialog).toContainText('Откосы под ключ');
- await expect(dialog).toContainText(total);
- expect(await read()).toEqual(saved);
+ for(const [number,label,bytes] of [[1,'Откосы под ключ',simpleBytes],[2,'Панель продажная',extendedBytes]]){
+  const heading=dialog.locator('summary').filter({hasText:new RegExp('^Версия '+number+' · 1\\s315,76 ₽')});
+  await heading.click();
+  await heading.locator('..').getByRole('button',{name:'Открыть сохранённую версию'}).click();
+  await expect(dialog).toContainText(total);
+  expect(await pdf(label)).not.toContain('новая редакция');
+  expect((await downloadPdf()).equals(bytes)).toBe(true);
+ }
+ expect(await read()).toEqual(childApproved);
+ await format.selectOption('extended');await preview.click();
+ await expect(dialog).toContainText(/Итого 1\s472,29 ₽/);
+ await expect(dialog).toContainText('Монтаж · новая редакция');
+ expect(await read()).toEqual(childApproved);
+ await save.click();
+ const rebuilt=await read(),all=rebuilt.db.orders[0].jointQuoteVersionsV1;
+ expect(all.slice(0,2)).toEqual(versions);
+ expect(all[2]).toMatchObject({version:3,format:'extended',total:1472.29,sources:[
+  {id:a.id,version:3,quote:{rows:fresh.rows}},{id:b.id,version:2,quote:{rows:salesB}},
+ ]});
+ expect(rebuilt).toMatchObject({cash:saved.cash,stock:saved.stock,db:{journal:saved.db.journal}});
+ expect(rebuilt.db.orders.slice(1)).toEqual(childApproved.db.orders.slice(1));
+ await open();
+ expect(await read()).toEqual(rebuilt);
 });
