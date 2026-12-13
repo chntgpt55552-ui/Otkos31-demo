@@ -2419,3 +2419,75 @@ test('decimal remaining metres after numbered installation finish without a seco
  expect(done.journal.at(-1)).toMatchObject({kind:'salaryPlan',qty:.2,amount:100,paid:false});
  await page.reload();expect(await read()).toEqual(done);
 });
+
+for(const action of ['cancel','replace'])test(`plan ${action} after numbered installation preserves posted fact and approved quote`,async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const fixture=require('./fixtures/review-stock-issue.cjs')();
+ const order=fixture.db.orders[0],work=fixture.work;
+ order.quoteVersionsV1=[{mode:'simple',rows:[['Монтаж откосов','п/м',4,1000]],version:1,total:4000,vat:0}];
+ fixture.db.journal.push({id:'revision-advance',orderId:order.id,kind:'payment',name:'Аванс',date:work.date,
+  amount:500,done:true,paid:true,account:'Наличные'});
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+  localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
+ },{key,ledgerKey,dirKey,fixture});
+ const read=()=>page.evaluate(({key,ledgerKey,id})=>{
+  const db=JSON.parse(window.otStorage.getItem(key));
+  const stock=window.otStockReport(db.journal,window.otMaterialCore.read().items);
+  return {db,ledger:window.otStorage.getItem(ledgerKey),stock:stock.rows,stockIssues:stock.issues,
+   summary:window.otFinancialSummary(id),cash:window.otCompanyCash(),issues:window.otJournalIntegrity(db),
+   planned:window.OtOrderFinanceBreakdown.ledgerMetres(db.journal).slopes,
+   actual:window.OtOrderFinanceBreakdown.ledgerMetres(db.journal,true).slopes};
+ },{key,ledgerKey,id:order.id});
+ const open=async()=>{
+  await page.goto('http://127.0.0.1:8080/');await page.locator('[data-orders-open="'+order.id+'"]').click();
+ };
+ const card=page.locator('#ot-order-card');
+ await open();await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
+ const item=panel.locator('[data-review-stock-status]');
+ page.once('dialog',d=>d.accept());await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
+ await item.getByLabel('Работа для монтажа').selectOption(work.id);
+ await item.getByRole('button',{name:'Оформить монтаж',exact:true}).click();
+ const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+ await stage.getByLabel('Объём работ за этап').fill('1');
+ await stage.getByLabel('Бригада',{exact:true}).selectOption(fixture.directory.brigadesV1[0].id);
+ await stage.getByLabel('Тариф этапа').fill('200');
+ page.once('dialog',d=>d.accept());await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();
+ await expect(stage).toHaveCount(0);
+ const mounted=await read();
+ expect(mounted).toMatchObject({planned:4,actual:1,issues:[],stockIssues:[],summary:{accrued:4000,performed:1000,received:500,salaryAccrued:200}});
+ expect(mounted.db.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
+ await open();await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ const launch=card.getByRole('button',{name:'Операция по заказу',exact:true});await launch.click();
+ const dialog=page.getByRole('dialog',{name:'Операция по заказу'});
+ await expect(dialog.getByLabel('Исходная запись')).toHaveValue(work.id);
+ await dialog.getByLabel('Оставшиеся работы').selectOption(action);
+ if(action==='replace'){
+  await dialog.getByLabel('Объём',{exact:true}).fill('2');
+  await dialog.getByLabel('Стоимость оставшихся работ, ₽').fill('2400');
+ }
+ await dialog.getByLabel('Причина').fill('Учебная корректировка остатка');
+ await dialog.getByRole('button',{name:'Предпросмотр'}).click();
+ const total=action==='cancel'?1000:3400;
+ await expect(dialog.getByRole('region',{name:'До → После'})).toContainText('4\u00a0000 ₽ → '+(total===1000?'1\u00a0000':'3\u00a0400')+' ₽');
+ expect(await read()).toEqual(mounted);
+ await dialog.getByRole('button',{name:'Провести'}).evaluate(button=>{button.click();button.click();});
+ await expect(dialog).toHaveCount(0);
+ const corrected=await read(),added=corrected.db.journal.slice(mounted.db.journal.length);
+ expect(corrected.db.journal.slice(0,mounted.db.journal.length)).toEqual(mounted.db.journal);
+ expect(corrected.db.orders).toEqual(mounted.db.orders);
+ expect(corrected).toMatchObject({planned:action==='cancel'?1:3,actual:1,issues:[],stockIssues:[],
+  stock:mounted.stock,ledger:mounted.ledger,cash:mounted.cash,
+  summary:{accrued:total,performed:1000,received:500,receivable:total-500,salaryAccrued:200,currentProfit:mounted.summary.currentProfit}});
+ expect(added).toHaveLength(action==='cancel'?1:2);
+ expect(added[0]).toMatchObject({kind:'orderAdjustment',workId:work.id,remainingWorkQty:1,amount:0});
+ if(action==='replace')expect(added[1]).toMatchObject({kind:'accrual',id:added[0].replacementId,adjustmentId:added[0].id,qty:2,amount:2400,done:false});
+ await launch.click();
+ const choices=dialog.getByLabel('Исходная запись').locator('option');
+ expect(await choices.evaluateAll(options=>options.map(o=>o.value))).toEqual(action==='cancel'?[]:[added[1].id]);
+ await dialog.getByRole('button',{name:'Отмена',exact:true}).click();
+ await page.reload();expect(await read()).toEqual(corrected);
+});
