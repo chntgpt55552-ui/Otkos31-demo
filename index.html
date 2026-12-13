@@ -3626,6 +3626,11 @@ function cashTotalsFor(arr, {orderScope = false} = {}) {
   purchasePaymentReversals:reversals / 100, expenses:expenses / 100, purchases:purchases / 100,
   balance:(income + refunds - expenses) / 100};
 }
+function brigadeCommonBalance(g){
+ // Net common advances against the same order and crew, never against member balances.
+ const outstanding=Math.max(0,g.unallocated-g.unallocatedPaid);
+ return {due:Math.max(0,outstanding-g.commonAdvance),advance:Math.max(0,g.commonAdvance-outstanding)};
+}
 function wageDebtFor(arr){
  const balances=new Map();
  const groups=brigadeMemberBalances(arr);
@@ -3640,7 +3645,7 @@ function wageDebtFor(arr){
   const cents=t.kind==='salaryPlan'?plannedCents(t,works.get(workKey(t.orderId,t.workId)),otLineCents):otLineCents(t);
   balances.set(key,(balances.get(key)||0)+(t.kind==='salaryPlan'?cents:-cents));
  }
- return ([...balances.values()].reduce((n,v)=>n+Math.max(0,v),0)+groups.reduce((n,g)=>n+Math.max(0,g.unallocated-g.unallocatedPaid)+[...g.members.values()].reduce((a,m)=>a+Math.max(0,m.earned-m.paid),0),0))/100;
+ return ([...balances.values()].reduce((n,v)=>n+Math.max(0,v),0)+groups.reduce((n,g)=>n+brigadeCommonBalance(g).due+[...g.members.values()].reduce((a,m)=>a+Math.max(0,m.earned-m.paid),0),0))/100;
 }
 function otWagePaymentWarning(arr,t){
  const recipient=t.brigadePayTo||t.person;
@@ -3722,7 +3727,7 @@ function freezeBrigadePayment(t, journal, confirmed){
  const g=brigadeMemberBalances(base).find(x=>x.crew===crew);
  if(!g)return result;
  let remaining=otLineCents(t);
- const unallocated=Math.min(remaining,Math.max(0,g.unallocated-g.unallocatedPaid));remaining-=unallocated;
+ const unallocated=Math.min(remaining,brigadeCommonBalance(g).due);remaining-=unallocated;
  const members=[...g.members.values()], debts=members.map(m=>Math.max(0,m.earned-m.paid));
  const total=debts.reduce((a,b)=>a+b,0), applied=Math.min(total,remaining);
  const exact=debts.map(d=>total?applied*d/total:0), parts=exact.map(Math.floor);
@@ -3912,7 +3917,7 @@ function calcView(){
  const p=orderProfitFor(calcTx,database.orders.find(o=>String(o.id)===String(activeOrder))), paidSalary=financialSummary(calcTx).salaryPaid;
  const historicalNote=p.historicalPaidWorks.requiresReconciliation?`<div class="az-calc-note">Исторически оплаченные работы: ${money(p.historicalPaidWorks.cents/100)} (${p.historicalPaidWorks.count}). Требуется сверка с журналом. Сумма не добавлена к начислениям, выплатам или себестоимости; прибыль отражает только журнал.</div>`:'';
  const stockDetails=`Списано со склада: ${money(p.stockUsed)}. Осталось по плану: ${money(p.stockExpected)}. Закупка на общий склад не считается повторным расходом заказа.`;
- const brigadeDetails=brigadeMemberBalances(database.journal.filter(t=>String(t.orderId)===String(activeOrder))).map(g=>`<div class="az-calc-note"><strong>${escape(g.crew)}</strong>${[...g.members.values()].map(m=>`<div>${escape(m.name)}: начислено ${money(m.earned/100)}, выплачено ${money(m.paid/100)}, ${m.earned>=m.paid?'остаток':'аванс'} ${money(Math.abs(m.earned-m.paid)/100)}</div>`).join('')}<div>Без распределения: ${money(g.unallocated/100)}. Общие выплаты: ${money(g.commonPaid/100)}. Остаток без распределения: ${money((g.unallocated-g.unallocatedPaid)/100)}. Общий аванс: ${money(g.commonAdvance/100)}.</div><small>Общие выплаты сначала погашают нераспределённое начисление, затем остатки участников пропорционально.</small></div>`).join('');
+ const brigadeDetails=brigadeMemberBalances(database.journal.filter(t=>String(t.orderId)===String(activeOrder))).map(g=>`<div class="az-calc-note"><strong>${escape(g.crew)}</strong>${[...g.members.values()].map(m=>`<div>${escape(m.name)}: начислено ${money(m.earned/100)}, выплачено ${money(m.paid/100)}, ${m.earned>=m.paid?'остаток':'аванс'} ${money(Math.abs(m.earned-m.paid)/100)}</div>`).join('')}<div>Без распределения: ${money(g.unallocated/100)}. Общие выплаты: ${money(g.commonPaid/100)}. Остаток без распределения: ${money(brigadeCommonBalance(g).due/100)}. Общий аванс: ${money(brigadeCommonBalance(g).advance/100)}.</div><small>Общие выплаты сначала погашают нераспределённое начисление, затем остатки участников пропорционально.</small></div>`).join('');
  const wageDetails=`Зарплата по прогнозу: ${money(p.salaryAll)}. Начислено: ${money(financialSummary(calcTx).salaryAccrued)}. Выплачено: ${money(paidSalary)}. К выплате: ${money(wageDebtFor(calcTx))}. По выполненным видам работ сопоставлено: ${money(p.salaryMatched)}.`;
  const workRows=calcTx.filter(t=>t.kind==='accrual').map(t=>`<div class="az-calc-line"><span>${escape(t.name)}<small style="display:block;color:#999">${txSettled(t)?'✓ Выполнено':'Не выполнено'}</small></span><strong>${money(sum(t))}</strong></div>`).join('')||'<p class="az-calc-note">Виды работ пока не добавлены.</p>';
  return `<div class="az-calc-section"><h3>Финансовый результат · за всё время заказа</h3><div class="az-calc-grid"><div class="az-calc-kpi"><small>Прибыль сейчас</small><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong><p class="az-calc-note">${p.current===null?'Проверьте этапы работ и себестоимость':p.completedCount+' из '+p.workCount+' видов работ выполнено'}</p></div><div class="az-calc-kpi"><small>Прогноз прибыли</small><strong class="${p.forecast>=0?'az-green':'az-red'}">${money(p.forecast)}</strong><p class="az-calc-note">Предварительно, без неизвестных будущих затрат и налогов</p></div></div></div>

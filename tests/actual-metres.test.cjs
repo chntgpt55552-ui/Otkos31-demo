@@ -29,6 +29,24 @@ test('stage remainder corrects floating-point noise without rounding genuine fra
  assert.equal(remaining(1.234567890123,0),1.234567890123);
  assert.equal(remaining(1e-10,0),1e-10);
 });
+test('a frozen common crew advance offsets only unallocated wages of the same crew and order',()=>{
+ const debt=vm.runInNewContext([
+  section('const otCashKinds =','function otSameData('),
+  section('function txSettled(', '\n'),
+  section('function brigadeCommonBalance(', 'function migrateLegacyBrigadePayments('),
+  'wageDebtFor',
+ ].join('\n'),{OtOrderFinanceBreakdown:api});
+ const crew='Бригада: Учебная';
+ const payment={kind:'salaryPay',orderId:'o',person:crew,amount:150.25,done:true,paid:true,
+  brigadeAllocation:{unallocated:0,members:[],advance:15025}};
+ const later={...wage,person:crew,amount:100,done:true};
+ assert.equal(debt([slope,payment,later]),0);
+ assert.equal(debt([slope,payment,later,{...later,orderId:'another'}]),100);
+ assert.equal(debt([slope,payment,later,{...later,person:'Бригада: Другая'}]),100);
+ assert.equal(debt([{...slope,brigadeMembers:['Учебный участник'],brigadeSplitMode:'equal'},payment,later]),100);
+ assert.equal(debt([slope,payment,{...later,amount:200}]),49.75);
+ assert.deepEqual(payment.brigadeAllocation,{unallocated:0,members:[],advance:15025});
+});
 // Load the shipped settlement, kopeck arithmetic and profit functions together.
 const profitFor = vm.runInNewContext([
  section('const otCashKinds =', 'function otSameData('),

@@ -2492,7 +2492,7 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  await page.reload();expect(await read()).toEqual(corrected);
 });
 
-for(const settle of [false,true])test(settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
+for(const settle of [false,true,'advance'])test(settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
  await page.setViewportSize({width:320,height:820});
  const fixture=require('./fixtures/review-stock-issue.cjs')(),order=fixture.db.orders[0],work=fixture.work;
  order.quoteVersionsV1=[{mode:'simple',rows:[[work.name,'п/м',4,1000]],version:1,total:4000,vat:0}];
@@ -2523,19 +2523,53 @@ for(const settle of [false,true])test(settle?'partial crew payment across two co
   page.once('dialog',d=>d.accept());await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();
   await expect(stage).toHaveCount(0);
  };
+ const modal=page.locator('#az-modal');
+ const crew='Бригада: '+fixture.directory.brigadesV1[0].name,az=page.locator('#az-app');
+ const draftPayment=async sum=>{
+  if(await az.isVisible())await az.locator('#az-back').click();
+  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await card.locator('[data-oc-route="quick:payment"]').click();
+  await modal.locator('#az-kind').selectOption('salaryPay');
+  await modal.locator('#az-name').selectOption({label:work.name});
+  await modal.locator('#az-amount').fill(String(sum));
+  await modal.locator('#az-person').selectOption({label:crew});
+  const prompts=[];
+  const onDialog=d=>{prompts.push(d.message());return d.dismiss();};
+  page.on('dialog',onDialog);
+  await modal.locator('#az-save').click();
+  page.off('dialog',onDialog);
+  expect(prompts).toEqual([]);
+  await expect(modal).not.toHaveClass(/az-visible/);
+  await az.locator('[data-mode=list]').click();
+  return (await read()).db.journal.at(-1);
+ };
  await open();await card.locator('button.vc-jump[data-oc-route="cut"]').click();
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  const item=panel.locator('[data-review-stock-status]');
  page.once('dialog',d=>d.accept());await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
  await item.getByLabel('Работа для монтажа').selectOption(work.id);
  await item.getByRole('button',{name:'Оформить монтаж',exact:true}).click();await postStage(4,200);
- const first=await read();
+ let first=await read();
+ let advanced;
  expect(first).toMatchObject({planned:4,actual:4,stockIssues:[],issues:[],summary:{accrued:4000,performed:4000,salaryAccrued:800,received:500}});
  expect(first.db.journal.find(t=>t.id===work.id).done).toBe(true);
  expect(first.db.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
+ if(settle==='advance'){
+  await open();
+  const advance=await draftPayment(950.25),warnings=[];
+  page.once('dialog',d=>{warnings.push(d.message());return d.accept();});
+  await az.locator('input[data-check="'+advance.id+'"]').check();
+  expect(warnings).toEqual([expect.stringContaining('учесть сумму как аванс')]);
+  const paid=await read();
+  advanced=paid.db.journal.at(-1);
+  expect(advanced).toMatchObject({id:advance.id,paid:true,brigadeAllocation:{unallocated:80000,members:[],advance:15025}});
+  expect(paid.summary).toMatchObject({salaryAccrued:800,salaryPaid:950.25,salaryOwed:0});
+  expect(paid.cash.balance).toBe(first.cash.balance-950.25);
+  expect(paid.db.journal.slice(0,-1)).toEqual(first.db.journal);
+  first=paid;
+ }
  await open();await card.getByRole('tab',{name:'Финансы',exact:true}).click();
  await card.locator('[data-oc-route="quick:payment"]').click();
- const modal=page.locator('#az-modal');
  await modal.locator('#az-kind').selectOption('accrual');
  await modal.locator('#az-name').selectOption({label:work.name});
  if(!await modal.locator('#az-qty').isVisible())await modal.locator('#az-toggle-quantity').click();
@@ -2570,26 +2604,26 @@ for(const settle of [false,true])test(settle?'partial crew payment across two co
   summary:{accrued:6400,performed:6400,salaryAccrued:1100,received:500}});
  await page.reload();expect(await read()).toEqual(final);
  if(!settle)return;
- expect(final.summary).toMatchObject({salaryPaid:0,salaryOwed:1100});
- const crew='Бригада: '+fixture.directory.brigadesV1[0].name,az=page.locator('#az-app');
- const draftPayment=async sum=>{
-  if(await az.isVisible())await az.locator('#az-back').click();
-  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
-  await card.locator('[data-oc-route="quick:payment"]').click();
-  await modal.locator('#az-kind').selectOption('salaryPay');
-  await modal.locator('#az-name').selectOption({label:work.name});
-  await modal.locator('#az-amount').fill(String(sum));
-  await modal.locator('#az-person').selectOption({label:crew});
-  const prompts=[];
-  const onDialog=d=>{prompts.push(d.message());return d.dismiss();};
+ if(settle==='advance'){
+  expect(planned.summary).toMatchObject({salaryAccrued:800,salaryPaid:950.25,salaryOwed:0});
+  expect(final.summary).toMatchObject({salaryAccrued:1100,salaryPaid:950.25,salaryOwed:149.75});
+  expect(final.db.journal.find(t=>t.id===advanced.id)).toEqual(advanced);
+  const rest=await draftPayment(149.75),warnings=[];
+  const onDialog=d=>{warnings.push(d.message());return d.dismiss();};
   page.on('dialog',onDialog);
-  await modal.locator('#az-save').click();
+  await az.locator('input[data-check="'+rest.id+'"]').check();
   page.off('dialog',onDialog);
-  expect(prompts).toEqual([]);
-  await expect(modal).not.toHaveClass(/az-visible/);
-  await az.locator('[data-mode=list]').click();
-  return (await read()).db.journal.at(-1);
- };
+  expect(warnings).toEqual([]);
+  const settled=await read();
+  expect(settled.summary).toMatchObject({salaryAccrued:1100,salaryPaid:1100,salaryOwed:0,currentProfit:final.summary.currentProfit});
+  expect(settled.db.journal.at(-1)).toMatchObject({kind:'salaryPay',paid:true,brigadeAllocation:{unallocated:14975,members:[],advance:0}});
+  expect(settled.db.journal.slice(0,-1)).toEqual(final.db.journal);
+  expect(settled.db.orders).toEqual(final.db.orders);
+  expect(settled).toMatchObject({ledger:final.ledger,stock:final.stock,issues:[],stockIssues:[]});
+  expect(settled.cash.balance).toBe(final.cash.balance-149.75);
+  await page.reload();expect(await read()).toEqual(settled);return;
+ }
+ expect(final.summary).toMatchObject({salaryPaid:0,salaryOwed:1100});
  const draft=await draftPayment(450.25),draftState=await read();
  expect(draft).toMatchObject({kind:'salaryPay',person:crew,amount:450.25,paid:false});
  expect(draftState.summary).toMatchObject({salaryAccrued:1100,salaryPaid:0,salaryOwed:1100});
