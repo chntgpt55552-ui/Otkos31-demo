@@ -89,13 +89,19 @@ export function renderDocumentPages(s,i){
  page();const rows=a=>a.forEach(r=>line(r.join(" | ")));
  if(i===0){
   quoteTable();
-  const payment=s.quote.customerPaymentTermsV1, byProject=s.quote.customerPaymentTermsByProjectV1;
-  if(payment||byProject?.length){
+  for(const [key,label] of [
+   ["customerPaymentTermsV1","Условия оплаты"],
+   ["customerWorkTimelineV1","Сроки выполнения"],
+   ["customerWarrantyTermsV1","Гарантийные условия"],
+  ]){
+   const value=s.quote[key];
+   const byProject=(s.quote.customerConditionsByProjectV1??[]).filter(s=>s.conditions[key]);
+   if(!value&&!byProject.length)continue;
    if(y+72>1590)page();
-   if(payment){line("Условия оплаты:");line(payment);}
-   if(byProject?.length){
-    line("Условия оплаты по подпроектам:");
-    for(const {name,text} of byProject)line(name+" — "+text);
+   if(value){line(label+":");line(value);}
+   if(byProject.length){
+    line(label+" по подпроектам:");
+    for(const {name,conditions} of byProject)line(name+" — "+conditions[key]);
    }
   }
   if(s.customerGeometry?.length){

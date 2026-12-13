@@ -2858,7 +2858,7 @@ test('client PDF optionally prints versioned dimensions and sketches for both qu
  expect(await read()).toEqual(before);
 });
 
-test('manual payment terms are frozen per customer quote version without payment transactions',async({page})=>{
+test('manual customer conditions are frozen per quote version without operational writes',async({page})=>{
  await page.setViewportSize({width:320,height:820});
  const key='otkos31_orders_alzex_one_journal_v1',id='client-quote-payment';
  const rows=[['Монтаж откосов','п.м.',4,500],['Панель по КП','шт.',2,350]];
@@ -2891,26 +2891,40 @@ test('manual payment terms are frozen per customer quote version without payment
  };
  const original='Аванс после согласования заявки.\nОстаток после приёмки.';
  const revision='Оплата после подписания акта.';
+ const originalTime='Монтаж в течение 10 рабочих дней.';
+ const changedTime='Монтаж в согласованную дату.';
+ const originalWarranty='Условия гарантии по договору.';
+ const changedWarranty='Обслуживание по согласованному приложению.';
  await open();const initial=await read();await edit();
  const term=planning.getByLabel('Условия оплаты для клиента',{exact:true});
+ const timing=planning.getByLabel('Сроки выполнения для клиента',{exact:true});
+ const warranty=planning.getByLabel('Гарантийные условия для клиента',{exact:true});
  await term.fill(original);
+ await timing.fill(originalTime);
+ await warranty.fill(originalWarranty);
  await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  let state=await read();
  expect(state.db.orders[0].quoteDraftsV1.customerPaymentTermsV1).toBe(original);
+ expect(state.db.orders[0].quoteDraftsV1).toMatchObject({customerWorkTimelineV1:originalTime,customerWarrantyTermsV1:originalWarranty});
  expect(state.db.orders[0].quoteVersionsV1).toEqual(order.quoteVersionsV1);
  await planning.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
  await expect(planning).toContainText('Условия оплаты в новой версии');
- await term.fill(revision);
+ await expect(planning).toContainText('Сроки выполнения в новой версии');
+ await expect(planning).toContainText('Гарантийные условия в новой версии');
+ await timing.fill(changedTime);
  await planning.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
  await expect(planning).toContainText('Данные изменились. Повторите сравнение.');
  expect((await read()).db.orders[0].quoteVersionsV1).toEqual(order.quoteVersionsV1);
- await term.fill(original);
+ await timing.fill(originalTime);
  await planning.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
  await planning.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
  await expect(planning).toContainText('КП №2 зафиксировано');
  const approved=await read();
- expect(approved.db.orders[0].quoteVersionsV1[1]).toMatchObject({total:2700,customerPaymentTermsV1:original});
+ expect(approved.db.orders[0].quoteVersionsV1[1]).toMatchObject({total:2700,customerPaymentTermsV1:original,
+  customerWorkTimelineV1:originalTime,customerWarrantyTermsV1:originalWarranty});
  await term.fill(revision);
+ await timing.fill(changedTime);
+ await warranty.fill(changedWarranty);
  await planning.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
  await open();await docs();
  const before=await read();
@@ -2923,7 +2937,9 @@ test('manual payment terms are frozen per customer quote version without payment
   await planning.getByRole('button',{name:'Копировать клиентское КП',exact:true}).click();
   return page.evaluate(()=>[window.paymentPdf.join('\n'),window.paymentCopied]);
  };
- for(const [v,expected] of [['1',''],['2',original],['draft',revision]]){
+ for(const [v,expected,expectedTime,expectedWarranty] of [
+  ['1','','',''],['2',original,originalTime,originalWarranty],['draft',revision,changedTime,changedWarranty],
+ ]){
   await version.selectOption(v);
   for(const kind of ['simple','extended']){
    await form.selectOption(kind);
@@ -2933,7 +2949,13 @@ test('manual payment terms are frozen per customer quote version without payment
    for(const body of [pdf,text]){
     if(expected)expect(body).toContain('Условия оплаты:\n'+expected);
     else expect(body).not.toContain('Условия оплаты:');
+    if(expectedTime)expect(body).toContain('Сроки выполнения:\n'+expectedTime);
+    else expect(body).not.toContain('Сроки выполнения:');
+    if(expectedWarranty)expect(body).toContain('Гарантийные условия:\n'+expectedWarranty);
+    else expect(body).not.toContain('Гарантийные условия:');
     expect(body).not.toContain(v==='2'?revision:original);
+    expect(body).not.toContain(v==='2'?changedTime:originalTime);
+    expect(body).not.toContain(v==='2'?changedWarranty:originalWarranty);
     expect(body).not.toMatch(/Внутренняя закупочная строка|себестоимость|комиссия|прибыль/i);
    }
   }

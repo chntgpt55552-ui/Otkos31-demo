@@ -26,6 +26,22 @@ test('customer quote text uses rounded sales lines, printed total and only custo
  ]);
  assert.deepEqual(snapshot,before);
 });
+test('quote forms carry explicit customer deadlines and warranty text without inferring conditions',()=>{
+ const rows=[['Монтаж','п.м.',3.25,123.45],['Панель','шт.',2,71.13]];
+ const options={project:'Объект',version:2,vat:0,mode:'extended',days:99,garantee:'внутреннее поле',
+  customerPaymentTermsV1:'   ',customerWorkTimelineV1:'  После заявки.\r\nВ согласованную дату.  ',
+  customerWarrantyTermsV1:'  По подписанному приложению.  '};
+ const q=model.quote(rows,options,shared);
+ const forms=model.customerQuoteForms(q,rows.map(([name,unit],i)=>({name,unit,role:i?'slopes':'slopes:metres'})),shared);
+ for(const form of [forms.simple,forms.extended]){
+  assert.equal(form.total,543.47);
+  assert.deepEqual(model.customerConditions(form),{customerWorkTimelineV1:'После заявки.\nВ согласованную дату.',
+   customerWarrantyTermsV1:'По подписанному приложению.'});
+  assert.deepEqual(model.customerConditionLines(form),['Сроки выполнения:','После заявки.\nВ согласованную дату.',
+   'Гарантийные условия:','По подписанному приложению.']);
+ }
+ assert.deepEqual(model.customerConditions({days:99,guarantee:'Внутреннее поле'}),{});
+});
 test('joint quote formats preserve cents and use only the saved sales rows and explicit grouping',()=>{
  const create=(id,rows,roles)=>({id,name:'Участок '+id,quoteVersionsV1:[{
   ...model.quote(rows,{project:id,version:2,mode:'extended',vat:0},shared),

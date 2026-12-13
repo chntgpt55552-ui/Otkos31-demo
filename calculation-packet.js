@@ -230,7 +230,10 @@ function dossier(order,q,ctx){
   if(i===1&&s.reviewOrderNote)note(i,s.reviewOrderNote);
   table(i,'Состав предложения',['Наименование','Ед.','Кол-во','Цена','Сумма'],q.rows.map(a=>[a[0],a[1],fmt(a[2]),money(a[3]),money(amount(a)/100)]));
   note(i,'Итого   '+money(q.total)+'     ·     '+(q.vat?'В том числе НДС '+fmt(q.vat)+' %   '+money(r.result.vat):'НДС 0 %'));
-  if(i===0&&validated.customerPaymentTermsV1)note(i,'Условия оплаты:\n'+validated.customerPaymentTermsV1);
+  if(i===0){
+   const conditions=model.customerConditionLines(validated);
+   if(conditions.length)note(i,conditions.join('\n'));
+  }
  }
  const material=r.rows('materials'),labour=r.rows('labour');
  const req=new Map();
