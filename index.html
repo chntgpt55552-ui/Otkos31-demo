@@ -489,6 +489,8 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet.vc-calc .cc-block>summary::after{content:'›';color:#deb47e;text-align:center}
 #oc-sheet.vc-calc .cc-block[open]>summary::after,#oc-sheet .cc-cost-stack[open]>summary .oc-cost-chevron{transform:rotate(90deg)}
 #oc-sheet .cc-cost-body{display:grid;gap:6px;padding:4px 0}
+#oc-sheet.vc-calc .cc-cost-body>.cc-block{order:0!important}
+#oc-sheet.vc-calc .cc-cost-body .cc-content h3{display:none}
 #oc-sheet .cc-cost-body .cc-content{padding:0 6px 8px}
 #oc-sheet .cc-deductions:empty{display:none}
 #oc-sheet .cc-deductions{border-top:1px solid #444;padding:3px 8px}
