@@ -87,7 +87,29 @@ export function renderDocumentPages(s,i){
    if(hasOpenings&&(paid||hasMetres))line("Средняя цена за окно: "+fmt(s.quote.total/openings)+" ₽");
  }
  page();const rows=a=>a.forEach(r=>line(r.join(" | ")));
- if(i===0)quoteTable();
+ if(i===0){
+  quoteTable();
+  if(s.customerGeometry?.length){
+   page();
+   ctx.font="bold 28px Arial";line("Приложение · размеры и эскизы");
+   for(const {label,count,dimensions,outline} of s.customerGeometry){
+    if(y+220>1590)page();
+    ctx.font="bold 24px Arial";line(label+" · "+count+" шт.");
+    ctx.font="24px Arial";
+    for(const size of dimensions)line(size);
+    if(!outline)continue;
+    const bounds=outline.reduce(([l,t,r,b],[x,z])=>[Math.min(l,x),Math.min(t,z),Math.max(r,x),Math.max(b,z)],[Infinity,Infinity,-Infinity,-Infinity]);
+    const [l,t,r,b]=bounds, w=r-l,h=b-t;
+    if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)continue;
+    if(y+170>1590)page();
+    line("Эскиз · условный масштаб");
+    const scale=Math.min(300/w,100/h),top=y;
+    ctx.strokeStyle="#334155";ctx.lineWidth=2;ctx.beginPath();
+    outline.forEach(([x,z],j)=>ctx[j===0?"moveTo":"lineTo"](65+(x-l)*scale,top+(z-t)*scale));
+    ctx.closePath();ctx.stroke();y+=h*scale+24;
+   }
+  }
+ }
  if(i===1){
    const {length,width}=sheetFormat(s.format);
    for(const [j,sheet] of s.sheets.entries()){

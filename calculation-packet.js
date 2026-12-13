@@ -135,6 +135,31 @@ function frozen(order,q){
  if(r.total!==q.total||r.vat!==q.vat||r.fee!==q.fee||JSON.stringify(r.rows)!==JSON.stringify(q.rows))throw Error('Снимок не соответствует выбранному КП');
  return s;
 }
+// Client geometry is independent of cutting, costs, stock and order history.
+function customerGeometry(order,q,{draft=false,measure,sills}={}){
+ const src=draft?{spec:measure?.(),sills:sills?.()}:frozen(order,q);
+ const positive=n=>Number.isFinite(n)&&n>0;
+ const rectangle=(w,h)=>[[0,0],[w,0],[w,h],[0,h]];
+ const result=[];
+ for(const [i,w] of (src?.spec?.rows??[]).entries()){
+  if(!Number.isSafeInteger(w.count)||w.count<1)continue;
+  const width=w.geometry==='rectangle'&&positive(w.width)&&positive(w.height)?w.width:null;
+  const height=width===null?null:w.height;
+  let outline=width===null?null:rectangle(width,height);
+  if(w.mode==='custom'&&w.nodes?.length>=3&&w.nodes.every(n=>Number.isFinite(n.x)&&Number.isFinite(n.y)))
+   outline=w.nodes.map(({x,y})=>[x,y]);
+  const sides=(w.parts??[]).filter(p=>p.enabled!==false&&positive(p.length)&&positive(p.depth))
+   .map(p=>p.side+': '+p.length+' × '+p.depth+' мм');
+  const dimensions=width===null?sides:[width+' × '+height+' мм (ширина × высота)',...sides];
+  if(dimensions.length||outline)result.push({label:w.name||'Окно '+(i+1),count:w.count,dimensions,outline});
+ }
+ for(const row of src?.sills??[]){
+  const {length,depth,count}=row;
+  if(!positive(length)||!positive(depth)||!Number.isSafeInteger(count)||count<1)continue;
+  result.push({label:row.label||'Подоконник',count,dimensions:[length+' × '+depth+' мм (длина × глубина)'],outline:rectangle(length,depth)});
+ }
+ return result;
+}
 function previous(order,q){
  if(!q)return null;
  let finance;
@@ -418,5 +443,5 @@ function mount(parent,order,ctx){
   }catch(e){status.textContent=e.message;}
  };
 }
-root.OtCalcPacket={mount,snapshot,report,previous,live,dossier,pdf,archive};
+root.OtCalcPacket={mount,snapshot,report,previous,live,dossier,pdf,archive,customerGeometry};
 })(globalThis);

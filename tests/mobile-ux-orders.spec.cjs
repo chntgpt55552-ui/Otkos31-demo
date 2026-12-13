@@ -2768,3 +2768,92 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
  expect(await read()).toEqual(beforeDecline);
  await page.reload();expect(await read()).toEqual(beforeDecline);
 });
+
+test('client PDF optionally prints versioned dimensions and sketches for both quote forms',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const key='otkos31_orders_alzex_one_journal_v1',id='client-quote-geometry';
+ const sales=[['Монтаж откосов','п.м.',4,500],['Панель по КП','шт.',2,350]];
+ const assignments=sales.map(([name,unit],i)=>({name,unit,role:i?'slopes':'slopes:metres'}));
+ const order={id,name:'Учебный заказ с эскизами',parent:null,status:'В работе',
+  windowTypes:[{id:'client-window',name:'Учебное окно А',count:2,mode:'simple',geometry:'rectangle',
+   width:1280,height:1460,depth:220,parts:[{side:'Левая',length:1460,depth:220},{side:'Правая',length:1460,depth:220},{side:'Верхняя',length:1280,depth:220}]}],
+  importedSillsV1:[{label:'Учебный подоконник',material:'Учебное изделие',length:1530,depth:310,count:2}],
+  quoteDraftsV1:{mode:'extended',extended:sales,vat:0,fee:16,customerFormV1:assignments},
+  importedCostsV1:[['Внутренняя закупочная строка','шт.',2,791]],
+  quoteVersionsV1:[{project:'Учебный заказ с эскизами',version:1,mode:'extended',rows:sales,total:2700,vat:0,fee:16,customerFormV1:assignments}]};
+ await page.addInitScript(({key,order})=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+  window.geometryPDF={lines:[],sketches:0};
+  const proto=CanvasRenderingContext2D.prototype, draw=proto.fillText, stroke=proto.stroke;
+  proto.fillText=function(text,...args){window.geometryPDF.lines.push(String(text));return draw.call(this,text,...args);};
+  proto.stroke=function(...args){window.geometryPDF.sketches++;return stroke.apply(this,args);};
+ },{key,order});
+ const card=page.locator('#ot-order-card'),planning=page.locator('dialog[data-order-planning][open]');
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const open=async()=>{await page.goto('http://127.0.0.1:8080/');await page.locator('[data-orders-open="'+id+'"]').click();};
+ const docs=async()=>{await card.getByRole('tab',{name:'Обзор',exact:true}).click();await card.locator('[data-oc-section=docs] [data-oc-route=docs]').click();};
+ const render=async()=>{
+  await page.evaluate(()=>window.geometryPDF={lines:[],sketches:0});
+  await planning.getByRole('button',{name:'Открыть предпросмотр',exact:true}).click();
+  await expect(planning.getByAltText('Страница документа')).toBeVisible();
+  return await page.evaluate(()=>({text:window.geometryPDF.lines.join('\n'),sketches:window.geometryPDF.sketches}));
+ };
+ await open();await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.locator('[data-oc-section=commercial] [data-oc-route=kp]').click();
+ await planning.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
+ await planning.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
+ await expect(planning).toContainText('КП №2 зафиксировано');
+ const frozen=(await read()).orders[0].calcPacketsV1.at(-1);
+ expect(frozen.spec.rows[0]).toMatchObject({name:'Учебное окно А',width:1280,height:1460});
+ await planning.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
+ await card.getByRole('button',{name:'Добавить окно',exact:true}).click();
+ const measurement=page.getByRole('dialog',{name:'Окна и размеры'});
+ await measurement.getByLabel('Высота, мм',{exact:true}).fill('1777');
+ await measurement.getByLabel('Ширина, мм',{exact:true}).fill('1155');
+ await measurement.getByLabel('Глубина откоса, мм').fill('205');
+ await measurement.getByLabel('Одинаковых окон, шт.').fill('1');
+ await measurement.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
+ await expect(measurement).toHaveCount(0);
+ await open();await docs();
+ const opt=planning.getByRole('checkbox',{name:'Размеры и эскизы в PDF'});
+ const version=planning.getByLabel('Версия КП для PDF');
+ const form=planning.getByRole('combobox',{name:'Форма из продажной сметы'});
+ const before=await read();
+ expect(before.orders[0].calcPacketsV1.at(-1)).toEqual(frozen);
+ expect(before.orders[0].windowTypes).toContainEqual(expect.objectContaining({geometry:expect.objectContaining({width:1155,height:1777})}));
+ await expect(opt).not.toBeChecked();
+ for(const kind of ['simple','extended']){
+  await version.selectOption('2');await form.selectOption(kind);
+  const clean=await render();
+  expect(clean).toMatchObject({sketches:0});
+  expect(clean.text).toContain('Итого: 2700.00 ₽');
+  expect(clean.text).not.toMatch(/размеры и эскизы|Учебное окно А/);
+  await opt.check();
+  const withGeometry=await render();
+  expect(withGeometry.text).toContain('Итого: 2700.00 ₽');
+  expect(withGeometry.text).toContain('Приложение · размеры и эскизы');
+  expect(withGeometry.text).toContain('Учебное окно А · 2 шт.');
+  expect(withGeometry.text).toContain('1280 × 1460 мм (ширина × высота)');
+  expect(withGeometry.text).toContain('1530 × 310 мм (длина × глубина)');
+  expect(withGeometry.text).not.toMatch(/1155 × 1777|Внутренняя закупочная строка|себестоимость|комиссия|прибыль/i);
+  expect(withGeometry.sketches).toBe(2);
+  if(kind==='simple')expect(withGeometry.text).toContain('Откосы под ключ');
+  else expect(withGeometry.text).toContain('Панель по КП');
+  await opt.uncheck();
+  expect(await render()).toEqual(clean);
+ }
+ await opt.check();await version.selectOption('1');
+ const legacy=await render();
+ expect(legacy.sketches).toBe(0);
+ expect(legacy.text).not.toContain('Приложение · размеры и эскизы');
+ await expect(planning).toContainText('Для выбранной версии КП нет размеров и эскизов');
+ await version.selectOption('draft');
+ const draft=await render();
+ expect(draft.text).toContain('1155 × 1777 мм (ширина × высота)');
+ expect(draft.sketches).toBe(3);
+ const pending=page.waitForEvent('download');
+ await planning.getByRole('button',{name:'Скачать PDF',exact:true}).click();
+ expect(readFileSync(await (await pending).path()).subarray(0,5).toString()).toBe('%PDF-');
+ expect(await read()).toEqual(before);
+});

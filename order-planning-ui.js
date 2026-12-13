@@ -1495,6 +1495,8 @@ function open(ctx,initial){
   const form=el('select','',formLabel);
   form.setAttribute('aria-label','Форма из продажной сметы');
   form.add(new Option('Расширенное КП','extended'));form.add(new Option('Простое КП','simple'));
+  const geometryLabel=el('label','Размеры и эскизы в PDF',body);
+  const geometry=el('input','',geometryLabel);geometry.type='checkbox';
   const screen=document.createElement('div');
   function selectedQuote(){
    if(version.value==='legacy'){
@@ -1508,10 +1510,18 @@ function open(ctx,initial){
    if(!offer)throw Error('Добавьте позиции КП');
    return offer;
   }
+  function customerQuote(source=selectedQuote()){
+   const assignments=currentForms();
+   return assignments&&form.value==='simple'?model.customerQuoteForms(source,assignments).simple:source;
+  }
   function payload(i){
    if(i===0){
-    const source=selectedQuote(),assignments=currentForms();
-    return {quote:assignments&&form.value==='simple'?model.customerQuoteForms(source,assignments).simple:source};
+    const source=selectedQuote();
+    const quote=customerQuote(source);
+    if(!geometry.checked)return {quote};
+    const rows=root.OtCalcPacket.customerGeometry(o,source,{draft:version.value==='draft',measure:ctx.measure,sills:ctx.sills});
+    if(!rows.length)status.textContent='Для выбранной версии КП нет размеров и эскизов. PDF сформирован без приложения.';
+    return {quote,customerGeometry:rows};
    }
    const order=current(), header={project:o.name,version:'просчёт'};
    if(i===1){
@@ -1550,6 +1560,8 @@ function open(ctx,initial){
    clear();form.value='extended';formLabel.hidden=documentType.value!=='0'||!currentForms();
    copy.disabled=copy.hidden=documentType.value!=='0';
    copy.style.display=copy.hidden?'none':'';copyStatus.textContent='';
+   geometry.disabled=documentType.value!=='0';geometryLabel.hidden=geometry.disabled;
+   geometryLabel.style.display=geometry.disabled?'none':'';
   }
   const renderPdf=()=>{
    const i=Number(documentType.value);
@@ -1581,11 +1593,12 @@ function open(ctx,initial){
   });
   const copy=button('Копировать клиентское КП',async()=>{
    if(documentType.value!=='0')return;
-   try{await navigator.clipboard.writeText(model.customerQuoteText(payload(0).quote,shared));copyStatus.textContent='КП скопировано';}
+   try{await navigator.clipboard.writeText(model.customerQuoteText(customerQuote(),shared));copyStatus.textContent='КП скопировано';}
    catch(e){copyStatus.textContent='Не удалось скопировать КП. '+e.message;}
   });
   const copyStatus=el('p','',body);copyStatus.setAttribute('role','status');
   version.onchange=documentType.onchange=selectDocument;form.onchange=()=>{clear();copyStatus.textContent='';};
+  geometry.onchange=()=>{clear();status.textContent='';};
   selectDocument();
   body.append(screen);
  }
