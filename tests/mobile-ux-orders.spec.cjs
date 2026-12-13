@@ -2491,3 +2491,82 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  await dialog.getByRole('button',{name:'Отмена',exact:true}).click();
  await page.reload();expect(await read()).toEqual(corrected);
 });
+
+test('adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ const fixture=require('./fixtures/review-stock-issue.cjs')(),order=fixture.db.orders[0],work=fixture.work;
+ order.quoteVersionsV1=[{mode:'simple',rows:[[work.name,'п/м',4,1000]],version:1,total:4000,vat:0}];
+ fixture.directory.person=['Учебный монтажник'];
+ fixture.db.journal.push({id:'extra-advance',orderId:order.id,kind:'payment',name:'Аванс',date:work.date,
+  amount:500,done:true,paid:true,account:'Наличные'});
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
+ await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+  localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
+ },{key,ledgerKey,dirKey,fixture});
+ const read=()=>page.evaluate(({key,ledgerKey,id})=>{
+  const db=JSON.parse(window.otStorage.getItem(key));
+  const stock=window.otStockReport(db.journal,window.otMaterialCore.read().items);
+  return {db,ledger:window.otStorage.getItem(ledgerKey),stock:stock.rows,stockIssues:stock.issues,
+   summary:window.otFinancialSummary(id),cash:window.otCompanyCash(),issues:window.otJournalIntegrity(db),
+   planned:window.OtOrderFinanceBreakdown.ledgerMetres(db.journal).slopes,
+   actual:window.OtOrderFinanceBreakdown.ledgerMetres(db.journal,true).slopes};
+ },{key,ledgerKey,id:order.id});
+ const url='http://127.0.0.1:8080/',card=page.locator('#ot-order-card');
+ const open=async()=>{await page.goto(url);await page.locator('[data-orders-open="'+order.id+'"]').click();};
+ const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
+ const postStage=async(qty,rate)=>{
+  await stage.getByLabel('Объём работ за этап').fill(String(qty));
+  await stage.getByLabel('Бригада',{exact:true}).selectOption(fixture.directory.brigadesV1[0].id);
+  await stage.getByLabel('Тариф этапа').fill(String(rate));
+  page.once('dialog',d=>d.accept());await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();
+  await expect(stage).toHaveCount(0);
+ };
+ await open();await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
+ const item=panel.locator('[data-review-stock-status]');
+ page.once('dialog',d=>d.accept());await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
+ await item.getByLabel('Работа для монтажа').selectOption(work.id);
+ await item.getByRole('button',{name:'Оформить монтаж',exact:true}).click();await postStage(4,200);
+ const first=await read();
+ expect(first).toMatchObject({planned:4,actual:4,stockIssues:[],issues:[],summary:{accrued:4000,performed:4000,salaryAccrued:800,received:500}});
+ expect(first.db.journal.find(t=>t.id===work.id).done).toBe(true);
+ expect(first.db.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
+ await open();await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await card.locator('[data-oc-route="quick:payment"]').click();
+ const modal=page.locator('#az-modal');
+ await modal.locator('#az-kind').selectOption('accrual');
+ await modal.locator('#az-name').selectOption({label:work.name});
+ if(!await modal.locator('#az-qty').isVisible())await modal.locator('#az-toggle-quantity').click();
+ await modal.locator('#az-qty').fill('2');await modal.locator('#az-price').fill('1200');
+ await modal.locator('#az-unit').selectOption('п/м');
+ await modal.locator('#az-finance-centre').selectOption('slopes');
+ await modal.locator('#az-person').selectOption({label:'Учебный монтажник'});
+ await modal.locator('#az-wage-rate').fill('150');
+ await modal.locator('#az-save').evaluate(button=>{button.click();button.click();});
+ await expect(modal).not.toHaveClass(/az-visible/);
+ const planned=await read(),added=planned.db.journal.slice(first.db.journal.length);
+ expect(planned.db.journal.slice(0,first.db.journal.length)).toEqual(first.db.journal);
+ expect(planned.db.orders).toEqual(first.db.orders);
+ expect(added).toHaveLength(2);
+ const [extra,wagePlan]=added;
+ expect(extra).toMatchObject({kind:'accrual',name:work.name,orderId:order.id,qty:2,unit:'п/м',amount:2400,done:false});
+ expect(extra.id).not.toBe(work.id);
+ expect(wagePlan).toMatchObject({kind:'salaryPlan',workId:extra.id,qty:2,amount:300,done:false,stageWageBudgetV1:true});
+ expect(planned).toMatchObject({planned:6,actual:4,stock:first.stock,ledger:first.ledger,cash:first.cash,
+  summary:{accrued:6400,performed:4000,salaryAccrued:800,received:500,receivable:5900,currentProfit:first.summary.currentProfit}});
+ await page.locator('#az-app [data-mode=list]').click();
+ await page.locator('#az-content .az-grow[data-edit="'+extra.id+'"]').click();
+ await page.locator('#az-status-toggle').click();
+ await page.locator('#az-status-menu [data-status="confirmed"]').click();
+ await expect(stage.getByRole('checkbox')).toHaveCount(0);await postStage(2,150);
+ const final=await read();
+ expect(final.db.journal.slice(0,first.db.journal.length)).toEqual(first.db.journal);
+ expect(final.db.orders).toEqual(first.db.orders);
+ expect(final.db.journal.find(t=>t.id===extra.id)).toMatchObject({done:true});
+ expect(final.db.journal.at(-1)).toMatchObject({kind:'salaryPlan',workId:extra.id,amount:300,done:true,paid:false});
+ expect(final).toMatchObject({planned:6,actual:6,issues:[],stockIssues:[],stock:first.stock,ledger:first.ledger,cash:first.cash,
+  summary:{accrued:6400,performed:6400,salaryAccrued:1100,received:500}});
+ await page.reload();expect(await read()).toEqual(final);
+});
