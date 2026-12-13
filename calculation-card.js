@@ -33,7 +33,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  };
  const hub=el(host,'div',null,'vc-hub');
  const head=el(hub,'div',null,'vc-title');
- el(head,'b',order.name||'Заказ');
+ el(head,'b','Расчёт и документы');
  el(head,'small',hasDraft?'Черновик':offer?version:'Без КП');
  const fullReview=order.fullReviewV1;
  const incompleteCost=fullReview?.summary?.stockCostCents===null;
@@ -47,6 +47,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   for(const line of fullReview.summary.lines)el(source,'p',line);
   for(const warning of fullReview.warnings||[])el(source,'small',warning);
  }
+ const nav=el(host,'div',null,'vc-nav');
  const top=el(host,'div',null,'cc-head');
  el(top,'h3','Финансовая сводка');
  const stats=el(top,'div',null,'vc-stats');
@@ -57,7 +58,6 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  const bar=el(top,'div',null,'cc-bar');
  const legend=el(top,'div',null,'vc-legend');
  const comparison=el(top,'div',null,'cc-note');
- const nav=el(host,'div',null,'vc-nav');
  const sections=[];
  const iconRow=(h,name,icon)=>{
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -98,7 +98,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  const switches=['КП','Затраты','Аналитика'].map(k=>button(nav,k,()=>select(k)));
  const lock=el(hub,'label',null,'vc-lock');
  const allow=el(lock,'input');allow.type='checkbox';lock.append('Разрешить корректировку затрат');
- el(quote.body,'h3','Поступления от заказчика');
+ el(quote.body,'h3','Позиции КП');
  el(quote.body,'small','Коммерческие объёмы и цены не меняют замеры.');
  el(materials.body,'h3','Материалы');el(labour.body,'h3','Зарплата монтажников');
  el(costs.body,'h3','Транспорт и комиссии');

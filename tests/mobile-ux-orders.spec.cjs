@@ -188,20 +188,27 @@ test('full review import uses one preview, keeps physical measurements and prese
  await page.goto('http://127.0.0.1:8080/');
  const before=await page.evaluate(()=>window.otDatabaseSnapshot());
  const source=syntheticFullReview();
- async function importSnapshot(){
+ async function importSnapshot(fromFile=false){
   const menu=page.locator('.ot-create-menu');
   if(!await menu.evaluate(el=>el.open))await menu.locator('summary').click();
   await page.getByRole('button',{name:'Импорт заказов из чата',exact:true}).click();
   const dialog=page.locator('dialog[open]');
   await expect(dialog).toHaveCount(1);
-  await dialog.getByLabel('JSON расчёта заказа').fill(JSON.stringify(source));
-  await dialog.getByRole('button',{name:'Проверить расчёт',exact:true}).click();
+  const raw=dialog.getByLabel('JSON расчёта заказа');
+  if(fromFile){
+   await dialog.locator('input[type=file]').setInputFiles({name:'synthetic-review.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(source))});
+   await expect(raw).toBeHidden();
+   expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
+  }else{
+   await raw.fill(JSON.stringify(source));
+   await dialog.getByRole('button',{name:'Проверить расчёт',exact:true}).click();
+  }
   await expect(dialog).toContainText('Проёмы / узлы с указанным количеством: 2');
   await expect(dialog).toContainText('Себестоимость существующей складской детали неизвестна');
   await dialog.getByRole('button',{name:'Добавить проверенные заказы',exact:true}).click();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
  }
- await importSnapshot();
+ await importSnapshot(true);
  const card=page.locator('#ot-order-card');
  await expect(card).toBeVisible();
  await expect(card.locator('[data-cc="revenue"]')).toHaveText('269 ₽');
@@ -222,6 +229,10 @@ test('full review import uses one preview, keeps physical measurements and prese
  const added=imported.orders.find(order=>order.fullReviewV1);
  expect(added.fullReviewV1.source).toEqual(source);expect(added.quoteVersionsV1).toEqual([]);
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await expect(card.getByRole('heading',{name:'Позиции КП',exact:true})).toBeVisible();
+ const calcNav=card.locator('.vc-nav'), financeHead=card.locator('.cc-head');
+ expect((await calcNav.boundingBox()).y).toBeLessThan((await financeHead.boundingBox()).y);
+ await expect(card.locator('.oc-measure-actions')).toBeHidden();
  await card.locator('[data-cc-field="quote-0-3"]').fill('21');
  await expect(card.locator('#oc-add-window')).toBeDisabled();
  await expect(card.locator('#oc-window-constructor')).toBeDisabled();
