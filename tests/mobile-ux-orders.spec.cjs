@@ -231,7 +231,7 @@ test('full review import uses one preview, keeps physical measurements and prese
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await expect(card.getByRole('heading',{name:'Позиции КП',exact:true})).toBeVisible();
  const calcNav=card.locator('.vc-nav'), financeHead=card.locator('.cc-head');
- expect((await calcNav.boundingBox()).y).toBeLessThan((await financeHead.boundingBox()).y);
+ expect((await financeHead.boundingBox()).y).toBeLessThan((await calcNav.boundingBox()).y);
  await expect(card.locator('.oc-measure-actions')).toBeHidden();
  await card.locator('[data-cc-field="quote-0-3"]').fill('21');
  await expect(card.locator('#oc-add-window')).toBeDisabled();

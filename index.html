@@ -475,8 +475,10 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #oc-sheet .vc-wages tr>*:last-child{width:26%}
 #oc-sheet .cc-shortcuts button,#oc-sheet .cc-shortcuts #oc-next-action,#oc-sheet .cc-link{background:#252525;border:1px solid #474747;color:#fff}
 #oc-sheet.vc-calc{gap:8px}
-#oc-sheet.vc-calc .cc-head{order:-1}
-#oc-sheet.vc-calc .vc-nav{order:-2;display:flex;border-radius:22px;background:#202020;padding:3px}
+#oc-sheet.vc-calc .vc-nav{display:flex;border-radius:22px;background:#202020;padding:3px}
+#oc-sheet .cc-caption h3{margin:0}
+#oc-sheet .cc-current-source{max-width:48%;text-align:right}
+#oc-sheet:not(.vc-calc) .cc-quote-volume,#oc-sheet.vc-calc .cc-repeated-total{display:none}
 #oc-sheet .vc-nav button{flex:1;background:none;font-size:clamp(12px,3.55vw,15px);padding:3px;border-radius:22px;min-height:44px;color:#bbb}
 #oc-sheet .vc-nav button[aria-pressed=true]{background:#414141;color:white;font-weight:600}
 #oc-sheet.vc-calc .cc-block{border:0}
@@ -1667,7 +1669,7 @@ function otToggleCardFavorite(event,id,key){
  }
 }
 function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approvedPrice,planCents,forecast,savedPricing,pricingError,numbers,fmt,integrated}){
- const model=window.OtOrderPlanning, details=document.createDocumentFragment();
+ const model=window.OtOrderPlanning, details=document.createDocumentFragment(), quoteDetails=document.createDocumentFragment();
  const add=(tag,label,parent=host)=>{const el=document.createElement(tag);el.textContent=label;parent.append(el);return el};
  const row=(label,value,parent=host)=>{const line=add('div','',parent);line.className='oc-metric';add('span',label,line);add('b',value,line);return line};
  const link=(label,route,parent=host)=>{const b=add('button',label,parent);b.type='button';b.className='oc-tree-all';b.dataset.ocRoute=route;return b};
@@ -1694,7 +1696,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  if(approvedPrice!==null){
   const linear=(offer?.rows??[]).filter(r=>Array.isArray(r)&&/^(?:пм|погм)$/iu.test(String(r[1]).replace(/[.\s/]/g,''))&&Number.isFinite(r[2]));
   if(linear.length){
-   const fold=add('details','',details);add('summary','Линейные позиции утверждённого КП',fold);
+   const fold=add('details','',quoteDetails);add('summary','Линейные позиции утверждённого КП',fold);
    for(const [name,,qty] of linear)row(name,numbers(qty)+' п.м.',fold);
    add('p','Это строки КП, а не общий метраж замеров.',fold).className='oc-muted';
   }
@@ -1767,8 +1769,13 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  const pricing=link('','pricing');
  const title=add('span','Цена и маржинальность',pricing);title.className='oc-pricing-title';
  pricing.setAttribute('aria-labelledby',title.id='oc-pricing-title');
- const summary=add('span','',pricing);summary.id='oc-pricing-summary';
- pricing.setAttribute('aria-describedby',summary.id);
+ const quoteHistory=integrated?add('details',''):null;
+ if(quoteHistory){
+  quoteHistory.dataset.ocQuoteHistory='';
+  add('summary','Сохранённая цена и версии КП',quoteHistory);
+ }
+ const summary=add(integrated?'div':'span','',quoteHistory??pricing);summary.id='oc-pricing-summary';
+ if(!integrated)pricing.setAttribute('aria-describedby',summary.id);
  let draft=null;
  try{
   const candidate=model.draftQuote(order);
@@ -1784,7 +1791,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
     JSON.stringify(candidate.rows)!==JSON.stringify(offer.rows))draft=candidate;
   }
  }catch(e){add('p','Проверьте черновик продажной сметы: '+e.message).className='oc-muted';}
- const compare=(label)=>{const fold=add('details','');add('summary',label,fold);return fold;};
+ const compare=(label)=>{const fold=add('details','',quoteHistory??host);add('summary',label,fold);return fold;};
  const priceMetrics=(parent,kind,total,volume,estimate)=>{
   const isDraft=kind==='draft', isSaved=kind==='saved';
   const metric=(label,value)=>{
@@ -1800,11 +1807,12 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  if(savedPricing){
   summary.dataset.savedPricing=savedPricing.mode;
   priceMetrics(summary,'saved',savedPricing.after.revenue,savedPricing.volume,savedPricing.after);
+  if(integrated)add('small','Это сохранённый подбор. Текущая сумма КП указана в сводке выше.',summary).className='oc-muted';
  }
  const samePricing=(quote,volume,estimate)=>savedPricing&&quote?.mode===savedPricing.mode&&quote.total===savedPricing.after.revenue&&
   estimate?.profit===savedPricing.after.profit&&estimate?.fee===savedPricing.after.fee&&estimate?.vat===savedPricing.after.vat&&
   volume?.metres===savedPricing.volume.metres&&volume?.openings===savedPricing.volume.openings;
- if(draft){
+ if(draft&&(!integrated||savedPricing)){
   let estimate=null;
   try{estimate=model.savedQuoteFinance(order,draft,draftCost);}
   catch(e){add('p','Проверьте расчёт прибыли: '+e.message).className='oc-muted';}
@@ -1829,10 +1837,14 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
    const target=draft||savedPricing?compare('Сверить с утверждённым КП'):summary;
    priceMetrics(target,'approved',approvedPrice,paid,forecast);
   }
- }else if(!draft&&!savedPricing&&!pricingError)add('span','Подобрать цену для заказчика',summary).className='oc-muted';
+ }else if(!integrated&&!draft&&!savedPricing&&!pricingError)add('span','Подобрать цену для заказчика',summary).className='oc-muted';
  if(pricingError)add('small','Сохранённый подбор: '+pricingError,summary).className='oc-muted';
- // The current draft totals already live above in the editable summary.
- if(integrated&&!savedPricing&&!pricingError)summary.hidden=true;
+ if(quoteHistory){
+  // Keep the live draft in the sheet above. This disclosure holds saved pricing and quote comparisons.
+  if(!summary.childElementCount)summary.hidden=true;
+  quoteHistory.append(quoteDetails);
+  if(quoteHistory.children.length===2&&summary.hidden)quoteHistory.remove();
+ }else host.append(quoteDetails);
  const manual=order.materialsDraftV1;
  if(Array.isArray(manual)&&manual.some(x=>x.price==null))add('p','В ручных материалах есть строки без цены. Черновик ручных материалов не включён в смету.').className='oc-muted';
  if(Array.isArray(manual)&&manual.length&&!order.archived)link('Сравнить ручные материалы','manualMaterials');
@@ -6639,6 +6651,10 @@ dialog[data-order-planning] [data-cost-row] small{display:block;color:#ddd}
 #ot-order-card #oc-pricing-summary .oc-muted{grid-column:1/-1}
 #ot-order-card #oc-calculation-overview{padding:10px 12px;margin-bottom:8px}
 #ot-order-card #oc-calculation-overview [data-oc-route="pricing"]{margin:6px 0;padding:9px 12px}
+#oc-calculation-overview [data-oc-quote-history]{border-top:1px solid #444;margin:6px 0}
+#oc-calculation-overview [data-oc-quote-history]>summary{cursor:pointer;color:#f1d4a0}
+#oc-calculation-overview #oc-pricing-summary[hidden]{display:none}
+#ot-order-card[data-card-tab="calculation"]:has(#oc-sheet.vc-calc) :is([data-oc-section=measure],[data-oc-section=commercial],[data-oc-section=analysis]) .oc-section-name>small{display:none}
 #ot-order-card .oc-group .oc-branch>summary{padding:0 6px}
 #ot-order-card .oc-group{margin-bottom:4px}
 #ot-order-card .oc-group-heading{margin:6px 0 3px}
