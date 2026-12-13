@@ -1548,9 +1548,9 @@ function open(ctx,initial){
   }
   function selectDocument(){
    clear();form.value='extended';formLabel.hidden=documentType.value!=='0'||!currentForms();
+   copy.disabled=copy.hidden=documentType.value!=='0';
+   copy.style.display=copy.hidden?'none':'';copyStatus.textContent='';
   }
-  version.onchange=documentType.onchange=selectDocument;form.onchange=clear;
-  selectDocument();
   const renderPdf=()=>{
    const i=Number(documentType.value);
    return shared.renderDocumentPages(payload(i),i);
@@ -1579,6 +1579,14 @@ function open(ctx,initial){
    a.download=(labels[i]+' — '+o.name).replace(/[\\/:*?"<>|]/g,'_')+'.pdf';
    d.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   });
+  const copy=button('Копировать клиентское КП',async()=>{
+   if(documentType.value!=='0')return;
+   try{await navigator.clipboard.writeText(model.customerQuoteText(payload(0).quote,shared));copyStatus.textContent='КП скопировано';}
+   catch(e){copyStatus.textContent='Не удалось скопировать КП. '+e.message;}
+  });
+  const copyStatus=el('p','',body);copyStatus.setAttribute('role','status');
+  version.onchange=documentType.onchange=selectDocument;form.onchange=()=>{clear();copyStatus.textContent='';};
+  selectDocument();
   body.append(screen);
  }
  d.onclose=()=>{

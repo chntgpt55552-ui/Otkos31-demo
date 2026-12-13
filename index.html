@@ -2211,15 +2211,24 @@ function otJointQuoteOpen(rootId){
  for(const [value,name] of Object.entries(formats))format.add(new Option(name,value));
  const mode=add('select','',add('label','Разбивка сводного КП'));mode.setAttribute('aria-label','Разбивка сводного КП');mode.add(new Option('По подпроектам','detail'));mode.add(new Option('Сводные позиции','group'));const out=add('div','');let preview=null;
  const build=()=>{const o=root();if(!o)throw Error('Проект недоступен');const selected=fields.filter(x=>x.c.checked).map(x=>x.id),fresh=members().filter(x=>selected.includes(String(x.id)));if(fresh.length!==selected.length)throw Error('Состав проекта изменился');return window.OtOrderPlanning.jointQuote(fresh,{project:o.name,version:(o.jointQuoteVersionsV1?.length||0)+1,grouped:mode.value==='group',format:format.value});};
- let displayed=null,pdfUrl=null;const clearPdf=()=>{if(pdfUrl){URL.revokeObjectURL(pdfUrl);pdfUrl=null;}};const show=q=>{clearPdf();pdfBox.replaceChildren();displayed=q;out.replaceChildren();if(q.format)add('p',formats[q.format],out);for(const r of q.rows)add('p',r[0]+' · '+r[2]+' '+r[1]+' × '+r[3]+' ₽',out);add('h3','Итого '+summaryMoney(q.total),out);add('p','НДС: '+q.vat+'%',out);};
- add('button','Предпросмотр').onclick=()=>{try{preview=build();show(preview);}catch(e){preview=null;displayed=null;clearPdf();pdfBox.replaceChildren();out.textContent=e.message;}};
+ let displayed=null,pdfUrl=null;const clearPdf=()=>{if(pdfUrl){URL.revokeObjectURL(pdfUrl);pdfUrl=null;}};
+ const show=q=>{clearPdf();pdfBox.replaceChildren();displayed=q;copy.disabled=!q;copyStatus.textContent='';out.replaceChildren();if(!q)return;if(q.format)add('p',formats[q.format],out);for(const r of q.rows)add('p',r[0]+' · '+r[2]+' '+r[1]+' × '+r[3]+' ₽',out);add('h3','Итого '+summaryMoney(q.total),out);add('p','НДС: '+q.vat+'%',out);};
+ add('button','Предпросмотр').onclick=()=>{try{preview=build();show(preview);}catch(e){preview=null;show(null);out.textContent=e.message;}};
  add('button','Сохранить версию единого КП').onclick=()=>{try{const q=build();if(!preview||JSON.stringify(q)!==JSON.stringify(preview))throw Error('Повторите предпросмотр');const o=root();const next={...database,orders:database.orders.map(x=>x===o?{...x,jointQuoteVersionsV1:[...(x.jointQuoteVersionsV1||[]),{...q,date:new Date().toISOString()}]}:x)};commitDatabase(next);database=next;preview=null;add('p','Версия сохранена. Начисления не созданы.',out);}catch(e){add('p',e.message,out);}};
- const pdfBox=add('div','');const pdfPages=()=>{if(!displayed)throw Error('Откройте КП');const q=displayed;return window.OtOrderShared.renderDocumentPages({quote:{project:q.project,version:q.version,rows:q.rows.map(r=>[...r]),vat:q.vat,total:q.total}},0);};
+ const pdfBox=add('div','');
+ const clientQuote=()=>{if(!displayed)throw Error('Откройте КП');const {project,version,rows,vat,total}=displayed;return {project,version,rows:rows.map(r=>[...r]),vat,total};};
+ const pdfPages=()=>window.OtOrderShared.renderDocumentPages({quote:clientQuote()},0);
  for(const input of [format,mode,...fields.map(x=>x.c)])input.addEventListener('change',()=>{
-  preview=null;displayed=null;clearPdf();out.replaceChildren();pdfBox.replaceChildren();
+  preview=null;show(null);
  });
  add('button','Предпросмотр PDF').onclick=()=>{try{clearPdf();pdfBox.replaceChildren();const pages=pdfPages();let i=0;const info=add('p','',pdfBox),img=add('img','',pdfBox);img.alt='Страница КП';img.style.cssText='display:block;width:100%;height:auto';const prev=add('button','Предыдущая',pdfBox),next=add('button','Следующая',pdfBox);const move=()=>{clearPdf();pdfUrl=URL.createObjectURL(new Blob([pages[i].bytes],{type:'image/jpeg'}));img.src=pdfUrl;info.textContent='Страница '+(i+1)+' из '+pages.length;prev.disabled=i===0;next.disabled=i===pages.length-1;};prev.onclick=()=>{if(i>0){i--;move();}};next.onclick=()=>{if(i+1<pages.length){i++;move();}};move();}catch(e){pdfBox.textContent=e.message;}};
  add('button','Скачать единое КП (PDF)').onclick=()=>{try{const url=URL.createObjectURL(window.OtOrderShared.pdfBytes(pdfPages()));const a=add('a','');a.href=url;a.download=('КП — '+displayed.project+' — '+displayed.version).replace(/[\\/:*?"<>|]/g,'_')+'.pdf';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){pdfBox.textContent=e.message;}};
+ const copy=add('button','Копировать клиентское КП');copy.disabled=true;
+ const copyStatus=add('p','');copyStatus.setAttribute('role','status');
+ copy.onclick=async()=>{
+  try{await navigator.clipboard.writeText(window.OtOrderPlanning.customerQuoteText(clientQuote()));copyStatus.textContent='КП скопировано';}
+  catch(e){copyStatus.textContent='Не удалось скопировать КП. '+e.message;}
+ };
  d.addEventListener('close',clearPdf,{once:true});
  for(const q of root()?.jointQuoteVersionsV1||[]){const h=add('details','');add('summary','Версия '+q.version+' · '+summaryMoney(q.total)+(formats[q.format]?' · '+formats[q.format]:''),h);add('button','Открыть сохранённую версию',h).onclick=()=>{preview=null;show(q);};}
  window.OtOrderPlanningUI.productionPanel(d,()=>otJointProductionInput(root(),displayed));

@@ -14,6 +14,18 @@ test('reject duplicate participants and different VAT',()=>{
  const a=project('a',23);assert.throws(()=>model.jointQuote([a,a],{project:'x',version:1},shared));
  assert.throws(()=>model.jointQuote([a,project('b',43,20)],{project:'x',version:1},shared));
 });
+test('customer quote text uses rounded sales lines, printed total and only customer-facing fields',()=>{
+ const snapshot={project:'Учебный проект',version:2,rows:[['Продажная позиция','п.м.',3.25,123.45,'внутренняя строка']],
+  discount:1.21,total:400,vat:20,pricingVolumeV1:{openings:2,metres:4,cost:1234},
+  source:{purchase:'внутренняя закупка'},fee:16,profit:99,cost:1234,payroll:777};
+ const before=structuredClone(snapshot);
+ assert.deepEqual(model.customerQuoteText(snapshot,shared).split('\n'),[
+  'Коммерческое предложение','Учебный проект · версия 2','Продажная позиция · 3,25 п.м. × 123,45 ₽ = 401,21 ₽',
+  'Скидка: 1,21 ₽','Итого: 400,00 ₽','Включая НДС 20%','Окон в КП: 2','Оплачиваемый объём: 4,00 п.м.',
+  'Цена за п.м.: 100,00 ₽','Средняя цена за окно: 200,00 ₽',
+ ]);
+ assert.deepEqual(snapshot,before);
+});
 test('joint quote formats preserve cents and use only the saved sales rows and explicit grouping',()=>{
  const create=(id,rows,roles)=>({id,name:'Участок '+id,quoteVersionsV1:[{
   ...model.quote(rows,{project:id,version:2,mode:'extended',vat:0},shared),

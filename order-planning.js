@@ -244,6 +244,26 @@ function quote(rows,{project,version,mode,vat},shared=root.OtOrderShared){
  const total=sumCents(copy.map(a=>({amount:shared.lineCents(a[2],a[3])})))/100;
  return {rows:copy,project,version,mode,vat,total};
 }
+function customerQuoteText(q,shared=root.OtOrderShared){
+ const decimal=n=>String(n).replace('.',',');
+ const amount=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const lines=['Коммерческое предложение',q.project+' · версия '+q.version,
+  ...q.rows.map(([name,unit,qty,price])=>name+' · '+decimal(qty)+' '+unit+' × '+decimal(price)+' ₽ = '+amount(shared.lineCents(qty,price)/100)+' ₽')];
+ if(q.discount)lines.push('Скидка: '+amount(q.discount)+' ₽');
+ lines.push('Итого: '+amount(q.total)+' ₽');
+ if(q.vat)lines.push('Включая НДС '+q.vat+'%');
+ const paid=q.pricingVolumeV1;
+ const {openings,metres}=paid??q.measurementVolume??{};
+ const hasOpenings=Number.isSafeInteger(openings)&&openings>0;
+ const hasMetres=Number.isFinite(metres)&&metres>0;
+ if(paid){
+  if(hasOpenings)lines.push('Окон в КП: '+openings);
+  if(hasMetres)lines.push('Оплачиваемый объём: '+amount(metres)+' п.м.');
+ }else if(hasOpenings&&hasMetres)lines.push('Окон: '+openings+' · Объём: '+amount(metres)+' п.м.');
+ if(hasMetres&&(paid||hasOpenings))lines.push('Цена за п.м.: '+amount(q.total/metres)+' ₽');
+ if(hasOpenings&&(paid||hasMetres))lines.push('Средняя цена за окно: '+amount(q.total/openings)+' ₽');
+ return lines.join('\n');
+}
 function finance(revenue,cost,config,shared=root.OtOrderShared){
  const net=shared.lineCents(1,revenue),fee=Math.round(net*config.fee/100),vat=Math.round(net*config.vat/(100+config.vat));
  if(cost===null)return {revenue,cost:null,fee:fee/100,vat:vat/100,profit:null,margin:null,perDay:null};
@@ -935,5 +955,5 @@ function adjustmentPreview(lines,rules){
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
 root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
-Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview,manualMaterialsPreview});
+Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview,manualMaterialsPreview,customerQuoteText});
 })(globalThis);

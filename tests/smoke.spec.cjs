@@ -2901,6 +2901,8 @@ test('joint quote forms and PDFs stay fixed after approval of a new child quote'
  await page.addInitScript(({key,fixture})=>{
   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(fixture));
   window.quoteCanvasLines=[];
+  window.jointClipboardWrites=[];
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.jointClipboardWrites.push(text);}}});
   const inner=CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText=function(text,...args){
    window.quoteCanvasLines.push(String(text));return inner.call(this,text,...args);
@@ -2924,6 +2926,8 @@ test('joint quote forms and PDFs stay fixed after approval of a new child quote'
  const format=dialog.getByRole('combobox',{name:'Форма сводного КП'});
  const preview=dialog.getByRole('button',{name:'Предпросмотр',exact:true});
  const save=dialog.getByRole('button',{name:'Сохранить версию единого КП'});
+ const copy=dialog.getByRole('button',{name:'Копировать клиентское КП',exact:true});
+ const writes=()=>page.evaluate(()=>window.jointClipboardWrites.map(s=>s.replace(/[\u00a0\u202f]/g,' ')));
  const total=/Итого 1\s315,76 ₽/;
  const pdf=async expected=>{
   await page.evaluate(()=>window.quoteCanvasLines=[]);
@@ -2943,6 +2947,7 @@ test('joint quote forms and PDFs stay fixed after approval of a new child quote'
   expect(bytes.subarray(0,5).toString()).toBe('%PDF-');
   return bytes;
  };
+ await expect(copy).toBeDisabled({timeout:4000});
  await format.selectOption('simple');await preview.click();
  await expect(dialog).toContainText(total);
  await expect(dialog).toContainText('Участок А / Откосы под ключ');
@@ -2950,12 +2955,19 @@ test('joint quote forms and PDFs stay fixed after approval of a new child quote'
  await expect(dialog).not.toContainText('Панель продажная');
  const simple=(await pdf('Откосы под ключ'));
  expect(simple).not.toContain('Панель продажная');
+ await copy.click();
+ const simpleText=(await writes()).at(-1);
+ expect(simpleText).toContain('Итого: 1 315,76 ₽');
+ expect(simpleText).toContain('Участок А / Откосы под ключ');
+ expect(simpleText).not.toMatch(/Панель продажная|Несогласованный черновик|Внутренняя закупочная строка|7948|себестоимость|комиссия|прибыль|зарплата/i);
  const simpleBytes=await downloadPdf();
  expect(await read()).toEqual(initial);
  await save.click();
  const savedSimple=await read();
  expect(savedSimple.db.orders[0].jointQuoteVersionsV1).toMatchObject([{version:1,format:'simple',mode:'simple',total:1315.76}]);
  await format.selectOption('extended');
+ await expect(copy).toBeDisabled();
+ expect(await writes()).toHaveLength(1);
  await save.click();
  await expect(dialog).toContainText('Повторите предпросмотр');
  expect(await read()).toEqual(savedSimple);
@@ -2965,6 +2977,11 @@ test('joint quote forms and PDFs stay fixed after approval of a new child quote'
  await expect(dialog).toContainText('Участок Б / Подоконник продажный');
  await expect(dialog).not.toContainText('Откосы под ключ');
  await pdf('Панель продажная');
+ await copy.click();
+ const extendedText=(await writes()).at(-1);
+ expect(extendedText).toContain('Участок А / Панель продажная · 2 шт. × 71,13 ₽ = 142,26 ₽');
+ expect(extendedText).toContain('Итого: 1 315,76 ₽');
+ expect(extendedText).not.toMatch(/Откосы под ключ|Несогласованный черновик|Внутренняя закупочная строка|7948|себестоимость|комиссия|прибыль|зарплата/i);
  const extendedBytes=await downloadPdf();
  expect(await read()).toEqual(savedSimple);
  await save.click();
@@ -3000,13 +3017,15 @@ test('joint quote forms and PDFs stay fixed after approval of a new child quote'
  expect(childApproved).toMatchObject({cash:saved.cash,stock:saved.stock,db:{journal:saved.db.journal}});
 
  await open();
- for(const [number,label,bytes] of [[1,'Откосы под ключ',simpleBytes],[2,'Панель продажная',extendedBytes]]){
+ for(const [number,label,bytes,oldText] of [[1,'Откосы под ключ',simpleBytes,simpleText],[2,'Панель продажная',extendedBytes,extendedText]]){
   const heading=dialog.locator('summary').filter({hasText:new RegExp('^Версия '+number+' · 1\\s315,76 ₽')});
   await heading.click();
   await heading.locator('..').getByRole('button',{name:'Открыть сохранённую версию'}).click();
   await expect(dialog).toContainText(total);
   expect(await pdf(label)).not.toContain('новая редакция');
   expect((await downloadPdf()).equals(bytes)).toBe(true);
+  await copy.click();
+  expect((await writes()).at(-1)).toBe(oldText);
  }
  expect(await read()).toEqual(childApproved);
  await format.selectOption('extended');await preview.click();

@@ -1340,7 +1340,7 @@ test('internal PDF uses the saved purchase rows without requiring a cutting plan
  expect(draft).toContain('Прогноз прибыли: 920.00 ₽');
 });
 
-test('simple and extended customer PDF use the same explicitly grouped sales version',async({page})=>{
+test('simple and extended customer PDF and clipboard use the same explicitly grouped sales version',async({page})=>{
  const key='otkos31_orders_alzex_one_journal_v1';
  const priorSimple=[['Самостоятельный черновик','усл.',1,666]];
  const sales=[['Монтаж','п/м',10,500],['Пена по КП','балл.',5,650],['Установка доски','м',4,800],['Доставка','усл.',1,1000]];
@@ -1391,9 +1391,16 @@ test('simple and extended customer PDF use the same explicitly grouped sales ver
  const form=dialog.getByRole('combobox',{name:'Форма из продажной сметы'});
  await expect(form).toBeVisible();
  await page.evaluate(()=>{
+  window.copiedQuote='';
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedQuote=text;}}});
   window.formPrint=[];const draw=CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText=function(text,...args){window.formPrint.push(text);return draw.call(this,text,...args);};
  });
+ const copy=dialog.getByRole('button',{name:'Копировать клиентское КП',exact:true});
+ await dialog.getByLabel('Документ PDF',{exact:true}).selectOption('2');
+ await expect(copy).toBeHidden();
+ await dialog.getByLabel('Документ PDF',{exact:true}).selectOption('0');
+ const beforeCopy=await page.evaluate(()=>window.otDatabaseSnapshot());
  for(const [version,windows,metres,perMetre,perWindow] of [
   ['1',5,'12,45','1 000,00','2 490,00'],['draft',10,'24,90','500,00','1 245,00'],
  ]){
@@ -1411,12 +1418,27 @@ test('simple and extended customer PDF use the same explicitly grouped sales ver
    expect(printed).toContain('Средняя цена за окно: '+perWindow+' ₽');
    expect(printed).toContain('Доставка');
    expect(printed).not.toContain('Внутренняя пена');
+   await copy.click({timeout:4000});
+   const copied=await page.evaluate(()=>window.copiedQuote.replace(/[\u00a0\u202f]/g,' '));
+   expect(copied).toContain('Итого: 12 450,00 ₽');
+   expect(copied).toContain('Окон в КП: '+windows);
+   expect(copied).toContain('Оплачиваемый объём: '+metres+' п.м.');
+   expect(copied).toContain('Цена за п.м.: '+perMetre+' ₽');
+   expect(copied).toContain('Средняя цена за окно: '+perWindow+' ₽');
+   expect(copied).toContain('Доставка · 1 усл. × 1000 ₽ = 1 000,00 ₽');
+   expect(copied).not.toMatch(/Внутренняя пена|себестоимость|закупочн|зарплата|комиссия|прибыль|маржинальность/i);
    if(view==='simple'){
     expect(printed).toContain('Откосы под ключ');expect(printed).toContain('Подоконники под ключ');
     expect(printed).not.toContain('Пена по КП');
-   }else expect(printed).toContain('Пена по КП');
+    expect(copied).toContain('Откосы под ключ');expect(copied).toContain('Подоконники под ключ');
+    expect(copied).not.toContain('Пена по КП');
+   }else{
+    expect(printed).toContain('Пена по КП');
+    expect(copied).toContain('Пена по КП · 5 балл. × 650 ₽ = 3 250,00 ₽');
+   }
   }
  }
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(beforeCopy);
 });
 
 test('measurement-driven costs preserve manual resource and wage edits while customer metres and margin stay independent',async({page})=>{
