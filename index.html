@@ -3407,13 +3407,15 @@ function otMountReviewStockLinks(dialog,getOrder,add){
    if(!editable){add('p','Изменение привязок для этого заказа недоступно.',content);return;}
    const choices=plan.targets.filter(t=>!slots.has(t.id)&&(used.get(t.group)||0)<plan.groups.get(t.group));
    if(!choices.length)return;
-   const target=add('select','',add('label','Сторона или проём',content));
+   const fields=add('div','',content);fields.dataset.stockAssignment='';
+   const target=add('select','',add('label','Сторона или проём',fields));
    target.setAttribute('aria-label','Сторона или проём');target.add(new Option('Выберите сторону',''));
    for(const t of choices)target.add(new Option(describe(t),t.id));
-   const detail=add('select','',add('label','Складская деталь',content));detail.setAttribute('aria-label','Складская деталь');
-   const note=add('p','',content),verifyLabel=add('label','',content),verify=add('input','',verifyLabel);
+   const detail=add('select','',add('label','Складская деталь',fields));detail.setAttribute('aria-label','Складская деталь');
+   const note=add('p','',fields),verifyLabel=add('label','',fields),verify=add('input','',verifyLabel);
+   verifyLabel.dataset.verifyAppearance='';
    verify.type='checkbox';verifyLabel.append(' Сверил цвет и направление детали');verifyLabel.hidden=true;
-   const assign=add('button','Привязать деталь',content);assign.type='button';
+   const assign=add('button','Привязать деталь',fields);assign.type='button';
    let candidates=[];
    const detailOptions=()=>{
     detail.replaceChildren(new Option('Выберите складскую деталь',''));
@@ -3436,7 +3438,7 @@ function otMountReviewStockLinks(dialog,getOrder,add){
 }
 function otOpenSourceCutPreview(order){
  const archive=order.fullReviewV1;
- const dialog=document.createElement('dialog');dialog.className='oc-picker';dialog.setAttribute('aria-label','Раскрой заказа');dialog.dataset.sourceCut='';
+ const dialog=document.createElement('dialog');dialog.className='oc-picker';dialog.setAttribute('aria-label','Раскрой заказа');dialog.dataset.sourceCut='';dialog.dataset.orderCut='';
  const add=(tag,text,parent=dialog)=>{const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;};
  add('h3','Раскрой · исходные карты');
  add('p',order.name+' · '+archive.sourceId+' · '+(archive.summary?.date||'Дата не указана'));
@@ -3482,13 +3484,28 @@ function otOpenSourceCutPreview(order){
    }
   }
  }catch(error){add('p','История подтверждённого раскроя требует проверки: '+error.message);}
- const status=add('p','');status.setAttribute('role','status');status.dataset.sourceCutStatus='';
+ const status=add('p','');status.setAttribute('role','alert');status.dataset.sourceCutStatus='';status.tabIndex=-1;
+ function showCutError(message,stock=false){
+  status.textContent=message;
+  if(stock&&!stockPanel.hidden)stockPanel.open=true;
+  const fields=stock&&!stockPanel.hidden?stockPanel.querySelector('[data-stock-assignment]'):null;
+  const next=fields&&([...fields.querySelectorAll('select:enabled')].find(field=>!field.value)||
+   fields.querySelector('[data-verify-appearance]:not([hidden]) input:not(:checked),button:enabled'));
+  if(next)(next.closest('label')||next).before(status);
+  else stockPanel.before(status);
+  const focus=next||status;
+  focus.focus({preventScroll:true});
+  focus.scrollIntoView({block:'center',inline:'nearest'});
+ }
+ stockPanel.addEventListener('change',event=>{
+  if(event.target.closest('[data-stock-assignment]'))status.textContent='';
+ });
  const automatic=add('button','Новый предварительный расчёт');automatic.type='button';
  automatic.onclick=()=>{
   const current=currentOrder();
-  if(!current||String(current.id)!==String(order.id)){status.textContent='Карточка изменилась. Откройте раскрой заново.';return;}
+  if(!current||String(current.id)!==String(order.id)){showCutError('Карточка изменилась. Откройте раскрой заново.');return;}
   try{otReviewStockCutParts(current,otProjectSpec(current.id));}
-  catch(e){status.textContent=e.message+' Исходная карта сохранена без изменений.';stockPanel.open=true;return;}
+  catch(e){showCutError(e.message+' Исходная карта сохранена без изменений.',true);return;}
   dialog.close();otOpenProductionEditor('cut',undefined,undefined,{sourceAuto:true});
  };
  const close=add('button','Закрыть');close.type='button';close.onclick=()=>dialog.close();
@@ -3504,7 +3521,7 @@ function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='windowConstructor')return otOpenProductionEditor('windows',[]);
  if(route==='cut'&&currentOrder()?.fullReviewV1&&!options.sourceAuto)return otOpenSourceCutPreview(currentOrder());
  if(route==='plan'||route==='docs'||route==='pricing')return otOpenOrderPlanning(route);
-if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Раскрой заказа');const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}add('p',options.sourceAuto?'Новый предварительный вариант · не исходная карта · без списания со склада':'Предварительный расчёт · без списания со склада');
+if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Раскрой заказа');d.dataset.orderCut='';const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}add('p',options.sourceAuto?'Новый предварительный вариант · не исходная карта · без списания со склада':'Предварительный расчёт · без списания со склада');
  const settings=add('details','');settings.className='ot-cut-settings';
  add('summary','Формат, припуски и склад',settings);
  const field=(label,value)=>{const l=add('label',label,settings),e=add('input','',l);e.type='number';e.min=1;e.value=value;return e};const inheritedCut=otEffectiveCuttingSettings(database,o.id);const width=field('Длина листа, мм',inheritedCut.width),height=field('Ширина листа, мм',inheritedCut.height);add('p',inheritedCut.sourceId==null?'Формат по умолчанию':String(inheritedCut.sourceId)===String(o.id)?'Собственный формат листа':'Формат унаследован от родительского проекта',settings);const saveFormat=(inherit)=>{try{const w=Number(width.value),h=Number(height.value);if(!inherit&&(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<=0||h<=0))throw Error('Введите положительные целые размеры листа');const current=currentOrder();if(!current||String(current.id)!==String(o.id))throw Error('Заказ изменился');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:inherit?{...x.cuttingSettings,width:null,height:null}:{...x.cuttingSettings,width:w,height:h}}:x)};commitDatabase(next);database=next;d.close();otOpenProductionEditor('cut')}catch(e){alert(e.message)}};add('button','Сохранить формат для проекта',settings).onclick=()=>saveFormat(false);add('button','Наследовать формат',settings).onclick=()=>saveFormat(true);const inheritedAllowance=otInheritedCutAllowance(database,o.id)||{length:0,depth:0};const al=field('Припуск длины, мм',inheritedAllowance.length),ad=field('Припуск глубины, мм',inheritedAllowance.depth);al.min=ad.min=0;const saveAllowance=inherit=>{try{const length=Number(al.value),depth=Number(ad.value);if(!inherit&&(!Number.isSafeInteger(length)||!Number.isSafeInteger(depth)||length<0||depth<0))throw Error('Некорректные припуски');const next={...database,orders:database.orders.map(x=>String(x.id)===String(o.id)?{...x,cuttingSettings:{...x.cuttingSettings,allowance:inherit?null:{length,depth}}}:x)};commitDatabase(next);database=next;d.close();otOpenProductionEditor('cut')}catch(e){alert(e.message)}};add('button','Сохранить припуски',settings).onclick=()=>saveAllowance(false);add('button','Наследовать припуски',settings).onclick=()=>saveAllowance(true);const materials=window.otMaterialCore.read().items;const report=window.otStockReport(window.otStockJournal(),materials);const material=add('select','',add('label','Исходный материал',settings));material.add(new Option('Выберите сэндвич',''));for(const m of materials.filter(m=>window.otMaterialCore.units(m).some(u=>['м²','м2'].includes(u.name))))material.add(new Option(m.name,m.id));const location=add('select','',add('label','Место хранения',settings));const locations=()=>{location.replaceChildren();location.add(new Option('Выберите склад',''));const r=report.rows.find(r=>String(r.id)===material.value);for(const l of Object.keys(r?.locations||{}))location.add(new Option(l,l))};const inheritedMaterial=otInheritedCutMaterial(database,o.id);if(inheritedMaterial!=null&&Array.from(material.options).some(x=>x.value===String(inheritedMaterial)))material.value=String(inheritedMaterial);
@@ -7387,4 +7404,14 @@ dialog[data-order-planning] [data-price-state]{display:block;color:#d9c5a6;line-
 dialog[data-order-planning] [data-price-state]:empty{display:none}
 dialog[data-order-planning] [data-price-proposal]{margin-top:4px;padding:8px 10px}
 dialog[data-order-planning] .ot-price-breakdown{gap:5px;margin:4px 0}
+</style>
+<style id="ot-cut-dialog-ux">
+dialog.oc-picker[data-order-cut]{overflow-wrap:anywhere}
+dialog.oc-picker[data-order-cut] :is(button,summary,select){min-height:48px!important;box-sizing:border-box}
+dialog.oc-picker[data-order-cut] summary{align-content:center}
+dialog.oc-picker[data-order-cut] :is(button,summary,select,input,[data-source-cut-status]):focus-visible{outline:2px solid #e5b970;outline-offset:2px}
+dialog[data-order-cut] [data-verify-appearance][hidden],dialog[data-order-cut] [data-source-cut-status]:empty{display:none!important}
+dialog.oc-picker[data-order-cut] [data-verify-appearance]:not([hidden]){display:flex;align-items:center;gap:8px;min-height:48px;font-size:14px;color:#ddd}
+dialog.oc-picker[data-order-cut] [data-verify-appearance] input{width:20px;height:20px;flex:none;margin:0;accent-color:#e5b970}
+dialog.oc-picker[data-order-cut] [data-source-cut-status]{padding:8px 10px;border-left:3px solid #e5b970;background:#24231f;color:#f1d8ae}
 </style>

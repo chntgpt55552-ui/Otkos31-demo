@@ -40,6 +40,8 @@ function printCutting(content,{orderName,confirmed,statusLabel}) {
  const status = document.createElement('p');
  status.textContent = statusLabel || (confirmed ? 'Подтверждённый раскрой' : 'Предварительный раскрой');
  const layout = content.cloneNode(true);
+ layout.querySelectorAll('[data-cutting-screen]').forEach(node=>node.remove());
+ layout.querySelectorAll('[data-cut-selected]').forEach(node=>node.removeAttribute('data-cut-selected'));
  for (const list of layout.querySelectorAll('details')) list.open = true;
  for(const section of layout.querySelectorAll('section'))section.hidden=false;
  report.append(style,title,status,layout);
@@ -143,18 +145,149 @@ function mountPartsList(host,{counts,ordered}) {
  host.append(details);
 }
 
+function installMapStyles() {
+ if (document.querySelector('style[data-cut-map-styles]')) return;
+ const style = document.createElement('style');
+ style.dataset.cutMapStyles = '';
+ style.textContent = `
+ @media screen {
+  [data-cut-map] { min-width:0; overflow-wrap:anywhere; }
+  [data-cut-map] [data-cutting-parts] th { padding:4px 6px 6px 0; overflow-wrap:normal; }
+  [data-cut-map] [data-cutting-parts] tr > :last-child { padding-right:0; text-align:right; white-space:nowrap; }
+  [data-cut-map] [data-cutting-parts] td:nth-child(3) { width:6.25em; white-space:normal !important; }
+  [data-cut-map] [data-cutting-parts] > p { text-wrap:balance; }
+  [data-cut-map] [data-cutting-parts] td small { margin-top:3px; font-size:12px; color:#d5d5d5; }
+  [data-cut-map] section > h3 { margin:8px 0; }
+  [data-cut-map] section > h3 span { display:inline-block; }
+  [data-cut-map] svg { display:block; }
+  [data-cut-map] svg rect:has(title), [data-cut-map] svg text { cursor:pointer; }
+  [data-cut-map] svg rect[data-cut-selected] {
+   fill:#ffd38b; stroke:#843c05; stroke-width:3px; vector-effect:non-scaling-stroke;
+  }
+  [data-cut-map] [data-sheet-nav] { display:flex; align-items:center; gap:8px; }
+  [data-cut-map] [data-sheet-nav] button {
+   flex:0 0 48px; min-height:48px; padding:0; border-radius:8px; font-size:26px;
+  }
+  [data-cut-map] [data-sheet-nav] span { flex:1; text-align:center; font-variant-numeric:tabular-nums; }
+  [data-cut-map] [data-sheet-stock] { color:#dcb477; font-weight:600; }
+  [data-cut-map] [data-sheet-parts] { margin:8px 0; background:#202425; border-radius:9px; }
+  [data-cut-map] [data-sheet-parts] summary, [data-cut-map] [data-sheet-parts] button {
+   cursor:pointer; color:#eee; min-height:48px; padding:10px 12px; text-align:left;
+   white-space:normal; overflow-wrap:anywhere; line-height:1.35; box-sizing:border-box;
+  }
+  [data-cut-map] [data-sheet-parts] strong { color:#edc58b; font-size:16px; }
+  [data-cut-map] [data-sheet-parts] span { display:block; margin-top:3px; color:#dedede; font-size:14px; }
+  [data-cut-map] [data-sheet-parts] button[aria-pressed=true] { box-shadow:inset 4px 0 #dcb477; background:#332e25; }
+  [data-cut-map] :is(button,summary):focus-visible { outline:2px solid #edc58b; outline-offset:-2px; }
+ }`;
+ document.head.append(style);
+}
+
+// Keep the interactive selection local to the preview, including for saved cuts.
+function sheetPicker(section,svg,entries) {
+ if (!entries.length) return ()=>{};
+ const list = document.createElement('details');
+ list.dataset.cuttingScreen = list.dataset.sheetParts = '';
+ const summary = document.createElement('summary');
+ summary.setAttribute('aria-live','polite');
+ summary.setAttribute('aria-atomic','true');
+ const buttons = document.createElement('div');
+ list.append(summary,buttons);
+ section.append(list);
+ let selected;
+ function describe(node,entry) {
+  const title = document.createElement('strong');
+  const info = document.createElement('span');
+  title.textContent = entry ? entry.mark+' · '+entry.size+' мм' : 'Детали листа · '+entries.length+' шт.';
+  info.textContent = entry ? entry.description : 'Коснитесь детали на карте или выберите её из списка';
+  node.replaceChildren(title,info);
+ }
+ function select(entry) {
+  selected?.rect.removeAttribute('data-cut-selected');
+  selected?.button?.setAttribute('aria-pressed','false');
+  selected = entry===selected ? undefined : entry;
+  selected?.rect.setAttribute('data-cut-selected','');
+  selected?.button?.setAttribute('aria-pressed','true');
+  describe(summary,selected);
+  list.open = false;
+ }
+ list.ontoggle = ()=>{
+  if (!list.open || buttons.childElementCount) return;
+  for (const entry of entries) {
+   const button = document.createElement('button');
+   button.type = 'button';
+   button.setAttribute('aria-pressed',String(entry===selected));
+   describe(button,entry);
+   button.onclick = ()=>{
+    select(entry);
+    summary.focus({preventScroll:true});
+    section.scrollIntoView({block:'nearest'});
+   };
+   entry.button = button;
+   buttons.append(button);
+  }
+ };
+ svg.onclick = event=>{
+  const entry = entries.find(item=>item.rect===event.target || item.text===event.target);
+  if (!entry) return;
+  select(entry);
+  summary.scrollIntoView({block:'nearest'});
+ };
+ select();
+ return ()=>select();
+}
+
+function sheetNavigation(host,sheets) {
+ if (sheets.length<2) return;
+ const nav = document.createElement('div');
+ nav.dataset.sheetNav = '';
+ const prev = document.createElement('button'), next = document.createElement('button');
+ prev.type = next.type = 'button';
+ prev.textContent = '‹';
+ next.textContent = '›';
+ prev.setAttribute('aria-label','Предыдущий лист');
+ next.setAttribute('aria-label','Следующий лист');
+ const label = document.createElement('span');
+ label.setAttribute('aria-live','polite');
+ let index = 0;
+ function show(target) {
+  sheets[index].reset();
+  index = target;
+  sheets.forEach(({section},i)=>section.hidden=i!==index);
+  label.textContent = 'Лист '+(index+1)+' из '+sheets.length;
+  prev.disabled = index===0;
+  next.disabled = index===sheets.length-1;
+ }
+ prev.onclick = ()=>show(index-1);
+ next.onclick = ()=>show(index+1);
+ nav.append(prev,label,next);
+ host.append(nav);
+ show(0);
+}
+
 function mount(host,result,context = {}) {
  host.replaceChildren();
+ installMapStyles();
+ host.dataset.cutMap = '';
  const content = document.createElement('div');
+ const sheets = [];
  const parts = collectParts(result);
  mountPartsList(content,parts);
  for (const [i,s] of result.sheets.entries()) {
   const section = document.createElement('section');
   const heading = document.createElement('h3');
   const sheetLabel = 'Лист '+(i+1);
-  heading.textContent = sheetLabel+' · '+(s.material==='white'?'Белый':s.material==='laminated'?'Ламинированный':s.material)+' · '+s.width+' × '+s.height+' мм';
+  const sheetSize = document.createElement('span');
+  sheetSize.textContent = s.width+' × '+s.height+' мм';
+  heading.append(sheetLabel+' · '+(s.material==='white'?'Белый':s.material==='laminated'?'Ламинированный':s.material)+' · ',sheetSize);
   section.append(heading);
   content.append(section);
+  if (s.remnantNumber!=null || s.remnantKey) {
+   const stock = document.createElement('p');
+   stock.dataset.cuttingScreen = stock.dataset.sheetStock = '';
+   stock.textContent = 'Складской остаток'+(s.remnantNumber!=null?' №'+s.remnantNumber:'');
+   section.append(stock);
+  }
 
   const cells = freeCells(s);
   const remnant = root.OtRemnantShape.largestRectangle(cells.filter(c => c.usable !== false));
@@ -185,6 +318,7 @@ function mount(host,result,context = {}) {
    }
   }
 
+  const entries = [];
   for (const p of s.parts) {
    const number = parts.groups.get(partKey(p)).number;
    const mark = p.sourceMark || '№'+number;
@@ -205,6 +339,12 @@ function mount(host,result,context = {}) {
     fill:'#222','text-anchor':'middle','dominant-baseline':'central','font-weight':600,'data-cutting-mark':p.sourceMark||number});
    if (p.h>p.w) t.setAttribute('transform','rotate(-90 '+x+' '+y+')');
    t.textContent = showLabel ? label : mark;
+   const imported = p.sourceMark && p.windowId===p.sourceMark;
+   const finish = p.finish==='laminated'?'Ламинация':'Белая';
+   const description = [!imported && p.windowId,p.copy ? 'экз. '+p.copy : '',
+    imported && p.side ? 'Цвет · '+p.side : p.side,p.segment ? 'Сегмент '+p.segment : '',
+    imported && p.side ? '' : finish].filter(Boolean).join(' · ');
+   entries.push({rect,text:t,mark,size,description});
   }
 
   if (remnant) {
@@ -212,6 +352,7 @@ function mount(host,result,context = {}) {
     fill:'none',stroke:'#995500','stroke-width':2,'stroke-dasharray':'5 3',
     'vector-effect':'non-scaling-stroke','pointer-events':'none','data-cutting-remnant':''});
   }
+  sheets.push({section,reset:sheetPicker(section,svg,entries)});
  }
 
  if (result.unplaced.length) {
@@ -226,8 +367,7 @@ function mount(host,result,context = {}) {
   button.onclick = () => printCutting(content,context);
   host.append(button);
  }
- const sections=[...content.querySelectorAll('section')];
- if(sections.length>1){const nav=document.createElement('div');nav.style.cssText='display:flex;align-items:center;gap:8px';const prev=document.createElement('button'),next=document.createElement('button'),label=document.createElement('span');prev.textContent='‹';next.textContent='›';prev.type=next.type='button';prev.style.width=next.style.width='48px';label.style.cssText='flex:1;text-align:center';let index=0;const show=()=>{sections.forEach((s,i)=>s.hidden=i!==index);label.textContent='Лист '+(index+1)+' из '+sections.length;prev.disabled=index===0;next.disabled=index===sections.length-1;};prev.onclick=()=>{index--;show()};next.onclick=()=>{index++;show()};nav.append(prev,label,next);host.append(nav);show();}
+ sheetNavigation(host,sheets);
  host.append(content);
 }
 root.OtCuttingMap={mount};

@@ -33,6 +33,13 @@ async function openOrderConstructor(page){
  await management.locator('[data-oc-route="constructor"]').click();
 }
 
+async function expectCutControls(dialog){
+ const small=await dialog.locator('button:visible,summary:visible,select:visible').evaluateAll(nodes=>
+  nodes.filter(el=>el.getBoundingClientRect().height<48).map(el=>el.getAttribute('aria-label')||el.textContent));
+ expect(small).toEqual([]);
+ expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+}
+
 test('full review cutting opens original formats and marks without reordering stock as new',async({page})=>{
  await page.setViewportSize({width:320,height:800});
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -68,7 +75,14 @@ test('full review cutting opens original formats and marks without reordering st
  const marks=()=>dialog.locator('[data-cutting-mark]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-cutting-mark')));
  expect(await marks()).toEqual(expectedMarks);
  await expect(dialog.locator('[data-source-cut-map] svg')).toHaveAttribute('viewBox','0 0 3000 2000');
+ const picker=dialog.locator('[data-sheet-parts] summary');
+ await dialog.locator('[data-cutting-mark="W-S0"]').click();
+ await expect(picker.locator('strong')).toHaveText('W-S0 · 1200 × 100 мм');
+ await expect(picker.locator('span')).toHaveText('Цвет · белый');
+ await expect(dialog.locator('[data-cut-selected]')).toHaveCount(1);
  await format.selectOption('1500x3000');
+ await expect(dialog.locator('[data-cut-selected]')).toHaveCount(0);
+ await expect(picker).toContainText('Детали листа · 9 шт.');
  await expect(dialog.locator('[data-source-cut-map] svg')).toHaveAttribute('viewBox','0 0 3000 1500');
  await expect(dialog.locator('[data-cutting-mark="W-S0"]')).toHaveAttribute('x','600');
  await expect(dialog.locator('[data-cutting-mark="W-S0"]')).toHaveAttribute('y','50');
@@ -79,6 +93,12 @@ test('full review cutting opens original formats and marks without reordering st
  for(const mark of expectedMarks)expect(printed).toContain(mark);
  await dialog.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
  await expect(dialog.locator('[data-source-cut-status]')).toContainText('сопоставить складскую деталь с замером и исключить её из новых заготовок');
+ const target=dialog.getByLabel('Сторона или проём',{exact:true});
+ await expect(target).toBeFocused();
+ await expect(target).toBeInViewport({ratio:1});
+ await expect(dialog.locator('[data-source-cut-status]')).toBeInViewport({ratio:1});
+ await expect(dialog.getByLabel('Сверил цвет и направление детали')).toBeHidden();
+ await expectCutControls(dialog);
  await expect(dialog.locator('[data-source-cut-summary]')).toContainText('9 новых деталей');
  await expect(dialog.getByRole('button',{name:'Подтвердить раскрой',exact:true})).toHaveCount(0);
  expect(await page.evaluate(()=>window.sourceCutPackCalls)).toBe(0);
@@ -2017,12 +2037,21 @@ test('full import binds the selected stock number to one side and excludes only 
  let panel=dialog.locator('[data-review-stock-links]');
  const target=panel.getByLabel('Сторона или проём',{exact:true}),detail=panel.getByLabel('Складская деталь',{exact:true});
  await expect(target).toHaveValue('');
+ await expect(target).toBeFocused();
+ await expect(panel.getByLabel('Сверил цвет и направление детали')).toBeHidden();
  await target.selectOption({label:'Учебный узел с одной готовой стойкой · проём 1 · Правая · 600 × 100 мм'});
+ await expect(dialog.locator('[data-source-cut-status]')).toBeHidden();
+ await expect(panel.getByLabel('Сверил цвет и направление детали')).toBeHidden();
+ await dialog.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
+ await expect(detail).toBeFocused();
+ await expect(dialog.locator('[data-source-cut-status]')).toBeInViewport({ratio:1});
  await expect(detail).toHaveValue('');
  await expect(detail.locator('option')).toHaveCount(3);
  const button=panel.getByRole('button',{name:'Привязать деталь',exact:true});
  await expect(button).toBeDisabled();
  await detail.selectOption(b.key);
+ await expect(dialog.locator('[data-source-cut-status]')).toBeHidden();
+ await expect(panel.getByLabel('Сверил цвет и направление детали')).toBeVisible();
  await expect(button).toBeDisabled();
  await panel.getByLabel('Сверил цвет и направление детали').check();
  await page.evaluate(key=>{
@@ -2080,6 +2109,7 @@ test('full import binds the selected stock number to one side and excludes only 
  await calc.getByLabel('Ширина листа, мм').fill('2000');
  await calc.getByLabel('Исходный материал').selectOption(a.materialId);
  await calc.getByLabel('Место хранения').selectOption(main);
+ await expectCutControls(calc);
  const confirmCut=calc.getByRole('button',{name:'Подтвердить раскрой',exact:true});
  await expect(confirmCut).toBeEnabled();
  page.once('dialog',d=>d.accept());

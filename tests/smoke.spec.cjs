@@ -767,6 +767,9 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  const mark = map.locator('text[data-cutting-mark="1"]');
  await expect(mark).toHaveText(/^№1\b/);
  await expect(mark).toHaveAttribute('transform',/^rotate\(-90 /);
+ await mark.tap();
+ await expect(dialog.locator('[data-sheet-parts] summary')).toContainText('№1 · 600 × 200 мм');
+ await expect(map.locator('[data-cut-selected]')).toHaveCount(1);
  await page.evaluate(()=>{window.print=()=>{window.cuttingPrintCalled=true;};});
  await dialog.getByRole('button',{name:'Печать / PDF'}).click();
  expect(await page.evaluate(()=>window.cuttingPrintCalled)).toBe(true);
@@ -780,6 +783,7 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await expect(printReport.locator('svg [data-cutting-remnant]')).toHaveAttribute('width','800');
  await expect(printReport.locator('tbody td').first()).toHaveText('1');
  await expect(printReport.locator('svg text[data-cutting-mark="1"]')).toHaveText(/^№1\b/);
+ await expect(printReport.locator('[data-cut-selected],[data-sheet-parts],button')).toHaveCount(0);
  const pdf = await page.pdf({preferCSSPageSize:true,printBackground:true});
  expect(pdf.subarray(0,5).toString()).toBe('%PDF-');
  expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
@@ -787,6 +791,7 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await page.emulateMedia({media:'screen'});
  await expect(printReport).toHaveCount(0);
  await expect(dialog).toBeVisible();
+ await expect(map.locator('[data-cut-selected]')).toHaveCount(1);
  await dialog.getByText('Список деталей · 1 шт.').click();
  await expect(dialog.getByRole('row',{name:/Окно 1.*Верхняя/})).toContainText('600 × 200');
  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -813,6 +818,71 @@ test('cutting map shows the same usable rectangle in the preview and saved cut',
  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
  await dialog.getByText('Список деталей · 1 шт.').click();
  await expect(dialog.getByRole('row',{name:/Окно 1.*Верхняя/})).toContainText('600 × 200');
+});
+
+test('cutting map touch and keyboard use physical copies on the active sheet only',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ await page.goto('http://127.0.0.1:8080/');
+ const before=await page.evaluate(()=>{
+  const result=window.OtCutting.pack([
+   {windowId:'Тип А',side:'Правая',segment:2,length:600,depth:100,count:2,copyNos:[2,5]},
+   {windowId:'Тип Б',side:'Верхняя',length:700,depth:50,material:'laminated',finish:'laminated',count:1},
+   {windowId:'Не влезает',length:5000,depth:100,count:1},
+  ],{width:1000,height:500,remnants:[{
+   width:600,height:200,material:'white',key:'internal-reference',number:37,status:'available',
+  }]});
+  const dialog=document.createElement('dialog');
+  dialog.className='oc-picker';
+  dialog.dataset.orderCut='';
+  document.body.append(dialog);
+  window.touchLayout=result;
+  const snapshot=[JSON.stringify(result),window.otDatabaseSnapshot(),localStorage.getItem('otRemnantsV1')];
+  window.OtCuttingMap.mount(dialog,result);
+  dialog.showModal();
+  window.print=()=>{};
+  return snapshot;
+ });
+ const dialog=page.locator('dialog[open]');
+ const next=dialog.getByRole('button',{name:'Следующий лист'});
+ const prev=dialog.getByRole('button',{name:'Предыдущий лист'});
+ const list=dialog.locator('[data-sheet-parts]:visible');
+ const summary=list.locator('summary');
+ await expect(prev).toBeDisabled();
+ await expect(dialog.locator('[data-sheet-stock]')).toHaveText('Складской остаток №37');
+ await expect(dialog).not.toContainText('internal-reference');
+ await expect(summary).toContainText('Детали листа · 2 шт.');
+ const shapes=dialog.locator('svg:visible rect:has(title)');
+ await shapes.first().tap({position:{x:6,y:6}});
+ await expect(shapes.first()).toHaveAttribute('data-cut-selected','');
+ await expect(summary).toContainText('Тип А · экз. 2 · Правая · Сегмент 2 · Белая');
+ await expect(summary).toBeInViewport({ratio:1});
+ await summary.press('Enter');
+ await expect(list.getByRole('button')).toHaveCount(2);
+ await expect(list.getByRole('button').first()).toHaveAttribute('aria-pressed','true');
+ await list.getByRole('button',{name:/экз. 5/}).press('Enter');
+ await expect(summary).toBeFocused();
+ await expect(summary).toContainText('экз. 5');
+ await expect(shapes.last()).toHaveAttribute('data-cut-selected','');
+ await expect(dialog.locator('[data-cut-selected]')).toHaveCount(1);
+ await next.tap();
+ await expect(next).toBeDisabled();
+ await expect(dialog.locator('[data-cut-selected]')).toHaveCount(0);
+ await expect(dialog.locator('[data-sheet-stock]')).toBeHidden();
+ await expect(summary).toContainText('Детали листа · 1 шт.');
+ await dialog.locator('svg:visible text').tap();
+ await expect(summary).toContainText('700 × 50 мм');
+ await expect(summary).toContainText('Ламинация');
+ await dialog.getByRole('button',{name:'Печать / PDF'}).click();
+ const report=page.locator('[data-cutting-print-document]');
+ await expect(report.locator('section:not([hidden])')).toHaveCount(2);
+ await expect(report.locator('[data-cutting-screen],[data-cut-selected],button')).toHaveCount(0);
+ await expect(report.locator('table')).toContainText('Не размещено · 1 шт.');
+ await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+ await prev.tap();
+ await expect(summary).toContainText('Детали листа · 2 шт.');
+ await expect(dialog.locator('[data-cut-selected]')).toHaveCount(0);
+ expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ expect(await page.evaluate(()=>[JSON.stringify(window.touchLayout),window.otDatabaseSnapshot(),localStorage.getItem('otRemnantsV1')])).toEqual(before);
 });
 
 test('saved catalog geometry drives cutting for an allocated subproject',async({page})=>{
