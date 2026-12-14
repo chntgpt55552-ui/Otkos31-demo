@@ -136,6 +136,10 @@ test('packaged TEST adds exactly one R04 after a same-version update and opens i
   expect(backups).toEqual(before.slice(1));
   expect({...unchanged,orders:orders.slice(0,1)}).toEqual(baseline);
   expect(orders.slice(1)).toEqual([{...fixture.orders[0],testFixtureR04V1:true}]);
+  await page.locator('#oc-back').click();
+  const added=page.locator('#orders-screen [data-orders-open="calc-ui-r04"]');
+  await expect(added).toBeVisible();
+  await added.click();
   // A repeat must preserve the order, including edits, not re-read fixture values.
   await page.locator('#ot-order-card').getByRole('button',{name:'Открыть КП №4',exact:true}).click();
   const quote=page.getByRole('dialog',{name:'Коммерческое предложение',exact:true});
@@ -149,6 +153,11 @@ test('packaged TEST adds exactly one R04 after a same-version update and opens i
   await page.goto(release.url);
   await launcher(page).click();
   await expect(page.locator('#ot-order-card')).toContainText('Учебный расчёт R04');
+  expect(await snapshot(page)).toEqual(edited);
+  await page.locator('#oc-back').click();
+  await expect(page.locator('#ot-order-card')).toBeHidden();
+  await expect(added).toBeVisible();
+  await expect(launcher(page)).toBeVisible();
   expect(await snapshot(page)).toEqual(edited);
   expect(errors).toEqual([]);
  }finally{

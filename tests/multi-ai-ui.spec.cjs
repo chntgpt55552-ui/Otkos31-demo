@@ -26,7 +26,7 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  const dialog=page.locator('dialog[open]');
  const input=dialog.getByRole('textbox',{name:'JSON расчёта заказа'});
  await input.fill(JSON.stringify({format:'otkos31-ai-exchange',version:1,intent:'import-draft',payload:draft}));
- await expect(dialog.getByRole('button',{name:'Добавить проверенные заказы'})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Добавить проверенные заказы',includeHidden:true})).toBeDisabled();
  await dialog.getByRole('button',{name:'Проверить расчёт'}).click();
  await expect(dialog).toContainText('Прометей UI синтетический');
  await expect(dialog.getByRole('button',{name:'Добавить проверенные заказы'})).toBeEnabled();

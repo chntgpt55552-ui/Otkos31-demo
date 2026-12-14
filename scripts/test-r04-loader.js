@@ -1,18 +1,19 @@
 // Injected only by the origin-bound TEST packager, inside the app's database scope.
 (fixture => {
  window.addEventListener('load', () => {
-  const host = document.querySelector('#orders-screen .az-body');
+  const host = document.querySelector('#orders-screen .ot-list-heading');
   const panel = document.createElement('section');
-  panel.className = 'az-card';
+  panel.className = 'ot-sample-order';
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'ot-test-add-r04';
   button.className = 'az-btn';
-  button.textContent = 'Учебный расчёт R04';
+  button.textContent = 'Пример R04';
+  button.setAttribute('aria-label','Учебный расчёт R04');
   const status = document.createElement('div');
   status.setAttribute('role', 'status');
   panel.append(button, status);
-  host.prepend(panel);
+  host.append(panel);
   button.onclick = () => {
    status.textContent = '';
    try {
@@ -28,7 +29,7 @@
     const sameId = o => String(o?.id) === fixture.id;
     const existing = database.orders.find(sameId);
     if (existing?.testFixtureR04V1 === true && !existing.archived) {
-     showOrderCard({id: fixture.id});
+     openOrderCard(fixture.id);
      return;
     }
     if (existing || database.orders.some(o => o.name === fixture.name) ||
@@ -42,7 +43,7 @@
     commitDatabase(next, {preserveJournal: true, preserveRecoverySnapshot: true});
     database = next;
     renderOrders();
-    showOrderCard({id: fixture.id});
+    openOrderCard(fixture.id);
    } catch (error) {
     status.textContent = error.message;
    }
