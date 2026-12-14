@@ -227,6 +227,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  lines(db);
  const label=el(info,'summary','Комплектация');
  let initial=model.inherited(db,order.id);
+ let inAdvanced=false;
  let options=picker(info,initial,false,()=>sync());
  const persist=tick(info,'Для следующих замеров заказа');
  const state=()=>({slopes:hasWall(),sill:hasSill(),choice:options.read(false)});
@@ -250,7 +251,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   label.textContent='Комплектация';
   const c=state().choice;
   if(c.wall||c.brand)label.textContent+=' · '+brief(c,wall,pane);
-  updateShortcut();frame.refresh();refresh();
+  if(!inAdvanced){updateShortcut();frame.refresh();refresh();}
  }
  for(const i of [width,height,depth,length,sillDepth])i.addEventListener('input',updateShortcut);
  mode(false);sync();
@@ -258,6 +259,17 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   hasWall,hasSill,focus,
   hasInput:()=>!!(length.value||sillDepth.value),
   hasChoice:()=>Object.values(options.read(false)).some(Boolean),
+  mountAdvanced(host){
+   inAdvanced=true;
+   const panel=el(host,'section','','ok-kit ok-advanced-opening');
+   panel.setAttribute('aria-label','Комплектация нового проёма');
+   if(hasSill()){
+    el(panel,'strong','Подоконник нового проёма');
+    panel.append(sillFields);
+   }
+   panel.append(info);
+   return hasSill()?length:null;
+  },
   data(){
    const choice=options.read(),size=hasSill()?{length:+length.value,depth:+sillDepth.value}:null;
    if(size&&!(size.length>0&&size.depth>0))throw Error('Заполните оба размера подоконника');

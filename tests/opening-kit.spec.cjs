@@ -162,6 +162,72 @@ test('an order in work keeps the original protection against adding a linked sil
  expect(await read()).toEqual(before);
 });
 
+test('three independent slope depths and the sill survive the transition and save together',async({page})=>{
+ const {d,button,choose,quick,slopes,sill,read,open,closed}=await start(page,320);
+ const before=await read();
+ await quick();await button('Вместе').click();await slopes();await sill();
+ await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();
+ await choose('Подоконник','Витраж VPL');await choose('Декор · Витраж VPL','Орех матовый');
+ await button('Другая форма или разные глубины').click();
+ await expect(d.getByLabel('Режим замера',{exact:true})).toHaveValue('advanced');
+ await expect(d.getByLabel('Длина подоконника, мм',{exact:true})).toHaveValue('1650');
+ await expect(d.getByLabel('Глубина подоконника, мм',{exact:true})).toHaveValue('300');
+ await expect(d.getByRole('combobox',{name:'Декор · Витраж VPL',exact:true})).toHaveValue('Орех матовый');
+ await button('К подоконнику').click();
+ await expect(d.getByLabel('Длина подоконника, мм',{exact:true})).toBeFocused();
+ expect(await read()).toEqual(before);
+ const depths=d.locator('.wm-type').getByLabel('Глубина, мм',{exact:true});
+ await expect(depths).toHaveCount(3);
+ for(const [index,value] of ['170','250','310'].entries())await depths.nth(index).fill(value);
+ await button('Сохранить замеры').click();await closed();
+ const saved=await read(),order=saved.orders[0],type=order.windowTypes[0];
+ expect(type.geometry.parts.map(p=>[p.side,p.length,p.depth])).toEqual([['Левая',1400,170],['Правая',1400,250],['Верхняя',1500,310]]);
+ expect(order.windowTypes).toHaveLength(1);
+ expect(order.openingKitV1.items).toMatchObject([{rowId:type.id,copy:1,sill:{material:'Витраж VPL · Орех матовый',length:1650,depth:300}}]);
+ expect(order.importedSillsV1).toHaveLength(1);
+ expect(saved.journal).toEqual(before.journal);
+ await page.reload();await open();
+ await expect(d.getByRole('button',{name:/Проём №1 .*Под\. 1650 × 300/})).toBeVisible();
+});
+
+for(const shape of ['triangle','house']){
+ test('combined draft can use '+shape+' and complete the sill in the advanced constructor',async({page})=>{
+  const {d,button,fill,quick,slopes,read,closed}=await start(page,360);
+  const before=await read();
+  await quick();await button('Вместе').click();await slopes();
+  await fill('Длина подоконника, мм',1600);
+  await button('Другая форма или разные глубины').click();
+  await expect(d.getByLabel('Длина подоконника, мм',{exact:true})).toHaveValue('1600');
+  page.once('dialog',dlg=>dlg.accept());
+  await d.getByLabel('Геометрия',{exact:true}).selectOption(shape);
+  const leftRoof=shape==='triangle'?'Верхняя наклонная левая':'Верхняя левая';
+  const roof=await d.getByRole('button',{name:leftRoof,exact:true}).locator('path[stroke="#e6ad55"]').getAttribute('d');
+  const coords=roof.match(/-?\d+(?:\.\d+)?/g).map(Number);
+  expect(coords[1]).not.toBe(coords[3]);
+  const lengths=d.locator('.wm-type').getByLabel('Длина детали, мм',{exact:true});
+  const depths=d.locator('.wm-type').getByLabel('Глубина, мм',{exact:true});
+  await expect(lengths).toHaveCount(4);
+  await expect(lengths.nth(0)).toHaveValue('1400');await expect(lengths.nth(1)).toHaveValue('1400');
+  for(const [index,len,depth] of [[2,'820','240'],[3,'880','265']]){
+   await lengths.nth(index).fill(len);
+   await lengths.nth(index).press('Tab');
+   await expect(depths.nth(index)).toBeFocused();
+   await depths.nth(index).fill(depth);
+  }
+  await button('Сохранить замеры').click();
+  await expect(d.getByRole('alert')).toHaveText('Заполните оба размера подоконника');
+  expect(await read()).toEqual(before);
+  await fill('Глубина подоконника, мм',290);
+  await button('Сохранить замеры').click();await closed();
+  const saved=await read(),order=saved.orders[0],type=order.windowTypes[0];
+  expect(type.geometry.geometry).toBe(shape);
+  expect(type.geometry.parts.map(p=>[p.length,p.depth])).toEqual([[1400,200],[1400,200],[820,240],[880,265]]);
+  expect(order.openingKitV1.items).toMatchObject([{rowId:type.id,sill:{length:1600,depth:290}}]);
+  expect(order.importedSillsV1).toHaveLength(1);
+  expect(saved.journal).toEqual(before.journal);
+ });
+}
+
 test('DEV-006 P0: transfer the selected physical opening from the mobile catalog and reopen it',async({page})=>{
  await page.setViewportSize({width:360,height:820});
  await page.addInitScript(key=>{
