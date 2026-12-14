@@ -2000,7 +2000,7 @@ test('full import binds the selected stock number to one side and excludes only 
  },{key,ledgerKey,order,items:[a,b]});
  await page.goto('http://127.0.0.1:8080/');
  await page.evaluate(({main,materialId})=>{
-  const t={id:'review-matching-receipt',kind:'purchase',qty:1,unit:'лист',price:600,amount:600,done:true,paid:true,
+  const t={id:'review-matching-receipt',kind:'purchase',qty:3,unit:'лист',price:600,amount:1800,done:true,paid:true,
    location:main,date:'2026-01-02',account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
   window.otAddStockPurchase({...t,...window.otMaterialCore.bind(t,materialId,null)});
  },{main,materialId:a.materialId});
@@ -2066,6 +2066,48 @@ test('full import binds the selected stock number to one side and excludes only 
  expect(released.ledger).toEqual(before.ledger);
  expect(released.db.journal).toEqual(before.db.journal);
  expect(released.db.orders[0].reviewStockLinksV1).toEqual([]);
+ await panel.getByLabel('Сторона или проём',{exact:true}).selectOption({label:'Учебный узел с одной готовой стойкой · проём 1 · Правая · 600 × 100 мм'});
+ await panel.getByLabel('Складская деталь',{exact:true}).selectOption(b.key);
+ await panel.getByLabel('Сверил цвет и направление детали').check();
+ await panel.getByRole('button',{name:'Привязать деталь',exact:true}).click();
+ await expect(panel).toContainText('Правая · 600 × 100 мм ← №12');
+ const reserved=await read();
+ const auto=dialog.getByRole('button',{name:'Новый предварительный расчёт',exact:true});
+ await auto.click();
+ const calc=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+ await calc.getByText('Формат, припуски и склад',{exact:true}).click();
+ await calc.getByLabel('Длина листа, мм').fill('3000');
+ await calc.getByLabel('Ширина листа, мм').fill('2000');
+ await calc.getByLabel('Исходный материал').selectOption(a.materialId);
+ await calc.getByLabel('Место хранения').selectOption(main);
+ const confirmCut=calc.getByRole('button',{name:'Подтвердить раскрой',exact:true});
+ await expect(confirmCut).toBeEnabled();
+ page.once('dialog',d=>d.accept());
+ await confirmCut.click();
+ await expect(calc).toContainText('Раскрой проведён');
+ const posted=await read(),[cut]=posted.ledger.cuts;
+ expect(posted.ledger.cuts).toHaveLength(1);
+ const cutParts=cut.result.sheets.flatMap(sheet=>sheet.parts);
+ expect(cutParts).toHaveLength(9);
+ expect(cutParts.filter(p=>p.partId.startsWith('review-supp-pooled-sides:')).map(p=>p.side)).toEqual(['Левая']);
+ const producedArea=cutParts.reduce((sum,p)=>sum+p.w*p.h,0)/1e6;
+ expect(posted.db.journal.slice(0,reserved.db.journal.length)).toEqual(reserved.db.journal);
+ const entries=posted.db.journal.slice(reserved.db.journal.length);
+ expect(entries.length).toBeGreaterThan(0);
+ expect(entries.every(t=>['detail','cutWaste'].includes(t.cutMovement)&&!t.reviewStockKey)).toBe(true);
+ expect(entries.filter(t=>t.cutMovement==='detail').reduce((n,t)=>n+t.qty,0)).toBeCloseTo(producedArea,8);
+ expect(posted.ledger.items.find(p=>p.key===b.key)).toEqual(reserved.ledger.items.find(p=>p.key===b.key));
+ expect(posted.db.orders[0].reviewStockLinksV1).toEqual(reserved.db.orders[0].reviewStockLinksV1);
+ expect(posted.db.orders[0].fullReviewV1).toEqual(reserved.db.orders[0].fullReviewV1);
+ await calc.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await openProduction(page,'cut');
+ dialog=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+ await expect(dialog.locator('[data-source-cut-map] [data-cutting-mark]')).toHaveCount(9);
+ await dialog.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
+ await expect(calc.getByText(/^Подтверждённый раскрой ·/)).toBeVisible();
+ await expect(confirmCut).toHaveCount(0);
+ expect(await read()).toEqual(posted);
+
 });
 
 test('numbered stock detail is issued and installed once through the real mobile order card',async({page})=>{

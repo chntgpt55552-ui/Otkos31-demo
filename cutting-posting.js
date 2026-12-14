@@ -4,7 +4,7 @@ function commit(args,{stock,limits={},bindings={},location=null}={}){
  const participants=args.joint===true?[...new Set(args.result.sheets.flatMap(s=>s.parts.map(p=>{if(p.orderId==null||String(p.orderId).trim()==='')throw Error('Деталь без исходного заказа');return String(p.orderId);})))]:[String(args.orderId)];
  if(!participants.length)throw Error('Нет участников раскроя');
  if((args.ledger.cuts||[]).some(c=>(c.participantIds||[c.orderId]).some(id=>participants.includes(String(id)))))throw Error('Участник уже имеет подтверждённый раскрой');
- const check=root.OtCutConfirmation.prepare(args), classified=root.OtCuttingRemnants.classify(args.result,limits);
+ const check=root.OtCutConfirmation.prepare({...args,bindings}), classified=root.OtCuttingRemnants.classify(args.result,limits);
  const ledger={...args.ledger,items:args.ledger.items.map(r=>({...r})),events:[...(args.ledger.events||[])]};
  const movements=[],active=r=>['available','reserved'].includes(r.status),allocate=()=>{let n=1;while(ledger.items.some(r=>active(r)&&r.number===n))n++;return n};
  for(const [material,t] of Object.entries(check.totals)){if(!stock||!Number.isInteger(stock[material])||stock[material]<t.newSheets)throw Error('Недостаточно целых листов: '+material)}
