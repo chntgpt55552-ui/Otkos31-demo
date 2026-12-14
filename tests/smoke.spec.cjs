@@ -2887,6 +2887,26 @@ test('DEV-006 a pending specification does not block physical cutting confirmati
  expect(await page.evaluate(id=>window.otStockJournal().find(t=>t.id===id),spec.id)).toMatchObject({done:false,prepared:true});
  await page.reload();
  expect(await page.evaluate(()=>window.otStockJournal().filter(t=>t.cutMovement==='detail').length)).toBe(1);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('#ot-backup-button').click();
+ const [download]=await Promise.all([page.waitForEvent('download',{timeout:5000}),page.locator('#ot-export').click()]);
+ const payload=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
+ expect(payload.database.schemaVersion).toBeLessThan(8);
+ expect(payload.version).toBe(3);
+ expect(payload.cuttingLedger).toEqual(await page.evaluate(()=>JSON.parse(window.otStorage.getItem('otRemnantsV1'))));
+ expect(payload.cuttingLedger.cuts).toHaveLength(1);
+ const legacy={...payload,version:2};
+ delete legacy.cuttingLedger;
+ const upload=()=>page.locator('#ot-import-file').setInputFiles({name:'legacy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(legacy))});
+ page.once('dialog',d=>d.accept());
+ await upload();
+ await expect(page.locator('#ot-backup-message')).toContainText('Эта копия уже восстановлена');
+ await page.evaluate(()=>window.otStorage.removeItem('otRemnantsV1'));
+ await upload();
+ await expect(page.locator('#ot-backup-message')).toContainText('Импорт остановлен');
+ await page.locator('#ot-export').click();
+ await expect(page.locator('#ot-backup-message')).toContainText('Ошибка копии');
+ expect(await page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)),key)).toEqual(payload.database);
 });
 
 test('project closing keeps customer payments on the parent and settles each crew in its own child order',async({page})=>{

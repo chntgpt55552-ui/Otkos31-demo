@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.39.0-f0f586b0440cd20d';
+const CACHE='otkos31-demo-v127-preview31.39.0-5555d305726a9b6e';
 const ASSETS=[
  [
   "./",
-  "sha256-R3Og9VxLw30ckc3bB5Dqtf3IYccGESyS101XO30L8RU="
+  "sha256-aSH0gyRryuIQ6kfLEq6wG6LRmjBAhDZ2R1ybc2VvYww="
  ],
  [
   "icon-512.png",
@@ -54,7 +54,7 @@ const ASSETS=[
  ],
  [
   "cutting-journal.js",
-  "sha256-tfFpBzF9ghDU/TlFzUIEa6PAtT6D9tQqTbCFFE/sjRg="
+  "sha256-gfaYX2LBq7cPM+N//GnRoGQxcaLIbbJCJCDIBaGXcbY="
  ],
  [
   "object-stock.js",
@@ -162,7 +162,7 @@ const ASSETS=[
  ],
  [
   "full-review-import.js",
-  "sha256-ynPoJNWRd3GcucxplOZn8V/9QzamPByl6OHnUujdapI="
+  "sha256-SYW4uuYSeB+EWjyvGjTDqXBStLUR+WEnyaDeSVVMVkg="
  ],
  [
   "cost-compare.js",

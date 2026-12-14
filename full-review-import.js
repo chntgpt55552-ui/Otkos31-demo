@@ -611,6 +611,7 @@ function validateStockReservationLedger(orders,ledger,journal=[]){
    let state;
    try{state=stockLifecycle(order,link,ledger,journal,history);}
    catch(e){throw Error('Копия не содержит соответствующую складскую деталь заказа. '+e.message);}
+   if(!Number.isSafeInteger(state.piece.number)||state.piece.number<1)throw Error('Некорректный номер привязанной складской детали');
    if(!coversDetail(state.piece,targets.get(link.targetId),!!state.issue))throw Error('Размеры привязанной складской детали изменились');
    reservations.set(link.key,state.piece);
   }

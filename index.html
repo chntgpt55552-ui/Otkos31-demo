@@ -6284,6 +6284,22 @@ function otValidateDirectoryData(d) {
  }
 }
 
+function otBackupLedger() {
+ const raw=window.otStorage.getItem(remnantsKey);
+ if(raw===null)return {items:[]};
+ const ledger=parse(raw);
+ if(!otRecord(ledger)||!Array.isArray(ledger.items))throw Error('Повреждён реестр складских деталей');
+ return ledger;
+}
+function otValidateBackupLedger(db,ledger) {
+ window.OtFullReviewImport.validateStockReservationLedger(db.orders,ledger,db.journal);
+ window.OtCutJournal.validateBackupLedger(ledger,db.journal);
+}
+function otBackupSummary({database,cuttingLedger}) {
+ const counts=['Заказов — '+database.orders.length,'операций — '+database.journal.length];
+ if(cuttingLedger)counts.push('карт раскроя — '+(cuttingLedger.cuts?.length??0));
+ return counts.join(', ')+'.';
+}
 function otPrepareBackup(payload) {
  if (payload?.format !== 'otkos31-backup' || ![1,2,3].includes(payload.version) || !valid(payload.database)) {
   throw Error('Это не резервная копия ОТКОС31 или структура данных повреждена');
@@ -6301,9 +6317,14 @@ function otPrepareBackup(payload) {
  validateWindowVariants(db);
  const cuttingLedger=payload.version===3?structuredClone(payload.cuttingLedger):undefined;
  if((payload.version===3||db.schemaVersion>=8)&&cuttingLedger===undefined)throw Error('Для этой копии нужен реестр складских деталей');
- if(cuttingLedger!==undefined)window.OtFullReviewImport.validateStockReservationLedger(db.orders,cuttingLedger,db.journal);
- else if((parse(window.otStorage.getItem(remnantsKey))?.items??[]).some(p=>p.reviewStockReservationV1))
-  throw Error('В текущей базе есть складские привязки. Для восстановления нужна копия с реестром складских деталей.');
+ if(cuttingLedger!==undefined)otValidateBackupLedger(db,cuttingLedger);
+ else {
+  // Versions 1 and 2 have no ledger. Retain the local one only if its cuts still match.
+  const current=otBackupLedger();
+  if(current.items.some(p=>p.reviewStockReservationV1))
+   throw Error('В текущей базе есть складские привязки. Для восстановления нужна копия с реестром складских деталей.');
+  window.OtCutJournal.validateBackupLedger(current,db.journal);
+ }
  const issues = window.otJournalIntegrity(db);
  const materials = window.otMaterialCore.fromDirectories(directories);
  const stock = otStockReport(db.journal, materials);
@@ -6344,7 +6365,7 @@ function otRestoreBackup(payload) {
  const backupKey = key + '-previous-good';
  // The operational fallback uses the same directories as the restored database.
  // The pre-import values, including the old directories, are preserved separately.
- otWriteStorage([...preserved, ...changes, [window.otStorage, backupKey, primary[2]], primary]);
+ otWriteStorage([...preserved, ...changes, [window.otStorage, backupKey, primary[2]], primary],true);
  return true;
 }
 
@@ -6370,14 +6391,15 @@ $('ot-export').addEventListener('click',()=>{
   return;
  }
  const payload={format:'otkos31-backup',version:2,wageTariffs:parse(window.otStorage.getItem(tariffKey))||[],exportedAt:new Date().toISOString(),database:db,directories:parse(window.otStorage.getItem(dirKey))||{},treeUI:parse(sessionStorage.getItem(uiKey))||{}};
- if(window.otUpdateDataSchema(JSON.stringify(db))>=8){
-  try{
-   const raw=window.otStorage.getItem(remnantsKey),ledger=raw===null?{items:[]}:JSON.parse(raw);
-   window.OtFullReviewImport.validateStockReservationLedger(db.orders,ledger,db.journal);
+ try{
+  const ledger=otBackupLedger();
+  otValidateBackupLedger(db,ledger);
+  if(window.otUpdateDataSchema(JSON.stringify(db))>=8||ledger.items.length||ledger.cuts?.length||ledger.events?.length){
    payload.version=3;payload.cuttingLedger=ledger;
-  }catch(e){message.textContent='Ошибка копии: '+e.message;return;}
- }
- const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='OTKOS31_backup_'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);message.textContent='Копия подготовлена. Сохраните файл в надёжном месте.';
+  }
+ }catch(e){message.textContent='Ошибка копии: '+e.message;return;}
+ const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='OTKOS31_backup_'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+ message.textContent='Копия подготовлена. '+otBackupSummary(payload)+' Сохраните файл в надёжном месте.';
 });
 $('ot-import').addEventListener('click',()=>$('ot-import-file').click());
 $('ot-import-file').addEventListener('change',async e=>{
@@ -6387,7 +6409,8 @@ $('ot-import-file').addEventListener('change',async e=>{
  let prepared;
  try { prepared = otPrepareBackup(payload); }
  catch (err) { message.textContent = 'Импорт остановлен: ' + err.message; return; }
- if(!confirm('ВНИМАНИЕ! Восстановление заменит текущие заказы и журнал. Продолжить?'))return;
+ const replace=prepared.cuttingLedger?'заказы, журнал и реестр раскроя':'заказы и журнал';
+ if(!confirm(otBackupSummary(prepared)+'\nВосстановление заменит текущие '+replace+'. Продолжить?'))return;
  try{
   if (!otRestoreBackup(prepared)) { message.textContent = 'Эта копия уже восстановлена.'; return; }
   message.textContent='Восстановлено. Перезагрузка...';

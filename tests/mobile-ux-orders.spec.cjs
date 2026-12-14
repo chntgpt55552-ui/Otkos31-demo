@@ -2760,7 +2760,7 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  await page.reload();expect(await read()).toEqual(corrected);
 });
 
-for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(settle==='closeAdvance'?'closing after confirmed recut and crew advance requires both final payments and preserves the journal':settle==='firstAdvance'?'crew advance before the first stage survives reload and reduces the first debt':settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
+for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(settle==='closeAdvance'?'closing after confirmed recut and crew advance requires both final payments and preserves the journal':settle==='firstAdvance'?'crew advance before the first stage survives reload and reduces the first debt':settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page,browser})=>{
  await page.setViewportSize({width:320,height:820});
  const fixture=require('./fixtures/review-stock-issue.cjs')(),order=fixture.db.orders[0],work=fixture.work;
  if(settle==='closeAdvance')Object.assign(fixture.db.journal[0],{qty:3,amount:1800});
@@ -2775,7 +2775,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   localStorage.setItem(key,JSON.stringify(fixture.db));localStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
   localStorage.setItem(dirKey,JSON.stringify(fixture.directory));
  },{key,ledgerKey,dirKey,fixture});
- const read=()=>page.evaluate(({key,ledgerKey,id})=>{
+ const read=(target=page)=>target.evaluate(({key,ledgerKey,id})=>{
   const db=JSON.parse(window.otStorage.getItem(key));
   const stock=window.otStockReport(db.journal,window.otMaterialCore.read().items);
   return {db,ledger:window.otStorage.getItem(ledgerKey),stock:stock.rows,stockIssues:stock.issues,
@@ -2926,6 +2926,92 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   ]});
   await open('Закрыто');await expect(status).toHaveText('Закрыто');
   expect(await read()).toEqual(closed);
+  await page.goto(url);
+  await page.locator('#ot-backup-button').click();
+  const [download]=await Promise.all([page.waitForEvent('download',{timeout:5000}),page.locator('#ot-export').click()]);
+  const raw=readFileSync(await download.path()),payload=JSON.parse(raw);
+  await expect(page.locator('#ot-backup-message')).toContainText('карт раскроя — 1');
+  expect(payload).toMatchObject({format:'otkos31-backup',version:3,database:{schemaVersion:9}});
+  expect(payload.database).toEqual(closed.db);
+  expect(payload.cuttingLedger).toEqual(JSON.parse(closed.ledger));
+  const [cut]=payload.cuttingLedger.cuts;
+  expect(payload.cuttingLedger.confirmed).toEqual([cut.id]);
+  expect(payload.cuttingLedger.items.find(p=>p.key===fixture.stock.key)).toMatchObject({number:11,status:'used'});
+  expect(cut.result.sheets.flatMap(s=>s.parts)).toHaveLength(9);
+
+  // The target has its own storage. No reload hook can recreate the closed order.
+  const target=await browser.newPage({viewport:{width:320,height:820}});
+  try{
+   await target.goto(url);
+   await target.evaluate(({key,ledgerKey,fixture})=>{
+    window.otStorage.setItem(key,JSON.stringify(fixture.db));
+    window.otStorage.setItem(ledgerKey,JSON.stringify(fixture.ledger));
+   },{key,ledgerKey,fixture});
+   await target.reload();
+   await target.locator('#ot-backup-button').click();
+   const snapshot=()=>target.evaluate(()=>[Object.fromEntries(Object.entries(localStorage)),Object.fromEntries(Object.entries(sessionStorage))]);
+   const original=await snapshot();
+   const upload=buffer=>target.locator('#ot-import-file').setInputFiles({name:'closed.json',mimeType:'application/json',buffer});
+   const message=target.locator('#ot-backup-message');
+   for(const [damage,reason] of [
+    [ledger=>{delete ledger.cuts},'Карты раскроя'],
+    [ledger=>{ledger.items.find(p=>p.key===fixture.stock.key).number=null},'номер привязанной'],
+   ]){
+    const damaged=structuredClone(payload);
+    damage(damaged.cuttingLedger);
+    await upload(Buffer.from(JSON.stringify(damaged)));
+    await expect(message).toContainText(reason);
+    expect(await snapshot()).toEqual(original);
+   }
+   const [prompt]=await Promise.all([
+    target.waitForEvent('dialog').then(async d=>{const text=d.message();await d.dismiss();return text}),
+    upload(raw),
+   ]);
+   expect(prompt).toContain('карт раскроя — 1');
+   expect(prompt).toContain('реестр раскроя');
+   expect(await snapshot()).toEqual(original);
+
+   // Simulate a non-throwing storage failure at the final write, after the new ledger.
+   await target.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(k,value){
+     if(this===localStorage&&k===key){Storage.prototype.setItem=write;return;}
+     return write.call(this,k,value);
+    };
+   },key);
+   target.once('dialog',d=>d.accept());
+   await upload(raw);
+   await expect(message).toContainText('Не удалось проверить запись');
+   expect(await snapshot()).toEqual(original);
+   target.once('dialog',d=>d.accept());
+   await Promise.all([target.waitForEvent('load',{timeout:7000}),upload(raw)]);
+   expect(await read(target)).toEqual(closed);
+   expect(await target.evaluate(k=>JSON.parse(window.otStorage.getItem(k)),dirKey)).toEqual(payload.directories);
+   const [after]=await snapshot();
+   expect(after[key+'-before-import']).toBe(original[0][key]);
+   expect(after[ledgerKey+'-before-import']).toBe(original[0][ledgerKey]);
+   expect(JSON.parse(after[key+'-previous-good'])).toEqual(closed.db);
+   await target.locator('#ot-backup-button').click();
+   const stable=await snapshot();
+   target.once('dialog',d=>d.accept());
+   await upload(raw);
+   await expect(message).toContainText('Эта копия уже восстановлена');
+   expect(await snapshot()).toEqual(stable);
+   await target.goto(url);
+   const closedChip=target.locator('#ot-status-chips button[data-value="Закрыто"]');
+   if(!await closedChip.isVisible())await target.locator('#ot-status-summary').click();
+   await closedChip.click();
+   await target.locator('[data-orders-open="'+order.id+'"]').click();
+   await expect(target.locator('#oc-status')).toHaveText('Закрыто');
+   await openProduction(target,'cut');
+   const maps=target.locator('dialog[data-source-cut][open]');
+   await maps.getByText('Подтверждённые карты раскроя · 1',{exact:true}).click();
+   await expect(maps.locator('[data-cut-map]:not([data-source-cut-map]) [data-cutting-mark]')).toHaveCount(9);
+   await disclose(maps.locator('[data-review-stock-links]'));
+   await expect(maps.locator('[data-review-stock-status="installed"]')).toContainText('№11');
+   await expect(maps.getByRole('button',{name:'Выдать в заказ',exact:true})).toHaveCount(0);
+   expect(await read(target)).toEqual(closed);
+  }finally{await target.close()}
   return;
  }
  if(settle==='advance'){
