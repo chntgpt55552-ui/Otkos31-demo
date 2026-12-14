@@ -458,6 +458,13 @@ dialog.ot-first-window form .ot-window-dimensions input{margin:4px 0 0;border:1p
 dialog.ot-first-window form>button{width:100%}
 @media(min-width:520px){.ok-kit .ok-picture svg{height:215px}.ok-kit .ok-item .ok-thumb{width:62px}}
 </style>
+<style>
+.ok-kit .ok-kind{margin-bottom:8px}
+.ok-kit .ok-kind-label{display:block;color:#c1cac9;margin:0 0 4px 2px}
+.ok-kit .ok-kind-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+dialog .ok-kit .ok-kind-choices button{padding:5px 3px;white-space:normal;font-size:13px}
+dialog .ok-kit .ok-sill-shortcut{width:100%;margin-bottom:7px;color:#f5ce92;border-color:#805f36;background:#372d20}
+</style>
 </head><body><div id="ot-release-label"><span></span><button id="ot-test-build" type="button" hidden></button><button id="ot-update-button" type="button" aria-label="Обновить приложение">↻</button></div><div class="az-on" id="orders-screen"><div class="az-body"><div class="ot-original-header">
   <div class="ot-list-heading">
    <h1 class="ot-original-title">Заказы</h1>
@@ -3221,7 +3228,7 @@ $('ot-order-card').addEventListener('click',e=>{
  ocScroll[activeOrder]=window.scrollY;
  loadOrder(activeOrder,'card',button.dataset.ocFin,button);
 });
-function otQuickWindowEditor(order){
+function otQuickWindowEditor(order,initialKind){
  const dialog=document.createElement('dialog');
  dialog.className='oc-picker ot-first-window';
  dialog.setAttribute('aria-label','Окна и размеры');
@@ -3229,7 +3236,7 @@ function otQuickWindowEditor(order){
   const element=document.createElement(tag);element.textContent=label;parent.append(element);return element;
  };
  const header=add('header','');
- let base=database,kit;
+ let base=database,kit,windowTitle;
  let savedRows=structuredClone(order.windowTypes||[]);
  const nextName=()=>{
   const names=new Set([...savedRows,...projectWindowCatalog(database,order.id).types].map(w=>w.name));
@@ -3274,7 +3281,14 @@ function otQuickWindowEditor(order){
  function refresh(){
   clearTimeout(costTimer);costPreview.textContent='';
   try{
-   if(kit&&!kit.hasWall()){preview.textContent='Только подоконник';return;}
+   if(kit){
+    const wall=kit.hasWall();
+    title.textContent=wall?windowTitle:'Замер подоконника';
+    dialog.setAttribute('aria-label',wall?'Окна и размеры':'Замер подоконника');
+    more.textContent=wall?'Сохранить и добавить окно':'Сохранить и добавить подоконник';
+    alternateShape.hidden=!wall;
+    if(!wall){preview.textContent='Только подоконник';return;}
+   }
    const measured=projectMeasurementRows(database,order.id);
    if(!height.value||!width.value||!depth.value){preview.textContent=measured.length?'Сохранено в заказе · '+lengthText(measured):'';return;}
    const row=checkedRow();
@@ -3295,7 +3309,7 @@ function otQuickWindowEditor(order){
   }catch(error){preview.textContent=error.message;}
  }
  form.oninput=refresh;
- kit=window.OtKitUI.quick({db:database,order,form,fields,width,height,depth,quantity,refresh});
+ kit=window.OtKitUI.quick({db:database,order,form,fields,width,height,depth,quantity,refresh,initialKind});
  const save=add('button','Сохранить замеры',form);save.type='submit';save.className='ot-window-save';
  const more=add('button','Сохранить и добавить окно',form);more.type='submit';
  form.onsubmit=event=>{
@@ -3316,13 +3330,14 @@ function otQuickWindowEditor(order){
    const rows=next.orders.find(o=>String(o.id)===String(current.id)).windowTypes||[];
    if(event.submitter!==more){dialog.close();return;}
    savedRows=structuredClone(rows);id=crypto.randomUUID();
-   title.textContent=nextName();kit.clear(database);refresh();
+   windowTitle=nextName();kit.clear(database);
   }catch(error){preview.textContent=error.message;}
  };
  const hasInput=()=>height.value||width.value||depth.value||quantity.value!=='1'||kit.hasInput();
- add('button','Другая форма или разные глубины').onclick=()=>{
-  if(kit.hasSill()||kit.hasInput()){preview.textContent='Сохраните совместный замер перед изменением формы типа.';return;}
-  if(kit.hasWall()&&kit.hasChoice()&&!confirm('Перейти к другой форме? Размеры перейдут в редактор. Несохранённую комплектацию нужно будет выбрать заново.'))return;
+ const alternateShape=add('button','Другая форма или разные глубины');
+ alternateShape.onclick=()=>{
+  if(kit.hasSill()){preview.textContent='Сохраните совместный замер перед изменением формы типа.';return;}
+  if((kit.hasChoice()||kit.hasInput())&&!confirm('Перейти к другой форме? Размеры откосов перейдут в редактор. Несохранённая комплектация и размеры подоконника не перенесутся.'))return;
   const seed=hasInput()||savedRows.length?[{...draft(),mode:'advanced'}]:[];
   dialog.close();otOpenProductionEditor('windows',seed);
  };
@@ -3330,8 +3345,8 @@ function otQuickWindowEditor(order){
   if(hasInput()&&!confirm('Перейти к вставке и сбросить введённые размеры?'))return;
   dialog.close();otOpenOrderPlanning('import');
  };
- title.textContent=nextName();if(title.textContent==='Окно 1')title.textContent='Первое окно';
- refresh();dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();height.focus();return dialog;
+ windowTitle=nextName();if(windowTitle==='Окно 1')windowTitle='Первое окно';
+ refresh();dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();kit.focus();return dialog;
 }
 function otReviewStockLedger(raw=window.otStorage.getItem('otRemnantsV1')){
  return raw===null?{items:[]}:JSON.parse(raw);
@@ -3656,6 +3671,14 @@ if(route==='windows'){
    if(assigned.size||rows.length||o.importedSillsV1?.length)otOpenProductionEditor('openingKit');
    else otQuickWindowEditor(o).querySelector('.ok-tabs button:last-child').click();
   };
+  if(window.OtOpeningKit.canEdit(database,o)){
+   const sill=add('button','＋ Подоконник без откосов');sill.className='ok-goto';
+   sill.onclick=()=>{
+    if(currentOrder()!==o||!window.OtOpeningKit.canEdit(database,o)){msg.textContent='Заказ изменился. Откройте замеры заново.';return;}
+    if(JSON.stringify(rows)!==original){msg.textContent='Сначала сохраните изменения размеров.';return;}
+    d.close();otQuickWindowEditor(o,'sill');
+   };
+  }
  }
  const orderFold=add('details','');orderFold.open=true;
  const foldTitle=add('summary','',orderFold);

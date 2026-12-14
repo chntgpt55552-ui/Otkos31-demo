@@ -1,14 +1,14 @@
 const {test,expect}=require('@playwright/test');
 const key='otkos31_orders_alzex_one_journal_v1';
-async function start(page,width=360){
+async function start(page,width=360,status='Просчёт'){
  await page.setViewportSize({width,height:820});
- await page.addInitScript(key=>{
+ await page.addInitScript(({key,status})=>{
   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,
-   orders:[{id:'sample-kit',name:'Учебный объект',parent:null,status:'Просчёт'}],journal:[]}));
- },key);
+   orders:[{id:'sample-kit',name:'Учебный объект',parent:null,status}],journal:[]}));
+ },{key,status});
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('#ot-status-summary').click();
- await page.locator('#ot-status-chips [data-value="Просчёт"]').click();
+ await page.locator('#ot-status-chips [data-value="'+status+'"]').click();
  await page.locator('[data-orders-open="sample-kit"]').click();
  const d=page.locator('dialog[open]').last();
  const button=name=>d.getByRole('button',{name,exact:true});
@@ -30,7 +30,7 @@ for(const width of [320,360,390,430]){
  test('opening kit on '+width+'px: one source for list, drawing, assignment and offline reopen',async({page,context})=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const {d,button,fill,choose,read,open,quick,fit,slopes,sill,closed}=await start(page,width);
-  await quick();await slopes();await sill();await fill('Одинаковых окон, шт.',3);
+  await quick();await button('Вместе').click();await slopes();await sill();await fill('Одинаковых окон, шт.',3);
   await button('Эскиз').click();await fit();
   await button('Изменить · Ширина').click();await fill('Ширина на эскизе, мм',1510);
   await d.locator('.ok-inline').press('Enter');await button('Список').click();
@@ -68,7 +68,7 @@ for(const width of [320,360,390,430]){
 }
 test('sill only, slopes only, then attach a sill and set defaults independently',async({page})=>{
  const {d,button,choose,read,open,quick,fit,slopes,sill,closed}=await start(page,320);
- await quick();await d.getByRole('checkbox',{name:'Откосы',exact:true}).uncheck();
+ await quick();await button('Только подоконник').click();
  await expect(d.getByLabel('Высота, мм',{exact:true})).toBeHidden();
  await sill();await button('Сохранить замеры').click();await closed();
  const first=(await read()).orders[0];
@@ -88,7 +88,7 @@ test('sill only, slopes only, then attach a sill and set defaults independently'
 });
 test('select type or all, skip unchanged fields, cancel draft, reject incomplete film and stale database',async({page})=>{
  const {d,button,choose,read,open,quick,slopes,sill,closed}=await start(page);
- await quick();await slopes();await sill();
+ await quick();await button('Вместе').click();await slopes();await sill();
  await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();await choose('Откосы','laminated');
  await button('Сохранить замеры').click();await expect(d.getByRole('status')).toContainText('Выберите плёнку');
  await choose('Плёнка откосов',{index:1});await button('Сохранить замеры').click();await closed();
@@ -100,6 +100,66 @@ test('select type or all, skip unchanged fields, cancel draft, reject incomplete
  await page.evaluate(key=>localStorage.setItem(key,localStorage.getItem(key)+' '),key);
  await button('Сохранить').click();await expect(d.getByRole('alert')).toContainText('в другой вкладке');
  expect(await read()).toEqual(initial);
+});
+
+test('switch a partial combined draft to sill only without losing dimensions or creating a window',async({page})=>{
+ const {d,button,fill,read,open,quick,fit,closed}=await start(page,320);
+ const before=await read();
+ await quick();
+ await expect(button('Только откосы')).toHaveAttribute('aria-pressed','true');
+ await expect(d.getByLabel('Длина подоконника, мм',{exact:true})).toBeHidden();
+ await button('Вместе').click();
+ await fill('Длина подоконника, мм',1500);
+ await fill('Глубина подоконника, мм',300);
+ await button('Сохранить замеры').click();
+ await expect(d.getByLabel('Высота, мм',{exact:true})).toBeFocused();
+ expect(await read()).toEqual(before);
+ await button('Только откосы').click();
+ await expect(d.getByLabel('Длина подоконника, мм',{exact:true})).toBeDisabled();
+ await button('Вместе').click();
+ await button('Оставить только подоконник').click();
+ await expect(d).toHaveAttribute('aria-label','Замер подоконника');
+ await expect(button('Только подоконник')).toHaveAttribute('aria-pressed','true');
+ await expect(d.getByLabel('Высота, мм',{exact:true})).toBeDisabled();
+ await expect(d.getByLabel('Длина подоконника, мм',{exact:true})).toHaveValue('1500');
+ await expect(d.getByLabel('Глубина подоконника, мм',{exact:true})).toHaveValue('300');
+ await fill('Одинаковых подоконников, шт.',2);
+ await fit();
+ await button('Сохранить замеры').click();await closed();
+ const saved=await read(),order=saved.orders[0];
+ expect(order.windowTypes).toBeUndefined();
+ expect(order.openingKitV1.items.every(i=>i.rowId===undefined&&i.sill)).toBe(true);
+ expect(order.importedSillsV1.map(({length,depth,count})=>[length,depth,count])).toEqual([[1500,300,1],[1500,300,1]]);
+ expect(saved.journal).toEqual(before.journal);
+ await page.reload();await open();
+ await expect(d.getByRole('button',{name:/Проём №[12] · Под\. 1500 × 300/})).toHaveCount(2);
+});
+
+test('advanced constructor opens the sill-only form without adding a window type',async({page})=>{
+ const {d,button,read,sill,closed}=await start(page);
+ const card=page.locator('#ot-order-card');
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.locator('[data-calc-section=measure] > summary').click();
+ await card.getByRole('button',{name:'Конструктор окон',exact:true}).click();
+ await button('＋ Подоконник без откосов').click();
+ await expect(d).toHaveAttribute('aria-label','Замер подоконника');
+ await expect(button('Только подоконник')).toHaveAttribute('aria-pressed','true');
+ await expect(d.getByLabel('Высота, мм',{exact:true})).toBeHidden();
+ await sill();await button('Сохранить замеры').click();await closed();
+ const saved=await read();
+ expect(saved.orders[0].windowTypes).toBeUndefined();
+ expect(saved.orders[0].importedSillsV1).toHaveLength(1);
+ expect(saved.journal).toEqual([]);
+});
+
+test('an order in work keeps the original protection against adding a linked sill',async({page})=>{
+ const {d,quick,read}=await start(page,360,'В работе');
+ const before=await read();
+ await quick();
+ await expect(d.getByRole('group',{name:'Что замеряем'})).toBeHidden();
+ await expect(d.getByLabel('Длина подоконника, мм',{exact:true})).toBeDisabled();
+ await expect(d.getByLabel('Высота, мм',{exact:true})).toBeVisible();
+ expect(await read()).toEqual(before);
 });
 
 test('DEV-006 P0: transfer the selected physical opening from the mobile catalog and reopen it',async({page})=>{

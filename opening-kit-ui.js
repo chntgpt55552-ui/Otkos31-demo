@@ -178,17 +178,31 @@ function drawing(p,inputs,read,update){
  }
  refresh();return {box,refresh};
 }
-function quick({db,order,form,fields,width,height,depth,quantity,refresh}){
+function quick({db,order,form,fields,width,height,depth,quantity,refresh,initialKind}){
  const enabled=model.canEdit(db,order);
  const controls=div(form,'ok-kit');form.insertBefore(controls,fields);
+ const kindSection=div(controls,'ok-kind');
+ kindSection.hidden=!enabled;
+ el(kindSection,'span','Что замеряем','ok-kind-label');
+ const kinds=div(kindSection,'ok-tabs ok-kind-choices');
+ kinds.setAttribute('role','group');kinds.setAttribute('aria-label','Что замеряем');
+ const kindButtons=new Map([
+  ['slopes',button(kinds,'Только откосы',()=>chooseKind('slopes'))],
+  ['sill',button(kinds,'Только подоконник',()=>chooseKind('sill'))],
+  ['both',button(kinds,'Вместе',()=>chooseKind('both'))],
+ ]);
+ let kind=enabled&&kindButtons.has(initialKind)?initialKind:'slopes';
+ const hasWall=()=>kind!=='sill',hasSill=()=>kind!=='slopes';
+ const focus=()=>(hasWall()?height:length).focus();
+ const chooseKind=value=>{kind=value;sync();};
+ const countLabel=quantity.parentElement.firstChild;
+ if(!enabled)el(controls,'small','Подоконники можно ввести в черновике без утверждённого КП и операций.');
  const switcher=div(controls,'ok-pair ok-tabs');
  const list=button(switcher,'Список',()=>mode(false)),plan=button(switcher,'Эскиз',()=>mode(true));
- const checks=div(controls,'ok-pair');
- const slopes=tick(checks,'Откосы',true),sill=tick(checks,'Подоконник');
- checks.hidden=!enabled;
  const extras=div(form,'ok-kit');fields.after(extras);
  const sillFields=div(extras,'ok-pair ok-sill');
  const length=number(sillFields,'Длина подоконника, мм'),sillDepth=number(sillFields,'Глубина подоконника, мм');
+ const sillShortcut=button(extras,'Оставить только подоконник',()=>{chooseKind('sill');focus();},'ok-sill-shortcut');
  const info=el(extras,'details','','ok-fold');
  const saved=el(extras,'details','','ok-fold ok-notebook');
  function lines(source){
@@ -214,58 +228,51 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh}){
  const label=el(info,'summary','Комплектация');
  let initial=model.inherited(db,order.id);
  let options=picker(info,initial,false,()=>sync());
- const persist=tick(info,'Для следующих окон заказа');
- const state=()=>({slopes:slopes.checked,sill:sill.checked,choice:options.read(false)});
+ const persist=tick(info,'Для следующих замеров заказа');
+ const state=()=>({slopes:hasWall(),sill:hasSill(),choice:options.read(false)});
  const frame=drawing(controls,{width,height,depth,length,sillDepth},state);
  function mode(show){
   list.setAttribute('aria-pressed',String(!show));plan.setAttribute('aria-pressed',String(show));frame.box.hidden=!show;
   if(show)frame.refresh();
  }
+ function updateShortcut(){
+  sillShortcut.hidden=kind!=='both'||(!length.value&&!sillDepth.value)||[width,height,depth].every(i=>+i.value>0);
+ }
  function sync(){
-  const wall=slopes.checked,pane=sill.checked;
+  const wall=hasWall(),pane=hasSill();
+  for(const [key,control] of kindButtons)control.setAttribute('aria-pressed',String(kind===key));
   for(const i of [height,width,depth]){i.disabled=!wall;i.required=wall;i.parentElement.hidden=!wall;}
-  for(const i of [length,sillDepth]){i.required=pane;i.disabled=!enabled;}
+  for(const i of [length,sillDepth]){i.required=pane;i.disabled=!pane;}
+  if(countLabel?.nodeType===Node.TEXT_NODE)countLabel.nodeValue=wall?'Одинаковых окон, шт.':'Одинаковых подоконников, шт.';
   quantity.parentElement.classList.toggle('ok-single',!wall);
-  sillFields.hidden=!enabled;info.hidden=!enabled;
-  sillFields.classList.toggle('ok-inactive',!pane);
-  for(const input of [length,sillDepth])input.placeholder=pane?'мм':'Если нужен';
+  sillFields.hidden=!pane;info.hidden=!enabled;
   options.show(wall,pane);
   label.textContent='Комплектация';
   const c=state().choice;
   if(c.wall||c.brand)label.textContent+=' · '+brief(c,wall,pane);
-  frame.refresh();refresh();
+  updateShortcut();frame.refresh();refresh();
  }
- function toggle(target,other){
-  if(!target.checked&&!other.checked)other.checked=true;
-  sync();
- }
- slopes.onchange=()=>toggle(slopes,sill);sill.onchange=()=>toggle(sill,slopes);
- for(const i of [length,sillDepth]){
-  i.placeholder='Если нужен';
-  i.oninput=()=>{if(i.value)sill.checked=true;sync();};
- }
- let prev;
+ for(const i of [width,height,depth,length,sillDepth])i.addEventListener('input',updateShortcut);
  mode(false);sync();
  return {
-  hasWall:()=>slopes.checked,hasSill:()=>sill.checked,
+  hasWall,hasSill,focus,
   hasInput:()=>!!(length.value||sillDepth.value),
   hasChoice:()=>Object.values(options.read(false)).some(Boolean),
   data(){
-   const choice=options.read(),size=sill.checked?{length:+length.value,depth:+sillDepth.value}:null;
+   const choice=options.read(),size=hasSill()?{length:+length.value,depth:+sillDepth.value}:null;
    if(size&&!(size.length>0&&size.depth>0))throw Error('Заполните оба размера подоконника');
-   prev={slopes:slopes.checked,sill:sill.checked};
    return {size,choice,defaults:persist.checked?choice:null,needed:!!(size||Object.values(choice).some(Boolean)||persist.checked)};
   },
   clear(source){
    lines(source);
    for(const i of [width,height,depth,length,sillDepth])i.value='';
-   quantity.value='1';slopes.checked=prev.slopes;sill.checked=prev.sill;
+   quantity.value='1';
    if(persist.checked)initial={...initial,...options.read(false)};
    if(!persist.checked){
     info.querySelector('.ok-options').remove();options=picker(info,initial,false,sync);
     info.append(persist.parentElement);
    }
-   info.open=false;sync();(slopes.checked?height:length).focus();
+   info.open=false;sync();focus();
   }
  };
 }
