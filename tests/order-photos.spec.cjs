@@ -278,3 +278,71 @@ test('photos: real order card and backup panel integrate without writing orders 
  await expect(backup).toContainText('Для переноса нужны оба файла');
  expect(errors).toEqual([]);
 });
+
+test('DEV-006 P0 combined backup restores orders, journal, cutting ledger and linked photos and is idempotent',async({page})=>{
+ const fixture=require('./fixtures/calc-ui-r04.json');
+ await page.setViewportSize({width:320,height:844});
+ await page.addInitScript(([k,db])=>{if(localStorage.getItem(k)===null)localStorage.setItem(k,JSON.stringify(db));},[key,fixture]);
+ await page.goto(home+'app/');
+ const addAttachment=()=>page.evaluate(async()=>{
+  const canvas=document.createElement('canvas');canvas.width=80;canvas.height=40;
+  const g=canvas.getContext('2d');g.fillStyle='#809fc0';g.fillRect(0,0,80,40);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
+  const api=window.otOrderPhotos;
+  const item=await api.compress(blob,{target:{orderId:'calc-ui-r04',typeId:'r04-white'},stage:'measurement',caption:'Синтетическое вложение',takenOn:'2026-12-14'});
+  const store=new api.PhotoStore();await store.add([item]);await store.close();
+ });
+ await addAttachment();
+ const panel=page.locator('#ot-backup-panel');
+ const openBackup=()=>page.locator('#ot-backup-button').click();
+ await openBackup();
+ const [download]=await Promise.all([page.waitForEvent('download'),panel.getByRole('button',{name:'Скачать копию с фото',exact:true}).click()]);
+ const exported=JSON.parse(readFileSync(await download.path(),'utf8'));
+ expect(exported.version).toBe(4);
+ expect(exported.photos.items).toMatchObject([{target:{orderId:'calc-ui-r04',typeId:'r04-white'},caption:'Синтетическое вложение'}]);
+ expect(exported.cuttingLedger.items).toEqual([]);
+ const original=await page.evaluate(async k=>{
+  const store=new window.otOrderPhotos.PhotoStore(),photos=(await store.archive()).items;await store.close();
+  return {raw:localStorage.getItem(k),photos};
+ },key);
+ const changed=structuredClone(exported);
+ changed.database.orders[0].name='Восстановленный учебный заказ';
+ changed.photos.items[0].id='second-synthetic-photo';
+ const file=(data)=>panel.locator('#ot-import-file').setInputFiles({name:'combined.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+ const message=panel.locator('#ot-backup-message');
+ const current=()=>page.evaluate(async k=>{
+  const store=new window.otOrderPhotos.PhotoStore(),photos=(await store.archive()).items;await store.close();
+  return {raw:localStorage.getItem(k),photos};
+ },key);
+ const invalid=structuredClone(changed);invalid.photos.items[0].sha256='0'.repeat(64);
+ await file(invalid);await expect(message).toContainText('Контрольная сумма');
+ expect(await current()).toEqual(original);
+ page.once('dialog',d=>d.dismiss());
+ await file(changed);await expect(message).toContainText('Восстановление отменено');
+ expect(await current()).toEqual(original);
+ const conflict=structuredClone(changed);
+ conflict.photos.items[0].id=original.photos[0].id;conflict.photos.items[0].caption='Несовпадающая подпись';
+ page.on('dialog',d=>d.accept());
+ await file(conflict);await expect(message).toContainText('с другими данными');
+ expect(await current()).toEqual(original);
+ await page.evaluate(k=>{
+  const original=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(key,value){
+   if(key===k&&JSON.parse(value).orders[0].name==='Восстановленный учебный заказ')throw new Error('Синтетический отказ записи заказов');
+   return original.call(this,key,value);
+  };
+  window.restoreStorageMethod=()=>{Storage.prototype.setItem=original;};
+ },key);
+ await file(changed);await expect(message).toContainText('Синтетический отказ записи заказов');
+ expect(await current()).toEqual(original);
+ await page.evaluate(()=>window.restoreStorageMethod());
+ const reloaded=page.waitForEvent('load');
+ await file(changed);await reloaded;
+ const after=await current();
+ expect(JSON.parse(after.raw)).toEqual(changed.database);
+ expect(JSON.parse(after.raw).journal).toEqual(JSON.parse(original.raw).journal);
+ expect(after.photos).toHaveLength(2);
+ expect(after.photos.find(i=>i.id==='second-synthetic-photo')).toEqual(changed.photos.items[0]);
+ await openBackup();await file(changed);await expect(message).toContainText('уже восстановлена');
+ expect(await current()).toEqual(after);
+});

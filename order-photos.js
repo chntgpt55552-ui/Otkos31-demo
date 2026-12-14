@@ -142,14 +142,14 @@
    for(const item of items)rows.push(await validateImage(item));
    return this.merge(rows,false);
   }
-  async merge(rows,restoring) {
-   const db=await this.open();
+  async merge(rows,restoring,trackInsertions=false) {
+   const db=await this.open(),inserted=[];
    const result=await new Promise((resolve,reject)=>{
     const tx=db.transaction('photos','readwrite'),store=tx.objectStore('photos'),request=store.getAll();
     let failure=null,added=0,skipped=0;
     tx.onerror=()=>reject(failure || tx.error || request.error);
     tx.onabort=()=>reject(failure || tx.error || error('Запись фото отменена. Данные не изменены.'));
-    tx.oncomplete=()=>resolve({added,skipped});
+    tx.oncomplete=()=>resolve({added,skipped,...(trackInsertions?{inserted}:{})});
     request.onsuccess=()=>{
      try {
       const byId=new Map(request.result.map(row=>[row.id,row]));
@@ -167,12 +167,47 @@
        total+=row.bytes;
        if(byId.size+1>this.maxItems || total>this.maxBytes)throw error('Лимит локальных фото: '+this.maxItems+' шт., '+Math.floor(this.maxBytes/1024/1024)+' МБ. Сохраните фотоархив и освободите место.','QUOTA');
        store.add(row);byId.set(row.id,row);duplicate.add(key);added++;
+       if(trackInsertions)inserted.push(row);
       }
      } catch(e) { failure=e;tx.abort(); }
     };
    });
-   if(result.added)changed();
+   if(result.added&&!trackInsertions)changed();
    return result;
+  }
+  async undoBackupInsertions(rows) {
+   if(!rows.length)return;
+   const db=await this.open();
+   await new Promise((resolve,reject)=>{
+    const tx=db.transaction('photos','readwrite'),store=tx.objectStore('photos');
+    tx.oncomplete=resolve;
+    tx.onerror=()=>reject(tx.error);
+    tx.onabort=()=>reject(tx.error || error('Не удалось отменить добавление фото.'));
+    for(const row of rows){
+     const request=store.get(row.id);
+     request.onsuccess=()=>{
+      // Do not remove a record changed by another tab while the backup was applied.
+      if(request.result&&same(request.result,row))store.delete(row.id);
+     };
+    }
+   });
+  }
+  async prepareCombinedRestore(payload) {
+   const rows=await prepareArchive(payload);
+   return {count:rows.length,apply:async writeOrders=>{
+    // Commit attachment bytes before referring to them in the orders store.
+    // Before confirmation no write takes place. No pre-existing photo is removed.
+    const {added,skipped,inserted}=await this.merge(rows,true,true);
+    let ordersChanged;
+    try{ordersChanged=writeOrders();}
+    catch(cause){
+     try{await this.undoBackupInsertions(inserted);}
+     catch{throw error('Заказы не восстановлены. Не удалось отменить добавление новых фото. Повторите восстановление из того же файла.');}
+     throw cause;
+    }
+    if(added)changed();
+    return {added,skipped,ordersChanged};
+   }};
   }
   async update(id,changes) {
    const patch=fields(changes),db=await this.open();
@@ -268,7 +303,7 @@
  }
  function archiveControls(host,storage) {
   const panel=el('details','',host);panel.className='ot-photo-archive';panel.dataset.photoArchive='';el('summary','Резервная копия фото',panel);
-  const note=el('p','Фотоархив содержит все фото этого устройства и их связи. Заказы и финансовый журнал сохраняются отдельно кнопкой «Скачать копию». Для переноса нужны оба файла. Восстановление фото добавляет записи; существующие фото не удаляются.',panel);note.className='ot-photo-note';
+  const note=el('p','Фотоархив содержит все фото этого устройства и их связи. Заказы и финансовый журнал сохраняются отдельно кнопкой «Скачать копию». Для переноса нужны оба файла, если копии сохранены раздельно. Одним файлом можно сохранить заказы и фотографии через «Скачать копию с фото». Восстановление фото добавляет записи; существующие фото не удаляются.',panel);note.className='ot-photo-note';
   const status=el('p','',panel);status.className='ot-photo-status';status.setAttribute('role','status');
   let busy=false,pending=null,destroyed=false;
   const run=async fn=>{if(busy)return;busy=true;exportButton.disabled=importButton.disabled=apply.disabled=cancel.disabled=true;try{await fn();}catch(e){if(!destroyed)status.textContent=publicError(e);}finally{busy=false;if(!destroyed){exportButton.disabled=importButton.disabled=cancel.disabled=false;apply.disabled=false;}}};
@@ -311,7 +346,7 @@
   if(!targets.length)throw error('Сначала сохраните заказ, затем добавляйте фото.');
   const defaultTarget=options.defaultTarget && seen.has(targetKey(options.defaultTarget))?target(options.defaultTarget):target(targets[0]);
   const storage=options.store ?? store(),panel=el('section','',host);panel.className='ot-photos';panel.dataset.orderPhotos='';
-  const note=el('p','Фото сохраняются на этом устройстве и доступны без сети. Сохраните отдельный фотоархив для переноса или восстановления.',panel);note.className='ot-photo-note';
+  const note=el('p','Фото сохраняются на этом устройстве и доступны без сети. Для переноса сохраните отдельный фотоархив или общую копию с фото в настройках.',panel);note.className='ot-photo-note';
   const form=el('details','',panel);form.open=true;el('summary','Добавить фото',form);
   const formControls=controls(form,targets,{target:defaultTarget,stage:'measurement',caption:'',takenOn:new Date().toLocaleDateString('sv-SE')});
   let busy=false,destroyed=false,serial=0;const urls=new Set();

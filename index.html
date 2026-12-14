@@ -6358,13 +6358,24 @@ draw();
 #ot-backup-panel .ot-bp{max-height:calc(100dvh - 40px);overflow:auto}
 </style>
 <button type="button" id="ot-backup-button" aria-label="Настройки резервного копирования" title="Резервное копирование">⚙</button>
-<div id="ot-backup-panel" hidden role="dialog" aria-modal="true" aria-label="Резервная копия ОТКОС31"><div class="ot-bp"><h3>Резервная копия ОТКОС31</h3><p>Сохраняйте копию перед обновлением HTML. Восстановление заменит текущие данные после подтверждения.</p><button type="button" id="ot-export">Скачать копию</button><button type="button" id="ot-import">Восстановить из файла</button><button type="button" id="ot-backup-close">Закрыть</button><input type="file" id="ot-import-file" accept="application/json,.json" hidden/><button type="button" id="ot-update-restore" hidden>Восстановить копию перед обновлением</button><p id="ot-backup-message" role="status"></p></div></div>
+<div id="ot-backup-panel" hidden role="dialog" aria-modal="true" aria-label="Резервная копия ОТКОС31"><div class="ot-bp"><h3>Резервная копия ОТКОС31</h3><p>Сохраняйте копию перед обновлением. Чтобы сохранить вложения в том же файле, выберите «Скачать копию с фото». Восстановление заказов требует подтверждения.</p><button type="button" id="ot-export">Скачать копию</button><button type="button" id="ot-export-full">Скачать копию с фото</button><button type="button" id="ot-import">Восстановить из файла</button><button type="button" id="ot-backup-close">Закрыть</button><input type="file" id="ot-import-file" accept="application/json,.json" hidden/><button type="button" id="ot-update-restore" hidden>Восстановить копию перед обновлением</button><p id="ot-backup-message" role="status"></p></div></div>
 <script>
 (function(){
 'use strict';
 const key='otkos31_orders_alzex_one_journal_v1',dirKey='otkos31_tx_directories_v1',uiKey='otkos31-v22-tree-ui',tariffKey='otkos31_wage_tariffs_v1',remnantsKey='otRemnantsV1';
 const $=id=>document.getElementById(id), panel=$('ot-backup-panel'), message=$('ot-backup-message');
 window.otOrderPhotos.mountBackup(panel.querySelector('.ot-bp'));
+const fullButton=$('ot-export-full'), orderButton=$('ot-export'), importButton=$('ot-import');
+const ordersLimit=15*1024*1024, fullLimit=ordersLimit+window.otOrderPhotos.LIMITS.archiveBytes;
+const photoStore=new window.otOrderPhotos.PhotoStore();
+let backupBusy=false;
+function setBackupBusy(value){
+ backupBusy=value;fullButton.disabled=orderButton.disabled=importButton.disabled=value;
+}
+const backupSnapshot=()=>[...[key,dirKey,tariffKey,remnantsKey].map(k=>window.otStorage.getItem(k)),sessionStorage.getItem(uiKey)];
+function assertBackupSnapshot(expected){
+ if(backupSnapshot().some((raw,i)=>raw!==expected[i]))throw Error('Данные изменились во время операции. Откройте резервное копирование заново.');
+}
 const valid=db=>db&&typeof db==='object'&&Array.isArray(db.orders)&&Array.isArray(db.journal)&&db.orders.every(x=>x&&x.id!=null)&&db.journal.every(x=>x&&x.id!=null&&typeof x.kind==='string');
 function parse(raw){try{return JSON.parse(raw)}catch(e){return null}}
 function otValidateDirectoryData(d) {
@@ -6488,40 +6499,78 @@ otNavigation.register('backup', {
 $('ot-backup-button').addEventListener('click', () => otNavigation.open('backup'));
 $('ot-backup-close').addEventListener('click', () => otNavigation.back('backup'));
 panel.addEventListener('click', e => { if (e.target === panel) otNavigation.back('backup'); });
-$('ot-export').addEventListener('click',()=>{
- const stored = parse(window.otStorage.getItem(key));
- const db = valid(stored) && !window.otJournalIntegrity(stored).length ? stored : parse(window.otStorage.getItem(key + '-previous-good'));
- if (!valid(db) || window.otJournalIntegrity(db).length) {
-  message.textContent = 'Ошибка: нет корректной сохранённой базы. Не экспортируем тестовые или повреждённые данные.';
-  return;
- }
+function makeOrderBackup(includePhotos=false) {
+ const stored=parse(window.otStorage.getItem(key));
+ const db=valid(stored)&&!window.otJournalIntegrity(stored).length?stored:includePhotos?null:parse(window.otStorage.getItem(key+'-previous-good'));
+ if(!valid(db)||window.otJournalIntegrity(db).length)
+  throw Error('Нет корректной сохранённой базы. Тестовые или повреждённые данные не экспортируются.');
  const payload={format:'otkos31-backup',version:2,wageTariffs:parse(window.otStorage.getItem(tariffKey))||[],exportedAt:new Date().toISOString(),database:db,directories:parse(window.otStorage.getItem(dirKey))||{},treeUI:parse(sessionStorage.getItem(uiKey))||{}};
- try{
-  const ledger=otBackupLedger();
-  otValidateBackupLedger(db,ledger);
-  if(window.otUpdateDataSchema(JSON.stringify(db))>=8||ledger.items.length||ledger.cuts?.length||ledger.events?.length){
-   payload.version=3;payload.cuttingLedger=ledger;
-  }
- }catch(e){message.textContent='Ошибка копии: '+e.message;return;}
- const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='OTKOS31_backup_'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
- message.textContent='Копия подготовлена. '+otBackupSummary(payload)+' Сохраните файл в надёжном месте.';
+ const ledger=otBackupLedger();
+ otValidateBackupLedger(db,ledger);
+ if(includePhotos||window.otUpdateDataSchema(JSON.stringify(db))>=8||ledger.items.length||ledger.cuts?.length||ledger.events?.length){
+  payload.version=3;payload.cuttingLedger=ledger;
+ }
+ return payload;
+}
+function downloadOrderBackup(payload,photoCount){
+ const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+ if(photoCount!==undefined&&blob.size>fullLimit)throw Error('Слишком большой файл общей копии.');
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='OTKOS31_backup_'+(photoCount===undefined?'':'with_photos_')+new Date().toISOString().slice(0,10)+'.json';
+ document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+ message.textContent='Копия подготовлена. '+otBackupSummary(payload)+(photoCount===undefined?'':' Фото — '+photoCount+'.')+' Сохраните файл в надёжном месте.';
+}
+orderButton.addEventListener('click',()=>{
+ if(backupBusy)return;
+ try{downloadOrderBackup(makeOrderBackup());}catch(e){message.textContent='Ошибка копии: '+e.message;}
 });
-$('ot-import').addEventListener('click',()=>$('ot-import-file').click());
-$('ot-import-file').addEventListener('change',async e=>{
- const file=e.target.files?.[0];e.target.value='';if(!file)return;
- if(file.size>15*1024*1024){message.textContent='Файл слишком большой (лимит 15 МБ).';return}
- let payload;try{payload=JSON.parse(await file.text())}catch(err){message.textContent='Файл не является корректным JSON.';return}
- let prepared;
- try { prepared = otPrepareBackup(payload); }
- catch (err) { message.textContent = 'Импорт остановлен: ' + err.message; return; }
- const replace=prepared.cuttingLedger?'заказы, журнал и реестр раскроя':'заказы и журнал';
- if(!confirm(otBackupSummary(prepared)+'\nВосстановление заменит текущие '+replace+'. Продолжить?'))return;
+fullButton.addEventListener('click',async()=>{
+ if(backupBusy)return;
+ setBackupBusy(true);
  try{
-  if (!otRestoreBackup(prepared)) { message.textContent = 'Эта копия уже восстановлена.'; return; }
+  message.textContent='Проверяем заказы, склад и фотографии…';
+  const expected=backupSnapshot(),payload=makeOrderBackup(true);
+  if(new Blob([JSON.stringify(payload,null,2)]).size>ordersLimit)throw Error('Часть копии с заказами превышает 15 МБ.');
+  const photos=await photoStore.archive();
+  assertBackupSnapshot(expected);
+  downloadOrderBackup({...payload,version:4,photos},photos.items.length);
+ }catch(e){message.textContent='Ошибка общей копии: '+e.message;}
+ finally{setBackupBusy(false);}
+});
+importButton.addEventListener('click',()=>$('ot-import-file').click());
+$('ot-import-file').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];e.target.value='';if(!file||backupBusy)return;
+ if(file.size>fullLimit){message.textContent='Файл превышает лимит общей копии.';return;}
+ setBackupBusy(true);
+ try{
+  const expected=backupSnapshot();
+  let payload;try{payload=JSON.parse(await file.text());}catch{throw Error('Файл не является корректным JSON.');}
+  const combined=payload?.format==='otkos31-backup'&&payload?.version===4;
+  if(!combined&&file.size>ordersLimit)throw Error('Файл слишком большой (лимит 15 МБ).');
+  let orderPayload=payload,photos;
+  if(combined){
+   const {photos:archive,...orders}=payload;
+   if(new Blob([JSON.stringify(orders)]).size>ordersLimit)throw Error('Часть копии с заказами превышает 15 МБ.');
+   orderPayload={...orders,version:3};
+   photos=archive;
+  }
+  const prepared=otPrepareBackup(orderPayload);
+  message.textContent=combined?'Проверяем содержимое фотоархива…':'';
+  const attachmentRestore=combined?await photoStore.prepareCombinedRestore(photos):null;
+  assertBackupSnapshot(expected);
+  const replace=prepared.cuttingLedger?'заказы, журнал и реестр раскроя':'заказы и журнал';
+  const detail=attachmentRestore?'\nФото в файле — '+attachmentRestore.count+'. Имеющиеся фото сохраняются; при конфликте ID восстановление отменяется.':'';
+  if(!confirm(otBackupSummary(prepared)+'\nВосстановление заменит текущие '+replace+'.'+detail+'\nПродолжить?')){
+   message.textContent='Восстановление отменено.';return;
+  }
+  const writeOrders=()=>{assertBackupSnapshot(expected);return otRestoreBackup(prepared);};
+  const result=attachmentRestore?await attachmentRestore.apply(writeOrders):{ordersChanged:writeOrders(),added:0};
+  if(!result.ordersChanged&&!result.added){message.textContent='Эта копия уже восстановлена.';return;}
   message.textContent='Восстановлено. Перезагрузка...';
   await otNavigation.back('backup');
   location.reload();
- }catch(err){message.textContent='Ошибка записи: '+err.message+'. Не очищайте данные браузера.'}
+ }catch(err){message.textContent='Импорт остановлен: '+err.message;}
+ finally{setBackupBusy(false);}
 });
 })();
 </script><script>
