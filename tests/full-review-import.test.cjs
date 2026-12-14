@@ -247,19 +247,27 @@ test('stock matching requires dimensions, solid rectangular geometry, unique num
   {...p,key:'overlap',number:12,cells:[{x:0,y:0,w:400,h:100},{x:200,y:0,w:200,h:100}]}];
  assert.deepEqual(api.stockCandidates({...f,targetId:t.id,ledger:{items:inventory}}).map(x=>x.key),[p.key]);
 });
-test('binding one occurrence of an imported type leaves the corresponding side on its other opening',()=>{
+for(const reservedCopy of [1,2]){
+test('a reservation on opening '+reservedCopy+' preserves the other opening number on the new cutting map',()=>{
  const f=reviewStockFixture(),{api,order}=f,group=order.windowTypes.find(t=>t.sourcePools?.length);
  group.count=2;group.openingCount=2;group.sourcePools[0].newCount=3;
- const plan=api.stockTargets(order),right=plan.targets.find(t=>t.side==='Правая'&&t.copyNo===2);
+ const right=api.stockTargets(order).targets.find(t=>t.side==='Правая'&&t.copyNo===reservedCopy);
  const bound=api.changeStockLink({...f,targetId:right.id,stockKey:'ready-b'});
  const regrouped={...bound.order,windowTypes:[...bound.order.windowTypes].reverse()};
  const {links,targets}=api.readStockLinks(regrouped);
  assert.deepEqual(links,bound.order.reviewStockLinksV1);
- assert.equal(targets.get(links[0].targetId).copyNo,2);
+ assert.equal(targets.get(links[0].targetId).copyNo,reservedCopy);
  const parts=api.newCutParts(regrouped,reviewStockProjectSpec(regrouped),bound.ledger);
  const actual=parts.filter(p=>p.partId.startsWith(group.id+':')).map(p=>[p.side,p.count]);
  assert.deepEqual(actual,[['Левая',2],['Правая',1]]);
+ const pack=require('../cutting-engine.js').pack;
+ const mapParts=pack(parts,{width:3000,height:2000}).sheets.flatMap(s=>s.parts);
+ assert.deepEqual(mapParts.filter(p=>p.partId===right.partId).map(p=>p.copy),[3-reservedCopy]);
+ assert.deepEqual(mapParts.filter(p=>p.partId.startsWith(group.id+':')&&p.side==='Левая').map(p=>p.copy).sort(),[1,2]);
+ assert.equal(regrouped.fullReviewV1,order.fullReviewV1);
+ assert.equal(bound.ledger.items[1].status,'reserved');
 });
+}
 
 test('a numbered part retains its source opening when rows are reordered and rejects substituted source grouping',()=>{
  const f=require('./fixtures/review-stock-issue.cjs')(),api=require('../full-review-import.js');

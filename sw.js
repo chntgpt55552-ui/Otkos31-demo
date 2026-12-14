@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.39.0-67989f6d649297ed';
+const CACHE='otkos31-demo-v127-preview31.39.0-2dce190c19bace7e';
 const ASSETS=[
  [
   "./",
@@ -86,7 +86,7 @@ const ASSETS=[
  ],
  [
   "cutting-engine.js",
-  "sha256-nZbXjiEOnAphV32f15RRyYC3/slPy3XarRoTgTzwRyw="
+  "sha256-mMGhtaptGdgWyxaV2Qk+I8STaiNyFpwvp1QNDML4R34="
  ],
  [
   "cutting-map.js",
@@ -162,7 +162,7 @@ const ASSETS=[
  ],
  [
   "full-review-import.js",
-  "sha256-P/A0gdyUHO8yDf0DbGCfPacwyOu2xboHmwrKTyULdR0="
+  "sha256-ynPoJNWRd3GcucxplOZn8V/9QzamPByl6OHnUujdapI="
  ],
  [
   "cost-compare.js",

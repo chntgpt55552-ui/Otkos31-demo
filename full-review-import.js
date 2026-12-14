@@ -671,16 +671,18 @@ function newCutParts(order,spec,ledger,journal=[]){
   const count=(row.parts??[]).filter(p=>p.enabled!==false).reduce((n,p)=>n+(p.pieces?.length||1),0);
   const group=spec.parts.slice(offset,offset+count);offset+=count;
   return group.flatMap(part=>{
-   let remaining=part.count;
+   const copyNos=[];
    for(let i=1;i<=part.count;i++){
     const key=slotKey(row.id,part.partId,i,part.segment);
     if(slots.has(key)){
      const t=targets.get(key);
      if(t.length!==part.length||t.depth!==part.depth||t.side!==part.side||t.count!==part.count)throw Error('Размеры привязанной стороны изменились');
-     remaining--;actual.add(key);
-    }
+     actual.add(key);
+    }else copyNos.push(i);
    }
-   return remaining?[{...part,count:remaining,area:part.length*part.depth*remaining/1e6,linear:part.length*remaining/1000}]:[];
+   const remaining=copyNos.length;
+   if(remaining===part.count)return [part];
+   return remaining?[{...part,count:remaining,copyNos,area:part.length*part.depth*remaining/1e6,linear:part.length*remaining/1000}]:[];
   });
  });
  if(offset!==spec.parts.length||actual.size!==slots.size)throw Error('Нельзя однозначно исключить привязанные стороны из раскроя');
