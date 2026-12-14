@@ -598,8 +598,17 @@ for(const width of [320,430]){
   await expect(card.locator('[data-oc-fin=quote] b')).toHaveText('2 525 ₽');
   await card.locator('#oc-back').click();
   const nav=page.locator('#ot-module-nav'),warehouse=page.locator('#ot-module-page');
+  const moduleHeading=async name=>{
+   const heading=warehouse.getByRole('heading',{name,exact:true});
+   await expect(heading).toBeVisible();
+   expect(await heading.evaluate(el=>{
+    const text=document.createRange();text.selectNodeContents(el);
+    const a=text.getBoundingClientRect(),b=document.getElementById('ot-backup-button').getBoundingClientRect();
+    return a.left>=b.right||a.top>=b.bottom;
+   })).toBe(true);
+  };
   await nav.locator('[data-module=stock]').click();
-  await expect(warehouse.getByRole('heading',{name:'Склад',exact:true})).toBeVisible();
+  await moduleHeading('Склад');
   await expect(warehouse.locator('[data-module-metric=purchase-due] dd')).toContainText('0,00 ₽');
   expect(await warehouse.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   const materialRow=warehouse.locator('.ot-material-row').first();
@@ -612,6 +621,9 @@ for(const width of [320,430]){
   expect(await material.locator('button:visible,summary:visible').evaluateAll(nodes=>
    nodes.filter(node=>node.getBoundingClientRect().height<47.9).map(node=>node.textContent))).toEqual([]);
   await material.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await nav.locator('[data-module=finance]').click();
+  await moduleHeading('Финансы');
+  await expect(warehouse.locator('[data-module-metric=paid-materials] dd')).toHaveText('0,00 ₽');
   await nav.locator('[data-module=orders]').click();
   await page.locator('#ot-backup-button').click();
   const download=page.waitForEvent('download');
