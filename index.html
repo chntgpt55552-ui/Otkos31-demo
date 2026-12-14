@@ -1840,7 +1840,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  if(savedPricing){
   summary.dataset.savedPricing=savedPricing.mode;
   priceMetrics(summary,'saved',savedPricing.after.revenue,savedPricing.volume,savedPricing.after);
-  if(integrated)add('small','Это сохранённый подбор. Текущая сумма КП указана в сводке выше.',summary).className='oc-muted';
+  if(integrated)add('small','Прогноз для сохранённого подбора цены. В сводке показан текущий расчёт.',summary).className='oc-muted';
  }
  const samePricing=(quote,volume,estimate)=>savedPricing&&quote?.mode===savedPricing.mode&&quote.total===savedPricing.after.revenue&&
   estimate?.profit===savedPricing.after.profit&&estimate?.fee===savedPricing.after.fee&&estimate?.vat===savedPricing.after.vat&&
@@ -2037,7 +2037,8 @@ function showOrderCard({id}, captureScroll = true){
  function renderPlan({cost,profit,margin,revenue,draft,incomplete,dirty}){
   if(dirty)return;
   const costCaption=incomplete?'Известные затраты':'План без комиссий';
-  const profitCaption=incomplete?'Предв. прибыль':draft?'Прибыль по черновику':'Плановая прибыль';
+  const basis=draft?'по черновику':offer?'по КП №'+offer.version:'по плану';
+  const profitCaption=(incomplete?'Предв. прибыль ':'Прибыль ')+basis;
   const rows=[];
   if(draft&&revenue!=null&&(approvedPrice===null||approvedPrice!==revenue))rows.push(['Черновик КП',fmt(revenue)]);
   if(cost!=null)rows.push([costCaption,fmt(cost)]);
@@ -2117,6 +2118,13 @@ function showOrderCard({id}, captureScroll = true){
   ['Прогноз прибыли',fmt(predicted)],
   ...(forecast&&hasWork&&finalMargin!==null&&finalMargin!==predicted?[['Прогноз по начислениям',fmt(finalMargin)]]:[]),
  ]);
+ const profitBasis=document.createElement('small');
+ profitBasis.className='oc-muted';profitBasis.dataset.profitBasis='';
+ profitBasis.textContent=forecast?.profit!=null
+  ?'Прогноз по КП №'+offer.version+' и '+(o.fullReviewV1?.summary?.stockCostCents===null?'известным затратам (предварительно)':'текущему плану затрат')+'.'
+  :predicted!=null?'Прогноз по начислениям из журнала.':'Для прогноза нужны КП с затратами или начисления.';
+ profitBasis.textContent+=' Факт по журналу. Оплаты учитываются отдельно.';
+ $('oc-full').append(profitBasis);
  const financeDetails=document.createElement('details');financeDetails.className='oc-finance-details';
  const financeHeading=document.createElement('summary');financeHeading.textContent='Исполнение, зарплата и расходы';
  const financeRows=document.createElement('div');financeDetails.append(financeHeading,financeRows);$('oc-full').append(financeDetails);
@@ -2954,6 +2962,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
   });
  }
  if(step==='review'){
+  if(quote&&forecast)add('small','Прогноз · '+quoteLabel+' и плановые затраты',body).dataset.reviewBasis='';
   const totals=add('dl','',body);totals.className='constructor-review';
   for(const [label,value] of [
    ['Окна и откосы',volume],
@@ -2992,11 +3001,11 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
   plan:['M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10',
    step==='cut'?'Сравнить форматы и нормы':step==='object'?'Себестоимость':'Материалы и себестоимость',
    step==='cut'?'':plan===null?'Требуется расчёт':money(plan/100)],
-  estimateCalc:['M5 2h14v20H5z M8 6h8 M8 11h1m3 0h1m3 0h.1 M8 16h1m3 0h1m3 0h.1','Итоговый расчёт',forecast?'Прибыль '+money(forecast.profit):'Требуется расчёт'],
+  estimateCalc:['M5 2h14v20H5z M8 6h8 M8 11h1m3 0h1m3 0h.1 M8 16h1m3 0h1m3 0h.1','Итоговый расчёт',forecast?quoteLabel+' · прибыль '+money(forecast.profit):'Требуется расчёт'],
   kp:['M5 3h10l4 4v14H5z M14 3v6h5 M9 13h6 M9 17h4',step==='object'?(quote?quoteLabel:'КП'):'Коммерческое предложение',
    quote?(step==='object'?'':quoteLabel+' · ')+money(quote.total):'Не сформировано'],
   docs:['M3 5h7l2 3h9v12H3z M3 11h18','Документы и PDF'],
-  review:['M4 19V9 M10 19V4 M16 19v-7 M3 21h18',forecast?'Прогноз прибыли':'Итоги заказа',forecast?money(forecast.profit):''],
+  review:['M4 19V9 M10 19V4 M16 19v-7 M3 21h18',forecast?'Прогноз прибыли · '+quoteLabel:'Итоги заказа',forecast?money(forecast.profit):''],
  };
  const groups=step==='object'?otConstructorGroups:[[selected.label,selected.routes]];
  for(const [name,items] of groups){

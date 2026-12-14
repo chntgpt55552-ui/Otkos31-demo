@@ -39,8 +39,10 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  const incompleteCost=fullReview?.summary?.stockCostCents===null;
  const top=el(host,'section',null,'cc-head');
  top.setAttribute('aria-label','Сводка расчёта');
+ const basis=el(top,'small',null,'cc-basis');
+ basis.dataset.calcBasis='';
  const stats=el(top,'div',null,'vc-stats');
- const [earn,margin]=['Прибыль до налогов','Маржинальность'].map((name,i)=>{
+ const [earn,margin]=['Прибыль до налога на прибыль','Маржинальность'].map((name,i)=>{
   const cell=el(stats,'div');el(cell,'small',name);
   const value=el(cell,'b');value.dataset.cc=i?'margin':'profit';return value;
  });
@@ -213,7 +215,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    for(const f of fields)if(f.row===row){f.target=raw;f.key=normal?.costKey;}
   }
  }
- const indicators=['Объём КП, п.м.','По замерам с подоконниками, п.м.','Цена за п.м. КП','Затраты на п.м. замера','Маржа','Прибыль по сохранённому КП','Разница по прибыли'].map(l=>metric(analysis.body,l));
+ const indicators=['Объём КП, п.м.','По замерам с подоконниками, п.м.','Цена за п.м. КП','Затраты на п.м. замера','Маржа','План по '+version+' при сохранённых затратах','Отклонение от плана'].map(l=>metric(analysis.body,l));
  const saved=offer&&source?model.savedQuoteFinance(order,offer,source.total):null;
  el(docs.body,'p','Несохранённые правки в документы не попадают.');
  route(docs.body,'Выбрать документы и PDF','docs');
@@ -300,6 +302,8 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   warning.textContent='';
   quoteVolume.textContent='';
   currentSource.textContent=draftActive?'Черновик КП':offer?'Утверждённое '+version:'Без КП';
+  basis.textContent=(draftActive?'Черновик КП':offer?'План по '+version:'Нет КП')+
+   (changed.length?' · есть несохранённые правки':incompleteCost?' · известные затраты':' · плановые затраты');
   if(quoteCopy)quoteCopy.disabled=true;
   const preview={draft:draftActive,source:currentSource.textContent,incomplete:incompleteCost,dirty:!!changed.length,
    revenue:null,cost:null,planned:null,profit:null,margin:null};
@@ -330,8 +334,10 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    if(!q||cost===null)warning.textContent=!q&&cost===null?'Нужны КП и смета.':!q?'Без КП прибыль и комиссии не рассчитаны.':'Без сметы прибыль не рассчитана.';
    Object.assign(preview,{revenue:income??null,cost,planned:details.full??null,profit:profit??null,margin:result?.margin??null});
    const delta=saved?.profit!=null&&profit!=null?Math.round((profit-saved.profit)*100)/100:null;
+   for(const node of indicators.slice(-2))node.parentElement.hidden=!offer||(!draftActive&&!changed.length);
    [linear?num(linear):'—',measured?num(measured):'—',linear?rub(income/linear):'—',measured&&cost!=null?rub(cost/measured):'—',pct(result?.margin),rub(saved?.profit),rub(delta)].forEach((v,i)=>indicators[i].textContent=v);
-   if(offer&&hasDraft)comparison.textContent=version+' · '+rub(offer.total)+'  /  Разница '+rub(Math.round((income-offer.total)*100)/100);
+   if(offer&&draftActive)comparison.textContent='Цена по '+version+' · '+rub(offer.total)+
+    '. Разница в цене · '+rub(Math.round((income-offer.total)*100)/100)+'.';
    changes={};
    if(changed.some(f=>f.kind==='quote'))changes.quoteDraftsV1=work.quoteDraftsV1;
    if(changed.some(f=>f.target))changes.importedCostsV1=work.importedCostsV1;
