@@ -42,3 +42,40 @@ test('Journal fallback cannot inherit a draft or an absent approved price',async
  await expect(card.locator('[data-profit-basis]')).toContainText('Прогноз по начислениям из журнала');
  await expect(card.locator('#oc-full')).toContainText('Прогноз прибыли 500 ₽');
 });
+test('A draft created from a saved quote preserves terms and paid quantities',async({page})=>{
+ const card=await open(page,360,o=>{
+  delete o.quoteDraftsV1;
+  Object.assign(o.quoteVersionsV1[0],{customerPaymentTermsV1:'Аванс по договору',pricingVolumeV1:{metres:12,openings:2}});
+ });
+ const before=await read(page);
+ await card.locator('#oc-tab-calculation').click();
+ await card.locator('[data-calc-section=quote]>summary').click();
+ await expect(card.locator('[data-calc-basis]')).toContainText('План по КП №4');
+ await card.locator('[data-cc-field=quote-0-3]').fill('200');
+ await expect(card.locator('[data-calc-basis]')).toContainText('несохранённые');
+ await expect(card.locator('[data-edit-list=quote]')).toBeDisabled();
+ await card.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+ const saved=await read(page);
+ expect(saved.orders[0].quoteVersionsV1).toEqual(before.orders[0].quoteVersionsV1);
+ expect(saved.orders[0].quoteDraftsV1).toMatchObject({customerPaymentTermsV1:'Аванс по договору',pricingVolumeV1:{simple:{metres:12,openings:2}}});
+ expect(saved.journal).toEqual(before.journal);
+});
+test('Existing zero material is preserved when a new material is added',async({page})=>{
+ const card=await open(page,320,o=>o.importedCostsV1[3][2]=0);
+ await card.locator('#oc-plan-link').click();
+ await card.locator('[data-calc-costs] input[type=checkbox]').first().check();
+ await card.locator('[data-cost-group=materials]>summary').click();
+ await expect(card.locator('[data-cc-field=materials-3-2]')).toHaveAttribute('aria-invalid','false');
+ await card.locator('[data-edit-list=materials]').click();
+ const editor=page.locator('#cc-editor');
+ await expect(editor.getByLabel('Количество',{exact:true})).toHaveCount(0);
+ await editor.getByText('＋ Материал').click();
+ const added=editor.locator('article').last();
+ await added.getByLabel('Наименование').fill('Лента');
+ await added.getByLabel('Цена закупки, ₽').fill('10');
+ await editor.getByText('Сохранить материалы').click();
+ await expect(editor).toHaveCount(0);
+ const result=(await read(page)).orders[0].importedCostsV1;
+ expect(result[3][2]).toBe(0);
+ expect(result.at(-1)).toEqual(['Лента','шт.',1,10]);
+});

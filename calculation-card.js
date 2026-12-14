@@ -16,12 +16,10 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   return el(line,'strong','—');
  };
  const route=(parent,text,key)=>{
-  const b=el(parent,'button',text,'cc-link');b.type='button';b.dataset.ocRoute=key;
+  const b=el(parent,'button',text,'cc-link');b.type='button';b.dataset.ocRoute=key;return b;
  };
  const work=structuredClone(order);
- if(!work.quoteDraftsV1&&offer?.rows?.length&&['simple','extended'].includes(offer.mode)){
-  work.quoteDraftsV1={mode:offer.mode,vat:offer.vat,fee:offer.fee,simple:[],extended:[],[offer.mode]:structuredClone(offer.rows)};
- }
+ if(!work.quoteDraftsV1&&offer)work.quoteDraftsV1=model.quoteDraftFromVersion(offer);
  const draft=work.quoteDraftsV1;
  const editable=!order.archived&&!['Закрыто','Закрыт','Отказ','Отказан','Отказанные'].includes(order.status);
  const sale=draft?.[draft.mode];
@@ -180,7 +178,8 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  const quoteActions=el(quote.body,'details',null,'cc-options');
  quoteActions.dataset.quoteActions='';
  el(quoteActions,'summary','Действия с КП');
- route(quoteActions,'Версии и условия КП','kp');
+ const editQuote=route(quoteActions,'Состав, условия и версии КП','kp');
+ if(editable)editQuote.dataset.editList='quote';
  const quoteCopy=hasDraft||offer?copy(quoteActions,'Копировать КП',()=>{if(!quoteText)throw Error();return quoteText;}):null;
  const calcCopy=copy(analysis.body,'Копировать полный расчёт',()=>{
   if(!quoteText||!report.textContent)throw Error();
@@ -275,7 +274,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   for(const {input,row,target,col,name,key} of fields){
    const str=input.value.trim().replace(',','.');
    const v=/^(?:\d+\.?\d*|\.\d+)$/.test(str)?Number(str):NaN;
-   const valid=Number.isFinite(v)&&v>=0&&(col!==2||v>0||!!key)&&Number.isSafeInteger(Math.round(v*1000));
+   const valid=Number.isFinite(v)&&v>=0&&(col!==2||v>0||!!key||(target&&Number(input.defaultValue)===0))&&Number.isSafeInteger(Math.round(v*1000));
    input.setAttribute('aria-invalid',String(!valid));
    if(!valid)error=error||'Проверьте '+(col===2?'количество':'цену')+' — '+name;
    row[col]=v;
@@ -353,10 +352,9 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   onSummary?.(preview);
  }
  if(editable){
-  for(const [container,kind,label] of [[quoteActions,'quote','Состав позиций КП'],[materials.body,'materials','Редактировать материалы']]){
-   const b=el(container,'button',label,'cc-link');b.type='button';b.dataset.editList=kind;
-   b.onclick=()=>window.otCalculationEditor({order,kind,variant,draft,source,sourceFor,save,packet});
-  }
+  const b=el(materials.body,'button','Состав материалов','cc-link');
+  b.type='button';b.dataset.editList='materials';
+  b.onclick=()=>window.otCalculationEditor({order,variant,source,sourceFor,save,packet});
  }
  for(const f of fields){f.input.defaultValue=f.input.value;f.input.addEventListener('input',refresh);}
  apply.onclick=()=>{

@@ -355,17 +355,21 @@ test('R04 edits material and sale lines independently and freezes a new revision
    await card.locator('[data-quote-actions] > summary').click();
   }
   await card.locator('[data-edit-list="'+kind+'"]').click();
-  const editor=page.locator('#cc-editor');
-  const save=editor.getByText(/^Сохранить/);
-  await editor.getByText('＋ '+title).click();
-  const row=editor.locator('article').last();
-  await row.getByLabel('Наименование').fill('Лента тест '+kind);
+  const sale=kind==='quote';
+  const editor=sale?page.getByRole('dialog',{name:'Коммерческое предложение',exact:true}):page.locator('#cc-editor');
+  const save=editor.getByRole('button',{name:sale?'Сохранить черновик':'Сохранить материалы',exact:true});
+  await editor.getByText(sale?'+ Строка КП':'＋ '+title,{exact:true}).click();
+  const row=editor.locator(sale?'[data-quote-draft] > details':'article').last();
+  if(sale)await row.locator('summary').click();
+  await row.getByLabel(sale?'Название':'Наименование').fill('Лента тест '+kind);
   await row.getByLabel('Количество').fill('2,5');
-  await expect(save).toBeDisabled();
+  if(!sale)await expect(save).toBeDisabled();
   await row.getByLabel(/Цена/).fill('16');
   await expect(save).toBeEnabled();
   expect(await editor.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
   await save.click();
+  if(sale)await editor.getByRole('button',{name:'Закрыть',exact:true}).click();
+  if(sale)await expect(page).toHaveURL(/#order-calc-ui-r04$/);
   await expect(editor).toHaveCount(0);
   await page.goto(home);
   await page.locator('[data-orders-open="calc-ui-r04"]').click();

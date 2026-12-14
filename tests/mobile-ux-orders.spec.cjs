@@ -1272,7 +1272,11 @@ for(const width of [320,390,1024]){
    expect(await card.evaluate(el=>el.scrollTop)).toBe(position);
   }
   await visit(card.locator('#oc-volume'),'Окна и размеры','Обзор',true);
-  await visit(card.locator('#oc-plan-link'),'Листы и затраты','Обзор',false);
+  await card.locator('#oc-plan-link').click();
+  await expect(tab('Расчёт')).toHaveAttribute('aria-selected','true');
+  await expect(card.locator('[data-calc-costs]>summary')).toBeFocused();
+  await expect(card.locator('[data-calc-costs]')).toHaveAttribute('open','');
+  await tab('Обзор').click();
   const documents=card.locator('[data-oc-section="docs"] [data-oc-route="docs"]');
   await visit(documents,'Предпросмотр PDF','Обзор',true);
   await tab('Расчёт').click();

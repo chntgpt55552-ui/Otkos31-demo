@@ -349,7 +349,8 @@ function open(ctx,initial){
  }
  function baseCost(){return currentCostSource()?.total??null;}
  function optionalCost(){try{return baseCost();}catch{return null;}}
- let draft=structuredClone(current().quoteDraftsV1||{mode:'simple',simple:[],extended:[]});
+ let draft=structuredClone(current().quoteDraftsV1)??model.quoteDraftFromVersion(current().quoteVersionsV1?.at(-1))??
+  {mode:'simple',simple:[],extended:[]};
  draft.vat??=cfg.vat;
  const quoteRevision=()=>JSON.stringify([current().quoteDraftsV1??null,current().quoteVersionsV1??[]]);
  let originalQuote=quoteRevision();
@@ -1352,6 +1353,22 @@ function open(ctx,initial){
    },detail);
   }
   button('+ Строка КП',()=>{addRows([['','шт.',1,0]]);render();},list);
+  if(ctx.saleCatalog){
+   try{
+    const items=ctx.saleCatalog();
+    if(items.length){
+     const select=el('select','',list);select.setAttribute('aria-label','Добавить в КП из справочника');
+     select.add(new Option('Из справочника…',''));
+     for(const [i,item] of items.entries())select.add(new Option(item.name+' · '+(Number.isFinite(item.salePrice)?rub(item.salePrice):'цена не задана'),String(i)));
+     select.onchange=()=>{
+      if(select.value==='')return;
+      const item=items[Number(select.value)];
+      addRows([[item.name,item.unit,1,Number.isFinite(item.salePrice)?item.salePrice:null]],'material');
+      render();
+     };
+    }
+   }catch{el('small','Справочник недоступен. Добавьте строку вручную.',list);}
+  }
   if(current().importedCatalogV1?.length){
    const catalog=fold(list,'Позиции из импортированного справочника');
    for(const a of current().importedCatalogV1)button('+ '+a[0]+' · '+rub(a[3]),()=>{addRows([[a[0],a[1],1,a[3]]]);render();},catalog);

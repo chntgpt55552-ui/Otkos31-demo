@@ -1651,6 +1651,20 @@ function otSelectCardTab(tab){
  otSyncOrderLedger(tab);
 }
 const otCardTabs=$('ot-order-card').querySelector('.oc-tabs');
+function otGoToCardSection(tab,section){
+ if(!otNavigation.active('card')||!otAllowCardTransition())return;
+ otSelectCardTab(tab);
+ const panel=tab==='calculation'&&section?$('oc-sheet').querySelector('[data-calc-section="'+CSS.escape(section)+'"]'):null;
+ if(panel){
+  panel.open=true;
+  const heading=panel.querySelector(':scope > summary');
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({block:'center'});
+ }else{
+  otCardTabs.querySelector('[aria-selected="true"]').focus({preventScroll:true});
+  $('ot-order-card').scrollTop=0;
+ }
+}
 otCardTabs.addEventListener('click',event=>{
  const tab=event.target.closest('[data-oc-tab]');
  if(tab&&otAllowCardTransition()){otSelectCardTab(tab.dataset.ocTab);$('ot-order-card').scrollTop=0;}
@@ -1791,7 +1805,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
  }
  if(imported)add('p',order.importedCostLinksV1?.length?'Метраж привязанных работ берётся из текущих замеров.':'Затраты из импорта не пересчитываются от замеров.',costBlock).className='oc-muted';
  else if(costs)add('p','Плановые затраты по текущим замерам.',costBlock).className='oc-muted';
- const costEdit=link('Править','plan',costBar);
+ const costEdit=link('Листы и затраты','plan',costBar);
  costEdit.setAttribute('aria-label','Открыть раскрой и плановые затраты');
  costBlock.querySelector('summary').addEventListener('contextmenu',event=>otToggleCardFavorite(event,order.id,'cost'));
  }else{
@@ -2043,7 +2057,7 @@ function showOrderCard({id}, captureScroll = true){
   if(draft&&revenue!=null&&(approvedPrice===null||approvedPrice!==revenue))rows.push(['Черновик КП',fmt(revenue)]);
   if(cost!=null)rows.push([costCaption,fmt(cost)]);
   if(profit!=null)rows.push([profitCaption,fmt(profit)+(margin==null?'':' · '+numbers(margin)+' %')]);
-  metrics(planSummary,rows,{[costCaption]:{id:'oc-plan-link',route:'plan'},[profitCaption]:{id:'oc-forecast-link',route:'tab:calculation'}});
+  metrics(planSummary,rows,{[costCaption]:{id:'oc-plan-link',route:sheet.querySelector('[data-calc-costs]')?'tab:calculation:costs':'plan'},[profitCaption]:{id:'oc-forecast-link',route:'tab:calculation'}});
   const result=$('oc-forecast-link');
   if(result)result.querySelector('b').style.color=profit<0?'#ff7373':'#80dbac';
   planSummary.hidden=!rows.length;
@@ -2516,6 +2530,7 @@ function otOpenOrderPlanning(initial,onClose){
  };
  return window.OtOrderPlanningUI.open({
   load,measure,save,works:workRows,import:importRows,
+  saleCatalog:()=>otPacketContext(load()).catalog(),
   brigades:()=>structuredClone((otReadDirectories().brigadesV1||[]).filter(b=>!b.archived&&(load().brigadeIds||[]).map(String).includes(String(b.id)))),
 
   inheritedNorms:()=>otParentPlanningNorms(load()),
@@ -3713,7 +3728,7 @@ $('ot-order-card').addEventListener('click',e=>{
  add('button',canEdit?'Отмена':'Закрыть').onclick=()=>d.close();
  render();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;
 }
- if(route.startsWith('tab:')){otSelectCardTab(route.slice(4));otCardTabs.querySelector('[aria-selected="true"]').focus();$('ot-order-card').scrollTop=0;return;}
+ if(route.startsWith('tab:')){const [,tab,section]=route.split(':');otGoToCardSection(tab,section);return;}
  if(route==='constructor'||route==='manualMaterials'){otOpenProjectConstructor(b);return;}
  if(route==='measurementImport'){otOpenOrderPlanning('import');return;}
  if(route==='kp'){

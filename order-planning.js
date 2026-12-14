@@ -342,6 +342,16 @@ function customerQuoteForms(offer,assignments,shared=root.OtOrderShared){
  return {simple,extended,meters,packageAmounts,separateTotal:separateCents/100};
 }
 
+// Retain the commercial scope when the only editable starting point is a frozen quote.
+function quoteDraftFromVersion(offer){
+ if(!offer?.rows?.length||!['simple','extended'].includes(offer.mode))return null;
+ const draft={simple:[],extended:[],mode:offer.mode,[offer.mode]:structuredClone(offer.rows),
+  fee:offer.fee,vat:offer.vat,...customerConditions(offer)};
+ if(offer.customerFormV1)draft.customerFormV1=structuredClone(offer.customerFormV1);
+ if(offer.pricingVolumeV1)draft.pricingVolumeV1={[offer.mode]:structuredClone(offer.pricingVolumeV1)};
+ return draft;
+}
+
 function draftQuote(order,shared=root.OtOrderShared){
  const draft=order.quoteDraftsV1;
  if(!draft?.[draft.mode]?.length)return null;
@@ -974,6 +984,6 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
 Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview,manualMaterialsPreview,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);
