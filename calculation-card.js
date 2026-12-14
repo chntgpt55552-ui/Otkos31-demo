@@ -44,6 +44,11 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   const cell=el(stats,'div');el(cell,'small',name);
   const value=el(cell,'b');value.dataset.cc=i?'margin':'profit';return value;
  });
+ const perUnit=el(top,'div',null,'vc-stats cc-unit-values');
+ const rates=['За оплачиваемый п.м.','За окно в КП'].map((name,i)=>{
+  const cell=el(perUnit,'div');el(cell,'small',name);
+  const value=el(cell,'strong','—');value.dataset.cc=i?'perWindow':'perMetre';return value;
+ });
  const bar=el(top,'div',null,'cc-bar');
  bar.setAttribute('role','img');
  if(incompleteCost)el(top,'p','Известные плановые затраты не включают складскую деталь без цены. Прибыль и маржа предварительные.','cc-note');
@@ -214,7 +219,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    for(const f of fields)if(f.row===row){f.target=raw;f.key=normal?.costKey;}
   }
  }
- const indicators=['Объём КП, п.м.','По замерам с подоконниками, п.м.','Цена за п.м. КП','Затраты на п.м. замера','Маржа','План по '+version+' при сохранённых затратах','Отклонение от плана'].map(l=>metric(analysis.body,l));
+ const indicators=['Оплачиваемый объём КП, п.м.','По замерам с подоконниками, п.м.','Цена за п.м. КП','Затраты на п.м. замера','Маржа','План по '+version+' при сохранённых затратах','Отклонение от плана'].map(l=>metric(analysis.body,l));
  const saved=offer&&source?model.savedQuoteFinance(order,offer,source.total):null;
  el(docs.body,'p','Несохранённые правки в документы не попадают.');
  route(docs.body,'Выбрать документы и PDF','docs');
@@ -289,7 +294,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
     }
    }
   }
-  for(const n of [amount,...totals,...indicators,...Object.values(panels).map(p=>p.value)])n.textContent='—';
+  for(const n of [amount,...totals,...rates,...indicators,...Object.values(panels).map(p=>p.value)])n.textContent='—';
   bar.hidden=true;
   for(const n of [earn,margin])n.className='';
   costBasis.textContent='С комиссиями';
@@ -321,6 +326,10 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    const cost=current?current.total/100:null;
    const result=q?model.savedQuoteFinance(work,q,current?.total??null):null;
    const income=q?.total,profit=result?.profit;
+   // Only commercial quantities can define a selling price per unit.
+   const paid=q?model.quotePricingVolume(q,q.pricingVolumeV1,q.customerFormV1):{};
+   rates[0].textContent=paid.metres?rub(income/paid.metres):'—';
+   rates[1].textContent=paid.openings?rub(income/paid.openings):'—';
    const details=window.OtCalcPacket.live(report,{q,source:current,spec:physical,sills,facts:packet.facts,prior,planOrder:work,example:order.id==='calc-ui-r04'&&order.testFixtureR04V1===true});
    const linear=q?.rows?.filter(r=>/^(м|пм|мп|погм|погонныйметр)$/.test(r[1].toLowerCase().replace(/[\s./-]/g,''))).reduce((n,r)=>n+r[2],0);
    amount.textContent=rub(income);
@@ -334,7 +343,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    Object.assign(preview,{revenue:income??null,cost,planned:details.full??null,profit:profit??null,margin:result?.margin??null});
    const delta=saved?.profit!=null&&profit!=null?Math.round((profit-saved.profit)*100)/100:null;
    for(const node of indicators.slice(-2))node.parentElement.hidden=!offer||(!draftActive&&!changed.length);
-   [linear?num(linear):'—',measured?num(measured):'—',linear?rub(income/linear):'—',measured&&cost!=null?rub(cost/measured):'—',pct(result?.margin),rub(saved?.profit),rub(delta)].forEach((v,i)=>indicators[i].textContent=v);
+   [paid.metres?num(paid.metres):'—',measured?num(measured):'—',paid.metres?rub(income/paid.metres):'—',measured&&cost!=null?rub(cost/measured):'—',pct(result?.margin),rub(saved?.profit),rub(delta)].forEach((v,i)=>indicators[i].textContent=v);
    if(offer&&draftActive)comparison.textContent='Цена по '+version+' · '+rub(offer.total)+
     '. Разница в цене · '+rub(Math.round((income-offer.total)*100)/100)+'.';
    changes={};

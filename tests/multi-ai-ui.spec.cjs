@@ -540,8 +540,8 @@ test('price preview before the first sales row supports touch, precision input a
  await dialog.getByRole('button',{name:/Взять все окна из замеров/}).click();
  await expect(dialog.getByLabel('Оплачиваемый объём всего КП, п.м.')).toHaveValue('36.95');
  await expect(dialog.getByLabel('Окон в этом КП, шт.')).toHaveValue('7');
- await expect(preview.locator('[data-price-row]').filter({hasText:'За оплачиваемый п.м.'})).toContainText('879,46 ₽');
- await expect(preview.locator('[data-price-row]').filter({hasText:'За окно в КП'})).toContainText(/4\s642,29 ₽/);
+ await expect(dialog.getByLabel('За оплачиваемый п.м., ₽')).toHaveValue('879.46');
+ await expect(dialog.getByLabel('За окно в КП, ₽')).toHaveValue('4642.29');
  await basis.click();
  await slider.press('ArrowRight');
  expect(Number(await margin.inputValue())).toBeGreaterThan(37);

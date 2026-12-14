@@ -607,6 +607,7 @@ function open(ctx,initial){
  }
  function renderPlan(){
   el('h3','Раскрой и плановая себестоимость',body);
+  el('small','Здесь можно сравнить форматы, настроить нормы и привязки к замерам. Для изменения сумм откройте «Расчёт» → «Затраты».',body);
   const imported=current().importedCostsV1;
   const normative=Array.isArray(imported)?null:normativeEditor(body,()=>{
    if(result.childElementCount)show(estimates.result);
@@ -1052,6 +1053,30 @@ function open(ctx,initial){
    });
   }
   manual.oninput=()=>{method=edits.method='manual';edits.value=manual.value;draw();};
+  const units={
+   metres:input(controls,'За оплачиваемый п.м., ₽',''),
+   openings:input(controls,'За окно в КП, ₽','')
+  };
+  // Convert a rate to a total once, using the same rounding as the offer.
+  // Never derive the commercial basis from the physical size of the job.
+  for(const [key,field] of Object.entries(units)){
+   field.dataset.priceInput=key;
+   field.placeholder='—';
+   field.oninput=()=>{
+    try{
+     const volume=paidVolume().volume[key];
+     const value=number(field,field.getAttribute('aria-label'));
+     if(!(volume>0)||value<0)throw Error('Проверьте цену и оплачиваемый объём');
+     manual.value=shared.lineCents(volume,value)/100;
+    }catch{manual.value='';}
+    method=edits.method='manual';edits.value=manual.value;
+    draw(field);
+   };
+   field.onblur=()=>{
+    const volume=preview?.volume[key];
+    if(volume)field.value=Number((preview.after.revenue/volume).toFixed(2));
+   };
+  }
   const saveBar=el('div','',editor);saveBar.dataset.priceActions='';
   let preview=null;
   const savePlanButton=button('Сохранить расчёт',()=>persist(preview),saveBar);
@@ -1084,12 +1109,15 @@ function open(ctx,initial){
   }
   const output=el('div','',editor);output.dataset.priceProposal='';
   output.setAttribute('aria-live','polite');
+  function paidVolume(){
+   const explicit={metres:positiveVolume(metres,false),openings:positiveVolume(openings,true)};
+   return {explicit,volume:model.quotePricingVolume(offer??{mode,rows:[]},explicit,draft.customerFormV1)};
+  }
   function proposal(cost){
    const config={...cfg,fee:number(fee,'комиссия'),vat:number(vat,'НДС')};
    const amount=number(method==='margin'?margin.field:manual,'маржинальность или цена');
    const after=model.quotePricePreview(cost,config,{mode:method,value:amount});
-   const explicit={metres:positiveVolume(metres,false),openings:positiveVolume(openings,true)};
-   const volume=model.quotePricingVolume(offer??{mode,rows:[]},explicit,draft.customerFormV1);
+   const {explicit,volume}=paidVolume();
    const record={method,value:method==='manual'?after.revenue:amount,fee:config.fee,vat:config.vat,...explicit};
    return {after,volume,record,key:JSON.stringify([lines,cost,config,volume,record])};
   }
@@ -1133,8 +1161,14 @@ function open(ctx,initial){
    pendingPriceSaves.delete(mode);delete priceScenarios[mode];select('quote');
    status.textContent='Цена применена. Черновик КП сохранён.';
   }
-  function draw(){
+  function draw(editing){
    const cost=optionalCost();
+   let available={};
+   try{available=paidVolume().volume;}catch{/* The proposal below shows the validation message. */}
+   for(const [key,field] of Object.entries(units)){
+    field.disabled=!(available[key]>0);
+    if(field!==editing||field.disabled)field.value='';
+   }
    costsButton.textContent='Себестоимость · '+rub(cost===null?null:cost/100)+' ›';
    output.replaceChildren();preview=null;pendingPriceSaves.delete(mode);draftPrice.hidden=true;
    saveState.textContent=Object.keys(edits).length?'Есть несохранённые изменения':pricingBook?.[mode]?'Расчёт сохранён':'';
@@ -1163,8 +1197,9 @@ function open(ctx,initial){
    const breakdown=el('div','',output);breakdown.className='ot-price-breakdown';breakdown.dataset.priceBreakdown='';
    const profit=metric(breakdown,'Прогноз прибыли',rub(after.profit));
    if(after.profit)profit.dataset.profit=after.profit>0?'positive':'negative';
-   metric(breakdown,'За оплачиваемый п.м.',rub(volume.metres?after.revenue/volume.metres:null));
-   metric(breakdown,'За окно в КП',rub(volume.openings?after.revenue/volume.openings:null));
+   for(const [key,field] of Object.entries(units)){
+    if(volume[key]&&field!==editing)field.value=Number((after.revenue/volume[key]).toFixed(2));
+   }
    if(!volume.metres||!volume.openings)el('small','Для средней цены укажите оплачиваемый объём в разделе «Объём для сравнения цены».',breakdown);
    if(after.revenue>0&&after.profit!==null&&after.profit>=0){
     const bar=el('div','',breakdown);bar.className='ot-price-bar';bar.setAttribute('aria-hidden','true');
