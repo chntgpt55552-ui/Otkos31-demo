@@ -409,18 +409,16 @@ async function archive(files){
  const [end,u,v]=header(22);v(0,0x06054b50);u(8,files.length);u(10,files.length);v(12,size);v(16,offset);
  return new Blob([...chunks,...directory,end],{type:'application/zip'});
 }
-function mount(parent,order,ctx){
- const versions=order.quoteVersionsV1||[];
+// Version selection belongs to the document dialog. Never infer a different
+// version for a packet, even when the quote editor is open in another tab.
+function mount(parent,order,ctx,q){
+ if(!q||!order.quoteVersionsV1?.includes(q))throw Error('Выберите зафиксированную версию КП.');
  const add=(tag,label)=>{const e=document.createElement(tag);e.textContent=label;parent.append(e);return e;};
- if(!versions.length){add('p','Для комплекта зафиксируйте версию в редакторе КП.');return;}
- const select=add('select','');select.setAttribute('aria-label','Редакция комплекта');
- for(const q of [...versions].reverse())select.add(new Option('КП №'+q.version+' · '+money(q.total),String(q.version)));
  const message=add('p','');message.className='cc-packet-note';
- const selected=()=>versions.find(q=>String(q.version)===select.value);
- const explain=()=>{message.textContent=selected()&&order.calcPacketsV1?.some(s=>s.reference.version===selected().version)?
+ message.textContent=order.calcPacketsV1?.some(s=>s.reference.version===q.version)?
   'Смета и замеры на дату фиксации. Факт и остатки — на сегодня.':
-  'Для этой редакции сохранено только КП. Внутренние документы используют текущий сохранённый план.';};
- select.onchange=explain;explain();
+  'Для этой редакции сохранено только КП. Внутренние документы используют текущий сохранённый план.';
+ add('p','ZIP содержит внутренние данные. Заказчику отправляйте только КП.').className='ot-packet-warning';
  const status=add('p','');status.setAttribute('role','status');
  function download(blob,name){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name.replace(/[\\/:*?"<>|]/g,'_');
@@ -432,7 +430,7 @@ function mount(parent,order,ctx){
    b.disabled=true;
    try{
     if(!ctx.fresh())throw Error('Карточка изменилась. Откройте заказ заново.');
-    const q=selected(),docs=dossier(order,q,ctx),prefix='КП-'+q.version+' — ';
+    const docs=dossier(order,q,ctx),prefix='КП-'+q.version+' — ';
     if(i===-1){
      const files=docs.map((d,k)=>[(k+1)+' '+prefix+d.title+'.pdf',pdf(d)]);
      if(order.fullReviewV1?.source)files.push(['Исходный полный расчёт.json',new Blob([JSON.stringify(order.fullReviewV1.source,null,2)],{type:'application/json'})]);
@@ -441,6 +439,7 @@ function mount(parent,order,ctx){
       files.push(['Полный расчёт для импорта.json',new Blob([JSON.stringify({...source,...(supplementalGeometryV1?{supplementalGeometryV1}:{}),...(supplementalOrderV1?{supplementalOrderV1}:{})},null,2)],{type:'application/json'})]);
      }
      const zip=await archive(files);
+     if(!ctx.fresh()||!parent.isConnected)throw Error('Выбор документов изменился. Повторите выгрузку.');
      download(zip,prefix+docs[0].project+'.zip');
     }else download(pdf(docs[i]),prefix+docs[i].title+' — '+docs[i].project+'.pdf');
     status.textContent='Подготовлено · КП №'+q.version+' · '+(i===-1?'7 PDF':titles[i]);
@@ -453,7 +452,7 @@ function mount(parent,order,ctx){
  copy.onclick=async()=>{
   try{
    if(!ctx.fresh())throw Error('Карточка изменилась. Откройте заказ заново.');
-   const doc=dossier(order,selected(),ctx)[6];
+   const doc=dossier(order,q,ctx)[6];
    const lines=doc.blocks.flatMap(b=>b.text?[b.text]:[b.title,...b.rows.map(row=>row.join(' · '))]);
    await navigator.clipboard.writeText([doc.project,doc.tag,...lines].join('\n'));
    status.textContent='План скопирован. Транзакции не созданы.';

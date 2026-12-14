@@ -222,13 +222,11 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
  const indicators=['Оплачиваемый объём КП, п.м.','По замерам с подоконниками, п.м.','Цена за п.м. КП','Затраты на п.м. замера','Маржа','План по '+version+' при сохранённых затратах','Отклонение от плана'].map(l=>metric(analysis.body,l));
  const saved=offer&&source?model.savedQuoteFinance(order,offer,source.total):null;
  el(docs.body,'p','Несохранённые правки в документы не попадают.');
- route(docs.body,'Выбрать документы и PDF','docs');
+ route(docs.body,'Открыть PDF и комплект документов','docs');
  const report=el(analysis.body,'div',null,'cc-report');
  const prior=window.OtCalcPacket.previous(order,hasDraft?offer:order.quoteVersionsV1?.at(-2));
  let physical=spec;
  try{physical=packet.measure();}catch{}
- const packetBody=el(docs.body,'div');
- window.OtCalcPacket.mount(packetBody,order,packet);
  function summary(q,r,by,source){
   const money=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽':'—';
   const f=r.result;
@@ -312,7 +310,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   const preview={draft:draftActive,source:currentSource.textContent,incomplete:incompleteCost,dirty:!!changed.length,
    revenue:null,cost:null,planned:null,profit:null,margin:null};
   report.replaceChildren();calcCopy.disabled=true;
-  for(const b of host.querySelectorAll('[data-edit-list],[data-packet]'))b.disabled=!!changed.length;
+  for(const b of host.querySelectorAll('[data-edit-list]'))b.disabled=!!changed.length;
   gate();
   try{
    for(const {sum,row} of lineSums){

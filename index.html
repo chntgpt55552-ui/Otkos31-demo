@@ -1916,6 +1916,14 @@ function otCardPhotoTargets(order){
  if(!targets.length)targets.push({orderId:String(order.id),typeId:null,label:order.name||'Заказ'});
  return targets;
 }
+// Use the card's full project scope for packet exports, including from the constructor.
+function otCardJournalFacts(o){
+ const tx=otScopedEntries(database.orders,database.journal,o.id,true);
+ const summary=financialSummary(tx,database.orders);
+ const hasWork=tx.some(t=>t.kind==='accrual');
+ const hasActual=summary.actualCost!==null||(hasWork&&summary.performed>0);
+ return {tx,summary,hasWork,actualProfit:hasActual?summary.currentProfit:null};
+}
 function showOrderCard({id}, captureScroll = true){
  const o=database.orders.find(x=>String(x.id)===String(id));if(!o)return;
  otOrderPhotoView?.destroy();otOrderPhotoView=null;
@@ -1967,9 +1975,7 @@ function showOrderCard({id}, captureScroll = true){
  for(const d of $('oc-info').querySelectorAll('details'))d.addEventListener('toggle',()=>{try{const k='ot-pass-open-'+o.id;const v=JSON.parse(sessionStorage.getItem(k)||'{}');v[d.dataset.passGroup]=d.open;sessionStorage.setItem(k,JSON.stringify(v))}catch(_){}});
 
 
- const ids=new Set([String(o.id)]);for(let i=0;i<database.orders.length;i++)for(const child of database.orders)if(ids.has(String(child.parent)))ids.add(String(child.id));
- const tx=database.journal.filter(t=>ids.has(String(t.orderId)));
- const summary=financialSummary(tx,database.orders);
+ const {tx,summary,hasWork,actualProfit}=otCardJournalFacts(o);
  const {accrued,performed,received,cashIncome,customerRefunds,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=summary;
  const childOrder=o.parent!=null&&o.parent!=='';
  const projectDebt=childOrder?financialSummary(otReceivableScope(o.id).entries,database.orders):summary;
@@ -1983,10 +1989,7 @@ function showOrderCard({id}, captureScroll = true){
   if(offer&&planCents!==null)forecast=model.savedQuoteFinance(o,offer,planCents);
  }catch(e){console.warn('Расчёт заказа:',e.message);}
  const actualCost=summary.actualCost;
- const hasWork=tx.some(t=>t.kind==='accrual');
  const hasPayment=tx.some(t=>['payment','customerRefund'].includes(t.kind)&&txSettled(t));
- const hasActual=actualCost!==null||(hasWork&&performed>0);
- const actualProfit=hasActual?summary.currentProfit:null;
  const predicted=forecast?.profit??(hasWork?finalMargin:null);
  const numbers=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
  const metrics=(host,rows,actions={})=>{
@@ -2539,6 +2542,10 @@ function otOpenOrderPlanning(initial,onClose){
   profit:()=>orderProfitFor(database.journal.filter(t=>String(t.orderId)===String(order.id)),order),
   legacy:()=>window.OtEstimatePricing.verifyOffer(load().commercialOffer),
   mountLegacyQuote:host=>otMountLegacyQuote(host,load,save),
+  packet:o=>{
+   const {summary,actualProfit}=otCardJournalFacts(o);
+   return otPacketContext(o,{...summary,actualProfit});
+  },
   mountRequisites:host=>otMountQuoteRequisites(host,load()),
   close:onClose,
  },initial);
@@ -2704,33 +2711,13 @@ otNavigation.register('card', {
  },
  hide(){otDetachOrderLedger();closeOrderCard();},
 });
-let otCardQuoteDialog=null;
-otNavigation.register('cardQuote',{
- valid:({id,tab,position})=>knownOrderRoute({id})&&['overview','calculation','finance'].includes(tab)&&Number.isFinite(position)&&position>=0,
- hash:({id})=>'order-'+encodeURIComponent(id)+'/quote',
- show:({id,tab,position,overview,metric})=>{
-  if(String(activeOrder)!==String(id))throw Error('Карточка заказа изменилась');
-  const card=$('ot-order-card');
-  otSelectCardTab(tab);
-  card.scrollTop=position;
-  const dialog=otOpenOrderPlanning('quote',()=>{
-   if(otCardQuoteDialog===dialog&&otNavigation.active('cardQuote'))otNavigation.back('cardQuote');
-  });
-  otCardQuoteDialog=dialog;
-  dialog.addEventListener('close',()=>{
-   if(String(activeOrder)!==String(id)||!card.classList.contains('open'))return;
-   const opener=metric?'#oc-summary [data-oc-fin="quote"]':overview?'#oc-next-action':'#oc-sheet [data-oc-route="kp"]';
-   otRestoreCardFocus(card.querySelector(opener));
-   card.scrollTop=position;
-  },{once:true});
- },
- hide:()=>{
-  const dialog=otCardQuoteDialog;otCardQuoteDialog=null;
-  if(dialog?.open)dialog.close();
- },
-});
 // Keep the card as the parent even when an editor opens its import, estimate or preview dialog.
 const otCardProductionRoutes=Object.freeze({
+ kp:{slug:'quote',section:'quote'},
+ sills:{slug:'sills',section:'measure'},
+ estimateCalc:{slug:'estimate',section:'analysis'},
+ measurementImport:{slug:'import',section:'measure'},
+ installation:{slug:'installation',section:'measure'},
  windows:{slug:'measurements',section:'measure'},
  addWindow:{slug:'add-window',section:'measure'},
  windowConstructor:{slug:'window-constructor',section:'measure'},
@@ -2739,46 +2726,87 @@ const otCardProductionRoutes=Object.freeze({
  pricing:{slug:'pricing',section:'pricing'},
  docs:{slug:'documents',section:'docs'},
 });
-let otCardProductionLayer=null;
-otNavigation.register('cardProduction',{
- valid:({id,route,position})=>knownOrderRoute({id})&&Object.hasOwn(otCardProductionRoutes,route)&&Number.isFinite(position)&&position>=0,
- hash:({id,route})=>'order-'+encodeURIComponent(id)+'/'+otCardProductionRoutes[route].slug,
- show:({id,route,position,tab='calculation',source})=>{
+// The card and constructor use the same editor, URL and nested-dialog lifecycle.
+// Keep old history entries readable, including the former separate cardQuote screen.
+const otEditorRoute=layer=>layer.screen==='cardQuote'?'kp':layer.route;
+let otOrderEditor=null;
+const otOrderEditorController={
+ valid(layer){
+  const {id,screen,route,position,tab}=layer;
+  if(screen==='constructorEditor')return database.orders.some(o=>String(o.id)===String(id)&&!o.archived)&&
+   otConstructorSteps.some(item=>item.routes.includes(route));
+  return knownOrderRoute({id})&&Object.hasOwn(otCardProductionRoutes,otEditorRoute(layer))&&
+   (tab===undefined||['overview','calculation','finance'].includes(tab))&&Number.isFinite(position)&&position>=0;
+ },
+ hash(layer){
+  const route=otEditorRoute(layer);
+  const slug=otCardProductionRoutes[route]?.slug??encodeURIComponent(route);
+  return 'order-'+encodeURIComponent(layer.id)+'/'+slug;
+ },
+ show(layer){
+  const {id,screen,tab='calculation'}=layer;
   if(String(activeOrder)!==String(id))throw Error('Карточка заказа изменилась');
-  const card=$('ot-order-card');
-  otSelectCardTab(tab==='overview'?'overview':'calculation');
-  card.scrollTop=position;
+  const card=$('ot-order-card'),route=otEditorRoute(layer);
+  const wizard=screen==='constructorEditor';
+  const position=wizard?card.scrollTop:layer.position;
+  const panel=wizard?card.querySelector('#ot-project-constructor'):null;
+  if(wizard){
+   if(!panel)throw Error('Конструктор заказа недоступен');
+   panel.hidden=true;
+   card.classList.remove('ot-section-open');
+   card.scrollTop=0;
+  }else{
+   otSelectCardTab(tab);
+   card.scrollTop=position;
+  }
   const before=new Set(document.querySelectorAll('dialog[open]'));
   const dialogs=()=>[...document.querySelectorAll('dialog[open]')].filter(d=>!before.has(d));
-  const entry={id,route,position,source,dialogs};
-  otCardProductionLayer=entry;
+  const source=layer.metric?'metric':layer.overview?'overviewNext':layer.source;
+  const entry={id,route,position,source,dialogs,panel,previous:database};
+  otOrderEditor=entry;
+  const leave=()=>{if(otOrderEditor===entry&&otNavigation.active(screen))otNavigation.back(screen);};
+  if(route.startsWith('passport:')){
+   entry.back=otOpenPassportSection(route.slice(9));
+   if(entry.back)entry.back.addEventListener('click',leave,{once:true});
+   else queueMicrotask(leave);
+   return;
+  }
   function watch(dialog){
+   if(wizard)dialog.classList.add('ot-constructor-fullscreen');
    dialog.addEventListener('close',()=>{
-    if(otCardProductionLayer!==entry||!otNavigation.active('cardProduction'))return;
+    if(otOrderEditor!==entry||!otNavigation.active(screen))return;
     const next=dialogs().at(-1);
     if(next)watch(next);
-    else otNavigation.back('cardProduction');
+    else leave();
    },{once:true});
   }
   const dialog=otOpenProductionEditor(route);
   if(!dialog?.open)throw Error('Редактор заказа недоступен');
   watch(dialog);
  },
- hide:()=>{
-  const entry=otCardProductionLayer;otCardProductionLayer=null;
+ hide(parent){
+  const entry=otOrderEditor;otOrderEditor=null;
   if(!entry)return;
   for(const dialog of entry.dialogs().reverse())dialog.close();
+  if(entry.back?.isConnected)entry.back.click();
   const card=$('ot-order-card');
   if(String(activeOrder)!==String(entry.id)||!card.classList.contains('open'))return;
+  if(entry.panel){
+   if(otNavigation.active('constructor'))otRestoreConstructor(parent,entry);
+   return;
+  }
+  if(!otNavigation.active('card'))return;
   const section=entry.source||otCardProductionRoutes[entry.route].section;
   const direct={overviewNext:'oc-next-action',addWindow:'oc-add-window',windowConstructor:'oc-window-constructor',volume:'oc-volume',overviewCost:'oc-plan-link'};
-  const opener=Object.hasOwn(direct,section)?$(direct[section]):section==='docs'?
+  const opener=Object.hasOwn(direct,section)?$(direct[section]):section==='metric'?
+   card.querySelector('#oc-summary [data-oc-fin="quote"]'):section==='docs'?
    card.querySelector('.oc-overview-links [data-oc-route="docs"]'):
    card.querySelector('#oc-sheet [data-oc-route="'+CSS.escape(entry.route)+'"]');
   otRestoreCardFocus(opener);
   card.scrollTop=entry.position;
  },
-});
+};
+for(const screen of ['cardProduction','constructorEditor','cardQuote'])otNavigation.register(screen,otOrderEditorController);
 // Project constructor: one persisted order, existing production editors.
 const otConstructorGroups=[
  ['Объект',['passport:object','passport:contacts']],
@@ -2809,6 +2837,7 @@ function otSaveMaterialsDraft(orderId,expected,rows){
  commitDatabase(next,{preserveJournal:true});database=next;
 }
 function otOpenProjectConstructor(opener){
+ if(!otAllowCardTransition())return;
  const o=currentOrder();if(!o||o.archived)return;
  const card=$('ot-order-card');
  const startPreview=opener?.dataset.ocRoute==='manualMaterials';
@@ -3023,26 +3052,37 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
   review:['M4 19V9 M10 19V4 M16 19v-7 M3 21h18',forecast?'Прогноз прибыли · '+quoteLabel:'Итоги заказа',forecast?money(forecast.profit):''],
  };
  const groups=step==='object'?otConstructorGroups:[[selected.label,selected.routes]];
+ const useCardCosts=!!(o.quoteDraftsV1||o.importedCostsV1)&&!!$('oc-sheet').querySelector('[data-calc-section="costs"]');
  for(const [name,items] of groups){
   const group=add('div','',body);group.className='constructor-group';group.setAttribute('role','group');group.setAttribute('aria-label',name);
   for(const route of items){
+   const showCosts=route==='estimateCalc'&&useCardCosts;
    const [path,label,summary]=routes[route];
    const button=add('button','',group);button.type='button';button.className='constructor-row';
-   button.dataset.constructorRoute=route;
+   button.dataset.constructorRoute=showCosts?'tab:calculation:costs':route;
    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
    icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
    const line=document.createElementNS(icon.namespaceURI,'path');
    line.setAttribute('d',path);line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');
    line.setAttribute('stroke-width','1.65');line.setAttribute('stroke-linejoin','round');line.setAttribute('stroke-linecap','round');
    icon.append(line);button.append(icon);
-   const text=add('span','',button);text.className='constructor-text';add('span',label,text);
-   if(summary&&step!=='review'){
+   const text=add('span','',button);text.className='constructor-text';
+   add('span',showCosts?'Затраты в расчёте заказа':label,text);
+   if(!showCosts&&summary&&step!=='review'){
     const note=add('small',summary,text);
     if(step==='object'&&summary.endsWith('₽'))note.classList.add('amount');
     if(route==='review'||route==='estimateCalc')signed(note,forecast?.profit);
    }
    const arrow=add('span','',button);arrow.className='constructor-arrow';arrow.setAttribute('aria-hidden','true');
-   button.onclick=()=>route==='review'?changeStep(otConstructorSteps.at(-1)):otNavigation.open('constructorEditor',{id:o.id,route});
+   button.onclick=async()=>{
+    if(route==='review'){changeStep(otConstructorSteps.at(-1));return;}
+    if(showCosts){
+     await otNavigation.back('constructor');
+     if(String(activeOrder)===String(o.id))otGoToCardSection('calculation','costs');
+     return;
+    }
+    otNavigation.open('constructorEditor',{id:o.id,route});
+   };
   }
  }
  const actions=add('div','',body);actions.className='constructor-actions';
@@ -3070,57 +3110,18 @@ otNavigation.register('constructor',{
   }
  }
 });
-// Keep editor history separate from the constructor and the order card.
-let otConstructorEditor=null;
-otNavigation.register('constructorEditor',{
- valid:({id,route})=>database.orders.some(o=>String(o.id)===String(id)&&!o.archived)&&otConstructorSteps.some(item=>item.routes.includes(route)),
- hash:({id,route})=>'constructor/'+encodeURIComponent(id)+'/'+encodeURIComponent(route),
- show:({id,route})=>{
-  const root=$('ot-order-card'),panel=root.querySelector('#ot-project-constructor');
-  const position=root.scrollTop,previous=database;
-  if(panel)panel.hidden=true;
-  root.scrollTop=0;
-  root.classList.remove('ot-section-open');
-  const before=new Set(document.querySelectorAll('dialog[open]'));
-  const proxy=document.createElement('button');proxy.dataset.ocRoute=route;root.append(proxy);try{proxy.click()}finally{proxy.remove()}
-  const section=root.querySelector('.ot-section-card:not(#ot-project-constructor)');
-  const editor={before,back:section?.querySelector('.oc-back'),panel,previous,position,route};
-  otConstructorEditor=editor;
-  const leave=()=>{if(otNavigation.active('constructorEditor'))otNavigation.back('constructorEditor');};
-  function watchDialog(){
-   if(otConstructorEditor!==editor)return;
-   const dialog=[...document.querySelectorAll('dialog[open]')].find(d=>!before.has(d));
-   if(!dialog){queueMicrotask(()=>{if(otConstructorEditor===editor)leave();});return;}
-   if(!route.startsWith('passport:'))dialog.classList.add('ot-constructor-fullscreen');
-   dialog.addEventListener('close',watchDialog,{once:true});
-  }
-  if(editor.back)editor.back.addEventListener('click',leave,{once:true});
-  else watchDialog();
- },
- hide:parent=>{
-  const editor=otConstructorEditor;otConstructorEditor=null;
-  if(editor){
-   for(const dialog of document.querySelectorAll('dialog[open]')){
-    if(!editor.before.has(dialog))dialog.close();
-   }
-   if(editor.back?.isConnected)editor.back.click();
-  }
-  if(!otNavigation.active('constructor'))return;
-  const root=$('ot-order-card');
-  // Returning from a read-only editor must not lose open details or an unsaved
-  // manual worksheet. A committed change requires new figures from the model.
-  if(editor?.panel?.isConnected&&editor.previous===database){
-   editor.panel.hidden=false;root.classList.add('ot-section-open');
-  }else otShowProjectConstructor(parent);
-  if(editor){
-   const button=root.querySelector('#ot-project-constructor [data-constructor-route="'+CSS.escape(editor.route)+'"]');
-   button?.focus({preventScroll:true});
-   root.scrollTop=editor.position;
-   const box=button?.getBoundingClientRect();
-   if(box&&(box.top<54||box.bottom>innerHeight))button.scrollIntoView({block:'center'});
-  }
- }
-});
+function otRestoreConstructor(parent,editor){
+ const root=$('ot-order-card');
+ // A read-only visit preserves in-place details and the manual worksheet.
+ if(editor.panel.isConnected&&editor.previous===database){
+  editor.panel.hidden=false;root.classList.add('ot-section-open');
+ }else otShowProjectConstructor(parent);
+ const button=root.querySelector('#ot-project-constructor [data-constructor-route="'+CSS.escape(editor.route)+'"]');
+ button?.focus({preventScroll:true});
+ root.scrollTop=editor.position;
+ const box=button?.getBoundingClientRect();
+ if(box&&(box.top<54||box.bottom>innerHeight))button.scrollIntoView({block:'center'});
+}
 function openOrderCard(id) {
  if (!knownOrderRoute({id})) return;
  const {cardOrder,cardTab}=$('ot-order-card').dataset;
@@ -3140,7 +3141,7 @@ $('ot-order-card').addEventListener('click',e=>{
  const button=e.target.closest('[data-oc-fin]');if(!button)return;
  if(button.dataset.ocFin==='quote'){
   const card=$('ot-order-card');
-  otNavigation.open('cardQuote',{id:activeOrder,tab:card.dataset.cardTab,position:card.scrollTop,metric:true});
+  if(otAllowCardTransition())otNavigation.open('cardProduction',{id:activeOrder,route:'kp',tab:card.dataset.cardTab,position:card.scrollTop,source:'metric'});
   return;
  }
  ocScroll[activeOrder]=window.scrollY;
@@ -3494,6 +3495,11 @@ function otOpenSourceCutPreview(order){
  dialog.onclose=()=>dialog.remove();document.body.append(dialog);render();dialog.showModal();return dialog;
 }
 function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
+ if(route==='sills')return otOpenSillEditor();
+ if(route==='estimateCalc')return otOpenPreEstimate();
+ if(route==='installation')return otOpenInstallation();
+ if(route==='kp')return otOpenOrderPlanning('quote');
+ if(route==='measurementImport')return otOpenOrderPlanning('import');
  if(route==='addWindow'){const order=currentOrder();if(order&&!order.archived)return otQuickWindowEditor(order);return;}
  if(route==='windowConstructor')return otOpenProductionEditor('windows',[]);
  if(route==='cut'&&currentOrder()?.fullReviewV1&&!options.sourceAuto)return otOpenSourceCutPreview(currentOrder());
@@ -3684,7 +3690,7 @@ $('ot-order-card').addEventListener('click',e=>{
   const group=b.closest('details[data-pass-group]');
   if(group){group.open=!group.open;b.setAttribute('aria-expanded',String(group.open));return;}
  }
- if(route.startsWith('passport:')){const key=route.slice(9),root=$('ot-order-card'),source=$('oc-info').querySelector('[data-pass-group="'+CSS.escape(key)+'"]');if(!source)return;const scroll=window.scrollY,card=document.createElement('section'),header=document.createElement('div'),back=document.createElement('button'),title=document.createElement('strong'),body=document.createElement('div');card.className='ot-section-card';header.className='oc-top';back.className='oc-back';back.textContent='‹';back.setAttribute('aria-label','Назад к проекту');title.textContent=({object:'Проект',contacts:'Контрагенты и контакты',workers:'Исполнители',schedule:'Планирование',brigades:'Бригады'})[key];header.append(back,title);body.className='oc-body';const parent=document.createElement('p');parent.textContent=currentOrder()?.name||'';body.append(parent);const placeholder=document.createComment('passport');source.before(placeholder);const wasOpen=source.open;source.open=true;body.append(source);card.append(header,body);root.append(card);root.classList.add('ot-section-open');window.scrollTo(0,0);back.onclick=()=>{placeholder.replaceWith(source);source.open=wasOpen;card.remove();root.classList.remove('ot-section-open');window.scrollTo(0,scroll)};return;}
+ if(route.startsWith('passport:')){otOpenPassportSection(route.slice(9));return;}
  if(route.startsWith('filter:')){loadOrder(activeOrder,'card',route.slice(7),b);return;}
  if(route.startsWith('ledger:')){loadOrder(route.slice(7),'card','finance',b);return;}
  if(route.startsWith('child:')){openOrderCard(route.slice(6));return;}
@@ -3695,7 +3701,21 @@ $('ot-order-card').addEventListener('click',e=>{
  }
  if(route==='order-operation'){otOpenOrderOperation(activeOrder);return;}
  if(route==='jointQuote'){otJointQuoteOpen(activeOrder);return;}
- if(route==='sills'){
+ if(route.startsWith('tab:')){const [,tab,section]=route.split(':');otGoToCardSection(tab,section);return;}
+ if(route==='constructor'||route==='manualMaterials'){otOpenProjectConstructor(b);return;}
+ if(Object.hasOwn(otCardProductionRoutes,route)){
+  if(!otAllowCardTransition())return;
+  try{
+   const card=$('ot-order-card');
+   const source=b.id==='oc-next-action'?'overviewNext':b.id==='oc-add-window'?'addWindow':b.id==='oc-window-constructor'?'windowConstructor':b.id==='oc-volume'?'volume':b.id==='oc-plan-link'?'overviewCost':b.closest('[data-oc-section]')?.dataset.ocSection??'sheet';
+   otNavigation.open('cardProduction',{id:activeOrder,route,tab:card.dataset.cardTab,position:card.scrollTop,source});
+  }catch(error){alert(error.message);}
+  return;
+ }
+ if(['finance','work','materials','salary','payments'].includes(route)){loadOrder(activeOrder,'card',route,b);return;}
+ const msg=$('oc-notice');msg.textContent='Раздел пока не реализован.';msg.hidden=false;msg.scrollIntoView({block:'nearest'});
+});
+function otOpenSillEditor(){
  const o=currentOrder();if(!o)return;
  const d=document.createElement('dialog');d.className='oc-picker';
  const add=(tag,label,parent=d)=>{const e=document.createElement(tag);e.textContent=label;parent.append(e);return e;};
@@ -3726,34 +3746,12 @@ $('ot-order-card').addEventListener('click',e=>{
   }catch(e){msg.textContent=e.message;}};
  }else add('small','Редактирование доступно только в черновике без согласованного КП и транзакций.');
  add('button',canEdit?'Отмена':'Закрыть').onclick=()=>d.close();
- render();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;
+ render();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;
 }
- if(route.startsWith('tab:')){const [,tab,section]=route.split(':');otGoToCardSection(tab,section);return;}
- if(route==='constructor'||route==='manualMaterials'){otOpenProjectConstructor(b);return;}
- if(route==='measurementImport'){otOpenOrderPlanning('import');return;}
- if(route==='kp'){
-  try{
-   if(b.closest('#oc-tab-content')&&!otNavigation.active('constructorEditor')){
-    const card=$('ot-order-card');
-    otNavigation.open('cardQuote',{id:activeOrder,tab:card.dataset.cardTab,position:card.scrollTop,overview:b.id==='oc-next-action'});
-   }else otOpenOrderPlanning('quote');
-  }catch(error){alert(error.message);}
-  return;
- }
-if(route==='installation'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,label,parent=d)=>{const e=document.createElement(tag);e.textContent=label;parent.append(e);return e};add('h3','Монтаж · '+o.name);const journal=window.otStockJournal();const works=journal.filter(t=>t.kind==='accrual'&&String(t.orderId)===String(o.id));for(const w of works){const done=journal.filter(t=>t.kind==='salaryPlan'&&t.stageId&&String(t.workId)===String(w.id)&&String(t.orderId)===String(o.id)).reduce((n,t)=>n+Number(t.qty),0);const sec=add('details','');add('summary',w.name+' · '+(w.done?w.qty:done)+' / '+w.qty+' '+(w.unit||''),sec);add('p',w.done?'Исполнено':'Осталось: '+Math.max(0,Number(w.qty)-done),sec);}if(!works.length)add('p','Виды работ не добавлены');const materials=window.otMaterialCore.read().items;const report=window.otStockReport(journal,materials);add('h4','Подготовленные детали');for(const row of window.OtPreparedStock.balance(report,o.id)){const m=materials.find(x=>x.id===row.materialId);add('p',(m?.name||row.materialId)+' · '+row.qty+' '+row.unit);}if(report.issues.length)add('p','В складском журнале есть ошибки');add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return;}if(Object.hasOwn(otCardProductionRoutes,route)){
- try{
-  if(b.closest('#oc-tab-content')&&!otNavigation.active('constructorEditor')){
-   const card=$('ot-order-card');
-   const source=b.id==='oc-next-action'?'overviewNext':b.id==='oc-add-window'?'addWindow':b.id==='oc-window-constructor'?'windowConstructor':b.id==='oc-volume'?'volume':b.id==='oc-plan-link'?'overviewCost':b.closest('[data-oc-section]')?.dataset.ocSection??'sheet';
-   otNavigation.open('cardProduction',{id:activeOrder,route,tab:card.dataset.cardTab,position:card.scrollTop,source});
-  }else otOpenProductionEditor(route);
- }catch(error){alert(error.message);}
- return;
-}
- if(route==='estimateCalc'){
+function otOpenPreEstimate(){
  const o=currentOrder();
  if(!o)return;
- if(o.quoteDraftsV1||o.importedCostsV1){otOpenOrderPlanning('quote');return;}
+ if(o.quoteDraftsV1||o.importedCostsV1)return otOpenOrderPlanning('quote');
  const d=document.createElement('dialog');
  d.className='oc-picker';
  const add=(tag,value,parent=d)=>{
@@ -3913,11 +3911,10 @@ if(route==='installation'){const o=currentOrder();if(!o)return;const d=document.
  d.onclose=()=>d.remove();
  document.body.append(d);
  d.showModal();
- return;
+ return d;
 }
- if(['finance','work','materials','salary','payments'].includes(route)){loadOrder(activeOrder,'card',route,b);return;}
- const msg=$('oc-notice');msg.textContent='Раздел пока не реализован.';msg.hidden=false;msg.scrollIntoView({block:'nearest'});
-});
+function otOpenInstallation(){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';const add=(tag,label,parent=d)=>{const e=document.createElement(tag);e.textContent=label;parent.append(e);return e};add('h3','Монтаж · '+o.name);const journal=window.otStockJournal();const works=journal.filter(t=>t.kind==='accrual'&&String(t.orderId)===String(o.id));for(const w of works){const done=journal.filter(t=>t.kind==='salaryPlan'&&t.stageId&&String(t.workId)===String(w.id)&&String(t.orderId)===String(o.id)).reduce((n,t)=>n+Number(t.qty),0);const sec=add('details','');add('summary',w.name+' · '+(w.done?w.qty:done)+' / '+w.qty+' '+(w.unit||''),sec);add('p',w.done?'Исполнено':'Осталось: '+Math.max(0,Number(w.qty)-done),sec);}if(!works.length)add('p','Виды работ не добавлены');const materials=window.otMaterialCore.read().items;const report=window.otStockReport(journal,materials);add('h4','Подготовленные детали');for(const row of window.OtPreparedStock.balance(report,o.id)){const m=materials.find(x=>x.id===row.materialId);add('p',(m?.name||row.materialId)+' · '+row.qty+' '+row.unit);}if(report.issues.length)add('p','В складском журнале есть ошибки');add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}
+function otOpenPassportSection(key){const root=$('ot-order-card'),source=$('oc-info').querySelector('[data-pass-group="'+CSS.escape(key)+'"]');if(!source)return;const scroll=window.scrollY,card=document.createElement('section'),header=document.createElement('div'),back=document.createElement('button'),title=document.createElement('strong'),body=document.createElement('div');card.className='ot-section-card';header.className='oc-top';back.className='oc-back';back.textContent='‹';back.setAttribute('aria-label','Назад к проекту');title.textContent=({object:'Проект',contacts:'Контрагенты и контакты',workers:'Исполнители',schedule:'Планирование',brigades:'Бригады'})[key];header.append(back,title);body.className='oc-body';const parent=document.createElement('p');parent.textContent=currentOrder()?.name||'';body.append(parent);const placeholder=document.createComment('passport');source.before(placeholder);const wasOpen=source.open;source.open=true;body.append(source);card.append(header,body);root.append(card);root.classList.add('ot-section-open');window.scrollTo(0,0);back.onclick=()=>{placeholder.replaceWith(source);source.open=wasOpen;card.remove();root.classList.remove('ot-section-open');window.scrollTo(0,scroll)};return back;}
 let otFinanceBranch='finance',otFinanceSubtree=false;
 const otBranchLabels={contract:'Начислено за период',profit:'Прибыль',receivable:'Мне должны',obligations:'Я должен',work:'Работы',materials:'Материалы',salary:'Зарплата',payments:'Получено за период'};
 function otScopedEntries(orders,journal,id,subtree){const ids=new Set([String(id)]);if(subtree)for(let i=0;i<orders.length;i++)for(const o of orders)if(ids.has(String(o.parent)))ids.add(String(o.id));return journal.filter(t=>ids.has(String(t.orderId)));}

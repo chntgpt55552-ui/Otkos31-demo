@@ -301,13 +301,21 @@ function open(ctx,initial){
  const status=el('p','');
  status.setAttribute('role','status');
  el('style',`
-  dialog[data-order-planning][data-planning-tab=quote]>:is(.ot-planning-nav,.ot-planning-body){
+  dialog[data-order-planning]:is([data-planning-tab=quote],[data-planning-tab=docs])>:is(.ot-planning-nav,.ot-planning-body){
    box-sizing:border-box;min-inline-size:0;max-inline-size:100%;overflow-x:clip;overflow-wrap:anywhere
   }
-  dialog[data-order-planning][data-planning-tab=quote] :is(button,input,select,fieldset,details,summary){
+  dialog[data-order-planning]:is([data-planning-tab=quote],[data-planning-tab=docs]) :is(button,input,select,fieldset,details,summary){
    box-sizing:border-box;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere
   }
   dialog[data-order-planning][data-planning-tab=quote] [data-quote-draft] input{min-block-size:48px}
+  dialog.oc-picker[data-order-planning][data-planning-tab=docs] .ot-planning-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  dialog.oc-picker[data-order-planning][data-planning-tab=docs] button{min-height:48px!important;padding:5px!important;margin:0 0 4px!important}
+  dialog.oc-picker[data-planning-tab=docs] .ot-document-geometry{display:flex;align-items:center;gap:8px;min-height:48px;color:#ddd;font-size:14px}
+  dialog.oc-picker[data-planning-tab=docs] .ot-document-geometry input{width:22px;min-height:22px;height:22px;accent-color:#e5b970;order:-1}
+  dialog[data-order-planning][data-planning-tab=docs] .ot-planning-body [hidden]{display:none!important}
+  dialog[data-order-planning][data-planning-tab=docs] :is(.cc-packet-note,.ot-document-note){color:#c3cecf;font-size:14px;margin:9px 0}
+  dialog[data-order-planning][data-planning-tab=docs] .ot-packet-warning{color:#e5b970}
+  dialog[data-order-planning][data-planning-tab=docs] [data-packet="-1"]{background:#e5b970;color:#171717;font-weight:650}
  `);
  function button(label,fn,parent=body){
   const b=el('button',label,parent);
@@ -388,7 +396,8 @@ function open(ctx,initial){
   if(tab==='import')return renderImport();
   for(const [key,b] of Object.entries(nav))b.setAttribute('aria-pressed',String(tab===key));
   nav.pricing.hidden=tab==='pricing'||tab==='quote';
-  nav.plan.hidden=nav.docs.hidden=tab==='pricing';
+  nav.plan.hidden=tab==='pricing';
+  nav.docs.hidden=tab==='pricing'||tab==='docs';
   nav.quote.hidden=tab==='pricing'&&!draft[draft.mode]?.length;
   nav.quote.textContent=tab==='pricing'?'К позициям КП':'Коммерческое предложение';
   if(tab==='pricing')return renderPricing();
@@ -1605,6 +1614,10 @@ function open(ctx,initial){
  function renderDocuments(){
   el('h3','Документы заказа',body);
   const o=current();
+  const packet=ctx.packet?.(o);
+  function checkDocument(){
+   if(packet&&!packet.fresh())throw Error('Карточка изменилась. Откройте документы заново.');
+  }
   if(ctx.mountRequisites)ctx.mountRequisites(fold(body,'Реквизиты заказчика'));
   const versions=o.quoteVersionsV1||[];
   const version=el('select','',el('label','Версия КП для PDF',body));
@@ -1614,22 +1627,30 @@ function open(ctx,initial){
   version.add(new Option('Текущий черновик','draft'));
   const documentType=el('select','',el('label','Документ PDF',body));
   documentType.setAttribute('aria-label','Документ PDF');
-  labels.forEach((name,i)=>documentType.add(new Option(name,String(i))));
-  const formLabel=el('label','Форма из продажной сметы',body);
+  labels.forEach((name,i)=>documentType.add(new Option(i===0?'КП заказчику':name,String(i))));
+  const packetOption=new Option('Комплект · 7 PDF и ZIP','packet');
+  if(packet)documentType.add(packetOption);
+  const note=el('p','',body);note.className='ot-document-note';
+  const single=el('div','',body),bundle=el('div','',body);
+  const singleAction=(label,fn)=>button(label,fn,single);
+  const formLabel=el('label','Форма из продажной сметы',single);
   const form=el('select','',formLabel);
   form.setAttribute('aria-label','Форма из продажной сметы');
   form.add(new Option('Расширенное КП','extended'));form.add(new Option('Простое КП','simple'));
-  const geometryLabel=el('label','Размеры и эскизы в PDF',body);
+  const geometryLabel=el('label','Размеры и эскизы в PDF',single);
+  geometryLabel.className='ot-document-geometry';
   const geometry=el('input','',geometryLabel);geometry.type='checkbox';
   const screen=document.createElement('div');
+  const savedVersion=()=>versions.find(q=>String(q.version)===version.value);
   function selectedQuote(){
    if(version.value==='legacy'){
     const a=ctx.legacy();
     return {project:o.name,version:'сохранённая',rows:a.lines.map(x=>[x.name,x.unit,x.quantity,x.amount/100/x.quantity]),
      discount:a.discount/100,total:a.total/100,vat:0};
    }
-   const saved=versions.find(q=>String(q.version)===version.value);
+   const saved=savedVersion();
    if(saved)return saved;
+   if(version.value!=='draft')throw Error('Выберите версию КП.');
    const offer=model.draftQuote({...o,quoteDraftsV1:{...draft,fee:draft.fee??cfg.fee}});
    if(!offer)throw Error('Добавьте позиции КП');
    return offer;
@@ -1677,21 +1698,40 @@ function open(ctx,initial){
   function clear(){clearPreview();screen.replaceChildren();}
   function currentForms(){
    if(version.value==='draft')return draft.mode==='extended'?draft.customerFormV1:null;
-   const saved=versions.find(q=>String(q.version)===version.value);
+   const saved=savedVersion();
    return saved?.mode==='extended'?saved.customerFormV1:null;
   }
   function selectDocument(){
-   clear();form.value='extended';formLabel.hidden=documentType.value!=='0'||!currentForms();
+   clear();status.textContent='';
+   const saved=savedVersion();
+   packetOption.disabled=!saved;
+   // A draft never inherits the preceding version's frozen packet or preview.
+   if(!saved&&documentType.value==='packet')documentType.value='0';
+   single.hidden=documentType.value==='packet';
+   bundle.replaceChildren();
+   if(single.hidden){
+    note.textContent='Зафиксированное КП №'+saved.version;
+    root.OtCalcPacket.mount(el('div','',bundle),o,packet,saved);
+   }else{
+    const i=Number(documentType.value);
+    note.textContent=[
+     'Только коммерческие условия', 'Карта по сохранённому раскрою',
+     'Внутренний документ по текущей смете затрат', 'Заявка по текущему плану', 'Внутренний справочник'
+    ][i]+([0,2].includes(i)?'':' · выбор КП не влияет на этот документ');
+    if(!saved&&packet)note.textContent+='. Для комплекта выберите зафиксированное КП.';
+   }
+   form.value='extended';formLabel.hidden=documentType.value!=='0'||!currentForms();
    copy.disabled=copy.hidden=documentType.value!=='0';
    copy.style.display=copy.hidden?'none':'';copyStatus.textContent='';
    geometry.disabled=documentType.value!=='0';geometryLabel.hidden=geometry.disabled;
    geometryLabel.style.display=geometry.disabled?'none':'';
   }
   const renderPdf=()=>{
+   checkDocument();
    const i=Number(documentType.value);
    return shared.renderDocumentPages(payload(i),i);
   };
-  button('Открыть предпросмотр',()=>{
+  singleAction('Открыть предпросмотр',()=>{
    clear();
    const pages=renderPdf();
    const info=el('p','',screen);
@@ -1707,24 +1747,25 @@ function open(ctx,initial){
    const next=button('Следующая ›',()=>{index++;move();},screen);
    move();
   });
-  button('Скачать PDF',()=>{
+  singleAction('Скачать PDF',()=>{
    const i=Number(documentType.value);
    const url=URL.createObjectURL(shared.pdfBytes(renderPdf()));
    const a=document.createElement('a');
    a.href=url;
-   a.download=(labels[i]+' — '+o.name).replace(/[\\/:*?"<>|]/g,'_')+'.pdf';
+   const revision=version.value==='draft'?'Черновик':version.value==='legacy'?'Ранее сохранённое КП':'КП №'+version.value;
+   a.download=(labels[i]+' — '+o.name+([0,2].includes(i)?' — '+revision:'')).replace(/[\\/:*?"<>|]/g,'_')+'.pdf';
    d.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   });
-  const copy=button('Копировать клиентское КП',async()=>{
+  const copy=singleAction('Копировать клиентское КП',async()=>{
    if(documentType.value!=='0')return;
-   try{await navigator.clipboard.writeText(model.customerQuoteText(customerQuote(),shared));copyStatus.textContent='КП скопировано';}
+   try{checkDocument();await navigator.clipboard.writeText(model.customerQuoteText(customerQuote(),shared));copyStatus.textContent='КП скопировано';}
    catch(e){copyStatus.textContent='Не удалось скопировать КП. '+e.message;}
   });
-  const copyStatus=el('p','',body);copyStatus.setAttribute('role','status');
+  const copyStatus=el('p','',single);copyStatus.setAttribute('role','status');
   version.onchange=documentType.onchange=selectDocument;form.onchange=()=>{clear();copyStatus.textContent='';};
   geometry.onchange=()=>{clear();status.textContent='';};
   selectDocument();
-  body.append(screen);
+  single.append(screen);
  }
  d.onclose=()=>{
   // Browser history can close this dialog directly, bypassing its close button.

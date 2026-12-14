@@ -388,13 +388,20 @@ test('R04 edits material and sale lines independently and freezes a new revision
  expect(record.source.total).toBe(114000);
  expect(record.layout.items).toHaveLength(6);
 });
+async function openPacketExport(page,card){
+ await openSection(card,'docs');
+ await card.locator('[data-oc-route=docs]').click();
+ const dialog=page.getByRole('dialog',{name:'Предпросмотр PDF'});
+ await dialog.getByLabel('Документ PDF',{exact:true}).selectOption('packet');
+ return dialog;
+}
 test('R04 separate PDF audiences, measured margins and seven-file export are read-only',async({page})=>{
  const card=await openPacket(page),before=await db(page);
  await page.locator('#oc-tab-calculation').click();
  await openSection(card,'analysis');
  for(const amount of ['75,75','176,75','80,86','174,14'])await expect(card.locator('.cc-report')).toContainText(amount);
- await openSection(card,'docs');
- await expect(card.locator('.cc-packet-note')).toContainText('текущий');
+ const documents=await openPacketExport(page,card);
+ await expect(documents.locator('.cc-packet-note')).toContainText('текущий');
  await page.evaluate(()=>{
   const orig=CanvasRenderingContext2D.prototype.fillText;
   window.drawn=[];
@@ -402,7 +409,7 @@ test('R04 separate PDF audiences, measured margins and seven-file export are rea
  });
  for(const i of [0,2,-1]){
   const download=page.waitForEvent('download');
-  await card.locator('[data-packet="'+i+'"]').click();
+  await documents.locator('[data-packet="'+i+'"]').click();
   const bytes=readFileSync(await (await download).path());
   const printed=await page.evaluate(()=>window.drawn.splice(0).join(' '));
   if(i===-1){
@@ -423,7 +430,6 @@ test('Compact card: draft spans collapsed sections, cost lock, fee allocation, r
  const field=k=>card.locator('[data-cc-field="'+k+'"]');
  const group=id=>card.locator('[data-cost-group="'+id+'"] > summary');
  await page.locator('#oc-tab-calculation').click();
- await expect(card.locator('[data-calc-section=docs] [data-packet="3"]')).toContainText('Задание на ламинацию');
  await expect(value('planned')).toContainText(/1\s352,50/);
  await openSection(card,'quote');
  await field('quote-0-2').fill('11,25');
@@ -478,10 +484,13 @@ test('Compact card: draft spans collapsed sections, cost lock, fee allocation, r
  await page.locator('#oc-tab-overview').click();
  await expect(card).toBeHidden();
  await page.locator('#oc-tab-calculation').click();
- await openSection(card,'docs');
+ const documents=await openPacketExport(page,card);
+ await expect(documents.locator('[data-packet="3"]')).toContainText('Задание на ламинацию');
  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
- await card.getByText('Копировать план для Alzex').click();
- await expect(card).toContainText('План скопирован');
+ await documents.getByText('Копировать план для Alzex').click();
+ await expect(documents).toContainText('План скопирован');
+ await page.goBack();
+ await expect(documents).toHaveCount(0);
  const plan=await page.evaluate(()=>navigator.clipboard.readText());
  expect(plan).toMatch(/2\s272,50/);
  expect(plan).toContain('КП №4');

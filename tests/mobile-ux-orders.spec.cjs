@@ -162,7 +162,10 @@ test('full review saved quote keeps customer terms and source cutting map in sev
   expect(dossier.texts[0]).toContain(label+':\n'+value);
   for(const text of dossier.texts.slice(1))expect(text).not.toContain(value);
  }
- await calculationSection(page,'docs');
+ const docs=await calculationSection(page,'docs');
+ await docs.locator('[data-oc-route=docs]').click();
+ const documents=page.getByRole('dialog',{name:'Предпросмотр PDF'});
+ await documents.getByLabel('Документ PDF',{exact:true}).selectOption('packet');
  await page.evaluate(()=>{
   window.fullReviewPrinted=[];const original=CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText=function(text,...args){window.fullReviewPrinted.push(String(text));return original.call(this,text,...args);};
@@ -170,7 +173,7 @@ test('full review saved quote keeps customer terms and source cutting map in sev
  let customerPdfBytes=null;
  for(const i of [0,1,2,3,4,5,6,-1]){
   const downloading=page.waitForEvent('download');
-  await card.locator('[data-packet="'+i+'"]').click();
+  await documents.locator('[data-packet="'+i+'"]').click();
   const file=await downloading,bytes=readFileSync(await file.path());
   const printed=await page.evaluate(()=>window.fullReviewPrinted.splice(0).join(''));
   expect(printed).not.toMatch(/NaN|undefined/);
@@ -205,6 +208,7 @@ test('full review saved quote keeps customer terms and source cutting map in sev
   }
  }
  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(saved);
+ expect(await documents.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
  expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
  expect(errors).toEqual([]);
 });
