@@ -296,7 +296,7 @@ function open(ctx,initial){
   parent.append(node);return node;
  }
  const fail=e=>{status.textContent=e.message;};
- const actions=el('div','');actions.className='ot-planning-nav';
+ const actions=el(initial==='import'?'header':'div','');actions.className='ot-planning-nav';
  const body=el('div','');body.className='ot-planning-body';
  const status=el('p','');
  status.setAttribute('role','status');
@@ -384,19 +384,19 @@ function open(ctx,initial){
   body.replaceChildren();
   d.dataset.planningTab=tab;
   d.setAttribute('aria-label',{plan:'Листы и затраты',quote:'Коммерческое предложение',pricing:'Цена и маржинальность',docs:'Предпросмотр PDF',import:'Импорт замеров'}[tab]??'Расчёт заказа');
+  if(tab==='import')return renderImport();
   for(const [key,b] of Object.entries(nav))b.setAttribute('aria-pressed',String(tab===key));
   nav.pricing.hidden=tab==='pricing'||tab==='quote';
   nav.plan.hidden=nav.docs.hidden=tab==='pricing';
   nav.quote.hidden=tab==='pricing'&&!draft[draft.mode]?.length;
   nav.quote.textContent=tab==='pricing'?'К позициям КП':'Коммерческое предложение';
   if(tab==='pricing')return renderPricing();
-  if(tab==='import')return renderImport();
   if(tab==='plan')return renderPlan();
   if(tab==='quote')return renderQuote();
   return renderDocuments();
  }
  function select(key){tab=key;render();}
- const nav={
+ const nav=initial==='import'?{}:{
   plan:button('Листы и затраты',()=>select('plan'),actions),
   quote:button('Коммерческое предложение',()=>select('quote'),actions),
   pricing:button('Цена и маржинальность',()=>select('pricing'),actions),
@@ -421,34 +421,93 @@ function open(ctx,initial){
   return {plan,variant:plan.variants[variant.index]};
  }
  function renderImport(){
-  el('h3','Замеры из чата',body);
-  el('p','Один тип окна на строку: высота × ширина × глубина × количество. Размеры в мм. Можно также вставить JSON или выбрать файл.',body);
-  const json=el('textarea','',body);json.rows=5;json.setAttribute('aria-label','Строки замеров или JSON');json.placeholder='1500×1000×200×2';
-  const file=el('input','',body);file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','Файл замеров JSON');
-  file.onchange=async()=>{try{
+  // The measurements editor returns to the order or the current constructor stage.
+  d.classList.add('ot-measure-import');
+  el('style',`
+   dialog.ot-measure-import[open]{display:flex;flex-direction:column;box-sizing:border-box;width:min(94vw,460px);max-height:92dvh;background:#191c1d;padding:0!important;overflow:hidden!important;overflow-wrap:anywhere}
+   dialog.ot-measure-import .ot-planning-nav{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #373b3c;padding:4px 12px}
+   dialog.ot-measure-import h3{margin:0;font:650 17px/1.3 system-ui}
+   dialog.ot-measure-import .ot-planning-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+   dialog.ot-measure-import :is(.ot-planning-body,footer){box-sizing:border-box;padding:10px 14px}
+   dialog.ot-measure-import :is(.ot-planning-nav,footer){flex:none}
+   dialog.ot-measure-import :is(button,input,label){box-sizing:border-box;min-width:0;min-height:48px!important;margin:0!important;cursor:pointer}
+   dialog.ot-measure-import .ot-planning-nav button{width:auto;min-width:48px;background:none;border:0;color:#e5b970;padding:4px!important}
+   dialog.ot-measure-import label{display:flex;align-items:center;color:#e5b970;font-size:15px;position:relative;justify-content:center;padding:6px 12px;border:1px solid #806c4d;border-radius:10px;text-align:center}
+   dialog.ot-measure-import label:focus-within{outline:2px solid #e5b970}
+   dialog.ot-measure-import input[type=file]{position:absolute;inset:0;opacity:0;width:100%;height:100%}
+   dialog.ot-measure-import textarea{resize:vertical;min-height:76px;max-height:30dvh;padding:9px!important;margin:8px 0;background:#111314;border:1px solid #494d4e;border-radius:10px}
+   dialog.ot-measure-import p{color:#c3c8c9;line-height:1.4;margin:0 0 6px}
+   dialog.ot-measure-import [role=status]{color:#ff9797}
+   dialog.ot-measure-import [role=status]:empty{display:none}
+   dialog.ot-measure-import article{margin-top:8px;padding:10px;background:#232728;border-radius:10px}
+   dialog.ot-measure-import article p{padding:8px 0;border-bottom:1px solid #373b3c;margin:0}
+   dialog.ot-measure-import article p:last-child{padding-bottom:0;border-bottom:0}
+   dialog.ot-measure-import article strong{color:#86e1ae;font-variant-numeric:tabular-nums}
+   dialog.ot-measure-import footer{border-top:1px solid #373b3c}
+   dialog.ot-measure-import footer button{border:none;border-radius:10px;background:#e6ad55;color:#1b1710;font-size:15px!important;font-weight:650}
+  `);
+  const title=el('h3','Замеры из чата',actions);
+  actions.prepend(title);
+  const source=el('div','',body);
+  el('p','Один тип окна на строку, размеры в мм. Можно вставить JSON.',source);
+  const json=el('textarea','',source);
+  json.rows=4;json.setAttribute('aria-label','Строки замеров или JSON');json.placeholder='Высота × ширина × глубина × количество\n1500×1000×200×2';json.spellcheck=false;
+  const picker=el('label','',source),filename=el('span','Выбрать файл JSON',picker);
+  const file=el('input','',picker);file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','Файл замеров JSON');
+  const result=el('div','',body);result.setAttribute('aria-live','polite');
+  const footer=el('footer','');
+  footer.prepend(status);
+  const check=button('Проверить замеры',preview,footer);
+  let revision=0;
+  function reset(){
+   revision++;status.textContent='';result.replaceChildren();
+   check.disabled=!json.value.trim();
+   if(!footer.contains(check))footer.replaceChildren(status,check);
+   filename.textContent=file.files[0]?.name||'Выбрать файл JSON';
+  }
+  json.oninput=()=>{file.value='';reset();};
+  file.onchange=async()=>{
    const selected=file.files[0];if(!selected)return;
-   if(selected.size>2000000)throw Error('Файл замеров слишком большой');
-   const data=await selected.text();if(file.files[0]===selected){json.value=data;result.replaceChildren();}
-  }catch(e){fail(e);}};
-  const result=el('div','',body);
-  json.oninput=()=>result.replaceChildren();
-  button('Проверить замеры',()=>{
+   json.value='';reset();
+   const pending=revision;
+   try{
+    if(selected.size>2000000)throw Error('Файл замеров слишком большой. Выберите JSON до 2 МБ.');
+    const data=await selected.text();
+    if(!d.open||pending!==revision)return;
+    if(!data.trim())throw Error('Файл замеров пуст.');
+    json.value=data;check.disabled=false;
+    check.click();
+   }catch(e){if(d.open&&pending===revision)fail(e);}
+  };
+  function preview(){
+   reset();
    const raw=json.value;
-   result.replaceChildren();
-   const batch=shared.previewMeasurements(raw);
+   let batch;
+   try{batch=shared.previewMeasurements(raw);}catch(e){
+    if(e instanceof SyntaxError)throw Error('Не удалось прочитать JSON. Проверьте формат замеров.');
+    throw e;
+   }
    if(batch.rows.some(row=>Number(row[3])>1000||row.slice(0,2).some(n=>Number(n)>3000)))throw Error('До 1000 окон одного типа. Стороны свыше 3000 мм добавляйте через конструктор.');
-   result.replaceChildren();
-   el('p',batch.count+' окон · '+batch.meters.toFixed(2)+' п.м. · '+batch.area.toFixed(4)+' м²',result);
+   const card=el('article','',result);
+   const unit=new Intl.PluralRules('ru').select(batch.count)==='one'?'окна':'окон';
+   el('strong','Для '+batch.count+' '+unit+' · '+batch.meters.toFixed(2)+' п.м. · '+batch.area.toFixed(4)+' м²',card);
    for(const [i,row] of batch.rows.entries()){
     const [h,w,left,n,right=left,top=left]=row;
-    el('p','Тип '+(i+1)+' · '+h+'×'+w+' · глубины '+[left,right,top].join(' / ')+' · '+n+' шт.',result);
+    const depth=left===right&&left===top?'Глубина '+left:'Слева / справа / сверху · '+[left,right,top].join(' / ');
+    const line=el('p','Тип '+(i+1)+' · '+h+' × '+w+' мм · '+n+' шт.',card);
+    el('br','',line);el('span',depth+' мм',line);
    }
-   button('Добавить замеры в заказ',()=>{
-    if(json.value!==raw)throw Error('Замеры изменились. Повторите проверку.');
+   const pending=revision;
+   check.remove();
+   const apply=button('Добавить замеры в заказ',()=>{
+    if(!d.open||pending!==revision||json.value!==raw)throw Error('Замеры изменились. Повторите проверку.');
     ctx.import(batch.rows);
     d.close();
-   },result);
-  });
+   },footer);
+   body.scrollTop=result.offsetTop-body.offsetTop;
+   apply.focus({preventScroll:true});
+  }
+  reset();
  }
  function normativeEditor(parent,onSaved){
   const group=fold(parent,'Внутренняя смета по нормам',true);group.dataset.normativeCosts='';

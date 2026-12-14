@@ -1,0 +1,94 @@
+const {test,expect}=require('@playwright/test');
+const snapshot=page=>page.evaluate(()=>window.otDatabaseSnapshot());
+const jsonFile=(source,name='замеры.json')=>({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(source))});
+
+async function start(page,width=320){
+ await page.setViewportSize({width,height:640});
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+   schemaVersion:1,devProjectsV1:true,
+   orders:[{id:'sample',name:'Учебный проект',status:'В работе',parent:null}],
+   journal:[{id:'advance',kind:'payment',orderId:'sample',name:'Аванс',amount:500,done:true,paid:true,account:'Наличные',date:'2026-01-02'}]
+  }));
+ });
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="sample"]').click();
+ const before=await snapshot(page);
+ await page.locator('#oc-add-window').click();
+ await page.getByRole('button',{name:'Вставить замеры из чата',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Импорт замеров',exact:true});
+ await expect(dialog).toBeVisible();
+ const button=name=>dialog.getByRole('button',{name,exact:true});
+ return {dialog,before,close:button('Закрыть'),check:button('Проверить замеры'),apply:button('Добавить замеры в заказ'),
+  raw:dialog.getByLabel('Строки замеров или JSON'),file:dialog.getByLabel('Файл замеров JSON')};
+}
+async function fits(dialog){
+ const extra=await dialog.evaluate(d=>Math.max(...[d,...d.querySelectorAll('header,.ot-planning-body,footer')].map(e=>e.scrollWidth-e.clientWidth)));
+ expect(extra).toBeLessThanOrEqual(1);
+}
+for(const width of [320,360,390,430]){
+ test('measurements import shows one primary action and keeps long previews usable at '+width,async({page})=>{
+  const {dialog,raw,file,check,apply,close,before}=await start(page,width);
+  await expect(dialog.getByRole('button')).toHaveText(['Закрыть','Проверить замеры']);
+  for(const node of [close,file,check]){
+   await expect(node).toBeInViewport({ratio:1});
+   expect((await node.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  }
+  await fits(dialog);
+  await raw.fill('1500×1000×200×2\n'.repeat(30));
+  await check.click();
+  await expect(dialog).toContainText('60 окон · 240.00 п.м.');
+  await expect(dialog.getByRole('button')).toHaveText(['Закрыть','Добавить замеры в заказ']);
+  await expect(dialog.locator('article strong')).toBeInViewport({ratio:1});
+  await dialog.getByText(/^Тип 30 ·/).scrollIntoViewIfNeeded();
+  await expect(apply).toBeInViewport({ratio:1});
+  await expect(close).toBeInViewport({ratio:1});
+  await fits(dialog);
+  await raw.fill('3001×1000×200×1');
+  await expect(apply).toHaveCount(0);
+  await check.click();
+  await expect(dialog.getByRole('status')).toContainText('3000 мм');
+  await expect(apply).toHaveCount(0);
+  await close.click();
+  await expect(dialog).toHaveCount(0);
+  expect(await snapshot(page)).toEqual(before);
+ });
+}
+
+test('measurement upload requires confirmation, respects individual depths and ignores stale files',async({page})=>{
+ const {dialog,raw,file,check,apply,before}=await start(page);
+ await page.evaluate(()=>{
+  const text=File.prototype.text;
+  File.prototype.text=function(){
+   if(this.name!=='slow.json')return text.call(this);
+   return new Promise(resolve=>{window.finishRead=()=>resolve('1000×1000×50×1');});
+  };
+ });
+ await file.setInputFiles(jsonFile({},'slow.json'));
+ await raw.fill('1500×1000×200×2');
+ await check.click();
+ await page.evaluate(()=>window.finishRead());
+ await expect(raw).toHaveValue('1500×1000×200×2');
+ await expect(dialog).toContainText('2 окон · 8.00 п.м.');
+ await file.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{')});
+ await expect(dialog.getByRole('status')).toContainText('JSON');
+ await expect(apply).toHaveCount(0);
+ await file.setInputFiles({name:'oversized.json',mimeType:'application/json',buffer:Buffer.alloc(2000001)});
+ await expect(dialog.getByRole('status')).toContainText('2 МБ');
+ await expect(apply).toHaveCount(0);
+ const data={schemaVersion:1,units:'mm',windows:[{height:1500,width:1000,leftDepth:200,rightDepth:250,topDepth:300,count:3}]};
+ await file.setInputFiles(jsonFile(data,'Замеры'.repeat(22)+'.json'));
+ await expect(dialog).toContainText('200 / 250 / 300 мм');
+ await fits(dialog);
+ await expect(apply).toBeInViewport({ratio:1});
+ expect(await snapshot(page)).toEqual(before);
+ await apply.click();
+ await expect(dialog).toHaveCount(0);
+ const after=await snapshot(page);
+ expect(after.orders).toHaveLength(1);
+ expect(after.orders[0].windowTypes).toHaveLength(1);
+ expect(after.orders[0].windowTypes[0]).toMatchObject({height:1500,width:1000,mode:'advanced',count:3});
+ expect(after.orders[0].windowTypes[0].parts.map(p=>p.depth)).toEqual([200,250,300]);
+ expect(after.journal).toEqual(before.journal);
+});

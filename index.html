@@ -2757,9 +2757,18 @@ otNavigation.register('cardProduction',{
  },
 });
 // Project constructor: one persisted order, existing production editors.
+const otConstructorGroups=[
+ ['Объект',['passport:object','passport:contacts']],
+ ['Подготовка',['windows','sills','measurementImport','cut']],
+ ['Расчёт',['plan','kp','review']],
+];
+function otOpeningCounts(rows){
+ const windows=rows.filter(w=>w.measurementKind!=='parts');
+ return {known:windows.reduce((n,w)=>n+Number(w.count),0),mixed:windows.length!==rows.length};
+}
 const otConstructorSteps=[
- {id:'object',label:'Объект',routes:['passport:object','passport:contacts']},
- {id:'measure',label:'Замеры',routes:['measurementImport','windows','sills']},
+ {id:'object',label:'Объект',routes:otConstructorGroups.flatMap(([,items])=>items).filter(route=>route!=='review')},
+ {id:'measure',label:'Замеры',routes:['windows','sills','measurementImport']},
  {id:'works',label:'Виды работ',routes:['windows','installation']},
  {id:'cut',label:'Материалы и раскрой',routes:['plan','cut']},
  {id:'cost',label:'Себестоимость',routes:['plan','estimateCalc']},
@@ -2797,20 +2806,30 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
 
  const body=add('div','');body.className='oc-body constructor-body';
  const style=add('style','',panel);style.textContent=`
-  #ot-project-constructor{background:#111314}
-  #ot-project-constructor .constructor-body{padding:14px 14px 24px;overflow-wrap:anywhere}
+  #ot-project-constructor{background:#111314;--accent:#e5b970;color:#f0f0f0}
+  #ot-project-constructor .oc-top{padding:4px 8px;gap:6px;background:#151819;min-width:0}
+  #ot-project-constructor .oc-top>div{min-width:0;flex:1}
+  #ot-project-constructor .oc-top strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 17px/1.35 system-ui}
+  #ot-project-constructor .oc-top small{color:#b6bfbd;font-size:12px}
+  #ot-project-constructor .constructor-body{padding:10px 10px 20px;overflow-wrap:anywhere;box-sizing:border-box;font-variant-numeric:tabular-nums}
   #ot-project-constructor button{min-height:48px;min-width:48px}
-  .constructor-stage{display:block;color:#b9bec1;font-size:13px;margin:0 0 16px}
-  .constructor-stage select{display:block;width:100%;margin-top:4px;padding:8px 12px;min-height:48px;color:#eee;background:#202425;border:1px solid #515557;border-radius:8px;font-size:18px}
-  .constructor-group{background:#202425;border-radius:10px;padding:6px 12px}
-  .constructor-row small{display:block;color:#b9bec1;font-size:13px;margin-top:3px}
-  .constructor-actions{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
-  .constructor-actions button{color:#eee;background:#202425;border:1px solid #414445;border-radius:8px;padding:6px 12px}
-  #ot-project-constructor .constructor-actions button:last-child{flex:1;background:#dcb477;color:#151515!important;font-weight:600}
-  .constructor-review{margin:8px 0 16px}
-  .constructor-review>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid #353839}
+  #ot-project-constructor :is(button,summary,select):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .constructor-stage{display:flex;align-items:center;gap:10px;font-size:13px;color:#c1cbc8}
+  .constructor-stage select{flex:1;min-width:0;min-height:48px;box-sizing:border-box;background:#242725;border:1px solid #735f40;border-radius:10px;padding:8px;color:var(--accent);font:600 15px system-ui}
+  .constructor-group{background:#1d2122;border-radius:12px;padding:0 12px;margin:9px 0}
+  .constructor-materials{padding-block:12px}
+  #ot-project-constructor .constructor-actions{display:flex;gap:8px;margin:12px 0 0}
+  #ot-project-constructor .constructor-actions button{min-width:0;font:550 14px/1.25 system-ui;color:#eee;background:#262a2b;border:0;border-radius:10px;padding:8px 12px}
+  #ot-project-constructor .constructor-actions button:last-child{flex:1.55;background:var(--accent);color:#151515!important;font-weight:650}
+  #ot-project-constructor .constructor-actions button:first-child:not(:last-child){flex:1}
+  .constructor-review{background:#1d2122;padding:3px 12px;margin:10px 0;border-radius:12px}
+  .constructor-review>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;border-bottom:1px solid #34393a;font-size:14px}
+  .constructor-review>div:last-child{border:0}
+  .constructor-review dt{color:#bec6c4;min-width:0}
+  .constructor-review dd{margin:0;text-align:right;font-weight:600;min-width:0}
   #ot-project-constructor details.constructor-group>summary,.constructor-materials details>summary{min-height:48px;align-content:center;cursor:pointer}
-  .constructor-review dd{margin:0;text-align:right;font-weight:600}
+  .constructor-materials .material-row>summary{box-sizing:border-box}
+  .constructor-warning{font:400 13px/1.4 system-ui;color:#ebc38a;margin:7px 3px}
   .constructor-materials h2{margin:0;font-size:18px}
   .constructor-materials p{margin:6px 0 12px;color:#b9bec1}
   .constructor-materials .material-row{border-top:1px solid #353839}
@@ -2831,13 +2850,27 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
   .manual-preview-actions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
   [data-material-draft] button{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:#eee;background:#202425;border:1px solid #515557;border-radius:8px;padding:6px 12px}
  
-  .constructor-row{display:flex;align-items:center;width:100%;text-align:left;color:#eee;gap:12px;padding:12px 2px;border-bottom:1px solid #333}
-  .constructor-row:last-child{border-bottom:0}
-  .constructor-row .constructor-text{flex:1;min-width:0}
-  .constructor-row .constructor-arrow{color:#aaa}
+  #ot-project-constructor .constructor-row{display:flex;align-items:center;width:100%;text-align:left;color:#eee;gap:10px;padding:10px 0;box-sizing:border-box;background:none;border:0;border-bottom:1px solid #34393a;font:500 15px/1.3 system-ui}
+  #ot-project-constructor .constructor-row:last-child{border:0}
+  #ot-project-constructor .constructor-row svg{flex:none;color:var(--accent);width:19px;height:19px}
+  .constructor-row .constructor-text{flex:1;min-width:0;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:3px 8px}
+  .constructor-row small{color:#bcc6c3;font:400 13px/1.35 system-ui;min-width:0}
+  .constructor-row small.amount{color:#f0f0f0;font-weight:600;font-size:15px}
+  .constructor-row .constructor-arrow{height:7px;width:7px;border:solid #aab4b1;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin:0 3px;flex:none}
+  #ot-project-constructor .constructor-positive{color:#83ddb0}
+  #ot-project-constructor .constructor-negative{color:#ff9e99}
+  #ot-project-constructor .constructor-row:hover{background:#ffffff05}
+  #ot-project-constructor .constructor-row:active{background:#ffffff0b}
+  #ot-project-constructor .constructor-group[aria-label="Расчёт"] .constructor-row:last-child{font-weight:600}
  `;
- add('strong',o.name,header);
- const num=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});const money=n=>n==null||!Number.isFinite(Number(n))?'—':num(n)+' ₽';
+ const caption=add('div','',header);
+ add('small','Конструктор заказа',caption);
+ add('strong',o.name,caption).title=o.name;
+ const num=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
+ const money=n=>n==null||!Number.isFinite(Number(n))?'—':num(n)+' ₽';
+ const signed=(node,value)=>{
+  if(value!=null&&value!==0)node.classList.add(value<0?'constructor-negative':'constructor-positive');
+ };
  let count=0,length=0,parts=0,measureOK=true,measureSpec=null;
  try{const spec=measureSpec=otProjectSpec(o.id);count=spec.rows.reduce((n,w)=>n+Number(w.count||0),0);length=spec.parts.reduce((n,p)=>n+p.length*p.count/1000,0);parts=spec.parts.reduce((n,p)=>n+Number(p.count||0),0);}catch(e){measureOK=false;}
  const model=window.OtOrderPlanning;
@@ -2867,7 +2900,18 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
  const stages=add('select','',stageField);stages.setAttribute('aria-label','Этап конструктора');
  for(const item of otConstructorSteps)stages.add(new Option(item.label,item.id));
  stages.value=step;
- stages.onchange=()=>{go(otConstructorSteps.find(item=>item.id===stages.value));root.querySelector('.constructor-stage select')?.focus();};
+ const changeStep=next=>{
+  if(!next||next.id===step)return;
+  go(next);
+  root.querySelector('.constructor-stage select')?.focus({preventScroll:true});
+ };
+ stages.onchange=()=>changeStep(otConstructorSteps.find(item=>item.id===stages.value));
+ const {known,mixed}=otOpeningCounts(measureSpec?.rows??[]);
+ const volume=!measureOK?'Проверьте замеры':(mixed?(known?'Проёмов '+known+' + детали':'Отдельные детали'):num(count)+' шт.')+' · '+num(length)+' п.м.';
+ const incomplete=o.fullReviewV1?.summary?.stockCostCents===null;
+ if(incomplete&&['object','review','cost'].includes(step)){
+  add('p','Стоимость складской детали неизвестна. Прибыль предварительная.',body).className='constructor-warning';
+ }
  if(step==='cut'){
   const {calculated,sillGeometry,check}=model.materialsOverview({variant:materialVariant,sills});
   const list=add('section','',body);list.className='constructor-group constructor-materials';list.dataset.materialsOverview='';
@@ -2912,7 +2956,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
  if(step==='review'){
   const totals=add('dl','',body);totals.className='constructor-review';
   for(const [label,value] of [
-   ['Окна и откосы',measureOK?num(count)+' шт. · '+num(length)+' п.м.':'Проверьте замеры'],
+   ['Окна и откосы',volume],
    ['Подоконники',sillSummary],
    [quote?quoteLabel:'Цена заказчику',quote?money(quote.total):'Заполните КП'],
    ['Плановая себестоимость',plan===null?'Сохраните расчёт затрат':money(plan/100)],
@@ -2920,7 +2964,9 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
    ['Прогноз прибыли',money(forecast?.profit)],
    ['Маржинальность',forecast?.margin==null?'—':num(forecast.margin)+' %'],
   ]){
-   const row=add('div','',totals);add('dt',label,row);add('dd',value,row);
+   const row=add('div','',totals);add('dt',label,row);const amount=add('dd',value,row);
+   if(label==='Прогноз прибыли')signed(amount,forecast?.profit);
+   if(label==='Маржинальность')signed(amount,forecast?.margin);
   }
  }
  if(step==='review'&&costRows.length){
@@ -2932,41 +2978,57 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
    add('dd',row.qty!=null&&row.price!=null?num(row.qty)+' '+(row.unit||'')+' × '+money(row.price)+' = '+money(row.amount/100):money(row.amount/100),line);
   }
  }
+ const children=database.orders.filter(x=>String(x.parent)===String(o.id)&&!x.archived).length;
+ // Paths are local icons. User-supplied names and amounts are inserted as text.
  const routes={
-  measurementImport:['↓','Вставить замеры из чата','Строки размеров или JSON'],
-  'passport:object':['▤','Структура проекта',database.orders.filter(x=>String(x.parent)===String(o.id)&&!x.archived).length+' подпроектов'],
-  'passport:contacts':['♙','Заказчик и контакты',effective.counterparty||'Не заполнено'],
-  windows:['↔','Замеры и геометрия',measureOK?count+' окон · '+parts+' деталей':'Проверьте замеры'],
-  sills:['↔','Подоконники',sillSummary],
-  installation:['▤','Монтаж и выполнение работ',''],
-  cut:['▧','Раскрой','Карты листов'],
-  plan:['▦','Материалы и себестоимость',plan===null?'Требуется расчёт':money(plan/100)],
-  estimateCalc:['∑','Итоговый расчёт',forecast?money(forecast.profit):'Требуется расчёт'],
-  kp:['▤','Коммерческое предложение',quote?quoteLabel+' · '+money(quote.total):'Не сформировано'],
-  docs:['▱','Документы','Документы и PDF'],
+  'passport:object':['M3 9 12 2l9 7v12H3z M9 21v-8h6v8','Структура проекта',children?'Подпроектов · '+children:''],
+  'passport:contacts':['M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21q0-6 8-6t8 6','Заказчик и контакты',effective.counterparty||''],
+  windows:['M3 3h18v18H3z M12 3v18 M3 9h9',step==='works'?(count?'Изменить вид откосов':'Ввести замеры окон'):
+   step==='object'?(mixed?'Замеры':count?'Окна':'Ввести замеры'):'Замеры и геометрия',measureOK&&!count?'':volume],
+  sills:['M3 16h18v4H3z M5 16V4h14v12','Подоконники',sillSummary.startsWith('0 шт.')?'':sillSummary],
+  measurementImport:['M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5',step==='object'?'Замеры из чата':'Вставить замеры из чата'],
+  installation:['M4 13l5 5L20 6','Монтаж и выполнение работ'],
+  cut:['M4 4h16v16H4z M4 12h16 M12 4v8 M16 12v8','Раскрой',step==='object'?'':'Карты листов'],
+  plan:['M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10',
+   step==='cut'?'Сравнить форматы и нормы':step==='object'?'Себестоимость':'Материалы и себестоимость',
+   step==='cut'?'':plan===null?'Требуется расчёт':money(plan/100)],
+  estimateCalc:['M5 2h14v20H5z M8 6h8 M8 11h1m3 0h1m3 0h.1 M8 16h1m3 0h1m3 0h.1','Итоговый расчёт',forecast?'Прибыль '+money(forecast.profit):'Требуется расчёт'],
+  kp:['M5 3h10l4 4v14H5z M14 3v6h5 M9 13h6 M9 17h4',step==='object'?(quote?quoteLabel:'КП'):'Коммерческое предложение',
+   quote?(step==='object'?'':quoteLabel+' · ')+money(quote.total):'Не сформировано'],
+  docs:['M3 5h7l2 3h9v12H3z M3 11h18','Документы и PDF'],
+  review:['M4 19V9 M10 19V4 M16 19v-7 M3 21h18',forecast?'Прогноз прибыли':'Итоги заказа',forecast?money(forecast.profit):''],
  };
- if(selected.routes.length){
-  const group=add('div','',body);group.className='constructor-group';
-  for(const route of selected.routes){
-   const [,label,summary]=routes[route];
+ const groups=step==='object'?otConstructorGroups:[[selected.label,selected.routes]];
+ for(const [name,items] of groups){
+  const group=add('div','',body);group.className='constructor-group';group.setAttribute('role','group');group.setAttribute('aria-label',name);
+  for(const route of items){
+   const [path,label,summary]=routes[route];
    const button=add('button','',group);button.type='button';button.className='constructor-row';
-   const text=add('span','',button);text.className='constructor-text';
-   add('span',step==='works'&&route==='windows'?(count?'Изменить вид откосов':'Ввести замеры окон'):
-    step==='cut'&&route==='plan'?'Сравнить форматы и нормы':label,text);
-   if(summary && !(step==='review' || (step==='cut'&&route==='plan') || (route==='windows'&&count===0) || (route==='sills'&&sillSummary.startsWith('0 шт.'))))add('small',summary,text);
-   const arrow=add('span','›',button);arrow.className='constructor-arrow';arrow.setAttribute('aria-hidden','true');
-   button.onclick=()=>otNavigation.open('constructorEditor',{id:o.id,route});
+   button.dataset.constructorRoute=route;
+   const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+   icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+   const line=document.createElementNS(icon.namespaceURI,'path');
+   line.setAttribute('d',path);line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');
+   line.setAttribute('stroke-width','1.65');line.setAttribute('stroke-linejoin','round');line.setAttribute('stroke-linecap','round');
+   icon.append(line);button.append(icon);
+   const text=add('span','',button);text.className='constructor-text';add('span',label,text);
+   if(summary&&step!=='review'){
+    const note=add('small',summary,text);
+    if(step==='object'&&summary.endsWith('₽'))note.classList.add('amount');
+    if(route==='review'||route==='estimateCalc')signed(note,forecast?.profit);
+   }
+   const arrow=add('span','',button);arrow.className='constructor-arrow';arrow.setAttribute('aria-hidden','true');
+   button.onclick=()=>route==='review'?changeStep(otConstructorSteps.at(-1)):otNavigation.open('constructorEditor',{id:o.id,route});
   }
  }
-
  const actions=add('div','',body);actions.className='constructor-actions';
  function move(label,next){
-  add('button',label,actions).onclick=()=>{go(next);root.querySelector('.constructor-stage select')?.focus();};
+  add('button',label,actions).onclick=()=>changeStep(next);
  }
  if(index>0)move('Предыдущий этап',otConstructorSteps[index-1]);
  if(index<otConstructorSteps.length-1)move('Далее · '+otConstructorSteps[index+1].label,otConstructorSteps[index+1]);
  else add('button','Вернуться к заказу',actions).onclick=back.onclick;
- root.append(panel);root.classList.add('ot-section-open');window.scrollTo(0,0);
+ root.append(panel);root.classList.add('ot-section-open');root.scrollTop=0;window.scrollTo(0,0);
  if(startPreview)panel.querySelector('[data-material-preview] h3')?.focus();
 
 }
@@ -2990,12 +3052,15 @@ otNavigation.register('constructorEditor',{
  valid:({id,route})=>database.orders.some(o=>String(o.id)===String(id)&&!o.archived)&&otConstructorSteps.some(item=>item.routes.includes(route)),
  hash:({id,route})=>'constructor/'+encodeURIComponent(id)+'/'+encodeURIComponent(route),
  show:({id,route})=>{
-  const root=$('ot-order-card');const panel=root.querySelector('#ot-project-constructor');if(panel)panel.hidden=true;
+  const root=$('ot-order-card'),panel=root.querySelector('#ot-project-constructor');
+  const position=root.scrollTop,previous=database;
+  if(panel)panel.hidden=true;
+  root.scrollTop=0;
   root.classList.remove('ot-section-open');
   const before=new Set(document.querySelectorAll('dialog[open]'));
   const proxy=document.createElement('button');proxy.dataset.ocRoute=route;root.append(proxy);try{proxy.click()}finally{proxy.remove()}
   const section=root.querySelector('.ot-section-card:not(#ot-project-constructor)');
-  const editor={before,back:section?.querySelector('.oc-back')};
+  const editor={before,back:section?.querySelector('.oc-back'),panel,previous,position,route};
   otConstructorEditor=editor;
   const leave=()=>{if(otNavigation.active('constructorEditor'))otNavigation.back('constructorEditor');};
   function watchDialog(){
@@ -3016,7 +3081,20 @@ otNavigation.register('constructorEditor',{
    }
    if(editor.back?.isConnected)editor.back.click();
   }
-  if(otNavigation.active('constructor'))otShowProjectConstructor(parent);
+  if(!otNavigation.active('constructor'))return;
+  const root=$('ot-order-card');
+  // Returning from a read-only editor must not lose open details or an unsaved
+  // manual worksheet. A committed change requires new figures from the model.
+  if(editor?.panel?.isConnected&&editor.previous===database){
+   editor.panel.hidden=false;root.classList.add('ot-section-open');
+  }else otShowProjectConstructor(parent);
+  if(editor){
+   const button=root.querySelector('#ot-project-constructor [data-constructor-route="'+CSS.escape(editor.route)+'"]');
+   button?.focus({preventScroll:true});
+   root.scrollTop=editor.position;
+   const box=button?.getBoundingClientRect();
+   if(box&&(box.top<54||box.bottom>innerHeight))button.scrollIntoView({block:'center'});
+  }
  }
 });
 function openOrderCard(id) {
@@ -3407,7 +3485,173 @@ if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createEle
  if(!o.archived)add('button','Ввести замеры',host).onclick=()=>{d.close();otOpenProductionEditor('windows');};
  return;
  }const currentPlan=o.calculationV1?.measurements===JSON.stringify(spec);const allowance=currentPlan?o.calculationV1.terms.norms:otInheritedCutAllowance(database,o.id);const sourceRaw=options.sourceAuto?window.otStorage.getItem('otRemnantsV1'):null; const productionParts=options.sourceAuto?otReviewStockCutParts(currentOrder(),spec,sourceRaw):spec.parts;const parts=productionParts.map(p=>({...p,...window.OtOrderPlanning.panelDimensions(p,allowance??{})}));const W=Number(width.value),H=Number(height.value);const resolved=material.value&&location.value?window.OtCutStock.resolve({materials,report,bindings:{white:material.value},ledger:JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}'),location:location.value,width:W,height:H}):null;const r=window.OtCutting.pack(parts,{width:W,height:H,remnants:resolved?.remnants||[]});msg.textContent='Листов: '+r.sheets.length+' · Размещено: '+r.sheets.reduce((n,s)=>n+s.parts.length,0)+' · Не размещено: '+r.unplaced.length;if(allowance&&(allowance.length||allowance.depth))msg.textContent+=' · Припуски '+allowance.length+' / '+allowance.depth+' мм';if(resolved)msg.textContent+=' · Цена: '+resolved.costs.white.toFixed(2)+' ₽/м² · Расчётный запас листов: '+resolved.stock.white+' · '+(r.sheets.filter(s=>!s.remnantKey).length>resolved.stock.white?'Недостаточно материала':'Материала достаточно');window.OtCuttingMap.mount(host,r,{orderName:o.name});if(resolved&&parts.length){const newSheets=r.sheets.filter(s=>!s.remnantKey).length;const used=r.sheets.filter(s=>s.remnantKey).length;add('p','Новых листов: '+newSheets+' · Использовано остатков: '+used,host);const selected=materials.find(m=>m.id===material.value);const incoming=window.OtCutStock.pendingSheets({journal:window.otStockJournal(),material:selected,location:location.value,baseQuantity:otBaseQuantity});const shortage=window.OtCutStock.shortage({required:newSheets,available:resolved.stock.white,incoming});if(shortage.missing){add('p','Дефицит: '+shortage.missing+' лист. · Ожидается на складе: '+incoming+' лист.',host);add('p','Дополнительно к закупке: '+shortage.toPurchase+' лист. · '+(shortage.toPurchase*W*H/1e6).toFixed(3)+' м² (до распределения между заказами)',host);}const classified=window.OtCuttingRemnants.classify(r);const area=classified.sheets.reduce((n,s)=>n+s.parts.reduce((a,p)=>a+p.w*p.h,0),0)/1e6;const waste=classified.sheets.reduce((n,s)=>n+s.free.filter(p=>!p.usable).reduce((a,p)=>a+p.area,0),0)/1e6;const retained=classified.sheets.reduce((n,s)=>n+s.free.filter(p=>p.usable).reduce((a,p)=>a+p.area,0),0)/1e6;add('p','Детали: '+area.toFixed(3)+' м² · Отходы: '+waste.toFixed(3)+' м² · Остатки: '+retained.toFixed(3)+' м²',host);add('p','Предварительная себестоимость: '+((area+waste)*resolved.costs.white).toFixed(2)+' ₽',host);const confirmButton=add('button','Подтвердить раскрой',host);confirmButton.disabled=!!r.unplaced.length||newSheets>resolved.stock.white||database.journal.some(t=>String(t.preparedOrderId??t.orderId)===String(o.id)&&t.cutMovement);const snapshot=JSON.stringify(rows),expected=window.otStorage.getItem('otRemnantsV1'),selectedMaterial=material.value,selectedLocation=location.value;confirmButton.onclick=()=>{try{if(!confirm('Подтвердить фактический раскрой и списание материалов?'))return;const current=currentOrder();if(!current||String(current.id)!==String(o.id)||JSON.stringify(projectMeasurementRows(database,current.id))!==snapshot||material.value!==selectedMaterial||location.value!==selectedLocation||Number(width.value)!==W||Number(height.value)!==H||options.sourceAuto&&sourceRaw!==window.otStorage.getItem('otRemnantsV1'))throw Error('Данные изменились. Пересчитайте раскрой');if(database.journal.some(t=>(String(t.preparedOrderId??t.orderId)===String(o.id)&&t.cutMovement)||(String(t.orderId)===String(o.id)&&t.kind==='stockOut'&&t.done===true&&String(t.materialId)===selectedMaterial)))throw Error('По материалу уже есть списание. Проверьте журнал заказа');if(window.otStorage.getItem('otRemnantsV1')!==expected)throw Error('Остатки изменились. Пересчитайте раскрой');const ledger=JSON.parse(expected||'{"items":[]}'),bindings={white:selectedMaterial},fresh=window.OtCutStock.resolve({materials,report:window.otStockReport(window.otStockJournal(),materials),bindings,ledger,location:selectedLocation,width:W,height:H});const posting=window.OtCutPosting.commit({result:r,ledger,orderId:o.id,cutId:'order:'+o.id,costs:fresh.costs},{stock:fresh.stock,bindings,location:selectedLocation});const entries=window.OtCutJournal.entries(posting,{materials,bindings,orderId:o.id,date:new Date().toLocaleDateString('sv-SE'),location:selectedLocation,prepareDetails:true});window.otCommitCutting(posting,entries,expected);confirmButton.disabled=true;msg.textContent='Раскрой проведён';host.replaceChildren();window.OtCuttingMap.mount(host,posting.result,{orderName:o.name,confirmed:true});}catch(e){msg.textContent=e.message}};}}catch(e){msg.textContent=e.message}};add('button','Рассчитать').onclick=calc;add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();calc();return d;}
-if(route==='windows'){const o=currentOrder();if(!o)return;const copying=typeof saveCopy==='function';const {rows,catalog}=copying?{rows:[],catalog:new Map()}:otMeasurementDraft(o);const stockBoundRows=otStockBoundWindowRows(o,copying);if(!rows.length&&!initialRows&&!o.archived)return otQuickWindowEditor(o);if(initialRows)rows.push(...initialRows);const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label',copying?'Копирование типа окна':'Окна и размеры');const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3',copying?'Копирование типа окна':'Окна и размеры');if(!copying)add('button','Вставить замеры из чата').onclick=()=>{d.close();otOpenOrderPlanning('import')};const orderFold=add('details','');orderFold.open=true;const orderSummary=add('summary','Типы окон и размеры',orderFold);const gallery=add('div','',orderSummary);gallery.hidden=true;gallery.style.cssText='display:none';const body=add('div','',orderFold);const windowOpen=new Set(initialRows?.length?[initialRows[0].id]:rows.length===1?[rows[0].id]:[]);const msg=add('p','');const totals=add('p','');totals.setAttribute('role','status');totals.style.cssText='color:#e6ad55;font-weight:600';const updateTotals=()=>{try{const parts=otWindowSpec(rows);const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3});totals.textContent='Окон '+fmt(rows.reduce((n,w)=>n+Number(w.count),0))+' · Деталей '+fmt(parts.reduce((n,p)=>n+p.count,0))+' · '+fmt(parts.reduce((n,p)=>n+p.linear,0))+' п.м. · '+fmt(parts.reduce((n,p)=>n+p.area,0))+' м²';}catch(e){totals.textContent='Заполните размеры для расчёта';}};d.addEventListener('input',updateTotals);const render=()=>{body.replaceChildren();gallery.replaceChildren();updateTotals();for(const w of rows){const catalogType=catalog.has(String(w.id)),stockBound=stockBoundRows.has(w.id);const sec=add('details','',body);sec.open=windowOpen.has(w.id);const summary=add('summary',w.name+' · '+(catalogType?'типовое окно':w.count+' шт.'),sec);summary.style.cssText='display:flex;align-items:center;gap:12px;cursor:pointer';sec.ontoggle=()=>{if(sec.open)windowOpen.add(w.id);else windowOpen.delete(w.id)};const field=(label,value,fn,type='number')=>{const l=add('label',label,sec);const i=add('input','',l);i.type=type;if(type==='number'){i.inputMode='decimal';i.min='0';i.step='any'}i.value=value;i.oninput=()=>fn(type==='number'?Number(i.value):i.value);return i};field('Название типа',w.name,v=>w.name=v,'text');if(catalogType)add('small','Количество задаётся в разделе «Типы окон».',sec);else field('Количество окон',w.count,v=>w.count=v).readOnly=stockBound;if(stockBound)add('small','Количество и удаление защищены: к проёму привязана номерная деталь.',sec);field('Комментарий',w.comment||'',v=>w.comment=v,'text');otWindowPlanningFields(sec,w);const fl=add('label','Вид откосов',sec),fs=add('select','',fl);for(const [v,t] of [['white','Белые'],['laminated','Ламинированные']]){const opt=add('option',t,fs);opt.value=v}if(catalogType||copying){const opt=add('option','Наследовать',fs);opt.value='';}fs.value=w.cuttingMaterial||(catalogType||copying?'':'white');fs.onchange=()=>{if(fs.value)w.cuttingMaterial=fs.value;else delete w.cuttingMaterial;};const ml=add('label','Режим замера',sec),ms=add('select','',ml);for(const [v,t] of [['simple','Простой'],['advanced','Расширенный'],['custom','Конструктор']]){const opt=add('option',t,ms);opt.value=v;opt.disabled=false}ms.value=w.mode||'advanced';ms.onchange=()=>{if(ms.value==='simple'&&w.geometry!=='rectangle'){alert('Для простого режима требуется прямоугольное окно. Размеры сохранены.');ms.value=w.mode||'advanced';return}if(ms.value==='custom'&&!w.nodes){try{w.nodes=window.OtMeasurementModel.constructorNodes(w,()=>crypto.randomUUID());w.previousParts=structuredClone(w.parts)}catch(e){msg.textContent=e.message;if(!confirm(e.message+'\nОткрыть ручной конструктор с сохранением исходных деталей?')){ms.value=w.mode||'advanced';return}w.previousParts=structuredClone(w.parts);w.previousMode=w.mode||'advanced';w.nodes=[]}}if(w.mode==='custom'&&ms.value!=='custom'){alert('Для сохранения произвольного контура используйте конструктор.');ms.value='custom';return}w.mode=ms.value;render()};const checkLongSide=()=>{if(w.mode!=='custom'&&w.parts.some(p=>p.enabled!==false&&p.length>3000)){msg.textContent='Для стороны длиннее 3000 мм используйте конструктор';if(confirm('Сторона длиннее 3000 мм. Перейти в конструктор?')){ms.value='custom';ms.onchange();return true}}return false};if(w.mode==='custom'){const nodes=w.nodes;if(w.previousParts?.length){const source=add('details','',sec);add('summary','Исходные размеры',source);for(const p of w.previousParts)add('p',p.side+' · '+p.length+' × '+p.depth+' мм',source);if(w.previousMode)add('button','Вернуться к исходному замеру',source).onclick=()=>{if(!confirm('Отменить построение контура?'))return;w.parts=structuredClone(w.previousParts);w.mode=w.previousMode;delete w.nodes;delete w.previousMode;delete w.previousParts;render()}}window.OtContourEditor.mount(add('div','',sec),nodes,()=>render());add('p','Координаты узлов, мм. Дуга задаётся подъёмом исходящего отрезка.',sec);for(const [i,n] of nodes.entries()){add('strong','Узел '+(i+1),sec);for(const [k,l] of [['x','X'],['y','Y'],['rise','Подъём дуги'],['depth','Глубина']])field(l,n[k]??0,v=>n[k]=v);add('button','Удалить узел',sec).onclick=()=>{if(nodes.length<=3)return;nodes.splice(i,1);render()}}add('button','+ Узел',sec).onclick=()=>{nodes.push({id:crypto.randomUUID(),x:0,y:0,depth:300});render()};add('button','Рассчитать контур',sec).onclick=()=>{try{w.parts=window.OtCustomContour.contour(nodes);msg.textContent='Контур рассчитан';render()}catch(e){msg.textContent=e.message}};try{w.parts=window.OtCustomContour.contour(nodes);for(const p of w.parts){add('strong',p.side+' · '+p.length.toFixed(1)+' мм',sec);const n=nodes.find(n=>n.id===p.id);window.OtMeasureSegmentEditor.mount(add('div','',sec),p,()=>{n.pieces=p.pieces})}}catch(e){add('p',e.message,sec)}if(!catalogType&&!copying&&!stockBound)add('button','Удалить тип',sec).onclick=()=>{rows.splice(rows.indexOf(w),1);render()};continue}const gl=add('label','Геометрия',sec),gs=add('select','',gl);for(const [v,t] of [['rectangle','Прямоугольное'],['triangle','Прямоугольное с треугольным верхом'],['house','Верх домиком'],['arch','Арка'],['halfarch','Полуарка'],['square','С нижним откосом']]){const opt=add('option',t,gs);opt.value=v}gs.value=w.geometry||'rectangle';gs.disabled=w.mode==='simple';gs.onchange=()=>{if(!confirm('Изменить геометрию? Размеры совпадающих деталей сохранятся.')){gs.value=w.geometry||'rectangle';return}const parts=otWindowParts(gs.value).map(p=>w.parts.find(old=>old.side===p.side)||p);w.geometry=gs.value;w.parts=parts;render()};if(w.mode==='simple'){const left=w.parts.find(p=>p.side==='Левая'),right=w.parts.find(p=>p.side==='Правая'),top=w.parts.find(p=>p.side==='Верхняя');const uniform=left&&right&&top&&left.length===right.length&&w.parts.every(p=>p.depth===left.depth&&!p.pieces?.length&&(!p.geometry||p.geometry==='straight'));if(uniform){const dimensions=add('div','',sec);dimensions.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px';const fields={};for(const [label,value,key] of [['Высота, мм',left.length,'height'],['Ширина, мм',top.length,'width'],['Общая глубина, мм',left.depth,'depth']]){const l=add('label',label,dimensions),i=add('input','',l);i.type='number';i.inputMode='decimal';i.min='1';i.step='any';i.value=value;fields[key]=i;}const apply=()=>{try{const {width,height,depth}=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,Number(f.value)]));if(![width,height,depth].every(n=>Number.isFinite(n)&&n>=0))throw Error('Введите размеры в миллиметрах');for(const p of w.parts){p.length=['Верхняя','Нижняя'].includes(p.side)?width:height;p.depth=depth;}w.width=width;w.height=height;w.depth=depth;updateTotals();}catch(e){msg.textContent=e.message;}};for(const f of Object.values(fields))f.oninput=apply;add('button','Обновить чертёж',dimensions).onclick=()=>{apply();if(!checkLongSide())render()};}else add('p','Индивидуальные размеры сохранены. Для их изменения используйте поля деталей.',sec)}if(w.mode!=='simple'&&!w.parts.some(p=>p.side==='Нижняя'))add('button','+ Нижняя деталь',sec).onclick=()=>{w.parts.push({side:'Нижняя',geometry:'straight',length:0,depth:0});render()};if(w.mode!=='simple'){const dimension=(label,key)=>{const input=field(label,w[key]??'',v=>{w[key]=v>0?v:undefined});input.onchange=()=>render()};dimension('Габаритная ширина чертежа, мм','drawingWidth');dimension('Габаритная высота чертежа, мм','drawingHeight')}const sketch=document.createElementNS('http://www.w3.org/2000/svg','svg');sketch.setAttribute('viewBox','-25 -20 370 280');sketch.setAttribute('width','100%');sketch.setAttribute('aria-label','Схема окна, не в масштабе');sec.append(sketch);const groups=[[],[],[],[]];for(const p of w.parts){const side=p.side.toLowerCase();groups[side==='левая'?3:side==='правая'?1:side==='нижняя'?2:0].push(p)}const inferredWidth=groups[0].every(p=>!p.geometry||p.geometry==='straight')?groups[0].reduce((n,p)=>n+(p.length||0),0):0;const inferredHeight=Math.max(...groups[1].concat(groups[3]).filter(p=>!p.geometry||p.geometry==='straight').map(p=>p.length||0),0);const width=w.drawingWidth||inferredWidth||1800,height=w.drawingHeight||inferredHeight||1300;const scale=Math.min(180/width,130/height),dw=width*scale,dh=height*scale;const l=160-dw/2,r=160+dw/2,t=120-dh/2,b=120+dh/2;const ends=[[l,t,r,t],[r,t,r,b],[r,b,l,b],[l,b,l,t]];const targets=new Map();groups.forEach((parts,j)=>parts.forEach((p,i)=>{const [ax,ay,bx,by]=ends[j],n=parts.length,x=ax+(bx-ax)*i/n,y=ay+(by-ay)*i/n,dx=(bx-ax)/n,dy=(by-ay)/n;const shape=p.geometry||(/полуарка/i.test(p.side)?'halfarch':/арка/i.test(p.side)?'arch':'straight');const h=(p.direction==='in'?-1:1)*(p.rise>0?Math.min(60,p.rise*scale):35);const point=(t,k=0)=>[x+dx*t+dy/Math.hypot(dx,dy)*h*k,y+dy*t-dx/Math.hypot(dx,dy)*h*k].join(' ');const path=shape==='arch'?'M'+point(0)+' Q'+point(.5,2)+' '+point(1):shape==='halfarch'?'M'+point(0)+' Q'+point(0,1.5)+' '+point(1):shape==='triangle'?'M'+point(0)+' L'+point(.5,1)+' '+point(1):shape==='house'?'M'+point(0)+' L'+point(.2,.5)+' '+point(.5,1)+' '+point(.8,.5)+' '+point(1):'M'+point(0)+' L'+point(1);const g=document.createElementNS(sketch.namespaceURI,'g');g.setAttribute('tabindex','0');g.setAttribute('role','button');g.setAttribute('aria-label',p.side);for(const width of [20,4]){const line=document.createElementNS(sketch.namespaceURI,'path');line.setAttribute('d',path);line.setAttribute('fill','none');line.setAttribute('stroke',width===20?'transparent':'#e6ad55');line.setAttribute('stroke-width',width);g.append(line)}const activate=()=>targets.get(p)?.scrollIntoView({block:'center',behavior:'smooth'});g.onclick=activate;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};const svgEl=(tag,attrs)=>{const e=document.createElementNS(sketch.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);g.append(e);return e};const nx=dy/Math.hypot(dx,dy),ny=-dx/Math.hypot(dx,dy);const offset=shape==='straight'?18:46;const px=x+nx*offset,py=y+ny*offset;const dim=(x1,y1,x2,y2)=>svgEl('line',{x1,y1,x2,y2,stroke:'#555','stroke-width':.7});dim(x,y,px+nx*5,py+ny*5);dim(x+dx,y+dy,px+dx+nx*5,py+dy+ny*5);dim(px,py,px+dx,py+dy);for(const t of [0,1])dim(px+dx*t-3,py+dy*t-3,px+dx*t+3,py+dy*t+3);const label=svgEl('text',{x:px+dx/2+nx*5,y:py+dy/2+ny*5,fill:'#222','font-size':9,'text-anchor':'middle','dominant-baseline':'central'});label.textContent=(p.length||'—')+(['arch','halfarch'].includes(shape)?' (дуга)':'');if(p.length>0&&p.pieces?.length>1){sketch.append(g);const outline=g.querySelector('path');let sum=0;for(const piece of p.pieces.slice(0,-1)){sum+=piece.length;if(sum<=0||sum>=p.length)continue;const ratio=sum/p.length;const q=outline.getPointAtLength(outline.getTotalLength()*ratio);svgEl('circle',{cx:q.x,cy:q.y,r:3,fill:'#fff',stroke:'#333','stroke-width':1.2})}}sketch.append(g)}));sketch.style.cssText='background:#f4f4f0;border-radius:6px';for(const line of sketch.querySelectorAll('path[stroke="#e6ad55"]')){line.setAttribute('stroke','#333');line.setAttribute('stroke-width','2')}const thumb=sketch.cloneNode(true);thumb.setAttribute('width','72');thumb.setAttribute('height','54');for(const g of thumb.querySelectorAll('g')){g.removeAttribute('tabindex');g.removeAttribute('role')}summary.prepend(thumb);const tile=add('button','',gallery);tile.type='button';tile.style.cssText='width:82px;padding:3px;background:#f4f4f0;color:#222';tile.append(thumb.cloneNode(true),document.createTextNode(w.name));tile.onclick=e=>{e.preventDefault();e.stopPropagation();orderFold.open=true;sec.open=true;windowOpen.add(w.id);sec.scrollIntoView({block:'nearest'})};add('small','Схема условная · нажмите на сторону',sec);for(const p of w.parts){const heading=add('strong',p.side,sec);targets.set(p,heading);if(w.mode!=='simple'){const label=add('label','Форма детали',sec),shape=add('select','',label);for(const [v,t] of [['straight','Прямая'],['triangle','Треугольная'],['house','Домиком'],['arch','Арка'],['halfarch','Полуарка']]){const opt=add('option',t,shape);opt.value=v}shape.value=p.geometry||(/полуарка/i.test(p.side)?'halfarch':/арка/i.test(p.side)?'arch':'straight');shape.onchange=()=>{p.geometry=shape.value;render()};if(shape.value!=='straight'){field('Подъём / высота формы, мм',p.rise??0,v=>p.rise=v).onchange=()=>render();const l=add('label','Направление',sec),dir=add('select','',l);for(const [v,t] of [['out','Наружу'],['in','Внутрь']]){const opt=add('option',t,dir);opt.value=v}dir.value=p.direction||'out';dir.onchange=()=>p.direction=dir.value}if(p.side==='Нижняя')add('button','Удалить нижнюю деталь',sec).onclick=()=>{w.parts.splice(w.parts.indexOf(p),1);render()}}let editor;field(['arch','halfarch'].includes(p.geometry||(/арка/i.test(p.side)?'arch':'straight'))?'Длина по дуге, мм':'Длина детали, мм',p.length,v=>{p.length=v;editor?.refresh()}).onchange=()=>{if(!checkLongSide())render()};field('Глубина, мм',p.depth,v=>{p.depth=v;editor?.refresh()});const host=add('div','',sec);editor=window.OtMeasureSegmentEditor.mount(host,p)}if(!catalogType&&!copying&&!stockBound)add('button','Удалить тип',sec).onclick=()=>{rows.splice(rows.indexOf(w),1);render()}}};if(!copying){const geometry=add('select','');for(const [v,t] of [['rectangle','Прямоугольное'],['triangle','Прямоугольное с треугольным верхом'],['house','Верх домиком'],['arch','Арка'],['halfarch','Полуарка'],['square','С нижним откосом']]){const opt=add('option',t,geometry);opt.value=v}add('button','+ Добавить тип окна').onclick=()=>{const id=crypto.randomUUID();const rectangular=geometry.value==='rectangle';rows.push({id,name:'Окно '+(rows.length+1),count:1,mode:rectangular?'simple':'advanced',geometry:geometry.value,parts:otWindowParts(geometry.value)});windowOpen.add(id);render()};}add('button',copying?'Сохранить новый тип':'Сохранить замеры').onclick=()=>{try{const saved=otSaveMeasurementRows(rows,catalog);if(copying)saveCopy(saved[0]);else otSavePassport({windowTypes:saved});d.close()}catch(e){msg.textContent=e.message}};add('button','Отмена').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);render();d.showModal();return d;}
+if(route==='windows'){
+ const o=currentOrder();if(!o)return;
+ const copying=typeof saveCopy==='function';
+ const {rows,catalog}=copying?{rows:[],catalog:new Map()}:otMeasurementDraft(o);
+ const stockBoundRows=otStockBoundWindowRows(o,copying);
+ const owner=copying?null:projectWindowCatalog(database,o.id);
+ const assigned=new Map((owner?.allocations??[]).filter(a=>String(a.projectId)===String(o.id)&&a.quantity>0)
+  .map(a=>[String(a.typeId),a.quantity]));
+ const inherited=owner&&owner.rootId!==String(o.id)?owner.types.filter(t=>assigned.has(String(t.id))):[];
+ if(!rows.length&&!initialRows&&!o.archived&&!assigned.size)return otQuickWindowEditor(o);
+ if(initialRows)rows.push(...initialRows);
+ const d=document.createElement('dialog');d.className='oc-picker ot-window-editor';
+ const title=copying?'Копирование типа окна':'Окна и размеры';
+ d.setAttribute('aria-label',title);
+ const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};
+ const head=add('header','');
+ add('h3',title,head);
+ if(!copying){
+  const paste=add('button','Из чата',head);
+  paste.setAttribute('aria-label','Вставить замеры из чата');
+  paste.onclick=()=>{d.close();otOpenOrderPlanning('import')};
+ }
+ const orderFold=add('details','');orderFold.open=true;
+ const foldTitle=add('summary','',orderFold);
+ const totals=add('span','',foldTitle);totals.setAttribute('role','status');
+ const body=add('div','',orderFold);
+ const windowOpen=new Set(initialRows?.length?[initialRows[0].id]:rows.length===1?[rows[0].id]:[]);
+ const footer=add('footer','');
+ const msg=add('p','',footer);msg.setAttribute('role','alert');
+ const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3});
+ const labels=new Map(),partsOpen=new Set();
+ function sizeText(w){
+  if(w.measurementKind==='parts')return 'Отдельные детали';
+  if(w.mode==='custom')return 'Произвольный контур';
+  const parts=(w.parts||[]).filter(p=>p.enabled!==false);
+  const a=parts.find(p=>p.side==='Левая'),b=parts.find(p=>p.side==='Правая'),top=parts.find(p=>p.side==='Верхняя');
+  if(parts.length===3&&a&&b&&top&&a.length===b.length&&a.length>0&&top.length>0&&
+   parts.every(p=>!p.geometry||p.geometry==='straight')){
+   const depth=parts.every(p=>p.depth===a.depth)&&a.depth>0?' × '+fmt(a.depth):'';
+   return fmt(a.length)+' × '+fmt(top.length)+depth+' мм';
+  }
+  if(parts.length===1&&parts[0].length>0)return parts[0].side+' · '+fmt(parts[0].length)+' мм';
+  return w.mode==='simple'?'Укажите размеры':'По деталям';
+ }
+ function updateTotals(){
+  for(const [w,{name,info}] of labels){
+   const type=catalog.has(String(w.id));
+   name.textContent=(w.name||'Без названия')+' · '+(type?'типовое окно':w.count+'\u00a0шт.');
+   info.textContent=(type?(assigned.get(String(w.id))||0)+' шт. · ':'')+sizeText(w);
+  }
+  try{
+   // A catalogue row is one template. Reuse the order's actual allocations
+   // (including inherited types and variants) on a copy of the pending edits.
+   const windowTypes=otSaveMeasurementRows(structuredClone(rows),catalog);
+   const preview={...database,orders:database.orders.map(entry=>entry===o?{...o,windowTypes}:entry)};
+   const measured=copying?windowTypes:projectMeasurementRows(preview,o.id);
+   const parts=otWindowSpec(measured);
+   const {known,mixed}=otOpeningCounts(measured);
+   const quantity=mixed?(known?'Проёмов '+fmt(known)+' + детали':'Отдельные детали'):'Окон '+fmt(known);
+   totals.textContent=quantity+
+    ' · Деталей '+fmt(parts.reduce((n,p)=>n+p.count,0))+' · '+fmt(parts.reduce((n,p)=>n+p.linear,0))+
+    '\u00a0п.м. · '+fmt(parts.reduce((n,p)=>n+p.area,0))+'\u00a0м²';
+  }catch(e){totals.textContent='Заполните размеры для расчёта';}
+ }
+ d.addEventListener('input',updateTotals);
+ d.addEventListener('change',updateTotals);
+ function showType(id){
+  const row=rows.find(w=>w.id===id);
+  const item=labels.get(row)?.summary;
+  if(!item)return;
+  orderFold.open=true;
+  item.focus({preventScroll:true});
+  item.scrollIntoView({block:'start',inline:'nearest'});
+ }
+ const render=()=>{
+  body.replaceChildren();labels.clear();
+  if(inherited.length){
+   const received=add('section','',body);received.className='wm-inherited';
+   add('strong','Из родительского проекта',received);
+   for(const type of inherited){
+    const row=add('p',type.name+' · '+assigned.get(String(type.id))+' шт.',received);
+    if(type.geometry?.parts)add('small',sizeText(type.geometry),row);
+   }
+  }
+  for(const w of rows){
+   const catalogType=catalog.has(String(w.id)),stockBound=stockBoundRows.has(w.id);
+   const sec=add('details','',body);sec.open=windowOpen.has(w.id);sec.className='wm-type';
+   const summary=add('summary','',sec);
+   const line=add('span','',summary);
+   labels.set(w,{summary,name:add('span','',line),info:add('small','',line)});
+   sec.ontoggle=()=>{if(sec.open)windowOpen.add(w.id);else windowOpen.delete(w.id)};
+   const field=(label,value,fn,type='number')=>{const l=add('label',label,sec);const i=add('input','',l);i.type=type;if(type==='number'){i.inputMode='decimal';i.min='0';i.step='any'}i.value=value;i.oninput=()=>fn(type==='number'?Number(i.value):i.value);return i};
+   field('Название типа',w.name,v=>w.name=v,'text');if(catalogType)add('small','Количество меняется в разделе «Типы окон».',sec);else field(w.measurementKind==='parts'?'Количество, шт.':'Количество окон',w.count,v=>w.count=v).readOnly=stockBound;
+   if(stockBound)add('small','Количество и удаление защищены: к проёму привязана номерная деталь.',sec);
+   field('Комментарий',w.comment||'',v=>w.comment=v,'text');
+   otWindowPlanningFields(sec,w);
+   const options=add('div','',sec);options.className='wm-settings';
+   const fl=add('label','Вид откосов',options),fs=add('select','',fl);for(const [v,t] of [['white','Белые'],['laminated','Ламинированные']]){const opt=add('option',t,fs);opt.value=v}if(catalogType||copying){const opt=add('option','Наследовать',fs);opt.value='';}fs.value=w.cuttingMaterial||(catalogType||copying?'':'white');fs.onchange=()=>{if(fs.value)w.cuttingMaterial=fs.value;else delete w.cuttingMaterial;};
+   const ml=add('label','Режим замера',options),ms=add('select','',ml);for(const [v,t] of [['simple','Простой'],['advanced','Расширенный'],['custom','Конструктор']]){const opt=add('option',t,ms);opt.value=v;opt.disabled=false}ms.value=w.mode||'advanced';ms.onchange=()=>{if(ms.value==='simple'&&w.geometry!=='rectangle'){alert('Для простого режима требуется прямоугольное окно. Размеры сохранены.');ms.value=w.mode||'advanced';return}if(ms.value==='custom'&&!w.nodes){try{w.nodes=window.OtMeasurementModel.constructorNodes(w,()=>crypto.randomUUID());w.previousParts=structuredClone(w.parts)}catch(e){msg.textContent=e.message;if(!confirm(e.message+'\nОткрыть ручной конструктор с сохранением исходных деталей?')){ms.value=w.mode||'advanced';return}w.previousParts=structuredClone(w.parts);w.previousMode=w.mode||'advanced';w.nodes=[]}}if(w.mode==='custom'&&ms.value!=='custom'){alert('Для сохранения произвольного контура используйте конструктор.');ms.value='custom';return}w.mode=ms.value;render()};
+   const checkLongSide=()=>{if(w.mode!=='custom'&&w.parts.some(p=>p.enabled!==false&&p.length>3000)){msg.textContent='Для стороны длиннее 3000 мм используйте конструктор';if(confirm('Сторона длиннее 3000 мм. Перейти в конструктор?')){ms.value='custom';ms.onchange();return true}}return false};
+   if(w.mode==='custom'){const nodes=w.nodes;if(w.previousParts?.length){const source=add('details','',sec);add('summary','Исходные размеры',source);for(const p of w.previousParts)add('p',p.side+' · '+p.length+' × '+p.depth+' мм',source);if(w.previousMode)add('button','Вернуться к исходному замеру',source).onclick=()=>{if(!confirm('Отменить построение контура?'))return;w.parts=structuredClone(w.previousParts);w.mode=w.previousMode;delete w.nodes;delete w.previousMode;delete w.previousParts;render()}}window.OtContourEditor.mount(add('div','',sec),nodes,()=>render());add('p','Координаты узлов, мм. Дуга задаётся подъёмом исходящего отрезка.',sec);for(const [i,n] of nodes.entries()){add('strong','Узел '+(i+1),sec);for(const [k,l] of [['x','X'],['y','Y'],['rise','Подъём дуги'],['depth','Глубина']])field(l,n[k]??0,v=>n[k]=v);add('button','Удалить узел',sec).onclick=()=>{if(nodes.length<=3)return;nodes.splice(i,1);render()}}add('button','+ Узел',sec).onclick=()=>{nodes.push({id:crypto.randomUUID(),x:0,y:0,depth:300});render()};add('button','Рассчитать контур',sec).onclick=()=>{try{w.parts=window.OtCustomContour.contour(nodes);msg.textContent='Контур рассчитан';render()}catch(e){msg.textContent=e.message}};try{w.parts=window.OtCustomContour.contour(nodes);for(const p of w.parts){add('strong',p.side+' · '+p.length.toFixed(1)+' мм',sec);const n=nodes.find(n=>n.id===p.id);window.OtMeasureSegmentEditor.mount(add('div','',sec),p,()=>{n.pieces=p.pieces})}}catch(e){add('p',e.message,sec)}
+   if(!catalogType&&!copying&&!stockBound)add('button','Удалить тип',sec).onclick=()=>{rows.splice(rows.indexOf(w),1);render()};continue}
+   const gl=add('label','Геометрия',sec),gs=add('select','',gl);for(const [v,t] of [['rectangle','Прямоугольное'],['triangle','Прямоугольное с треугольным верхом'],['house','Верх домиком'],['arch','Арка'],['halfarch','Полуарка'],['square','С нижним откосом']]){const opt=add('option',t,gs);opt.value=v}gs.value=w.geometry||'rectangle';gs.disabled=w.mode==='simple';gs.onchange=()=>{if(!confirm('Изменить геометрию? Размеры совпадающих деталей сохранятся.')){gs.value=w.geometry||'rectangle';return}const parts=otWindowParts(gs.value).map(p=>w.parts.find(old=>old.side===p.side)||p);w.geometry=gs.value;w.parts=parts;render()};
+   const partInputs=new Map();
+   if(w.mode==='simple'){const left=w.parts.find(p=>p.side==='Левая'),right=w.parts.find(p=>p.side==='Правая'),top=w.parts.find(p=>p.side==='Верхняя');const uniform=left&&right&&top&&left.length===right.length&&w.parts.every(p=>p.depth===left.depth&&!p.pieces?.length&&(!p.geometry||p.geometry==='straight'));if(uniform){const dimensions=add('div','',sec);dimensions.className='wm-dimensions';const fields={};for(const [label,value,key] of [['Высота, мм',left.length,'height'],['Ширина, мм',top.length,'width'],['Общая глубина, мм',left.depth,'depth']]){const l=add('label',label,dimensions),i=add('input','',l);i.type='number';i.inputMode='decimal';i.min='1';i.step='any';i.value=value;fields[key]=i;}
+   const apply=()=>{try{const {width,height,depth}=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,Number(f.value)]));if(![width,height,depth].every(n=>Number.isFinite(n)&&n>=0))throw Error('Введите размеры в миллиметрах');for(const p of w.parts){p.length=['Верхняя','Нижняя'].includes(p.side)?width:height;p.depth=depth;
+     const inputs=partInputs.get(p);
+     if(inputs){inputs.length.value=p.length;inputs.depth.value=p.depth;inputs.editor?.refresh()}
+    }w.width=width;w.height=height;w.depth=depth;}catch(e){msg.textContent=e.message;}};for(const f of Object.values(fields))f.oninput=apply;summary.after(dimensions);add('button','Обновить чертёж',dimensions).onclick=()=>{apply();if(!checkLongSide())render()};}else add('p','Индивидуальные размеры сохранены. Для их изменения используйте поля деталей.',sec)}
+   if(w.mode!=='simple'&&!w.parts.some(p=>p.side==='Нижняя'))add('button','+ Нижняя деталь',sec).onclick=()=>{w.parts.push({side:'Нижняя',geometry:'straight',length:0,depth:0});render()};if(w.mode!=='simple'){const dimension=(label,key)=>{const input=field(label,w[key]??'',v=>{w[key]=v>0?v:undefined});input.onchange=()=>render()};dimension('Габаритная ширина чертежа, мм','drawingWidth');dimension('Габаритная высота чертежа, мм','drawingHeight')}
+   const sketch=document.createElementNS('http://www.w3.org/2000/svg','svg');sketch.setAttribute('viewBox','-25 -20 370 280');sketch.setAttribute('width','100%');sketch.setAttribute('aria-label','Схема окна, не в масштабе');sec.append(sketch);
+   const groups=[[],[],[],[]];for(const p of w.parts){const side=p.side.toLowerCase();groups[side==='левая'?3:side==='правая'?1:side==='нижняя'?2:0].push(p)}const inferredWidth=groups[0].every(p=>!p.geometry||p.geometry==='straight')?groups[0].reduce((n,p)=>n+(p.length||0),0):0;const inferredHeight=Math.max(...groups[1].concat(groups[3]).filter(p=>!p.geometry||p.geometry==='straight').map(p=>p.length||0),0);const width=w.drawingWidth||inferredWidth||1800,height=w.drawingHeight||inferredHeight||1300;const scale=Math.min(180/width,130/height),dw=width*scale,dh=height*scale;const l=160-dw/2,r=160+dw/2,t=120-dh/2,b=120+dh/2;
+   const ends=[[l,t,r,t],[r,t,r,b],[r,b,l,b],[l,b,l,t]];const targets=new Map();groups.forEach((parts,j)=>parts.forEach((p,i)=>{const [ax,ay,bx,by]=ends[j],n=parts.length,x=ax+(bx-ax)*i/n,y=ay+(by-ay)*i/n,dx=(bx-ax)/n,dy=(by-ay)/n;const shape=p.geometry||(/полуарка/i.test(p.side)?'halfarch':/арка/i.test(p.side)?'arch':'straight');const h=(p.direction==='in'?-1:1)*(p.rise>0?Math.min(60,p.rise*scale):35);const point=(t,k=0)=>[x+dx*t+dy/Math.hypot(dx,dy)*h*k,y+dy*t-dx/Math.hypot(dx,dy)*h*k].join(' ');const path=shape==='arch'?'M'+point(0)+' Q'+point(.5,2)+' '+point(1):shape==='halfarch'?'M'+point(0)+' Q'+point(0,1.5)+' '+point(1):shape==='triangle'?'M'+point(0)+' L'+point(.5,1)+' '+point(1):shape==='house'?'M'+point(0)+' L'+point(.2,.5)+' '+point(.5,1)+' '+point(.8,.5)+' '+point(1):'M'+point(0)+' L'+point(1);const g=document.createElementNS(sketch.namespaceURI,'g');g.setAttribute('tabindex','0');g.setAttribute('role','button');g.setAttribute('aria-label',p.side);for(const width of [20,4]){const line=document.createElementNS(sketch.namespaceURI,'path');line.setAttribute('d',path);line.setAttribute('fill','none');line.setAttribute('stroke',width===20?'transparent':'#e6ad55');line.setAttribute('stroke-width',width);g.append(line)}const activate=()=>{const target=targets.get(p);if(!target)return;const fold=target.closest('.wm-parts');if(fold)fold.open=true;target.scrollIntoView({block:'center',behavior:'smooth'})};g.onclick=activate;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate()}};const svgEl=(tag,attrs)=>{const e=document.createElementNS(sketch.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);g.append(e);return e};const nx=dy/Math.hypot(dx,dy),ny=-dx/Math.hypot(dx,dy);const offset=shape==='straight'?18:46;const px=x+nx*offset,py=y+ny*offset;const dim=(x1,y1,x2,y2)=>svgEl('line',{x1,y1,x2,y2,stroke:'#555','stroke-width':.7});dim(x,y,px+nx*5,py+ny*5);dim(x+dx,y+dy,px+dx+nx*5,py+dy+ny*5);dim(px,py,px+dx,py+dy);for(const t of [0,1])dim(px+dx*t-3,py+dy*t-3,px+dx*t+3,py+dy*t+3);const label=svgEl('text',{x:px+dx/2+nx*5,y:py+dy/2+ny*5,fill:'#222','font-size':9,'text-anchor':'middle','dominant-baseline':'central'});label.textContent=(p.length||'—')+(['arch','halfarch'].includes(shape)?' (дуга)':'');if(p.length>0&&p.pieces?.length>1){sketch.append(g);const outline=g.querySelector('path');let sum=0;for(const piece of p.pieces.slice(0,-1)){sum+=piece.length;if(sum<=0||sum>=p.length)continue;const ratio=sum/p.length;const q=outline.getPointAtLength(outline.getTotalLength()*ratio);svgEl('circle',{cx:q.x,cy:q.y,r:3,fill:'#fff',stroke:'#333','stroke-width':1.2})}}sketch.append(g)}));sketch.style.cssText='background:#f4f4f0;border-radius:6px';for(const line of sketch.querySelectorAll('path[stroke="#e6ad55"]')){line.setAttribute('stroke','#333');line.setAttribute('stroke-width','2')}
+   const thumb=sketch.cloneNode(true);thumb.setAttribute('width','72');thumb.setAttribute('height','54');for(const g of thumb.querySelectorAll('g')){g.removeAttribute('tabindex');g.removeAttribute('role')}thumb.setAttribute('aria-hidden','true');
+   summary.prepend(thumb);
+   add('small','Схема условная · нажмите на сторону',sec);
+   let partFold;
+   if(sec.querySelector('.wm-dimensions')){
+    partFold=add('details','',sec);partFold.className='wm-parts';
+    add('summary','Размеры по сторонам и стыки',partFold);
+    partFold.open=partsOpen.has(w.id);
+    partFold.ontoggle=()=>{if(partFold.open)partsOpen.add(w.id);else partsOpen.delete(w.id)};
+   }
+   for(const p of w.parts){const heading=add('strong',p.side,sec);targets.set(p,heading);if(w.mode!=='simple'){const label=add('label','Форма детали',sec),shape=add('select','',label);for(const [v,t] of [['straight','Прямая'],['triangle','Треугольная'],['house','Домиком'],['arch','Арка'],['halfarch','Полуарка']]){const opt=add('option',t,shape);opt.value=v}shape.value=p.geometry||(/полуарка/i.test(p.side)?'halfarch':/арка/i.test(p.side)?'arch':'straight');shape.onchange=()=>{p.geometry=shape.value;render()};if(shape.value!=='straight'){field('Подъём / высота формы, мм',p.rise??0,v=>p.rise=v).onchange=()=>render();
+   const l=add('label','Направление',sec),dir=add('select','',l);for(const [v,t] of [['out','Наружу'],['in','Внутрь']]){const opt=add('option',t,dir);opt.value=v}dir.value=p.direction||'out';dir.onchange=()=>p.direction=dir.value}if(p.side==='Нижняя')add('button','Удалить нижнюю деталь',sec).onclick=()=>{w.parts.splice(w.parts.indexOf(p),1);render()}}
+   let editor;
+   const length=field(['arch','halfarch'].includes(p.geometry||(/арка/i.test(p.side)?'arch':'straight'))?'Длина по дуге, мм':'Длина детали, мм',p.length,v=>{p.length=v;editor?.refresh()});
+   length.onchange=()=>{if(!checkLongSide())render()};
+   const depth=field('Глубина, мм',p.depth,v=>{p.depth=v;editor?.refresh()});
+   if(partFold)depth.onchange=render;
+   const host=add('div','',sec);
+   if(partFold)partFold.append(heading,length.parentNode,depth.parentNode,host);
+   editor=window.OtMeasureSegmentEditor.mount(host,p,updateTotals);
+   partInputs.set(p,{length,depth,editor});
+   }
+   if(!catalogType&&!copying&&!stockBound)add('button','Удалить тип',sec).onclick=()=>{rows.splice(rows.indexOf(w),1);render()}
+  }
+  updateTotals();
+ };
+ if(!copying){
+  const tools=add('div','',orderFold);tools.className='wm-create';
+  const geometry=add('select','',tools);geometry.setAttribute('aria-label','Форма нового окна');
+  for(const [v,t] of [['rectangle','Прямоугольное'],['triangle','Прямоугольное с треугольным верхом'],['house','Верх домиком'],['arch','Арка'],['halfarch','Полуарка'],['square','С нижним откосом']]){
+   const opt=add('option',t,geometry);opt.value=v;
+  }
+  add('button','+ Добавить тип окна',tools).onclick=()=>{
+   const id=crypto.randomUUID();const rectangular=geometry.value==='rectangle';
+   rows.push({id,name:'Окно '+(rows.length+1),count:1,mode:rectangular?'simple':'advanced',geometry:geometry.value,parts:otWindowParts(geometry.value)});
+   windowOpen.add(id);render();showType(id);
+  };
+ }
+ add('button','Отмена',footer).onclick=()=>d.close();
+ add('button',copying?'Сохранить новый тип':'Сохранить замеры',footer).onclick=()=>{
+  try{
+   const saved=otSaveMeasurementRows(rows,catalog);
+   if(copying)saveCopy(saved[0]);
+   else{
+    if(currentOrder()!==o)throw Error('Заказ изменился. Откройте замеры заново.');
+    if(JSON.stringify(saved)!==JSON.stringify(o.windowTypes||[]))otSavePassport({windowTypes:saved});
+   }
+   d.close();
+  }catch(e){msg.textContent=e.message}
+ };
+ d.onclose=()=>d.remove();document.body.append(d);render();d.showModal();
+ if(initialRows?.length&&!copying)showType(initialRows[0].id);
+ return d;
+}
 }
 $('ot-order-card').addEventListener('click',e=>{
  const b=e.target.closest('[data-oc-route]');if(!b)return;const route=b.dataset.ocRoute;
@@ -6785,6 +7029,54 @@ otNavigation.start();
 #oc-calculation-overview details[open]>.oc-cost-disclosure .oc-cost-chevron{transform:rotate(90deg)}
 #oc-calculation-overview [data-cost-group] .oc-metric{padding-inline:8px}
 #oc-calculation-overview [data-cost-group] .oc-metric small{display:block;color:#b5b8b8}
+</style>
+<style id="ot-measurement-editor">
+dialog.ot-constructor-fullscreen h3,dialog.ot-constructor-fullscreen .ot-planning-nav>button{min-width:0!important;overflow-wrap:anywhere!important;white-space:normal!important}
+dialog.ot-window-editor[open],dialog.ot-first-window[open]{color:#f0f0f0;background:#171a1b;box-sizing:border-box;padding:0!important;width:min(96vw,580px);border:1px solid #414849;max-height:94dvh;overflow-wrap:anywhere}
+dialog.ot-window-editor[open]{display:flex;flex-direction:column;overflow:hidden!important}
+dialog.ot-window-editor>header,dialog.ot-first-window>header{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:54px;padding:2px 14px;flex:none;border-bottom:1px solid #353b3b}
+dialog.ot-window-editor h3,dialog.ot-first-window h3{margin:0;font:650 17px/1.3 system-ui}
+dialog.ot-window-editor button,dialog.ot-first-window button{min-height:48px!important;min-width:0;max-width:100%;margin:3px 0!important;white-space:normal;border:0;border-radius:9px;background:#282e2f;color:#eee}
+dialog.ot-window-editor>header button,dialog.ot-first-window>header button{width:auto;min-width:48px;margin:0!important;background:transparent;color:#e5b970;padding:5px!important}
+dialog.ot-first-window>header button{font-size:23px!important}
+dialog.ot-window-editor :is(input:not([type=checkbox],[type=radio]),select),dialog.ot-first-window input[type=number]{min-height:48px!important;min-width:0;width:100%;border-radius:8px;color:#fff;background:#272c2d;font-size:16px}
+dialog.ot-window-editor :is(button,input,select,summary):focus-visible,dialog.ot-first-window :is(button,input):focus-visible{outline:2px solid #dcb477;outline-offset:-2px}
+dialog.ot-window-editor :is(summary,label),dialog.ot-first-window label{color:#c6cccc;font-size:13px}
+dialog.ot-first-window form{margin:0;padding:10px 14px 0}
+dialog.ot-first-window form+button,dialog.ot-first-window form+button+button{display:block;width:calc(100% - 28px);margin:5px 14px!important;background:transparent;color:#e6c997}
+dialog.ot-first-window .ot-window-dimensions label,dialog.ot-window-editor .wm-dimensions label,dialog.ot-window-editor .wm-settings label{display:flex;flex-direction:column;justify-content:space-between;margin:0;gap:4px}
+dialog.ot-first-window form .ot-window-save,dialog.ot-window-editor>footer button:last-child{background:#e5b970;color:#17140f!important;font-weight:650}
+dialog.ot-first-window form p:empty,dialog.ot-window-editor p:empty{display:none}
+dialog.ot-first-window [role=status]{font-size:16px;font-weight:600;color:#edc783}
+dialog.ot-first-window [data-measured-cost-preview]{color:#ccd2d0}
+dialog.ot-window-editor>details{margin:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 10px 10px;scroll-padding-top:56px}
+dialog.ot-window-editor>details>summary{min-height:48px;display:flex;justify-content:space-between;align-items:center;gap:6px;box-sizing:border-box;list-style:none;padding:9px 4px;position:sticky;top:0;background:#171a1b;z-index:2;color:#edc783;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+dialog.ot-window-editor>details>summary>span{text-wrap:balance;min-width:0}
+dialog.ot-window-editor .wm-parts>summary{min-height:48px;line-height:1.4;padding:12px 0;box-sizing:border-box;font-size:14px;color:#edc783}
+dialog.ot-window-editor>details>summary::-webkit-details-marker,dialog.ot-window-editor .wm-type>summary::-webkit-details-marker{display:none}
+dialog.ot-window-editor>details>summary:after,dialog.ot-window-editor .wm-type>summary:after{content:'';flex:none;width:7px;height:7px;border:solid #dcb477;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin-right:5px}
+dialog.ot-window-editor>details[open]>summary:after,dialog.ot-window-editor .wm-type[open]>summary:after{transform:rotate(225deg)}
+dialog.ot-window-editor .wm-type,dialog.ot-window-editor .wm-inherited{background:#202425;border-radius:12px;padding:0 11px;margin:0 0 7px}
+dialog.ot-window-editor .wm-inherited{padding:10px 11px}
+dialog.ot-window-editor .wm-type[open]{padding-bottom:10px}
+dialog.ot-window-editor .wm-type>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:54px;font-size:15px;color:#f0f0f0;font-weight:600}
+dialog.ot-window-editor .wm-type>summary>span{min-width:0;flex:1;text-wrap:pretty}
+dialog.ot-window-editor .wm-type>summary svg{flex:none;width:55px;height:43px}
+dialog.ot-window-editor .wm-type small,dialog.ot-window-editor .wm-inherited small{display:block;color:#b9c3c0;font-size:13px;font-weight:400;margin:3px 0}
+dialog.ot-window-editor .wm-settings,dialog.ot-window-editor .wm-dimensions,dialog.ot-window-editor .wm-create{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:6px 9px}
+dialog.ot-window-editor .wm-dimensions button{margin:3px 0 7px!important;color:#e7c288;border:1px solid #594d36}
+dialog.ot-window-editor .wm-create{align-items:center;margin-top:8px}
+dialog.ot-window-editor .wm-create button{color:#e5b970;border:1px solid #695632}
+dialog.ot-window-editor .wm-create select{margin:0}
+dialog.ot-window-editor :is(.wm-settings,.wm-create) select{padding-inline:6px!important}
+@media(max-width:350px){dialog.ot-window-editor :is(.wm-settings,.wm-create) select{font-size:14px!important}}
+dialog.ot-window-editor>footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.9fr);gap:4px 8px;flex:none;padding:7px 10px calc(7px + env(safe-area-inset-bottom,0px));border-top:1px solid #353b3b}
+dialog.ot-window-editor>footer p{grid-column:1/-1;color:#ffb5a6;max-height:16dvh;overflow:auto}
+dialog.ot-measure-import.ot-constructor-fullscreen[open],dialog.ot-window-editor.ot-constructor-fullscreen[open]{padding:0!important;overflow:hidden!important}
+@media(max-height:460px){
+ dialog.ot-window-editor>details>summary{position:static}
+ dialog.ot-window-editor>details{scroll-padding-top:0}
+}
 </style>
 <style id="ot-chat-import-style">
 #ot-chat-import[open]{display:flex;flex-direction:column;width:min(94vw,460px);max-height:92dvh;overflow:hidden;padding:0!important;background:#191c1d;color:#f4f4f3;border:1px solid #44494a;border-radius:16px;overflow-wrap:anywhere}
