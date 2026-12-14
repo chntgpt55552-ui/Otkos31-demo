@@ -64,7 +64,7 @@ function freeCells(sheet) {
 
 function partKey(part) {
  return JSON.stringify([part.windowId,part.partId,part.side,part.segment,
-  part.length,part.depth,part.geometry,part.material,part.finish === 'laminated']);
+  part.length,part.depth,part.geometry,part.material,part.finish === 'laminated',part.filmLG]);
 }
 
 function collectParts(result) {
@@ -126,7 +126,7 @@ function mountPartsList(host,{counts,ordered}) {
   const label = document.createElement('small');
   label.style.display = 'block';
   label.textContent = [part.side,part.segment ? 'Сегмент '+part.segment : '',
-   finish === 'laminated' ? 'Ламинированная' : 'Белая'].filter(Boolean).join(' · ');
+   finish === 'laminated' ? 'Ламинированная' : 'Белая',part.filmLG].filter(Boolean).join(' · ');
   entry.append(label);
   if (unplaced) {
    const status = document.createElement('small');

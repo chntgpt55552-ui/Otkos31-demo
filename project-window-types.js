@@ -93,6 +93,7 @@ function hasWindowVariants(database){
 }
 function validateWindowVariants(database){
  for(const owner of database.orders){
+  if(owner.openingKitV1!==undefined)(globalThis.OtOpeningKit||require('./opening-kit.js')).validate(database,owner);
   if(owner.cuttingSettings)windowConfiguration(owner.cuttingSettings);
   if(!Array.isArray(owner.windowAllocations)||!owner.windowAllocations.some(a=>a&&(Object.hasOwn(a,'variantsV1')||Object.hasOwn(a,'variantFinishesV1'))))continue;
   const c=projectWindowCatalog(database,owner.id);
@@ -169,6 +170,12 @@ function updateProjectWindowDefaults(database,projectId,change){
 }
 
 function projectMeasurementRows(database,projectId){
+ const rows=projectBaseMeasurementRows(database,projectId);
+ const kit=database.orders.find(o=>String(o.id)===String(projectId))?.openingKitV1;
+ if(!kit)return rows;
+ return (globalThis.OtOpeningKit||require('./opening-kit.js')).project(rows,kit);
+}
+function projectBaseMeasurementRows(database,projectId){
  const id=String(projectId);
  const catalog=projectWindowCatalog(database,id);
  summarizeWindowTypes(database.orders,catalog.rootId,catalog.types,catalog.allocations);
@@ -203,6 +210,7 @@ function projectWindowSpecification(rows,measurement,expand){
   return measurement.specification(row,expand).map(part=>({...part,
    windowId:row.name||('Окно '+(i+1)),material:'white',
    finish:row.cuttingMaterial==='laminated'?'laminated':'white',
+   ...(row.copyNos?{copyNos:row.copyNos}:{}),...(row.filmLG?{filmLG:row.filmLG}:{}),
    ...(planning?{cutPlanningV1:planning}:{}),
   }));
  });
@@ -345,4 +353,4 @@ function copyMeasuredWindowType(database,projectId,sourceId,change){
  }
  return addMeasuredWindowType(database,projectId,{...geometry,id:change.id,name:change.name,count:change.count});
 }
-if(typeof module!=='undefined')module.exports={summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft,projectWindowDefaults,updateProjectWindowDefaults,hasInheritedWindowConfiguration,projectWindowSpecification,windowAllocationVariants};
+if(typeof module!=='undefined')module.exports={projectBaseMeasurementRows,summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft,projectWindowDefaults,updateProjectWindowDefaults,hasInheritedWindowConfiguration,projectWindowSpecification,windowAllocationVariants};

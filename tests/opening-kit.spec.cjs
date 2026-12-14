@@ -1,0 +1,103 @@
+const {test,expect}=require('@playwright/test');
+const key='otkos31_orders_alzex_one_journal_v1';
+async function start(page,width=360){
+ await page.setViewportSize({width,height:820});
+ await page.addInitScript(key=>{
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,
+   orders:[{id:'sample-kit',name:'Учебный объект',parent:null,status:'Просчёт'}],journal:[]}));
+ },key);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips [data-value="Просчёт"]').click();
+ await page.locator('[data-orders-open="sample-kit"]').click();
+ const d=page.locator('dialog[open]').last();
+ const button=name=>d.getByRole('button',{name,exact:true});
+ const fill=(label,x)=>d.getByLabel(label,{exact:true}).fill(String(x));
+ const choose=(name,v)=>d.getByRole('combobox',{name,exact:true}).selectOption(v);
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const open=()=>page.locator('#oc-opening-kit').click();
+ const quick=()=>page.locator('#oc-add-window').click();
+ const fit=async()=>{
+  expect(await d.evaluate(e=>Math.max(0,e.scrollWidth-e.clientWidth,...[...e.querySelectorAll('main')].map(m=>m.scrollWidth-m.clientWidth)))).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+ };
+ const slopes=async()=>{await fill('Высота, мм',1400);await fill('Ширина, мм',1500);await fill('Глубина откоса, мм',200);};
+ const sill=async()=>{await fill('Длина подоконника, мм',1650);await fill('Глубина подоконника, мм',300);};
+ const closed=()=>expect(d).toHaveCount(0);
+ return {d,button,fill,choose,read,open,quick,fit,slopes,sill,closed};
+}
+for(const width of [320,360,390,430]){
+ test('opening kit on '+width+'px: one source for list, drawing, assignment and offline reopen',async({page,context})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const {d,button,fill,choose,read,open,quick,fit,slopes,sill,closed}=await start(page,width);
+  await quick();await slopes();await sill();await fill('Одинаковых окон, шт.',3);
+  await button('Эскиз').click();await fit();
+  await button('Изменить · Ширина').click();await fill('Ширина на эскизе, мм',1510);
+  await d.locator('.ok-inline').press('Enter');await button('Список').click();
+  await expect(d.getByLabel('Ширина, мм',{exact:true})).toHaveValue('1510');
+  await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();
+  await choose('Откосы','laminated');await choose('Плёнка откосов',{index:1});
+  await choose('Подоконник','Danke');await choose('Декор · Danke',{index:2});await fit();
+  await button('Сохранить замеры').click();await closed();
+  const first=await read(),o=first.orders[0];
+  expect(o.windowTypes).toHaveLength(1);expect(o.importedSillsV1).toHaveLength(3);
+  expect(o.openingKitV1.items.map(i=>i.no)).toEqual([1,2,3]);
+  await open();await fit();
+  await d.getByLabel('№1',{exact:true}).check();await d.getByLabel('№3',{exact:true}).check();
+  await button('Список').click();await button('Изменить · 2').click();
+  await choose('Подоконник','LG Hausys');await choose('Плёнка подоконника',{index:2});
+  await expect(d).toContainText('Основа производства включена');await fit();
+  await button('Применить').click();expect(await read()).toEqual(first);
+  await button('По типам').click();await d.locator('.ok-item').nth(1).click();
+  await fill('Ширина, мм',1680);await choose('Откосы','white');await fit();
+  await button('Применить').click();await button('Сохранить').click();await closed();
+  const edited=await read(),order=edited.orders[0];
+  expect(order.openingKitV1.items.map(i=>i.id)).toEqual(o.openingKitV1.items.map(i=>i.id));
+  expect(order.importedSillsV1.map(s=>s.material)).toEqual(['LG Hausys · Тёмный дуб · UQ901-U4','Danke · 102 · Белый сатин','LG Hausys · Тёмный дуб · UQ901-U4']);
+  expect(order.windowTypes.map(t=>[t.geometry.width,t.planned])).toEqual([[1510,2],[1680,1]]);
+  expect(edited.journal).toEqual([]);
+  await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+  await context.setOffline(true);
+  try{
+   await page.reload();await expect(page.locator('#oc-opening-kit')).toBeVisible();
+   expect(await read()).toEqual(edited);await open();await fit();
+   await expect(d.locator('.ok-entry')).toHaveCount(3);
+  }finally{await context.setOffline(false);}
+  expect(errors).toEqual([]);
+ });
+}
+test('sill only, slopes only, then attach a sill and set defaults independently',async({page})=>{
+ const {d,button,choose,read,open,quick,fit,slopes,sill,closed}=await start(page,320);
+ await quick();await d.getByRole('checkbox',{name:'Откосы',exact:true}).uncheck();
+ await expect(d.getByLabel('Высота, мм',{exact:true})).toBeHidden();
+ await sill();await button('Сохранить замеры').click();await closed();
+ const first=(await read()).orders[0];
+ expect(first.windowTypes).toBeUndefined();expect(first.importedSillsV1[0].material).toBe('Не выбрано');
+ await quick();await slopes();await button('Сохранить замеры').click();await closed();await open();
+ await d.locator('.ok-entry').filter({hasText:'№2'}).locator('.ok-item').click();
+ await d.getByLabel('Добавить подоконник',{exact:true}).check();await sill();
+ await choose('Подоконник','Crystallit');await choose('Декор · Crystallit','Графит');
+ await button('Применить').click();await button('Для новых окон…').click();
+ await choose('Откосы','white');await button('Применить').click();
+ await button('Сохранить').click();await closed();
+ const after=await read();expect(after.orders[0].importedSillsV1).toHaveLength(2);
+ expect(after.orders[0].openingKitV1.defaults.wall).toBe('white');
+ await quick();await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();await fit();
+ await expect(d.getByRole('combobox',{name:'Откосы',exact:true})).toHaveValue('white');
+ await page.goBack();await closed();expect(await read()).toEqual(after);
+});
+test('select type or all, skip unchanged fields, cancel draft, reject incomplete film and stale database',async({page})=>{
+ const {d,button,choose,read,open,quick,slopes,sill,closed}=await start(page);
+ await quick();await slopes();await sill();
+ await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();await choose('Откосы','laminated');
+ await button('Сохранить замеры').click();await expect(d.getByRole('status')).toContainText('Выберите плёнку');
+ await choose('Плёнка откосов',{index:1});await button('Сохранить замеры').click();await closed();
+ const initial=await read();await open();await d.getByLabel('Тип',{exact:true}).check();
+ await button('Изменить · 1').click();await choose('Подоконник','Estera');await choose('Декор · Estera','Мрамор');
+ await button('Отмена').click();expect(await read()).toEqual(initial);
+ await d.getByLabel('Все · 1',{exact:true}).check();await button('Изменить · 1').click();
+ await choose('Откосы','white');await button('Применить').click();
+ await page.evaluate(key=>localStorage.setItem(key,localStorage.getItem(key)+' '),key);
+ await button('Сохранить').click();await expect(d.getByRole('alert')).toContainText('в другой вкладке');
+ expect(await read()).toEqual(initial);
+});
