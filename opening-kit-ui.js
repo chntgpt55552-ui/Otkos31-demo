@@ -114,8 +114,29 @@ function brief(c,slopes,sill){
 }
 function dimensions(row){
  const part=side=>row?.parts?.find(p=>p.side===side&&p.enabled!==false);
+ const parts=row?.parts?.filter(p=>p.enabled!==false)||[];
+ const depths=parts.map(p=>p.depth);
+ const custom=row?.mode==='custom';
+ const span=key=>Math.max(...row.nodes.map(n=>n[key]))-Math.min(...row.nodes.map(n=>n[key]));
+ if(custom&&row.nodes?.length)return {width:span('x'),height:span('y'),nodes:row.nodes,parts,custom:true};
  return {width:part('Верхняя')?.length||row?.width,height:part('Левая')?.length||part('Правая')?.length||row?.height,
-  depth:part('Левая')?.depth||row?.depth};
+  depth:depths.length&&depths.every(d=>d===depths[0])?depths[0]:undefined,parts,geometry:row?.geometry};
+}
+function sizeCaption(size){
+ const {width,height,depth,parts,geometry,custom}=size;
+ if(custom)return 'Контур · '+parts.length+' дет.';
+ if(geometry&&geometry!=='rectangle'){
+  const shape={triangle:'Треугольный верх',house:'Верх домиком',arch:'Арка',halfarch:'Полуарка',square:'С нижним откосом'};
+  return shape[geometry]||'По деталям';
+ }
+ if(!width||!height||parts.some(p=>p.geometry&&p.geometry!=='straight')||parts.some(p=>p.side==='Правая'&&p.length!==height))return 'По деталям';
+ return [width,height,depth].filter(Boolean).join(' × ');
+}
+function depthCaption(size){
+ const parts=size.parts||[];
+ if(!parts.length||parts.every(p=>p.depth===parts[0].depth))return '';
+ const label=s=>({'Левая':'Л','Правая':'П','Верхняя':'В','Нижняя':'Н'}[s]||s);
+ return 'Глубины, мм · '+parts.map(p=>label(p.side)+' '+p.depth).join(' / ');
 }
 // A scaled front elevation. No user text or markup is interpolated into the SVG.
 function sketch(host,size,slopes,sill,c={},large=false){
@@ -123,7 +144,7 @@ function sketch(host,size,slopes,sill,c={},large=false){
  svg.setAttribute('viewBox','0 0 240 160');svg.setAttribute('aria-hidden','true');
  const draw=(name,attrs)=>{
   const e=document.createElementNS(svg.namespaceURI,name);
-  for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));svg.append(e);
+  for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));svg.append(e);return e;
  };
  const ratio=Math.max(.35,Math.min(2.6,(+size.width||1200)/(+size.height||1400)));
  const w=Math.min(172,112*ratio),h=w/ratio,x=120-w/2,y=80-h/2;
@@ -134,16 +155,46 @@ function sketch(host,size,slopes,sill,c={},large=false){
  if(large){
   for(let i=0;i<240;i+=16)path('M'+i+' 0v160 M0 '+i+'h240','#2b3537',.5);
  }
- draw('rect',{x,y,width:w,height:h,fill:'#30474e',stroke:'#9baeb0','stroke-width':3,opacity:slopes?1:.4});
- path('M'+(x+w*.15)+' '+(y+h*.58)+'l'+w*.36+' '+(-h*.4)+' M'+(x+w*.26)+' '+(y+h*.59)+'l'+w*.18+' '+(-h*.2),'#526e77',1.8);
- if(slopes)path('M'+x+' '+(y+h)+'v-'+h+'h'+w+'v'+h,edge,6);
- if(sill)draw('rect',{x:x-10,y:y+h-1,width:w+20,height:8,rx:1,fill:sillColor});
- if(large&&slopes){
+ if(size.custom&&size.nodes.length>=3){
+  // Use the measured contour including arcs; a disabled edge closes the glass only.
+  const contour=draw('g',{'data-shape':'custom'});
+  const edges=size.nodes.map((a,i)=>{
+   const b=size.nodes[(i+1)%size.nodes.length],h=Math.abs(a.rise||0);
+   const chord=Math.hypot(a.x-b.x,a.y-b.y);
+   const r=h&&chord?chord*chord/(8*h)+h/2:0;
+   return {start:'M'+a.x+' '+a.y,segment:(r?' A'+r+' '+r+' 0 '+(h>chord/2?1:0)+' '+(a.rise>0?1:0)+' ':' L')+b.x+' '+b.y,enabled:a.enabled!==false};
+  });
+  const glass=draw('path',{d:edges[0].start+edges.map(e=>e.segment).join('')+' Z',fill:'#30474e'});
+  contour.append(glass);
+  for(const e of edges)if(e.enabled)contour.append(draw('path',{d:e.start+e.segment,fill:'none',stroke:edge,'stroke-width':large?4:2,'vector-effect':'non-scaling-stroke'}));
+  const bounds=()=>{const box=glass.getBBox();
+   if(!box.width||!box.height)return;
+   const scale=Math.min(172/box.width,112/box.height);
+   contour.setAttribute('transform','translate('+(120-scale*(box.x+box.width/2))+' '+(80-scale*(box.y+box.height/2))+') scale('+scale+')');
+   if(sill)draw('rect',{x:110-scale*box.width/2,y:79+scale*box.height/2,width:scale*box.width+20,height:8,rx:1,fill:sillColor});
+  };
+  host.replaceChildren(svg);
+  if(svg.isConnected&&svg.getBoundingClientRect().width)bounds();
+  else requestAnimationFrame(()=>{if(svg.isConnected)bounds();});
+  return;
+ }
+ const g=size.geometry||'rectangle';
+ const crown=['triangle','house','arch','halfarch'].includes(g)?h*.28:0;
+ const left=y+crown,base=y+h,right=x+w;
+ const roof=g==='arch'?' Q120 '+(y-crown)+' '+right+' '+left:
+  g==='halfarch'?' Q'+x+' '+y+' '+right+' '+y:
+  crown?' L120 '+y+' L'+right+' '+left:' H'+right;
+ const outline='M'+x+' '+base+' V'+left+roof+' V'+base;
+ draw('path',{d:outline+' Z',fill:'#30474e',stroke:'#9baeb0','stroke-width':3,opacity:slopes?1:.4,'data-shape':g});
+ path('M'+(x+w*.15)+' '+(y+h*.61)+'l'+w*.29+' '+(-h*.33)+' M'+(x+w*.26)+' '+(y+h*.62)+'l'+w*.18+' '+(-h*.2),'#526e77',1.8);
+ if(slopes)path(outline+(g==='square'||size.parts?.some(p=>p.side==='Нижняя')?' Z':''),edge,6);
+ if(sill)draw('rect',{x:x-10,y:base-1,width:w+20,height:8,rx:1,fill:sillColor});
+ if(large&&slopes&&!crown){
   path('M'+x+' '+(y-5)+'v-10m0 5h'+w+'m0 -5v10 M'+(x-6)+' '+y+'h-10m5 0v'+h+'m-5 0h10','#dfb985',1.2);
  }
  host.replaceChildren(svg);
 }
-function drawing(p,inputs,read,update){
+function drawing(p,inputs,read,update,size={}){
  const box=div(p,'ok-drawing'),picture=div(box,'ok-picture');
  const keys=[['width','Ширина'],['height','Высота'],['depth','Глубина'],['length','Подоконник'],['sillDepth','Глубина подоконника']];
  const buttons=[];
@@ -169,10 +220,10 @@ function drawing(p,inputs,read,update){
  }
  function refresh(){
   const {slopes,sill,choice}=read();
-  sketch(picture,{width:inputs.width?.value,height:inputs.height?.value},slopes,sill,choice,true);
+  sketch(picture,{...size,width:inputs.width?.value??size.width,height:inputs.height?.value??size.height},slopes,sill,choice,true);
   for(const {b,key,title,input} of buttons){
    b.hidden=['length','sillDepth'].includes(key)?!sill:!slopes;
-   b.textContent=(key==='sillDepth'?'Глубина':title)+' '+(input.value||'—');
+   b.textContent=(key==='sillDepth'?'Гл. подок.':key==='depth'?'Гл. откоса':title)+' '+(input.value||'—');
   }
   box.classList.toggle('has-sill',sill);
  }
@@ -217,7 +268,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
    for(const g of groups){
     const size=dimensions(g.row);
     for(const i of g.items){
-     const a=g.row&&size.width&&size.height?[size.width,size.height,size.depth].filter(Boolean).join(' × '):g.row?'По деталям':'';
+     const a=g.row?[sizeCaption(size),depthCaption(size)].filter(Boolean).join(' · '):'';
      const b=i.sill?'Под. '+i.sill.length+' × '+i.sill.depth:'';
      el(saved,'p','№'+i.no+'   '+[a,b].filter(Boolean).join(' / '));
     }
@@ -230,6 +281,8 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  let inAdvanced=false;
  let options=picker(info,initial,false,()=>sync());
  const persist=tick(info,'Для следующих замеров заказа');
+ const choices=()=>JSON.stringify([...info.querySelectorAll('input,select')].map(e=>e.type==='checkbox'?e.checked:e.value));
+ let originalChoices=choices();
  const state=()=>({slopes:hasWall(),sill:hasSill(),choice:options.read(false)});
  const frame=drawing(controls,{width,height,depth,length,sillDepth},state);
  function mode(show){
@@ -256,7 +309,8 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  for(const i of [width,height,depth,length,sillDepth])i.addEventListener('input',updateShortcut);
  mode(false);sync();
  return {
-  hasWall,hasSill,focus,
+  hasWall,hasSill,focus,switcher,
+  changed:()=>choices()!==originalChoices,
   hasInput:()=>!!(length.value||sillDepth.value),
   hasChoice:()=>Object.values(options.read(false)).some(Boolean),
   mountAdvanced(host){
@@ -264,11 +318,11 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
    const panel=el(host,'section','','ok-kit ok-advanced-opening');
    panel.setAttribute('aria-label','Комплектация нового проёма');
    if(hasSill()){
-    el(panel,'strong','Подоконник нового проёма');
+    el(panel,'strong','Подоконник');
     panel.append(sillFields);
    }
    panel.append(info);
-   return hasSill()?length:null;
+   return {panel,first:hasSill()?length:null,missing:()=>hasSill()&&[length,sillDepth].find(i=>!(+i.value>0))};
   },
   data(){
    const choice=options.read(),size=hasSill()?{length:+length.value,depth:+sillDepth.value}:null;
@@ -284,7 +338,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
     info.querySelector('.ok-options').remove();options=picker(info,initial,false,sync);
     info.append(persist.parentElement);
    }
-   info.open=false;sync();focus();
+   originalChoices=choices();info.open=false;sync();focus();
   }
  };
 }
@@ -345,8 +399,9 @@ function board({db,order,commit,addWindow,editSills}){
    const c=item.choice,s=item.sill,size=dimensions(row);
    if(!listMode)thumb(b,row,item);
    const caption=div(b,'ok-caption');
-   const dims=row&&size.width&&size.height?[size.width,size.height,size.depth].filter(Boolean).join(' × '):row?'По деталям':'';
+   const dims=row?sizeCaption(size):'';
    if(dims)el(caption,'strong',dims);
+   if(depthCaption(size))el(caption,'small',depthCaption(size));
    if(s)el(caption,'strong','Под. '+s.length+' × '+s.depth);
    const inherited=!c.wall&&(row?.cuttingMaterial||row?.finish);
    const wallLabel=inherited==='laminated'?'Ламинация по типу':inherited==='white'?'Белые по типу':'';
@@ -434,7 +489,7 @@ function board({db,order,commit,addWindow,editSills}){
   else el(main,'p','Выбор подставится в следующие замеры. Сохранённые окна останутся прежними.','ok-note');
   const picks=picker(main,initial,items.length>1,()=>drawingView?.refresh());
   picks.show(slopes,sills);
-  const drawingView=frame&&drawing(frame,inputs,()=>({slopes,sill:sills||!!addSill?.checked,choice:picks.read(false)}));
+  const drawingView=frame&&drawing(frame,inputs,()=>({slopes,sill:sills||!!addSill?.checked,choice:picks.read(false)}),undefined,size);
   if(!editable){
    main.querySelectorAll('input,select,button').forEach(e=>e.disabled=true);button(actions,'Назад',gallery);return;
   }
