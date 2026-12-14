@@ -2909,11 +2909,20 @@ test('DEV-006 a pending specification does not block physical cutting confirmati
  expect(await page.evaluate(k=>JSON.parse(window.otStorage.getItem(k)),key)).toEqual(payload.database);
 });
 
-test('project closing keeps customer payments on the parent and settles each crew in its own child order',async({page})=>{
+test('DEV-006 joint cut, two crews and project settlement survive backup, recovery and reopening',async({page,browser})=>{
+ test.setTimeout(80000);
+ page.setDefaultTimeout(8000);
  await page.setViewportSize({width:320,height:844});
  const key='otkos31_orders_alzex_one_journal_v1',dirKey='otkos31_tx_directories_v1',date='2026-01-02';
- const root={id:'review-tree-root',name:'Учебный проект',status:'В работе',parent:null};
- const kids=['А','Б'].map((name,i)=>({id:'review-tree-child-'+i,name:'Учебный участок '+name,status:'В работе',parent:root.id}));
+ const ledgerKey='otRemnantsV1',main='Основной склад',materialId='material:сэндвич-панель';
+ const root={id:'review-tree-root',name:'Учебный проект',status:'В работе',parent:null,
+  windowTypes:[{id:'common',name:'Общий тип',revision:1,planned:3,
+   geometry:{parts:[{side:'Верхняя',length:1000,depth:200}]}}],
+  quoteVersionsV1:[{project:'Учебный проект',version:1,mode:'simple',vat:0,total:2600,rows:[['Монтаж откосов','п.м.',2,1300]]}]};
+ const kids=['А','Б'].map((name,i)=>({id:'review-tree-child-'+i,name:'Учебный участок '+name,status:'Новый замер',customer:'Учебный заказчик',parent:root.id}));
+ root.windowAllocations=kids.map((o,i)=>({projectId:o.id,typeId:'common',quantity:2-i}));
+ kids[1].windowTypes=[{id:'individual',name:'Отдельный замер',mode:'advanced',geometry:'rectangle',
+  count:1,parts:[{side:'Верхняя',length:750,depth:245}]}];
  const crews=['А','Б'].map((name,i)=>({id:'review-tree-crew-'+i,name:'Учебная бригада '+name,members:['Учебный монтажник '+name]}));
  const work=kids.map((o,i)=>({id:'review-tree-work-'+i,orderId:o.id,kind:'accrual',name:'Монтаж откосов',financeCentre:'slopes',
   amount:i===0?1000:1600,price:i===0?250:800,qty:i===0?4:2,unit:'п/м',done:false,date}));
@@ -2921,15 +2930,15 @@ test('project closing keeps customer payments on the parent and settles each cre
  await page.addInitScript(({key,dirKey,crews,db})=>{
   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(db));
   if(!localStorage.getItem(dirKey))localStorage.setItem(dirKey,JSON.stringify({brigadesV1:crews}));
- },{key,dirKey,crews,db:{schemaVersion:1,devProjectsV1:true,orders:[root,...kids],journal:[...work,advance]}});
+ },{key,dirKey,crews,db:{schemaVersion:6,devProjectsV1:true,orders:[root,...kids],journal:[...work,advance]}});
  const card=page.locator('#ot-order-card'),status=card.locator('#oc-status'),az=page.locator('#az-app'),modal=page.locator('#az-modal');
  const menu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус ·'});
- const read=()=>page.evaluate(id=>{
+ const read=(target=page)=>target.evaluate(({id,ledgerKey})=>{
   const db=window.otDatabaseSnapshot(),a=window.otJointAnalytics(id);
   const stock=window.otStockReport(db.journal,window.otMaterialCore.read().items);
-  return {db,summary:a.summary,byOrder:a.rows.map(r=>({id:r.id,summary:r.summary})),cash:window.otCompanyCash(),stock:stock.rows,
+  return {db,ledger:JSON.parse(window.otStorage.getItem(ledgerKey)),summary:a.summary,byOrder:a.rows.map(r=>({id:r.id,summary:r.summary})),cash:window.otCompanyCash(),stock:stock.rows,
    issues:window.otJournalIntegrity(db),stockIssues:stock.issues};
- },root.id);
+ },{id:root.id,ledgerKey});
  const open=async order=>{
   await page.goto('http://127.0.0.1:8080/');
   const chip=page.locator('#ot-status-chips button[data-value="all"]');
@@ -2986,8 +2995,120 @@ test('project closing keeps customer payments on the parent and settles each cre
   await az.locator('input[data-check="'+draft.id+'"]').check();
   await expect(az.locator('input[data-check="'+draft.id+'"]')).toBeChecked();
  };
- await open(root);const start=await read();
+ await open(root);
+ const supply=await page.evaluate(({date,main,materialId})=>{
+  const material=window.otMaterialCore.read().items.find(m=>m.id!==materialId&&window.otMaterialCore.units(m).some(u=>u.factor===1&&u.name===m.unit));
+  if(!material)throw Error('Missing synthetic consumable');
+  for(const [id,mid,qty,unit,price] of [
+   ['review-tree-panel',materialId,3,'лист',600],['review-tree-supply',material.id,5,material.unit,20],
+  ]){
+   const t={id,kind:'purchase',qty,unit,price,amount:qty*price,paid:true,done:true,
+    location:main,date,account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
+   window.otAddStockPurchase({...t,...window.otMaterialCore.bind(t,mid,null)});
+  }
+  return material;
+ },{date,main,materialId});
+ const uncut=await read();
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await openMeasurementRoute(page,'cut');
+ const cutUI=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+ await cutUI.getByRole('button',{name:'Совместный раскрой подпроектов',exact:true}).click();
+ const joint=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Совместный раскрой · предварительно',exact:true})});
+ await expect(joint.getByRole("checkbox",{name:kids[0].name,exact:true})).toBeChecked();
+ await expect(joint.getByRole("checkbox",{name:kids[1].name,exact:true})).toBeChecked();
+ const compare=joint.getByRole('button',{name:'Общий расчёт материалов и работ',exact:true});
+ await compare.click();
+ await expect(joint.getByText(/^4 окон · 3.75 п.м./)).toBeVisible();
+ await joint.getByRole("checkbox",{name:kids[0].name,exact:true}).uncheck();
+ await compare.click();
+ await expect(joint.getByText(/^2 окон · 1.75 п.м./)).toBeVisible();
+ expect(await read()).toEqual(uncut);
+ await joint.getByRole("checkbox",{name:kids[0].name,exact:true}).check();
+ await compare.click();
+ await joint.locator('summary').filter({hasText:/^2000×3000 ·/}).click();
+ await joint.getByRole('button',{name:'Сохранить предварительный расчёт',exact:true}).click();
+ await expect(joint.getByText(/Предварительный расчёт сохранён/)).toBeVisible();
+ const draft=(await read()).db.orders[0].jointEstimateV1;
+ expect(draft.orderIds).toEqual(kids.map(o=>o.id));
+ expect(draft.sheets).toHaveLength(1);
+ const parts=draft.sheets.flatMap(s=>s.parts);
+ expect(parts.map(p=>p.orderId).sort()).toEqual(kids.flatMap(o=>[o.id,o.id]).sort());
+ expect(new Set(parts.map(p=>p.id)).size).toBe(4);
+ expect(JSON.parse(draft.snapshot).map(p=>p.spec.rows.map(r=>[r.id,r.count]))).toEqual([
+  [['common',2]],[['individual',1],['common',1]],
+ ]);
+ const openJoint=()=>joint.getByRole('button',{name:'Открыть сохранённый расчёт',exact:true}).click();
+ await joint.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await cutUI.getByRole('button',{name:'Совместный раскрой подпроектов',exact:true}).click();
+ await openJoint();
+ page.once('dialog',d=>d.accept());
+ await joint.getByRole('button',{name:'Подтвердить производственный план',exact:true}).click();
+ await openJoint();
+ const confirmed=await read();
+ expect(confirmed.db.orders[0].jointEstimateV1.status).toBe('confirmed');
+ expect(confirmed.db.journal).toEqual(uncut.db.journal);
+ expect(confirmed.ledger).toEqual(uncut.ledger);
+ const panelStock=joint.getByText('Проверка запаса панелей',{exact:true}).locator('..');
+ await panelStock.locator(':scope > summary').click();
+ await panelStock.locator('select').nth(0).selectOption(materialId);
+ await panelStock.locator('select').nth(1).selectOption(main);
+ await joint.getByRole('button',{name:'Проверить наличие',exact:true}).click();
+ await expect(joint.getByText(/В наличии: 3 · Дефицит: 0/)).toBeVisible();
+ expect(await read()).toEqual(confirmed);
+ const preview=joint.getByRole('button',{name:'Предпросмотр проведения панелей'});
+ const post=joint.getByRole('button',{name:'Подтвердить списание панелей'});
+ await preview.click();
+ await expect(post).toBeEnabled();
+ expect(await read()).toEqual(confirmed);
+ page.once('dialog',d=>d.accept());
+ await post.click();
+ await expect(joint.getByText(/Панели списаны/)).toBeVisible();
+ const start=await read();
+ const plan=start.db.orders[0].jointEstimateV1;
+ expect(start.ledger.confirmed).toEqual([plan.cutId]);
+ expect(start.ledger.cuts[0]).toMatchObject({id:plan.cutId,orderId:root.id});
+ expect([...start.ledger.cuts[0].participantIds].sort()).toEqual(kids.map(o=>o.id));
+ expect(start.ledger.cuts[0].result.sheets.flatMap(s=>s.parts)).toHaveLength(4);
+ const cuts=start.db.journal.filter(t=>t.jointEstimateId===plan.id);
+ expect(cuts.filter(t=>t.cutMovement==='detail').map(t=>t.orderId).sort()).toEqual(kids.map(o=>o.id));
+ expect(cuts.every(t=>t.done&&t.kind==='stockOut'&&t.materialId===materialId&&t.location===main)).toBe(true);
+ expect(new Set(cuts.map(t=>t.id)).size).toBe(cuts.length);
+ const panel=state=>state.stock.find(x=>x.id===materialId);
+ expect(panel(start).locations[main]).toBeLessThan(panel(uncut).locations[main]);
+ expect(panel(uncut).locations[main]-panel(start).locations[main]).toBeCloseTo(cuts.reduce((n,t)=>n+t.qty,0)/6,7);
+ await preview.click();
+ await expect(post).toBeDisabled();
+ await expect(joint.getByText('План недоступен для проведения',{exact:true})).toBeVisible();
+ expect(await read()).toEqual(start);
+ for(const child of kids){await open(child);await change('В работе');}
+ // Joint panels are posted directly. The crews separately receive and spend consumables.
+ const supplyStock=state=>state.stock.find(x=>x.id===supply.id);
+ const issued=await page.evaluate(({crews,supply,date})=>crews.map((crew,i)=>{
+  const move=window.OtObjectStock.movement({id:'review-tree-issue-'+i,material:supply,unit:supply.unit,
+   qty:2,date,from:{type:'main'},to:{type:'brigade',id:crew.id}});
+  window.otAddStockMove(move);
+  return move;
+ }),{crews,supply,date});
+ const withCustody=await read();
+ expect(issued.map(t=>t.toLocation)).toEqual(crews.map(c=>'brigade:'+c.id));
+ expect(supplyStock(withCustody).locations).toMatchObject({
+  [main]:1,...Object.fromEntries(issued.map(t=>[t.toLocation,2])),
+ });
+ expect(withCustody.cash).toEqual(start.cash);
  await complete(0,2,100);
+ for(const i of [0,1]){
+  const before=await read();
+  await page.evaluate(({i,orderId,materialId,unit,location})=>{
+   window.otPostStockOut({id:'review-tree-consume-'+i,orderId,materialId,qty:2,unit,location,
+    date:new Date().toLocaleDateString('sv-SE')});
+  },{i,orderId:kids[i].id,materialId:supply.id,unit:supply.unit,location:issued[i].toLocation});
+  const after=await read();
+  expect(after.db.journal).toHaveLength(before.db.journal.length+1);
+  expect(after.db.journal.at(-1)).toMatchObject({kind:'stockOut',orderId:kids[i].id,location:issued[i].toLocation,
+   qty:2,stockCost:40,done:true});
+  expect(supplyStock(after).locations[issued[i].toLocation]||0).toBe(0);
+  expect(after.cash).toEqual(start.cash);
+ }
  expect((await read()).summary).toMatchObject({performed:500,salaryAccrued:200,received:500});
  await blocked('Исполнено','Не выполнены работы');
  await complete(0,2,100);await change('Исполнено');
@@ -3026,8 +3147,58 @@ test('project closing keeps customer payments on the parent and settles each cre
   statusHistory:[...o.statusHistory,{from:'Исполнено',to:'Закрыто',reason:'Учебная сверка',date:expect.any(String)}]}));
  expect(closed.db.journal).toEqual(paid.db.journal);
  expect(closed).toMatchObject({summary:paid.summary,cash:paid.cash,stock:paid.stock,issues:[],stockIssues:[]});
+ expect(closed.db.orders[0].quoteVersionsV1).toEqual(root.quoteVersionsV1);
+ expect(closed.ledger).toEqual(start.ledger);
+ expect(closed.db.journal.filter(t=>t.cutMovement)).toEqual(cuts);
  await open(root);await expect(status).toHaveText('Закрыто');
  expect(await read()).toEqual(closed);
+
+ const url='http://127.0.0.1:8080/';
+ await page.goto(url);
+ await page.locator('#ot-backup-button').click();
+ const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#ot-export').click()]);
+ const buffer=require('node:fs').readFileSync(await download.path());
+ const payload=JSON.parse(buffer);
+ expect(payload.version).toBe(3);
+ expect(payload.database).toEqual(closed.db);
+ expect(payload.cuttingLedger).toEqual(closed.ledger);
+ expect(payload.directories.brigadesV1).toEqual(crews);
+
+ const target=await browser.newPage({viewport:{width:320,height:844},isMobile:true,hasTouch:true});
+ try {
+  await target.goto(url);
+  await target.locator('#ot-backup-button').click();
+  const upload=()=>target.locator('#ot-import-file').setInputFiles({name:'training-project.json',mimeType:'application/json',buffer});
+  const readAll=()=>target.evaluate(([key,ledgerKey,dirKey])=>[key,ledgerKey,dirKey].map(k=>JSON.parse(window.otStorage.getItem(k))),[key,ledgerKey,dirKey]);
+  target.once('dialog',d=>d.accept());
+  await Promise.all([target.waitForEvent('load'),upload()]);
+  expect(await readAll()).toEqual([closed.db,closed.ledger,payload.directories]);
+  expect(await read(target)).toEqual(closed);
+  await target.locator('#ot-backup-button').click();
+  target.once('dialog',d=>d.accept());
+  await upload();
+  await expect(target.locator('#ot-backup-message')).toContainText('Эта копия уже восстановлена');
+  expect(await readAll()).toEqual([closed.db,closed.ledger,payload.directories]);
+  await target.goto(url);
+  const closedChip=target.locator('#ot-status-chips button[data-value="Закрыто"]');
+  if(!await closedChip.isVisible())await target.locator('#ot-status-summary').click();
+  await closedChip.click();
+  await target.locator('[data-orders-open="'+root.id+'"]').click();
+  const targetStatus=target.locator('#oc-status');
+  await expect(targetStatus).toHaveText('Закрыто');
+  const targetMenu=target.locator('dialog.oc-picker[open]').filter({hasText:'Статус ·'});
+  for(const value of ['Исполнено','Закрыто']){
+   await targetStatus.click();
+   target.once('dialog',d=>d.accept('Учебная повторная сверка'));
+   await targetMenu.getByRole('button',{name:value+' · Доступно',exact:true}).click();
+   await expect(targetStatus).toHaveText(value);
+   const reopened=await read(target);
+   expect(reopened).toMatchObject({ledger:closed.ledger,summary:closed.summary,byOrder:closed.byOrder,
+    cash:closed.cash,stock:closed.stock,issues:[],stockIssues:[]});
+   expect(reopened.db.journal).toEqual(closed.db.journal);
+   expect(reopened.db.orders[0].quoteVersionsV1).toEqual(root.quoteVersionsV1);
+  }
+ }finally{await target.close()}
 });
 
 test('joint quote forms and optional sketches stay fixed after approval of a new child quote',async({page})=>{

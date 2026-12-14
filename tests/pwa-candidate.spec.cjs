@@ -733,14 +733,26 @@ test('staged wages preserve the legacy budget and prevent old PWA from editing s
  }
 });
 
-for(const [baselineSha,packageDigest,sameVersion,schema=7] of [
+for(const [baselineSha,packageDigest,hasBadge,schema=7] of [
  ['15ec2a3d1c20c5a0acebb58408c0bd28ff5ff774','003555235c8433d1cf6cfde8fada1ee153e50a2965811bb8d032b7bda7550776',false],
  ['410530c3e2359be2934f78a94ec67f643ca85a29','531fc3861fec3364146defb908541319475231cce12026cb355dfde1b2fbd515',true],
  ['79424114f3d6797fe8185698a12756370d73f481','3a7132b76491499acadfec5b210f9d81f0c341db87ddb695b9ebb0936c181001',true,10],
-])test(sameVersion?'TEST '+baselineSha.slice(0,7)+' keeps schema '+schema+' through same-number update, offline and code rollback':'installed TEST identifies the exact active build after upgrade, offline reopening and rollback',async({browser})=>{
+ ['8b1882e951fb13b3d5729be73fcaa9f4ee6ac1e7','92dd82bf061ffda0786d1db15d767bf30d98b54acc6ce318618b70cfc4d95f02',true,10],
+])test(hasBadge?'TEST '+baselineSha.slice(0,7)+' keeps schema '+schema+' through update, offline and code rollback':'installed TEST identifies the exact active build after upgrade, offline reopening and rollback',async({browser})=>{
  test.setTimeout(50000);
- const initial=sameVersion?JSON.stringify({...fixture,schemaVersion:schema}):bytes;
+ let initial=hasBadge?JSON.stringify({...fixture,schemaVersion:schema}):bytes, stock=null;
+ if(schema===10){
+  const model=require('../full-review-import.js'), base=require('./fixtures/review-stock-issue.cjs')();
+  const linked=base.db.orders[0],link=linked.reviewStockLinksV1[0];
+  const issued=model.issueStockDetail({order:linked,link,ledger:base.ledger,journal:base.db.journal,
+   material:{id:base.stock.materialId,unit:'лист',name:'Сэндвич-панель'},unit:{name:'м²',factor:6},date:'2026-01-03'});
+  const journal=[base.db.journal[0],issued.entry];
+  const returned=model.returnStockDetail({order:linked,link,ledger:issued.ledger,journal,date:'2026-01-04'});
+  initial=JSON.stringify({...fixture,schemaVersion:schema,orders:[...fixture.orders,linked],journal:[...fixture.journal,...journal,returned.entry]});
+  stock=JSON.stringify(returned.ledger);
+ }
  const baselineRead=name=>execFileSync('git',['show',baselineSha+':'+name],{cwd:root});
+ const baselineVersion=String(baselineRead('index.html')).match(/window\.otVersion = '([^']+)'/)[1];
  const targetSha=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
  // The current packager must produce the existing published TEST byte for byte.
@@ -776,22 +788,29 @@ for(const [baselineSha,packageDigest,sameVersion,schema=7] of [
  };
  const badge=page=>page.locator('#ot-test-build');
  const expectBaselineBadge=async page=>{
-  if(sameVersion){
-   await expect(page.locator('#ot-release-label span')).toHaveText('ТЕСТ · v'+newVersion);
+  if(hasBadge){
+   await expect(page.locator('#ot-release-label span')).toHaveText('ТЕСТ · v'+baselineVersion);
    await expect(badge(page)).toHaveAttribute('data-source-sha',baselineSha);
   }else await expect(badge(page)).toHaveCount(0);
  };
- const data=page=>page.evaluate(k=>localStorage.getItem(k),key);
+ const data=page=>page.evaluate(k=>[localStorage.getItem(k),localStorage.getItem('otRemnantsV1')],key);
+ const identity=files=>{
+  const {id,start_url,scope,display}=JSON.parse(files.get('manifest.webmanifest'));
+  return {id,start_url,scope,display};
+ };
+ expect(identity(candidate)).toEqual(identity(baseline));
  served=baseline;
  try{
-  await context.addInitScript(([k,initial,expectedOrigin])=>{
-   if(location.origin===expectedOrigin && localStorage.getItem(k)===null)localStorage.setItem(k,initial);
-  },[key,initial,origin]);
+  await context.addInitScript(([k,initial,stock,expectedOrigin])=>{
+   if(location.origin!==expectedOrigin||localStorage.getItem(k)!==null)return;
+   localStorage.setItem(k,initial);
+   if(stock!==null)localStorage.setItem('otRemnantsV1',stock);
+  },[key,initial,stock,origin]);
   let page=await context.newPage();
   await page.goto(origin);
   await stable(page,baseline);
   await expectBaselineBadge(page);
-  expect(await data(page)).toBe(initial);
+  expect(await data(page)).toEqual([initial,stock]);
   served=candidate;
   await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
   await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
@@ -802,7 +821,7 @@ for(const [baselineSha,packageDigest,sameVersion,schema=7] of [
   await expect(badge(page)).toHaveText(targetSha.slice(0,7));
   await expect(badge(page)).toHaveAttribute('data-source-sha',targetSha);
   expect(await page.locator('#ot-release-label').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
-  expect(await data(page)).toBe(initial);
+  expect(await data(page)).toEqual([initial,stock]);
   await page.close();
 
   await context.setOffline(true);
@@ -816,14 +835,14 @@ for(const [baselineSha,packageDigest,sameVersion,schema=7] of [
   });
   await Promise.all([full,badge(page).click()]);
   expect(buildFileRequests).toBe(0);
-  expect(await data(page)).toBe(initial);
+  expect(await data(page)).toEqual([initial,stock]);
 
   await context.setOffline(false);
   served=baseline;
   await update(page);
   await stable(page,baseline);
   await expectBaselineBadge(page);
-  expect(await data(page)).toBe(initial);
+  expect(await data(page)).toEqual([initial,stock]);
  }finally{
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
