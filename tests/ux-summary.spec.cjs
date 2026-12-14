@@ -122,6 +122,13 @@ for(const width of [320,375,430]){
   await expect(rate).toHaveValue('285.71');
   expect(await read(page)).toEqual(initial);
   expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.getByText('Комиссия и НДС',{exact:true}).click();
+  const smallTargets=await dialog.locator('button:visible,summary:visible,select:visible,input:visible:not([type=checkbox],[type=radio])').evaluateAll(nodes=>
+   nodes.filter(node=>{const box=node.getBoundingClientRect();return box.width<47.9||box.height<47.9;}).map(node=>node.getAttribute('aria-label')||node.textContent));
+  expect(smallTargets).toEqual([]);
+  await total.focus();
+  await expect(total).toBeFocused();
+  await expect(total).toHaveCSS('outline-style','solid');
   await dialog.getByRole('button',{name:'Применить к черновику КП'}).click();
   await expect(page.getByRole('dialog',{name:'Коммерческое предложение'})).toBeVisible();
   await page.goBack();

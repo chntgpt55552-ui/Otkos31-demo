@@ -2269,6 +2269,7 @@ test('warehouse purchase receipt and payment are independent persisted operation
 });
 
 test('DEV-006 receives grouped supplier lines in parts without duplicating cash or stock',async({page})=>{
+ await page.setViewportSize({width:320,height:844});
  const key='otkos31_orders_alzex_one_journal_v1';
  const supplier='Поставщик CI DEV-006';
  await page.goto('http://127.0.0.1:8080/');
@@ -2288,7 +2289,25 @@ test('DEV-006 receives grouped supplier lines in parts without duplicating cash 
   return {a,b,today,location,orderId,account};
  },{key,supplier});
  await page.reload();
- const showStock=()=>page.locator('#ot-module-nav [data-module=stock]').click();
+ const nav=page.locator('#ot-module-nav'),panel=page.locator('#ot-module-page');
+ const showStock=()=>nav.locator('[data-module=stock]').click();
+ const metric=id=>panel.locator('[data-module-metric="'+id+'"] dd');
+ const stockTotals=async(stockValue,due,count)=>{
+  const summary=panel.getByRole('region',{name:'Остатки и закупки'});
+  await expect(summary.locator('dl>div')).toHaveCount(2);
+  await expect(summary.getByText('К оплате за закупки',{exact:true})).toHaveCount(1);
+  await expect(metric('stock-value')).toHaveText(stockValue+' ₽');
+  await expect(metric('purchase-due')).toContainText(due+' ₽');
+  await expect(metric('purchase-due').locator('small')).toHaveText(count+' поз.');
+  expect(await summary.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ };
+ const financeTotals=async(value)=>{
+  const before=await page.evaluate(()=>window.otDatabaseSnapshot());
+  await nav.locator('[data-module=finance]').click();
+  await expect(panel.getByText('Оплаты за материалы за вычетом сторно',{exact:true})).toBeVisible();
+  await expect(metric('paid-materials')).toHaveText(value+' ₽');
+  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
+ };
  await showStock();
  await page.getByText(/^Потребность в закупках · 2/).click();
  await page.getByRole('button',{name:'+ Групповая закупка',exact:true}).click();
@@ -2300,6 +2319,7 @@ test('DEV-006 receives grouped supplier lines in parts without duplicating cash 
  expect(rows).toHaveLength(2);
  expect(a).toMatchObject({qty:4,amount:80,paid:false,stockReceived:false,purchaseGroupId:b.purchaseGroupId});
  expect(b).toMatchObject({qty:3,amount:35,paid:false,stockReceived:false});
+ await stockTotals('20,00','115,00',2);
  const stockView=()=>page.evaluate(({a,b,location,key})=>{
   const j=window.otStockJournal(),m=window.otMaterialCore.read().items,s=window.otStockReport(j,m),n=window.otPurchaseNeeds(j,m);
   return {j,issues:[...s.issues,...n.issues],cash:window.otCompanyCash(),a:s.rows.find(x=>x.id===a.id),b:s.rows.find(x=>x.id===b.id),
@@ -2309,6 +2329,9 @@ test('DEV-006 receives grouped supplier lines in parts without duplicating cash 
  await confirmEntry(a.id,{pay:true});
  expect((await stockView()).cash.purchases).toBe(100);
  await page.reload();
+ await showStock();
+ await stockTotals('20,00','35,00',1);
+ await financeTotals('100,00');
  await showStock();
  await page.locator('#ot-module-page summary').filter({hasText:/^Закупки$/}).click();
  await page.getByText(/^Заявки поставщикам · 1/).click();
@@ -2328,6 +2351,7 @@ test('DEV-006 receives grouped supplier lines in parts without duplicating cash 
  expect(partial.needs.find(n=>n.id===fixture.a.id)).toMatchObject({available:3,incoming:3,deficit:0});
  expect(partial.needs.find(n=>n.id===fixture.b.id)).toMatchObject({available:0,incoming:3,deficit:0});
  expect(partial.cash.purchases).toBe(100);
+ await stockTotals('40,00','35,00',1);
  const part=partial.j.find(t=>t.id===a.id).stockReceiptsV1[0];
  await expect(confirmEntry(a.id,{receive:true,receiveQty:1,expectedReceived:0,receiptId:'stale-form',receiveOn:fixture.today})).rejects.toThrow(/остаток изменился/);
  await expect(confirmEntry(a.id,{receive:true,receiveQty:1,expectedReceived:1,receiptId:part.id,receiveOn:fixture.today})).rejects.toThrow(/уже проведено/);
@@ -2359,6 +2383,9 @@ test('DEV-006 receives grouped supplier lines in parts without duplicating cash 
  expect(done.j.find(t=>t.id==='dev006-issue').stockCost).toBe(13.33);
  await page.reload();
  expect(await stockView()).toEqual(done);
+ await showStock();
+ await stockTotals('121,67','0,00',0);
+ await financeTotals('135,00');
 });
 
 test('DEV-007 project analytics only uses dated stages consistent with confirmed work',async({page})=>{

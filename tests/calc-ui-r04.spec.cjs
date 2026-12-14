@@ -539,3 +539,92 @@ test('Alzex shows each transaction once across project and children, preserving 
  expect(await ids()).toEqual(expected);
  expect(await db(page)).toEqual(before);
 });
+
+for(const width of [320,430]){
+ test('DEV-UX-001 keeps one order across cutting, quote, finance, stock and backup at '+width,async({page})=>{
+  await page.setViewportSize({width,height:820});
+  await seed(page,JSON.stringify(fixture));
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(home);
+  const card=page.locator('#ot-order-card'),calc=card.locator('#oc-sheet');
+  const order=page.locator('[data-orders-open="calc-ui-r04"]');
+  const tabs=name=>card.getByRole('tab',{name,exact:true});
+  await order.click();
+  const before=await db(page);
+  await tabs('Расчёт').click();
+  await openSection(calc,'measure');
+  const cut=calc.locator('[data-oc-route=cut]');
+  await cut.click();
+  const cutting=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+  await expect(cutting).toBeVisible();
+  expect(await cutting.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.goBack();
+  await expect(cut).toBeFocused();
+  expect(await db(page)).toEqual(before);
+
+  await openSection(calc,'quote');
+  await calc.locator('[data-cc-field=quote-0-2]').fill('11,25');
+  await expect(calc.locator('[data-cc=revenue]')).toContainText(/2\s625/);
+  expect(await db(page)).toEqual(before);
+  await calc.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+  const saved=structuredClone(before);
+  saved.orders[0].quoteDraftsV1.simple[0][2]=11.25;
+  expect(await db(page)).toEqual(saved);
+
+  await openSection(calc,'docs');
+  const docs=calc.locator('[data-oc-route=docs]');
+  await docs.click();
+  const pdf=page.getByRole('dialog',{name:'Предпросмотр PDF'});
+  await pdf.getByLabel('Версия КП для PDF',{exact:true}).selectOption('4');
+  await page.evaluate(()=>{
+   const original=CanvasRenderingContext2D.prototype.fillText;window.otLifecyclePdf=[];
+   CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+    window.otLifecyclePdf.push(String(text));return original.call(this,text,...args);
+   };
+  });
+  await pdf.getByRole('button',{name:'Открыть предпросмотр',exact:true}).click();
+  await expect(pdf.getByAltText('Страница документа')).toBeVisible();
+  const printed=await page.evaluate(()=>window.otLifecyclePdf.join(' '));
+  expect(printed).toMatch(/2[\s\u00a0]?525[.,]00/);
+  expect(printed).not.toMatch(/2[\s\u00a0]?625[.,]00|Себестоимость|Прибыль/);
+  await page.goBack();
+  await expect(docs).toBeFocused();
+
+  await tabs('Финансы').click();
+  const journal=card.locator('#az-app.az-inline');
+  await expect(journal).toBeVisible();
+  await journal.locator('[data-mode=list]').click();
+  await expect(journal.locator('#az-content')).toContainText('Нет транзакций');
+  await expect(card.locator('[data-oc-fin=quote] b')).toHaveText('2 525 ₽');
+  await card.locator('#oc-back').click();
+  const nav=page.locator('#ot-module-nav'),warehouse=page.locator('#ot-module-page');
+  await nav.locator('[data-module=stock]').click();
+  await expect(warehouse.getByRole('heading',{name:'Склад',exact:true})).toBeVisible();
+  await expect(warehouse.locator('[data-module-metric=purchase-due] dd')).toContainText('0,00 ₽');
+  expect(await warehouse.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  const materialRow=warehouse.locator('.ot-material-row').first();
+  const narrowControls=await materialRow.locator('button:visible').evaluateAll(nodes=>
+   nodes.filter(node=>{const box=node.getBoundingClientRect();return box.width<47.9||box.height<47.9;}).length);
+  expect(narrowControls).toBe(0);
+  await materialRow.locator('.ot-material-name').click();
+  const material=page.locator('#ot-material-dialog[open]');
+  await expect(material).toBeVisible();
+  expect(await material.locator('button:visible,summary:visible').evaluateAll(nodes=>
+   nodes.filter(node=>node.getBoundingClientRect().height<47.9).map(node=>node.textContent))).toEqual([]);
+  await material.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await nav.locator('[data-module=orders]').click();
+  await page.locator('#ot-backup-button').click();
+  const download=page.waitForEvent('download');
+  await page.locator('#ot-export').click();
+  const backup=JSON.parse(readFileSync(await (await download).path(),'utf8'));
+  expect(backup.database.orders).toEqual(saved.orders);
+  expect(backup.database.journal).toEqual(saved.journal);
+  await page.locator('#ot-backup-close').click();
+  await order.click();
+  await page.reload();
+  await tabs('Расчёт').click();
+  await expect(calc.locator('[data-cc=revenue]')).toContainText(/2\s625/);
+  expect(await db(page)).toEqual(saved);
+  expect(errors).toEqual([]);
+ });
+}
