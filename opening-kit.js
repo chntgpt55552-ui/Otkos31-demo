@@ -140,6 +140,72 @@ function add(db,id,rowId,count,sill,choice,defaults){
  if(defaults)draft.kit.defaults={...draft.kit.defaults,...defaults};
  return save(db,id,draft);
 }
+// Copy is a position within the current allocation, not the physical identity.
+function transfer(db,next,from,to,movements,openingIds){
+ const source=orderFor(db,from),destination=orderFor(db,to);
+ validate(db,source);validate(db,destination);
+ const sourceKit=source.openingKitV1, targetKit=destination.openingKitV1;
+ if(openingIds!==undefined&&!Array.isArray(openingIds))throw Error('Проверьте список выбранных проёмов.');
+ const ids=new Set(openingIds??[]);
+ if(openingIds!==undefined&&ids.size!==openingIds.length)
+  throw Error('Выберите каждый проём один раз.');
+ const moved=[],positions=new Map(),remainingIds=new Set(ids);
+ for(const {row,remaining,target,offset} of movements){
+  const n=row.count-(remaining?.count??0);
+  const items=(sourceKit?.items??[]).filter(i=>i.rowId===String(row.id));
+  if(!items.length)continue;
+  if(row.count>1000||target.count>1000)throw Error('Больше 1000 экземпляров в комплектации.');
+  const bound=new Map(items.map(i=>[i.copy,i]));
+  const chosen=new Set(items.filter(i=>ids.has(i.id)).map(i=>i.copy));
+  if(n===row.count&&openingIds===undefined)for(const i of items)chosen.add(i.copy);
+  if(chosen.size>n)throw Error('Выбрано больше проёмов, чем переносится.');
+  for(let copy=row.count;copy>0&&chosen.size<n;copy--)if(!bound.has(copy))chosen.add(copy);
+  if(chosen.size!==n)throw Error('Выберите номера физических проёмов для переноса.');
+  let take=0,keep=0;
+  for(let copy=1;copy<=row.count;copy++){
+   const item=bound.get(copy);
+   if(chosen.has(copy)){
+    take++;
+    if(item){moved.push({...item,rowId:String(target.id),copy:offset+take});remainingIds.delete(item.id);}
+   }else{
+    keep++;
+    if(item)positions.set(item.id,{rowId:String(remaining.id),copy:keep});
+   }
+  }
+ }
+ if(remainingIds.size)throw Error('Выбранный проём больше не входит в эту комплектацию.');
+ if(!moved.length&&!positions.size){validate(next,orderFor(next,from));validate(next,orderFor(next,to));return next;}
+ // Historical facts have no reliable per-opening allocation. Do not infer it from dimensions or position.
+ const affected=new Set([from,to]);
+ for(const x of [source,destination]){
+  for(let parent=x.parent;parent!=null;){
+   const o=orderFor(db,parent);
+   if(!o||affected.has(String(o.id)))break;
+   affected.add(String(o.id));parent=o.parent;
+  }
+ }
+ const protectedPlan=db.orders.some(o=>affected.has(String(o.id))&&(
+  o.jointQuoteVersionsV1?.length||o.jointEstimateV1?.status==='confirmed'||
+  o.jointEstimateV1?.postedAt||o.jointEstimateV1?.consumablesPostedAt));
+ if(!canEdit(db,source)||!canEdit(db,destination)||protectedPlan)
+  throw Error('Перенос физических проёмов доступен только в черновике без КП, складских привязок и операций. Проведённый факт остаётся на месте.');
+ const movedIds=new Set(moved.map(i=>i.id)),marks=new Set(targetKit?.items.map(i=>i.no)),
+  targetIds=new Set(targetKit?.items.map(i=>i.id)),targetLabels=new Set(destination.importedSillsV1?.map(s=>s.label));
+ for(const i of moved)if(marks.has(i.no)||targetIds.has(i.id)||i.sill&&targetLabels.has(i.sill.label))
+  throw Error('В принимающем проекте уже есть маркировка проёма №'+i.no+'. Перенос отменён, чтобы не менять номера.');
+ const movedSills=moved.flatMap(i=>i.sill?[i.sill]:[]),labels=new Set(movedSills.map(s=>s.label));
+ const srcItems=sourceKit.items.filter(i=>!movedIds.has(i.id)).map(i=>positions.has(i.id)?{...i,...positions.get(i.id)}:i);
+ const dstItems=[...targetKit?.items??[],...moved];
+ const srcSills=(source.importedSillsV1??[]).filter(s=>!labels.has(s.label));
+ const dstSills=[...destination.importedSillsV1??[],...movedSills];
+ if(dstSills.length>300)throw Error('В принимающем проекте будет больше 300 строк подоконников.');
+ const orders=next.orders.map(o=>String(o.id)===from?{...o,openingKitV1:{...sourceKit,items:srcItems},
+  ...(movedSills.length?{importedSillsV1:srcSills}:{})}:String(o.id)===to&&moved.length?{...o,
+  openingKitV1:{...targetKit,items:dstItems},...(movedSills.length?{importedSillsV1:dstSills}:{})}:o);
+ const result={...next,orders};
+ validate(result,orderFor(result,from));validate(result,orderFor(result,to));
+ return result;
+}
 // Same physical quantities, split only when a choice affects the cutting specification.
 function project(rows,kit){
  if(!kit)return rows;
@@ -200,6 +266,6 @@ function resize(db,id,draft,item,size){
  item.rowId=newId;item.copy=1;
  return next;
 }
-const api={canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,inherited,linkedSill};
+const api={transfer,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,inherited,linkedSill};
 if(typeof module!=='undefined')module.exports=api;else root.OtOpeningKit=api;
 })(globalThis);

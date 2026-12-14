@@ -101,3 +101,49 @@ test('select type or all, skip unchanged fields, cancel draft, reject incomplete
  await button('Сохранить').click();await expect(d.getByRole('alert')).toContainText('в другой вкладке');
  expect(await read()).toEqual(initial);
 });
+
+test('DEV-006 P0: transfer the selected physical opening from the mobile catalog and reopen it',async({page})=>{
+ await page.setViewportSize({width:360,height:820});
+ await page.addInitScript(key=>{
+  if(localStorage.getItem(key))return;
+  const sill={label:'Проём №2',material:'Не выбрано',length:1650,depth:300,count:1};
+  const geometry={mode:'simple',geometry:'rectangle',width:1500,height:1400,depth:200,parts:[
+   {side:'Левая',length:1400,depth:200},{side:'Правая',length:1400,depth:200},{side:'Верхняя',length:1500,depth:200}]};
+  localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,journal:[],orders:[
+   {id:'root',name:'Учебный объект',parent:null,status:'Просчёт',windowTypes:[{id:'type',name:'Окно А',number:1,revision:1,planned:2,geometry}],
+    windowAllocations:[{projectId:'src',typeId:'type',quantity:2}]},
+   {id:'src',name:'Подпроект А',parent:'root',status:'Просчёт',openingKitV1:{items:[
+    {id:'physical-a',no:1,rowId:'type',copy:1,choice:{}},
+    {id:'physical-b',no:2,rowId:'type',copy:2,choice:{},sill}]},importedSillsV1:[sill]},
+   {id:'dst',name:'Подпроект Б',parent:'root',status:'Просчёт'},
+  ]}));
+ },key);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips [data-value="Просчёт"]').click();
+ const children=page.locator('[data-orders-kids="root"]');
+ if(await children.getAttribute('aria-expanded')==='false')await children.click();
+ await page.locator('[data-orders-open="src"]').click();
+ await expect(page.locator('#oc-title')).toHaveText('Подпроект А');
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await page.locator('[data-calc-section=measure] > summary').click();
+ await page.locator('[data-pass-group=windowTypes] > summary').click();
+ await page.getByRole('button',{name:'Перенести · Окно А',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Перенос комплектации'});
+ await dialog.getByLabel('Куда перенести').selectOption({label:'Подпроект Б'});
+ await dialog.getByLabel('Комплектация',{exact:true}).selectOption({label:'Основная комплектация · 2 шт.'});
+ await dialog.getByLabel('№1',{exact:true}).uncheck();
+ await dialog.getByLabel('Количество для переноса').fill('1');
+ await dialog.getByRole('button',{name:'Перенести окна'}).click();
+ await expect(dialog).toHaveCount(0);
+ await page.reload();
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const after=await read();
+ expect(after.orders[1].openingKitV1.items.map(i=>i.id)).toEqual(['physical-a']);
+ expect(after.orders[1].importedSillsV1).toEqual([]);
+ expect(after.orders[2].openingKitV1.items).toMatchObject([{id:'physical-b',no:2,copy:1,sill:{label:'Проём №2'}}]);
+ expect(after.orders[2].importedSillsV1).toEqual([after.orders[2].openingKitV1.items[0].sill]);
+ expect(after.journal).toEqual([]);
+ await page.reload();
+ expect(await read()).toEqual(after);
+});

@@ -175,7 +175,7 @@ function projectMeasurementRows(database,projectId){
  if(!kit)return rows;
  return (globalThis.OtOpeningKit||require('./opening-kit.js')).project(rows,kit);
 }
-function projectBaseMeasurementRows(database,projectId){
+function projectBaseMeasurementRows(database,projectId,bindings){
  const id=String(projectId);
  const catalog=projectWindowCatalog(database,id);
  summarizeWindowTypes(database.orders,catalog.rootId,catalog.types,catalog.allocations);
@@ -191,13 +191,17 @@ function projectBaseMeasurementRows(database,projectId){
   defaults??=projectWindowDefaults(database,id);
   const geometry=applyWindowConfiguration(type.geometry,defaults),variants=windowAllocationVariants(allocation);
   const base=allocation.quantity-variants.reduce((sum,v)=>sum+v.quantity,0);
-  if(base)rows.push({...geometry,id:type.id,name:type.name,count:base});
+  if(base){
+   rows.push({...geometry,id:type.id,name:type.name,count:base});
+   bindings?.set(JSON.stringify([String(type.id),null]),rows.at(-1));
+  }
   for(const v of variants){
    const effective=applyWindowConfiguration({...geometry,...windowVariantOverrides(v)},geometry);
    let rowId=JSON.stringify(['window-variant',String(type.id),v.id]);
    while(occupied.has(rowId))rowId+=':';
    occupied.add(rowId);
    rows.push({...effective,id:rowId,name:type.name+' · '+v.name,count:v.quantity});
+   bindings?.set(JSON.stringify([String(type.id),v.id]),rows.at(-1));
   }
  }
  return rows;
@@ -289,7 +293,17 @@ function mergeMeasuredWindowType(database,projectId,row,typeId){
 
 // A partial transfer selects a group explicitly. Moving the entire allocation
 // without a group moves every variant. Only the inherited defaults follow the destination.
-function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,variantId){
+function windowTransferRows(database,projectId,typeId){
+ const bindings=new Map();
+ projectBaseMeasurementRows(database,projectId,bindings);
+ const rows=new Map();
+ for(const [key,row] of bindings){
+  const [type,variant]=JSON.parse(key);
+  if(type===String(typeId))rows.set(variant,row);
+ }
+ return rows;
+}
+function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,variantId,openingIds){
  const from=String(fromId),to=String(toId),type=String(typeId);
  if(from===to||!Number.isSafeInteger(quantity)||quantity<1)throw Error('Некорректный перенос');
  const c=projectWindowCatalog(database,from),target=projectWindowCatalog(database,to);
@@ -312,17 +326,19 @@ function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,va
   if(n)incoming.push({...v,quantity:n});
   if(n<v.quantity)left.push({...v,quantity:v.quantity-n});
  }
- const targetVariants=windowAllocationVariants(toAllocation);
+ const targetVariants=windowAllocationVariants(toAllocation),destinationGroups=new Map([[null,null]]);
  for(const v of incoming){
   const matching=x=>x.name===v.name&&JSON.stringify(windowVariantOverrides(x))===JSON.stringify(windowVariantOverrides(v));
   const existing=targetVariants.findIndex(x=>x.id===v.id);
   if(existing>=0&&matching(targetVariants[existing])){
    targetVariants[existing]={...v,quantity:v.quantity+targetVariants[existing].quantity};
+   destinationGroups.set(v.id,v.id);
   }else{
    // The two halves may have been edited independently. Do not silently overwrite either.
    let id=v.id;
    for(let suffix=2;targetVariants.some(x=>x.id===id);suffix++)id=v.id+'~'+suffix;
    targetVariants.push({...v,id});
+   destinationGroups.set(v.id,id);
   }
  }
  const withVariants=(allocation,projectId,quantity,values)=>withWindowVariants({...allocation,projectId,typeId:type,quantity},values);
@@ -330,7 +346,19 @@ function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,va
  if(source>quantity)next.push(withVariants(fromAllocation,from,source-quantity,left));
  next.push(withVariants(toAllocation,to,destination+quantity,targetVariants));
  summarizeWindowTypes(database.orders,c.rootId,c.types,next);
- return {...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowAllocations:next}:o)};
+ const candidate={...database,orders:database.orders.map(o=>String(o.id)===c.rootId?{...o,windowAllocations:next}:o)};
+ const sourceOrder=byId.get(from),targetOrder=byId.get(to);
+ if(!sourceOrder.openingKitV1&&!targetOrder.openingKitV1&&!openingIds?.length)return candidate;
+ const oldRows=windowTransferRows(database,from,type),oldTarget=windowTransferRows(database,to,type);
+ const newRows=windowTransferRows(candidate,from,type),newTarget=windowTransferRows(candidate,to,type);
+ const movements=[];
+ for(const [group,row] of oldRows){
+  const remaining=newRows.get(group);
+  if(row.count===(remaining?.count??0))continue;
+  const targetGroup=destinationGroups.get(group);
+  movements.push({row,remaining,target:newTarget.get(targetGroup),offset:oldTarget.get(targetGroup)?.count??0});
+ }
+ return (globalThis.OtOpeningKit||require('./opening-kit.js')).transfer(database,candidate,from,to,movements,openingIds);
 }
 // Copy a measured type as new planned volume, without copying posted operations.
 function measuredWindowCopyDraft(type,id){

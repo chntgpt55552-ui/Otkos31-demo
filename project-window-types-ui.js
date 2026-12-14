@@ -40,8 +40,11 @@ function renderProjectWindowPanel({database,projectId,save,editCopy,opened=false
   try{return projectWindowCatalog(database,o.id).rootId===c.rootId;}catch{return false;}
  });
  if(destinations.length)row('Перенести · '+t.name,()=>{
-  if(variants.length)return moveWindowVariant({type:t,qty,base,variants,destinations,
-   save:(to,n,group)=>save(transferProjectWindowAllocation(database,projectId,to,t.id,n,group))});
+  const bindings=project.openingKitV1?.items.length?windowTransferRows(database,projectId,t.id):new Map();
+  const physical=new Map(Array.from(bindings,([group,row])=>[group,project.openingKitV1.items.filter(i=>i.rowId===String(row.id))]));
+  if(variants.length||Array.from(physical.values()).some(items=>items.length))
+   return moveWindowVariant({type:t,qty,base,variants,destinations,physical,
+    save:(to,n,group,ids)=>save(transferProjectWindowAllocation(database,projectId,to,t.id,n,group,ids))});
   const selected=numberInput('Куда перенести?\\n'+destinations.map((o,i)=>(i+1)+'. '+o.name).join('\\n'),'1');
   if(selected===undefined)return;
   if(!Number.isSafeInteger(selected)||selected<1||selected>destinations.length)throw Error('Выберите проект из списка');
@@ -121,15 +124,40 @@ function editWindowVariant({type,variant,base,inherited,save}){
  ui.open(()=>save({id,name:name.value,quantity:quantity.valueAsNumber,...read()}));
 }
 
-function moveWindowVariant({type,qty,base,variants,destinations,save}){
+function moveWindowVariant({type,qty,base,variants,destinations,physical,save}){
  const ui=windowVariantDialog('Перенос комплектации');
  ui.info(type.name+' · явные настройки сохранятся, наследуемые возьмутся из нового проекта.');
  const dest=ui.select('Куда перенести',destinations.map((o,i)=>[String(i),o.name]));
  const groups=[{name:'Все окна',quantity:qty},...(base?[{name:'Основная комплектация',quantity:base,id:null}]:[]),...variants];
  const group=ui.select('Комплектация',groups.map((g,i)=>[String(i),g.name+' · '+g.quantity+' шт.']));
  const quantity=ui.field('input','Количество для переноса');quantity.type='number';quantity.inputMode='numeric';quantity.min='1';quantity.required=true;
- const update=()=>{quantity.max=String(groups[Number(group.value)].quantity);quantity.value=quantity.max;quantity.readOnly=group.value==='0';};
+ const openings=document.createElement('fieldset');
+ const legend=document.createElement('legend');legend.textContent='Физические проёмы';openings.append(legend);
+ quantity.closest('label').after(openings);
+ const update=()=>{
+  const g=groups[Number(group.value)];
+  quantity.max=String(g.quantity);quantity.value=quantity.max;quantity.readOnly=group.value==='0';
+  const items=g.id===undefined?Array.from(physical.values()).flat():physical.get(g.id)??[];
+  openings.replaceChildren(legend);
+  openings.hidden=!items.length;
+  for(const item of items){
+   const label=document.createElement('label'),input=document.createElement('input');
+   label.style.cssText='display:flex;align-items:center;gap:8px;min-height:44px';
+   input.type='checkbox';input.value=item.id;input.checked=true;input.disabled=g.id===undefined;
+   input.style.cssText='width:20px;min-height:20px;margin:0;flex:none';
+   label.append(input,' №'+item.no+(item.sill?' · с подоконником':''));
+   openings.append(label);
+  }
+  if(items.length&&g.id!==undefined){
+   const hint=document.createElement('p');hint.textContent='Выберите номера и укажите общее количество. Незамаркированные окна дополнят его.';
+   openings.append(hint);
+  }
+ };
  group.onchange=update;update();
  ui.action('Перенести окна');
- ui.open(()=>save(destinations[Number(dest.value)].id,quantity.valueAsNumber,groups[Number(group.value)].id));
+ ui.open(()=>{
+  const g=groups[Number(group.value)];
+  const ids=g.id===undefined?undefined:Array.from(openings.querySelectorAll('input:checked'),i=>i.value);
+  save(destinations[Number(dest.value)].id,quantity.valueAsNumber,g.id,ids);
+ });
 }
