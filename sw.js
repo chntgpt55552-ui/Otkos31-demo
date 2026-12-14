@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.40.0-a46f634c8100d470';
+const CACHE='otkos31-demo-v127-preview31.40.0-2f87a83bbb2fb057';
 const ASSETS=[
  [
   "./",
@@ -170,7 +170,7 @@ const ASSETS=[
  ],
  [
   "full-review-import.js",
-  "sha256-SYW4uuYSeB+EWjyvGjTDqXBStLUR+WEnyaDeSVVMVkg="
+  "sha256-id9VM+xHgTC1I7UHaaNT/N2In8H0a9HDnqF/n5krnFA="
  ],
  [
   "cost-compare.js",

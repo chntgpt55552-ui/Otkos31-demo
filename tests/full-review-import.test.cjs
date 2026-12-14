@@ -341,3 +341,19 @@ test('numbered return reverses only the current issue and preserves the reservat
  assert.equal(returnedAgain.entry.correctionOf,again.entry.id);
  assert.doesNotThrow(()=>api.validateStockReservationLedger([order],returnedAgain.ledger,[...reissued.journal,returnedAgain.entry]));
 });
+
+test('DEV-006 P0: a finish split excludes the reserved physical copy and rejects repeated copy numbers',()=>{
+ const f=reviewStockFixture(),{api,order}=f,group=order.windowTypes.find(t=>t.sourcePools?.length);
+ group.count=2;group.openingCount=2;group.sourcePools[0].newCount=3;
+ const right=api.stockTargets(order).targets.find(t=>t.side==='Правая'&&t.copyNo===2);
+ const bound=api.changeStockLink({...f,targetId:right.id,stockKey:'ready-b'});
+ const before=structuredClone(bound);
+ const rows=bound.order.windowTypes.flatMap(row=>row.id!==group.id?[row]:[2,1].map(n=>({...row,count:1,copyNos:[n]})));
+ const types=require('../project-window-types.js'),model=require('../measure-model.js'),geo=require('../measure-geometry.js');
+ const spec=types.projectWindowSpecification(rows,model,geo.expand);
+ assert.deepEqual(api.newCutParts(bound.order,spec,bound.ledger).filter(p=>p.partId===right.partId).map(p=>p.copyNos),[[1]]);
+ const invalid=structuredClone(spec);
+ invalid.parts.find(p=>p.partId===right.partId&&p.copyNos[0]===2).copyNos=[1];
+ assert.throws(()=>api.newCutParts(bound.order,invalid,bound.ledger),/Повтор экземпляра/);
+ assert.deepEqual(bound,before);
+});

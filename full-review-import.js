@@ -667,17 +667,24 @@ function newCutParts(order,spec,ledger,journal=[]){
   try{const state=stockLifecycle(order,link,ledger,journal,history);if(!coversDetail(state.piece,targets.get(link.targetId),!!state.issue))throw Error();}
   catch{throw Error('Привязанная складская деталь изменилась. Откройте привязку заново.');}
  }
- const actual=new Set();let offset=0;
+ const actual=new Set(),seen=new Set(),totals=new Map();let offset=0;
+ for(const row of spec.rows)totals.set(row.id,(totals.get(row.id)??0)+row.count);
  const parts=spec.rows.flatMap(row=>{
   const count=(row.parts??[]).filter(p=>p.enabled!==false).reduce((n,p)=>n+(p.pieces?.length||1),0);
   const group=spec.parts.slice(offset,offset+count);offset+=count;
   return group.flatMap(part=>{
    const copyNos=[];
-   for(let i=1;i<=part.count;i++){
+   const physical=part.copyNos??Array.from({length:part.count},(_,i)=>i+1);
+   if(!Array.isArray(physical)||physical.length!==part.count||
+      Array.from(physical).some(i=>!Number.isSafeInteger(i)||i<1||i>totals.get(row.id)))
+    throw Error('Некорректные номера проёмов в раскрое');
+   for(const i of physical){
     const key=slotKey(row.id,part.partId,i,part.segment);
+    if(seen.has(key))throw Error('Повтор экземпляра стороны в раскрое');
+    seen.add(key);
     if(slots.has(key)){
      const t=targets.get(key);
-     if(t.length!==part.length||t.depth!==part.depth||t.side!==part.side||t.count!==part.count)throw Error('Размеры привязанной стороны изменились');
+     if(t.length!==part.length||t.depth!==part.depth||t.side!==part.side||t.count!==totals.get(row.id))throw Error('Размеры привязанной стороны изменились');
      actual.add(key);
     }else copyNos.push(i);
    }
