@@ -2110,9 +2110,11 @@ test('full import binds the selected stock number to one side and excludes only 
 
 });
 
-test('numbered stock detail is issued and installed once through the real mobile order card',async({page})=>{
+for(const afterCut of [false,true]){
+test('numbered stock detail is issued and installed once through the real mobile order card'+(afterCut?' after a confirmed recut':''),async({page})=>{
  await page.setViewportSize({width:320,height:820});
  const fixture=require('./fixtures/review-stock-issue.cjs')();
+ if(afterCut)Object.assign(fixture.db.journal[0],{qty:3,amount:1800});
  const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1',dirKey='otkos31_tx_directories_v1';
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(({key,ledgerKey,dirKey,fixture})=>{
@@ -2131,7 +2133,24 @@ test('numbered stock detail is issued and installed once through the real mobile
   await openProduction(page,'cut');
   const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();return panel;
  };
- let panel=await open(),item=panel.locator('[data-review-stock-status]');
+ let panel=await open();
+ if(afterCut){
+  const cut=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+  await cut.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
+  await cut.getByText('Формат, припуски и склад',{exact:true}).click();
+  await cut.getByLabel('Длина листа, мм').fill('3000');
+  await cut.getByLabel('Ширина листа, мм').fill('2000');
+  await cut.getByLabel('Исходный материал').selectOption(fixture.stock.materialId);
+  await cut.getByLabel('Место хранения').selectOption(fixture.stock.location);
+  page.once('dialog',d=>d.accept());
+  await cut.getByRole('button',{name:'Подтвердить раскрой',exact:true}).click();
+  await expect(cut).toContainText('Раскрой проведён');
+  await cut.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await openProduction(page,'cut');
+  panel=page.locator('[data-review-stock-links]');
+  await panel.locator('summary').click();
+ }
+ let item=panel.locator('[data-review-stock-status]');
  const before=await snapshot(),issue=item.getByRole('button',{name:'Выдать в заказ',exact:true});
  await expect(item).toContainText('Зарезервирована');
  await expect(item).toContainText('Правая · 600 × 100 мм ← №11');
@@ -2144,17 +2163,24 @@ test('numbered stock detail is issued and installed once through the real mobile
  const issued=await snapshot();
  const location='prepared:'+fixture.orderId,keyed=issued.db.journal.filter(t=>t.reviewStockPhase);
  expect(issued.db.schemaVersion).toBe(9);
+ if(afterCut){
+  expect(before.ledger.cuts).toHaveLength(1);
+  expect(issued.db.journal.slice(0,before.db.journal.length)).toEqual(before.db.journal);
+  expect(issued.ledger.cuts).toEqual(before.ledger.cuts);
+ }
  expect(issued.cash).toEqual(before.cash);
  expect(keyed).toMatchObject([{kind:'stockMove',orderId:null,preparedOrderId:fixture.orderId,location:fixture.stock.location,
   toLocation:location,amount:0,qty:0.06,reviewStockKey:fixture.stock.key,reviewStockPhase:'issue'}]);
  expect(issued.ledger.items[0]).toMatchObject({status:'reserved',location});
  expect(issued.ledger.items[1]).toEqual(before.ledger.items[1]);
+ if(!afterCut){
  const anonymous=await page.evaluate(({orderId,location,id})=>{
   try{window.otPostStockOut({id:'numberless-issue',orderId,materialId:id,qty:0.06,unit:'м²',location,date:'2026-12-30'});return '';}
   catch(e){return e.message;}
  },{orderId:fixture.orderId,location,id:fixture.stock.materialId});
  expect(anonymous).toMatch(/учтённые остатки/);
  expect(await snapshot()).toEqual(issued);
+ }
  await page.goto('http://127.0.0.1:8080/');
  panel=await open();item=panel.locator('[data-review-stock-status]');
  await expect(item).toContainText('Выдана в заказ');
@@ -2172,6 +2198,8 @@ test('numbered stock detail is issued and installed once through the real mobile
  await expect(mount).toHaveCount(0);
  const installed=await snapshot();
  expect(installed.cash).toEqual(issued.cash);
+ expect(installed.db.journal.slice(0,issued.db.journal.length)).toEqual(issued.db.journal);
+ expect(installed.ledger.cuts).toEqual(issued.ledger.cuts);
  expect(installed.issues).toEqual([]);
  expect(installed.db.journal.filter(t=>t.reviewStockPhase)).toMatchObject([keyed[0],
   {kind:'stockOut',orderId:fixture.orderId,workId:fixture.work.id,qty:0.06,stockCost:6,location,
@@ -2182,6 +2210,7 @@ test('numbered stock detail is issued and installed once through the real mobile
  expect(installed.ledger.items[1]).toEqual(before.ledger.items[1]);
  await page.reload();expect(await snapshot()).toEqual(installed);expect(errors).toEqual([]);
 });
+}
 
 test('return to reserve keeps the exact number and ledger through cancel, write failure, reopen and reissue',async({page})=>{
  await page.setViewportSize({width:320,height:820});
