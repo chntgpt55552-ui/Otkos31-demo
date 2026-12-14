@@ -3201,6 +3201,71 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
  }finally{await target.close()}
 });
 
+test('DEV-006 a numbered reserve requires separate cutting in both joint planning routes',async({page,browser})=>{
+ const key='otkos31_orders_alzex_one_journal_v1',ledgerKey='otRemnantsV1';
+ const fixture=require('./fixtures/review-stock-issue.cjs')();
+ const root={id:'reserved-joint-root',name:'Учебный проект',status:'В работе',parent:null};
+ const ordinary={id:'reserved-joint-ordinary',name:'Участок с новым материалом',parent:root.id,status:'Новый замер',
+  windowTypes:[{id:'one',name:'Обычное окно',mode:'advanced',geometry:'rectangle',
+   count:1,parts:[{side:'Верхняя',length:750,depth:245}]}]};
+ const reserved={...fixture.db.orders[0],parent:root.id,status:'Новый замер'};
+ const db={...fixture.db,orders:[root,ordinary,reserved]};
+ await page.addInitScript(({key,ledgerKey,db,ledger})=>{
+  if(localStorage.getItem(key)!==null)return;
+  localStorage.setItem(key,JSON.stringify(db));
+  localStorage.setItem(ledgerKey,JSON.stringify(ledger));
+ },{key,ledgerKey,db,ledger:fixture.ledger});
+ await page.goto('http://127.0.0.1:8080/');
+ const snapshot=()=>page.evaluate(([k,l])=>[k,l].map(x=>window.otStorage.getItem(x)),[key,ledgerKey]);
+ const before=await snapshot();
+ await page.locator('[data-orders-open="'+root.id+'"]').click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await openMeasurementRoute(page,'cut');
+ await page.getByRole('button',{name:'Совместный раскрой подпроектов',exact:true}).click();
+ const joint=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Совместный раскрой · предварительно',exact:true})});
+ for(const name of ['Рассчитать','Общий расчёт материалов и работ']){
+  await joint.getByRole('button',{name,exact:true}).click();
+  await expect(joint.getByText('Для заказа со складскими деталями используйте отдельную карту раскроя: '+reserved.name,{exact:true})).toBeVisible();
+  await expect(joint.getByRole('button',{name:'Сохранить предварительный расчёт',exact:true})).toHaveCount(0);
+  expect(await snapshot()).toEqual(before);
+ }
+ await joint.getByRole('checkbox',{name:reserved.name,exact:true}).uncheck();
+ await joint.getByRole('button',{name:'Общий расчёт материалов и работ',exact:true}).click();
+ await expect(joint.getByText(/^1 окон · 0.75 п.м./)).toBeVisible();
+ expect(await snapshot()).toEqual(before);
+ await joint.locator('summary').filter({hasText:/^2000×3000 ·/}).click();
+ await joint.getByRole('button',{name:'Сохранить предварительный расчёт',exact:true}).click();
+ await expect(joint.getByText(/Предварительный расчёт сохранён/)).toBeVisible();
+ const saved=JSON.parse((await snapshot())[0]);
+ // An older build could save a joint plan while a participant had a numbered reservation.
+ for(const confirmed of [false,true]){
+  const stale=structuredClone(saved),plan=stale.orders[0].jointEstimateV1;
+  plan.orderIds.push(reserved.id);
+  if(confirmed)plan.status='confirmed';
+  const target=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  try{
+   await target.addInitScript(({key,ledgerKey,stale,ledger})=>{
+    if(localStorage.getItem(key)!==null)return;
+    localStorage.setItem(key,JSON.stringify(stale));
+    localStorage.setItem(ledgerKey,JSON.stringify(ledger));
+   },{key,ledgerKey,stale,ledger:fixture.ledger});
+   const read=()=>target.evaluate(([k,l])=>[k,l].map(x=>window.otStorage.getItem(x)),[key,ledgerKey]);
+   await target.goto('http://127.0.0.1:8080/');
+   const original=await read();
+   await target.locator('[data-orders-open="'+root.id+'"]').click();
+   await target.getByRole('tab',{name:'Расчёт',exact:true}).click();
+   await openMeasurementRoute(target,'cut');
+   await target.getByRole('button',{name:'Совместный раскрой подпроектов',exact:true}).click();
+   const oldPlan=target.locator('dialog[open]').filter({has:target.getByRole('heading',{name:'Совместный раскрой · предварительно',exact:true})});
+   await oldPlan.getByRole('button',{name:'Открыть сохранённый расчёт',exact:true}).click();
+   if(confirmed)await oldPlan.getByText('Проверка запаса панелей',{exact:true}).click();
+   await oldPlan.getByRole('button',{name:confirmed?'Предпросмотр проведения панелей':'Подтвердить производственный план',exact:true}).click();
+   await expect(oldPlan.getByText('Для заказа со складскими деталями используйте отдельную карту раскроя: '+reserved.name,{exact:true})).toBeVisible();
+   expect(await read()).toEqual(original);
+  }finally{await target.close()}
+ }
+});
+
 test('joint quote forms and optional sketches stay fixed after approval of a new child quote',async({page})=>{
  await page.setViewportSize({width:320,height:844});
  const key='otkos31_orders_alzex_one_journal_v1';
