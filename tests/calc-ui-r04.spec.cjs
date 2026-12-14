@@ -203,29 +203,52 @@ for(const [name, raw, stale] of [
  });
 }
 
+async function openSection(card,id){
+ const section=card.locator('[data-calc-section="'+id+'"]');
+ if(!await section.evaluate(node=>node.open))await section.locator(':scope > summary').click();
+ await expect(section).toHaveJSProperty('open',true);
+ await expect(card.locator('[data-calc-section][open]')).toHaveCount(1);
+}
+async function unlockCosts(card){
+ await openSection(card,'costs');
+ await card.getByLabel('Разрешить корректировку затрат').check();
+}
+
 for(const width of [320,390,430]){
- test('Seven-section card: isolated inline drafts, plan and reload '+width,async({page})=>{
+ test('Compact card: isolated inline drafts, plan and reload '+width,async({page})=>{
   await page.setViewportSize({width,height:820});
   await seed(page,JSON.stringify(fixture));
   await page.goto(home);
   const card=page.locator('#oc-sheet');
-  const enter=()=>page.locator('[data-orders-open="calc-ui-r04"]').click();
+  const enter=async()=>{
+   await page.locator('[data-orders-open="calc-ui-r04"]').click();
+   await expect(card).toBeHidden();
+   await page.locator('#oc-tab-calculation').click();
+  };
   await enter();
   const before=await db(page);
-  await expect(card.locator('summary')).toHaveCount(7);
+  await expect(card.locator('.vc-nav')).toHaveCount(0);
+  await expect(card.locator('[data-calc-section]')).toHaveCount(5);
+  await expect(card.locator('[data-calc-section][open]')).toHaveCount(0);
   const field=id=>card.locator('[data-cc-field="'+id+'"]');
   const value=id=>card.locator('[data-cc="'+id+'"]');
   await expect(value('profit')).toContainText(/1\s172,50/);
-  for(const item of await card.locator('summary').all())await item.click();
-  await expect(card).toContainText('14,5');
+  for(const id of ['measure','docs','analysis','quote']){
+   await openSection(card,id);
+   if(id==='analysis')await expect(card.locator('[data-calc-section=analysis]')).toContainText('14,5');
+   expect(await card.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+  }
   await field('quote-0-2').fill('11,25');
   await expect(value('revenue')).toContainText(/2\s625/);
   await expect(value('profit')).toContainText(/1\s262,50/);
+  await unlockCosts(card);
+  await card.locator('[data-cost-group=materials] > summary').click();
   await field('materials-3-3').fill('');
   await expect(value('profit')).toHaveText('—');
   const save=card.getByRole('button',{name:'Сохранить изменения',exact:true});
   await expect(save).toBeDisabled();
   await field('materials-3-3').fill('200.5');
+  await card.locator('[data-cost-group=labour] > summary').click();
   await expect(field('labour-0-2')).toHaveJSProperty('readOnly',true);
   await field('labour-0-3').fill('50');
   await expect(value('cost')).toContainText(/1\s185,50/);
@@ -244,7 +267,37 @@ for(const width of [320,390,430]){
  });
 }
 
-test('Seven-section card: measured overrides, cancel and preserved journal',async({page})=>{
+test('Compact card: transport and other expenses keep their source rows and count once',async({page})=>{
+ const data=structuredClone(fixture);
+ data.orders[0].importedCostsV1.push(['Аренда','день',2,45],['Доставка','усл.',1,50],['Иное','шт.',1,60]);
+ await page.setViewportSize({width:320,height:780});
+ await seed(page,JSON.stringify(data));
+ await page.goto(home);
+ await page.locator('[data-orders-open="calc-ui-r04"]').click();
+ await page.locator('#oc-tab-calculation').click();
+ const card=page.locator('#oc-sheet');
+ const before=await db(page);
+ await unlockCosts(card);
+ const group=id=>card.locator('[data-cost-group="'+id+'"]');
+ for(const [id,count,sum] of [['transport',2,'200 ₽'],['extras',1,'90 ₽'],['unassigned',1,'60 ₽']]){
+  await expect(group(id).locator(':scope > summary > b')).toHaveText(sum);
+  await expect(group(id).locator('.cc-item')).toHaveCount(count);
+ }
+ await expect(card.locator('[data-cc=cost]')).toHaveText(/1\s300 ₽/);
+ await expect(card.locator('[data-cc=planned]')).toHaveText(/1\s552,50 ₽/);
+ await group('transport').locator('summary').click();
+ const delivery=group('transport').locator('.cc-item').filter({hasText:'Доставка'});
+ await delivery.getByLabel('Цена, ₽').fill('65,5');
+ await expect(group('transport').locator(':scope > summary > b')).toHaveText('215,50 ₽');
+ await expect(card.locator('[data-cc=profit]')).toHaveText('957 ₽');
+ expect(await db(page)).toEqual(before);
+ await card.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+ const expected=structuredClone(before);
+ expected.orders[0].importedCostsV1[9][3]=65.5;
+ expect(await db(page)).toEqual(expected);
+});
+
+test('Compact card: measured overrides, cancel and preserved journal',async({page})=>{
  const data=structuredClone(fixture);
  delete data.orders[0].importedCostsV1;
  await seed(page,JSON.stringify(data));
@@ -252,13 +305,16 @@ test('Seven-section card: measured overrides, cancel and preserved journal',asyn
  await page.locator('[data-orders-open="calc-ui-r04"]').click();
  const card=page.locator('#oc-sheet');
  const before=await db(page);
- await card.locator('summary').filter({hasText:'Реестр материалов'}).click();
+ await page.locator('#oc-tab-calculation').click();
+ await unlockCosts(card);
+ await card.locator('[data-cost-group=materials] > summary').click();
  const price=card.locator('[data-cc-field^="materials-"][data-cc-field$="-3"]').first();
  const initial=await price.inputValue();
  await price.fill('1337,5');
  await card.getByText('Отменить правки',{exact:true}).click();
  await expect(price).toHaveValue(initial);
  expect(await db(page)).toEqual(before);
+ await unlockCosts(card);
  await price.fill('1337,5');
  await card.getByText('Сохранить изменения',{exact:true}).click();
  await expect(price).toHaveValue('1337,5');
@@ -280,8 +336,15 @@ async function openPacket(page){
 }
 test('R04 edits material and sale lines independently and freezes a new revision',async({page})=>{
  const card=await openPacket(page),before=await db(page);
- for(const [index,kind,title] of [[2,'materials','Материал'],[1,'quote','Позиция']]){
-  await card.locator('summary').nth(index).click();
+ for(const [kind,title] of [['materials','Материал'],['quote','Позиция']]){
+  await page.locator('#oc-tab-calculation').click();
+  if(kind==='materials'){
+   await unlockCosts(card);
+   await card.locator('[data-cost-group=materials] > summary').click();
+  }else{
+   await openSection(card,'quote');
+   await card.locator('[data-quote-actions] > summary').click();
+  }
   await card.locator('[data-edit-list="'+kind+'"]').click();
   const editor=page.locator('#cc-editor');
   const save=editor.getByText(/^Сохранить/);
@@ -314,9 +377,10 @@ test('R04 edits material and sale lines independently and freezes a new revision
 });
 test('R04 separate PDF audiences, measured margins and seven-file export are read-only',async({page})=>{
  const card=await openPacket(page),before=await db(page);
- await card.locator('summary').nth(5).click();
+ await page.locator('#oc-tab-calculation').click();
+ await openSection(card,'analysis');
  for(const amount of ['75,75','176,75','80,86','174,14'])await expect(card.locator('.cc-report')).toContainText(amount);
- await card.locator('summary').nth(6).click();
+ await openSection(card,'docs');
  await expect(card.locator('.cc-packet-note')).toContainText('текущий');
  await page.evaluate(()=>{
   const orig=CanvasRenderingContext2D.prototype.fillText;
@@ -340,41 +404,68 @@ test('R04 separate PDF audiences, measured margins and seven-file export are rea
  expect(await db(page)).toEqual(before);
 });
 
-test('Chat layout: draft spans the three calculation panes, cost lock, fee allocation, restore and save',async({page})=>{
+test('Compact card: draft spans collapsed sections, cost lock, fee allocation, restore and save',async({page})=>{
  const card=await openPacket(page),before=await db(page);
- const pane=name=>card.locator('.vc-nav').getByText(name,{exact:true}).click();
  const value=k=>card.locator('[data-cc="'+k+'"]');
  const field=k=>card.locator('[data-cc-field="'+k+'"]');
  const group=id=>card.locator('[data-cost-group="'+id+'"] > summary');
- await expect(card.locator('.vc-hub')).toContainText('Задание на ламинацию');
  await page.locator('#oc-tab-calculation').click();
+ await expect(card.locator('[data-calc-section=docs] [data-packet="3"]')).toContainText('Задание на ламинацию');
  await expect(value('planned')).toContainText(/1\s352,50/);
+ await openSection(card,'quote');
  await field('quote-0-2').fill('11,25');
- await pane('Затраты');
+ await expect(card.locator('[data-oc-route=pricing]')).toBeDisabled();
+ await expect(card.locator('[data-oc-route=plan]')).toBeDisabled();
+ await expect(card.locator('[data-edit-list=quote]')).toBeDisabled();
+ const calculation=page.locator('#oc-tab-calculation');
+ for(const leave of [
+  ()=>page.locator('#oc-tab-finance').click(),
+  ()=>page.locator('#oc-tab-overview').click(),
+  ()=>calculation.press('ArrowRight'),
+  ()=>page.locator('#oc-back').click(),
+  ()=>page.goBack(),
+ ]){
+  await leave();
+  await expect(page).toHaveURL(/#order-calc-ui-r04$/);
+  await expect(card).toBeVisible();
+  await expect(calculation).toHaveAttribute('aria-selected','true');
+  await expect(page.locator('#oc-notice')).toBeVisible();
+  await expect(page.locator('#oc-notice')).toContainText('Сохраните или отмените правки');
+  await expect(field('quote-0-2')).toHaveValue('11,25');
+  expect(await db(page)).toEqual(before);
+ }
+ await openSection(card,'costs');
  await group('materials').click();
  await expect(field('materials-3-3')).toHaveJSProperty('readOnly',true);
  await card.getByLabel('Разрешить корректировку затрат').check();
  await field('materials-3-3').fill('190');
  await group('labour').click();
  await expect(field('labour-0-2')).toHaveValue('6,5');
- await pane('Аналитика');
+ await openSection(card,'analysis');
  await expect(value('profit')).toContainText(/1\s252,50/);
  await expect(card.locator('.cc-bar i')).toHaveCount(6);
  await expect(card.locator('.vc-legend')).toContainText('183,75');
- await expect(card.locator('.vc-nav button')).toHaveText(['КП','Затраты','Аналитика']);
+ await expect(card.locator('.vc-nav')).toHaveCount(0);
+ await expect(page.locator('#ot-order-card [role=tab]')).toHaveText(['Обзор','Расчёт','Финансы']);
  expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
- await pane('КП');
+ await openSection(card,'quote');
  await card.getByText('Восстановить КП',{exact:true}).click();
  await expect(value('profit')).toContainText(/1\s162,50/);
  expect(await db(page)).toEqual(before);
- await pane('Затраты');
+ await openSection(card,'costs');
  await card.getByText('Сохранить изменения',{exact:true}).click();
  await expect(field('materials-3-3')).toBeVisible();
  await expect(field('materials-3-3')).toHaveValue('190');
+ await expect(page.locator('#oc-notice')).toBeHidden();
+ await expect(card.locator('[data-oc-route=pricing]')).toBeEnabled();
+ await expect(card.locator('[data-oc-route=plan]')).toBeEnabled();
+ await expect(card.locator('[data-edit-list=quote]')).toBeEnabled();
  before.orders[0].importedCostsV1[3][3]=190;
  expect(await db(page)).toEqual(before);
  await page.locator('#oc-tab-overview').click();
- await card.locator('summary').nth(6).click();
+ await expect(card).toBeHidden();
+ await page.locator('#oc-tab-calculation').click();
+ await openSection(card,'docs');
  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
  await card.getByText('Копировать план для Alzex').click();
  await expect(card).toContainText('План скопирован');
@@ -382,9 +473,11 @@ test('Chat layout: draft spans the three calculation panes, cost lock, fee alloc
  expect(plan).toMatch(/2\s272,50/);
  expect(plan).toContain('КП №4');
  await page.locator('#oc-tab-finance').click();
- await page.locator('[data-oc-route="finance"]:visible').click();
+ await expect(page.locator('#az-app.az-inline')).toBeVisible();
  await expect(page.locator('#az-content')).toContainText('Нет транзакций');
  await expect(page.locator('#az-content .az-tx')).toHaveCount(0);
+ await page.goBack();
+ await expect(page.locator('[data-orders-open="calc-ui-r04"]')).toBeVisible();
  expect(await db(page)).toEqual(before);
 });
 
@@ -402,8 +495,9 @@ test('Alzex shows each transaction once across project and children, preserving 
  await page.locator('[data-orders-open="retained"]').click();
  const before=await db(page);
  await page.locator('#oc-tab-finance').click();
- await page.getByRole('button',{name:'Alzex · Дерево транзакций'}).click();
  const app=page.locator('#az-app'),content=page.locator('#az-content');
+ await expect(app).toBeVisible();
+ await expect(app).toHaveClass(/az-inline/);
  await expect(content.locator('.az-grow[data-edit="same-value"]')).toContainText('Учебный этаж');
  await expect(content.locator('.az-grow[data-edit="same-value"]')).toContainText('01.12.2026');
  const ids=async()=>content.locator('.az-tx .az-grow[data-edit]').evaluateAll(nodes=>nodes.map(n=>n.dataset.edit).sort());

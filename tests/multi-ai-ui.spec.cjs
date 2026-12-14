@@ -1,5 +1,21 @@
 const {test,expect}=require('@playwright/test');
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+
+async function expandCalculation(card,id){
+ const panel=card.locator('[data-calc-section="'+id+'"]');
+ if(!await panel.evaluate(el=>el.open))await panel.locator(':scope > summary').click();
+ await expect(panel).toHaveJSProperty('open',true);
+ return panel;
+}
+async function openPlan(card){
+ const measure=await expandCalculation(card,'measure');
+ await measure.locator('[data-oc-route=plan]').click();
+}
+async function openPricing(card){
+ const quote=await expandCalculation(card,'quote');
+ await quote.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+}
+
 test('synthetic Prometey Multi-AI import preview, confirmation and export',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8080/');
@@ -19,7 +35,8 @@ test('synthetic Prometey Multi-AI import preview, confirmation and export',async
  await expect(page.locator('#ot-order-card')).toBeVisible();
  await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
  const cardUrl=page.url();
- await page.locator('[data-oc-section=measure] [data-oc-route=windows]:visible').click();
+ const measure=await expandCalculation(page.locator('#ot-order-card'),'measure');
+ await measure.locator('[data-oc-route=windows]:visible').click();
  const geometry=page.locator('dialog[open]');
  await geometry.getByText('Припуски и F-профиль',{exact:true}).click();
  await expect(geometry.getByLabel('Припуск F-профиля, мм')).toHaveValue('100');
@@ -82,8 +99,9 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await expect(card.locator('#oc-profit')).toContainText(/20\s472,5 ₽/);
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  const overview=card.locator('#oc-calculation-overview');
- await expect(card.getByRole('heading',{name:'Сводка расчёта',exact:true})).toBeVisible();
- await expect(overview.getByRole('heading',{name:'Замеры и параметры расчёта'})).toBeVisible();
+ await expect(card.locator('.cc-head[aria-label="Сводка расчёта"]')).toBeVisible();
+ await expandCalculation(card,'measure');
+ await expect(overview).toBeVisible();
  await expect(overview).toContainText('7 шт. · 2 группы');
  await expect(overview).toContainText('36,95 п.м.');
  await expect(overview).toContainText('3 лист. · 21 дет.');
@@ -91,7 +109,7 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await expect(overview.getByRole('row')).toHaveCount(3);
  await expect(overview.getByRole('table')).toContainText(/1\s550 × 1\s800 × 280/);
  expect(find(await read())).toEqual(imported);
- await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await openPricing(card);
  await active.getByText('Объём для сравнения цены',{exact:true}).click();
  await active.getByLabel('Оплачиваемый объём всего КП, п.м.').fill('36.95');
  await active.getByLabel('Окон в этом КП, шт.').fill('7');
@@ -108,11 +126,12 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await active.getByRole('button',{name:'Закрыть',exact:true}).click();
  const comparison=card.locator('[data-cost-compare]');
  await expect(comparison).not.toHaveAttribute('open','');
+ await expandCalculation(card,'analysis');
  await comparison.locator('summary').click();
  expect(find(await read()).costCompareBaselineV1).toMatchObject({quoteCents:3249603,costCents:2047250,profitCents:1202353});
  await expect(comparison).toContainText(/Исходная плановая прибыль\s+12\s023,53 ₽/);
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await card.locator('[data-oc-section=cost] [data-oc-route=plan]').first().click();
+ await openPlan(card);
  await active.locator('[data-cost-row]').first().locator('summary').click();
  const edited=active.locator('[data-cost-row]').first().getByLabel('Цена, ₽');
  await edited.fill('2000');
@@ -128,16 +147,18 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await active.getByRole('button',{name:'Предпросмотр плановых затрат'}).click();
  await review.getByRole('button',{name:'Сохранить плановые затраты'}).click();
  await active.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expandCalculation(card,'analysis');
  await comparison.locator('summary').click();
  await expect(comparison).toContainText(/Экономия \/ перерасход\s+600 ₽/);
- await expect(overview).toContainText(/Цена за п.м.\s+879,46 ₽/);
- await expect(overview).toContainText(/Средняя цена за окно\s+4\s642,29 ₽/);
+ const savedPrice=card.locator('[data-oc-quote-history]');
+ await expect(savedPrice).toContainText(/Цена за п.м.\s+879,46 ₽/);
+ await expect(savedPrice).toContainText(/Средняя цена за окно\s+4\s642,29 ₽/);
  expect(find(await read()).quoteVersionsV1).toEqual([saved]);
  expect((await read()).journal).toEqual(before.journal);
  await page.reload();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await expect(comparison).toContainText(/Текущая себестоимость\s+19\s872,5 ₽/);
- await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await openPricing(card);
  await active.getByLabel('Цена заказчику, ₽',{exact:true}).fill('33000');
  await expect(active.getByLabel('Цена заказчику, ₽',{exact:true})).toHaveValue('33000');
  await active.getByRole('button',{name:'Применить к черновику КП'}).click();
@@ -204,11 +225,20 @@ test('calculation overview keeps Prometey geometry, quote and a hypothetical pur
  await expect(overview.locator('[data-calc-costs]')).toHaveCount(0);
  await expect(costs).not.toHaveAttribute('open','');
  await costs.locator(':scope > summary').click();
- await expect(costs.locator(':scope > summary > b')).toContainText(/86\s185,25 ₽/);
+ // Saved quote and 1 ₽ draft differ. Only the draft's 16 kopeck fee belongs in this live total.
+ await expect(costs.locator('[data-cc=cost]')).toHaveText(/86\s185,25 ₽/);
+ await expect(costs.locator(':scope > summary > b')).toHaveText(/86\s185,41 ₽/);
+ const live=card.locator('.cc-head');
+ await expect(live.locator('[data-cc=profit]')).toHaveText(/-86\s184,41 ₽/);
+ for(const metric of ['profit','margin']){
+  await expect(live.locator('[data-cc="'+metric+'"]')).toHaveClass(/cc-red/);
+ }
+ await expect(live.getByRole('img')).toHaveAccessibleName(/Убыток/);
+ expect(await live.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
  for(const [id,title,match] of [
   ['labour','Зарплата','Монтаж откосов'],
   ['materials','Материалы и сэндвич','Сэндвич 2000×3000'],
-  ['extras','Прочие расходы','Доставка'],
+  ['transport','Транспорт','Доставка'],
  ]){
   const group=costs.locator('[data-cost-group="'+id+'"]'), heading=group.locator(':scope > summary');
   await expect(heading).toContainText(title);
@@ -220,11 +250,15 @@ test('calculation overview keeps Prometey geometry, quote and a hypothetical pur
   await expect(group.getByText(match,{exact:false})).toBeHidden();
  }
  await expect(costs.locator('[data-cost-group=unassigned]')).toHaveCount(0);
- await overview.locator('[data-oc-quote-history] > summary').click();
- await overview.getByText('Линейные позиции утверждённого КП',{exact:true}).click();
- for(const volume of ['41,4 п.м.','60,6 п.м.','16,2 п.м.'])await expect(overview.getByText(volume,{exact:true})).toBeVisible();
+ const quote=await expandCalculation(card,'quote');
+ const history=quote.locator('[data-oc-quote-history]');
+ await history.locator(':scope > summary').click();
+ await history.getByText('Линейные позиции утверждённого КП',{exact:true}).click();
+ for(const volume of ['41,4 п.м.','60,6 п.м.','16,2 п.м.'])await expect(history.getByText(volume,{exact:true})).toBeVisible();
+ expect(await history.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ const measure=await expandCalculation(card,'measure');
  expect(await overview.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
- await overview.getByRole('button',{name:'Открыть раскрой и плановые затраты'}).click();
+ await measure.getByRole('button',{name:'Открыть раскрой и плановые затраты'}).click();
  const dialog=page.locator('dialog[open]');
  const material=dialog.locator('[data-cost-row]').filter({hasText:'Перлфикс'});
  await material.locator('summary').click();
@@ -277,6 +311,7 @@ for(const [title,versions,message] of [
   });
   const before=await read();
   const comparison=card.locator('[data-cost-compare]');
+  await expandCalculation(card,'analysis');
   await comparison.locator('summary').click();
   await expect(comparison).toContainText(message);
   await expect(comparison).not.toContainText('Экономия / перерасход');
@@ -292,6 +327,7 @@ test('cost comparison keeps the saved baseline when the current estimate is unav
  });
  const before=await read();
  const comparison=card.locator('[data-cost-compare]');
+ await expandCalculation(card,'analysis');
  await expect(comparison).toBeVisible();
  await comparison.locator('summary').click();
  await expect(comparison).toContainText(/Исходная себестоимость\s+3\s150 ₽/);
@@ -311,6 +347,7 @@ for(const fee of [undefined,16]){
   });
   const before=await read();
   const comparison=card.locator('[data-cost-compare]');
+  await expandCalculation(card,'analysis');
   await comparison.locator('summary').click();
   await expect(comparison).toContainText(/Текущая плановая прибыль\s+3\s737,5 ₽/);
   await expect(comparison).toContainText(fee===undefined?/Исходная плановая прибыль\s+—/:/Исходная плановая прибыль\s+1\s731,67 ₽/);
@@ -320,7 +357,7 @@ for(const fee of [undefined,16]){
 
 test('procurement and wages change planned profit while commercial drafts and approved rows stay independent',async({page})=>{
  const {order,card,dialog,read}=await openIndependentEstimates(page);
- await card.locator('[data-oc-section=cost] [data-oc-route=plan]').first().click();
+ await openPlan(card);
  const pay=dialog.locator('[data-cost-row]').filter({hasText:'Зарплата монтажника'});
  const foam=dialog.locator('[data-cost-row]').filter({hasText:'Пена закупка'});
  await pay.locator('summary').click();
@@ -398,7 +435,9 @@ test('a generated simple quote can be edited independently of its source rows an
  const {card,dialog,read,order}=await openIndependentEstimates(page,{
   quoteDraftsV1:{mode:'extended',simple,extended,customerFormV1,vat:0}
  });
- await card.locator('[data-oc-section=commercial] [data-oc-route=kp]').click();
+ const quote=await expandCalculation(card,'quote');
+ await quote.locator('[data-quote-actions] > summary').click();
+ await quote.locator('[data-oc-route=kp]').click();
  await dialog.getByText('Две формы из продажной сметы',{exact:true}).click();
  const edit=dialog.getByRole('button',{name:'Редактировать как отдельное простое КП'});
  page.once('dialog',d=>d.dismiss());await edit.click();
@@ -420,8 +459,8 @@ test('a generated simple quote can be edited independently of its source rows an
 test('commercial draft without approved version does not turn an unknown cost into full margin',async({page})=>{
  const {card}=await openIndependentEstimates(page,{importedCostsV1:[],quoteVersionsV1:[]});
  const live=card.locator('.cc-head');
- await expect(live.locator('.cc-current-source')).toHaveText('Черновик КП');
- await expect(live.locator('[data-cc=revenue]')).toHaveText(/7\s250 ₽/);
+ await expect(card.locator('[data-calc-section=quote] > summary .cc-current-source')).toHaveText('Черновик КП');
+ await expect(card.locator('[data-calc-section=quote] > summary [data-cc=revenue]')).toHaveText(/7\s250 ₽/);
  await expect(live.locator('[data-cc=profit]')).toHaveText('—');
  await expect(live.locator('[data-cc=margin]')).toHaveText('—');
  await expect(card.locator('[data-oc-quote-history]')).toHaveCount(0);
@@ -438,7 +477,7 @@ test('older commercial editor preserves the draft saved by a second editor',asyn
    return open(ctx,tab);
   };
  });
- await card.locator('[data-oc-section=cost] [data-oc-route=plan]').first().click();
+ await openPlan(card);
  await dialog.getByRole('button',{name:'Коммерческое предложение',exact:true}).click();
  await page.evaluate(()=>{window.openSecondQuoteEditor();});
  await expect(dialog).toHaveCount(2);
@@ -464,7 +503,7 @@ test('opening the other quote form on an older single-mode draft preserves its c
  });
  const errors=[];
  page.on('pageerror',err=>errors.push(err.message));
- await card.locator('[data-oc-section=cost] [data-oc-route=plan]').first().click();
+ await openPlan(card);
  await dialog.getByRole('button',{name:'Коммерческое предложение',exact:true}).click();
  await dialog.getByRole('button',{name:'Простое КП',exact:true}).click();
  await expect(dialog.locator('[data-quote-state]')).toContainText('Добавьте позиции КП');
@@ -483,6 +522,7 @@ test('price preview before the first sales row supports touch, precision input a
   quoteDraftsV1:{mode:'simple',simple:[],extended:[],fee:0,vat:0},quoteVersionsV1:[]
  });
  const before=await read();
+ await expandCalculation(card,'quote');
  const start=card.getByRole('button',{name:'Цена и маржинальность',exact:true});
  await expect(start).toHaveCount(1);
  await start.click();
@@ -522,7 +562,7 @@ test('price preview before the first sales row supports touch, precision input a
 test('one pricing editor applies manual price, commission and inclusive VAT only to the sales draft',async({page})=>{
  const {card,dialog,read}=await openIndependentEstimates(page);
  const before=await read();
- await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await openPricing(card);
  await dialog.getByRole('spinbutton',{name:'Цена заказчику, ₽',exact:true}).fill('12000');
  await dialog.getByText('Комиссия и НДС',{exact:true}).click();
  const commission=dialog.getByRole('spinbutton',{name:'Комиссия, %',exact:true});
@@ -575,7 +615,7 @@ test('stale pricing preview refuses to apply after a second editor saves new int
    return open(ctx,tab);
   };
  });
- await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await openPricing(card);
  await dialog.getByLabel('Целевая маржинальность, %',{exact:true}).fill('50');
  await expect(dialog.getByLabel('Цена заказчику, ₽',{exact:true})).toHaveValue('6300');
  await page.evaluate(()=>window.openSecondCostEditor());
@@ -608,7 +648,7 @@ test('returning to pricing refreshes the inherited price and preserves an explic
   await foam.getByLabel('Цена, ₽',{exact:true}).fill(rate);
   await returnToPricing.click();
  }
- await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await openPricing(card);
  await expect(manual).toHaveValue('7250');
  await changeSaleRate('700');
  await expect(manual).toHaveValue('7500');
@@ -626,7 +666,8 @@ test('an approved partial quote without a commercial quantity never uses the ent
  const overview=card.locator('#oc-calculation-overview');
  await expect(overview).toContainText('7 шт. · 2 группы');
  await expect(card.locator('.cc-current-source')).toHaveText('Утверждённое КП №1');
- const history=overview.locator('[data-oc-quote-history]');
+ const quote=await expandCalculation(card,'quote');
+ const history=quote.locator('[data-oc-quote-history]');
  await history.locator(':scope > summary').click();
  const pricing=history.locator('#oc-pricing-summary');
  await expect(pricing).toContainText(/Утверждённое КП\s*4\s500/);
@@ -642,11 +683,10 @@ test('saving target margin before sales rows survives reopening and reload, whil
   quoteDraftsV1:{mode:'simple',simple:[],extended:[],fee:0,vat:0},quoteVersionsV1:[]
  });
  const before=await read(), journal=await page.evaluate(()=>window.otDatabaseSnapshot().journal);
- const pricing=card.getByRole('button',{name:'Цена и маржинальность',exact:true});
  const margin=dialog.getByLabel('Целевая маржинальность, %',{exact:true});
  const price=dialog.getByLabel('Цена заказчику, ₽',{exact:true});
  const close=dialog.getByRole('button',{name:'Закрыть',exact:true});
- await pricing.click();
+ await openPricing(card);
  await expect(margin).toBeVisible();await expect(price).toBeVisible();
  await margin.fill('37');
  expect(Number(await price.inputValue())).toBe(32496.03);
@@ -664,9 +704,10 @@ test('saving target margin before sales rows survives reopening and reload, whil
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await expect(card.locator('[data-oc-quote-history] [data-saved-pricing]')).toContainText(/32\s496,03/);
  await card.getByRole('tab',{name:'Обзор',exact:true}).click();
- await expect(card.locator('#oc-overview-price')).toContainText(/32\s496,03/);
+ await expect(card.locator('#oc-profit')).not.toContainText(/32\s496,03/);
+ await expect(card.locator('[data-oc-quote-history]')).toBeHidden();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await pricing.click();
+ await openPricing(card);
  expect(Number(await margin.inputValue())).toBe(37);
  expect(Number(await price.inputValue())).toBe(32496.03);
  await price.fill('30000.01');
@@ -675,7 +716,7 @@ test('saving target margin before sales rows survives reopening and reload, whil
  expect(Number(await price.inputValue())).toBe(40945);
  await Promise.all([page.waitForEvent('dialog').then(d=>d.dismiss()),close.click()]);
  await expect(page).toHaveURL(/#order-independent-estimates$/);
- await pricing.click();
+ await openPricing(card);
  expect(Number(await margin.inputValue())).toBe(37);
  expect(Number(await price.inputValue())).toBe(32496.03);
  expect(await read()).toEqual(saved);
@@ -690,23 +731,25 @@ test('mobile calculation separates live draft, saved price and approved quote wi
  });
  const before=await read(), journal=await page.evaluate(()=>window.otDatabaseSnapshot().journal);
  const live=card.locator('.cc-head'), history=card.locator('[data-oc-quote-history]');
- await expect(live.locator('.cc-current-source')).toHaveText('Черновик КП');
- await expect(live.locator('[data-cc=revenue]')).toHaveText(/7\s250 ₽/);
+ await expect(card.locator('[data-calc-section=quote] > summary .cc-current-source')).toHaveText('Черновик КП');
+ await expect(card.locator('[data-calc-section=quote] > summary [data-cc=revenue]')).toHaveText(/7\s250 ₽/);
  await expect(live.locator('[data-cc=margin]')).toHaveText('56,55 %');
  await expect(live).not.toContainText(/9\s100|5\s400/);
  await expect(history).not.toHaveAttribute('open','');
  await expect(history.locator('[data-saved-pricing]')).toBeHidden();
- await expect(card.getByRole('button',{name:'Цена и маржинальность',exact:true})).toBeVisible();
- expect((await live.boundingBox()).y).toBeLessThan((await card.locator('.vc-nav').boundingBox()).y);
+ const quote=await expandCalculation(card,'quote');
+ await expect(quote.getByRole('button',{name:'Цена и маржинальность',exact:true})).toBeVisible();
+ await expect(card.locator('.vc-nav')).toHaveCount(0);
+ expect((await live.boundingBox()).y).toBeLessThan((await quote.boundingBox()).y);
  const rate=card.locator('[data-cc-field="quote-0-3"]');
  await rate.fill('900');
- await expect(live.locator('[data-cc=revenue]')).toHaveText(/7\s750 ₽/);
+ await expect(card.locator('[data-calc-section=quote] > summary [data-cc=revenue]')).toHaveText(/7\s750 ₽/);
  await history.locator(':scope > summary').press('Enter');
  await expect(history.locator('[data-saved-pricing]')).toBeVisible();
  await expect(history.locator('[data-saved-pricing]')).toContainText(/Сохранённая цена\s*9\s100 ₽/);
  await history.getByText('Сверить с утверждённым КП',{exact:true}).click();
  await expect(history.getByText(/5\s400 ₽/)).toBeVisible();
- await expect(live.locator('[data-cc=revenue]')).toHaveText(/7\s750 ₽/);
+ await expect(card.locator('[data-calc-section=quote] > summary [data-cc=revenue]')).toHaveText(/7\s750 ₽/);
  expect(await card.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
  expect(await read()).toEqual(before);
  expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual(journal);
@@ -715,13 +758,12 @@ test('mobile calculation separates live draft, saved price and approved quote wi
 test('manual sales price with kopecks updates a negative margin and keeps each quote form independent',async({page})=>{
  const {card,dialog,read}=await openIndependentEstimates(page);
  const before=await read();
- const start=card.getByRole('button',{name:'Цена и маржинальность',exact:true});
  const price=dialog.getByLabel('Цена заказчику, ₽',{exact:true});
  const margin=dialog.getByLabel('Целевая маржинальность, %',{exact:true});
  const save=dialog.getByRole('button',{name:'Сохранить расчёт',exact:true});
  const quote=dialog.getByRole('button',{name:'К позициям КП',exact:true});
  const pricing=dialog.getByRole('button',{name:'Подобрать цену',exact:true});
- await start.click();
+ await openPricing(card);
  await price.fill('2100.25');
  expect(Number(await margin.inputValue())).toBeCloseTo((2100.25-3150)*100/2100.25,2);
  await save.click();
@@ -747,10 +789,9 @@ test('manual sales price with kopecks updates a negative margin and keeps each q
 
 test('manual pricing with unknown cost persists the price and leaves the margin undefined',async({page})=>{
  const {card,dialog,read}=await openIndependentEstimates(page,{importedCostsV1:[],quoteVersionsV1:[]});
- const pricing=card.getByRole('button',{name:'Цена и маржинальность',exact:true});
  const price=dialog.getByLabel('Цена заказчику, ₽',{exact:true});
  const margin=dialog.getByLabel('Целевая маржинальность, %',{exact:true});
- await pricing.click();
+ await openPricing(card);
  await price.fill('1275.41');
  await expect(margin).toHaveValue('');
  await expect(dialog.locator('[data-price-row]').filter({hasText:'Прогноз прибыли'})).toContainText('—');
@@ -759,7 +800,7 @@ test('manual pricing with unknown cost persists the price and leaves the margin 
  await expect(page).toHaveURL(/#order-independent-estimates$/);
  await page.reload();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await pricing.click();
+ await openPricing(card);
  expect(Number(await price.inputValue())).toBe(1275.41);
  await expect(margin).toHaveValue('');
  expect((await read()).importedCostsV1).toEqual([]);
@@ -771,10 +812,9 @@ test('price selected before the first quote row can be saved on back from the qu
   importedCostsV1:[['Материалы и работы','компл.',1,4476.8]],
   quoteDraftsV1:{mode:'simple',simple:[],extended:[],fee:0,vat:0},quoteVersionsV1:[]
  });
- const pricing=card.getByRole('button',{name:'Цена и маржинальность',exact:true});
  const margin=dialog.getByLabel('Целевая маржинальность, %',{exact:true});
  const price=dialog.getByLabel('Цена заказчику, ₽',{exact:true});
- await pricing.click();
+ await openPricing(card);
  await margin.click();
  await page.keyboard.type('50');
  await expect(margin).toHaveValue('50');
@@ -791,7 +831,7 @@ test('price selected before the first quote row can be saved on back from the qu
  await expect(page).toHaveURL(/#order-independent-estimates$/);
  await page.reload();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await pricing.click();
+ await openPricing(card);
  await expect(margin).toHaveValue('87.58');
  await expect(price).toHaveValue('36045.09');
  const saved=await read();
@@ -811,7 +851,7 @@ test('a concurrent pricing save keeps the newer scenario when an older editor tr
    return open(ctx,tab);
   };
  });
- await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await openPricing(card);
  await dialog.getByLabel('Целевая маржинальность, %',{exact:true}).fill('30');
  await page.evaluate(()=>window.openSecondPricingEditor());
  const second=dialog.last();
@@ -830,7 +870,7 @@ test('a concurrent pricing save keeps the newer scenario when an older editor tr
 test('the pricing editor cannot save to an archived order or its quote',async({page})=>{
  const {card,dialog,read}=await openIndependentEstimates(page,{archived:true});
  const before=await read();
- await card.getByRole('button',{name:'Цена и маржинальность',exact:true}).click();
+ await openPricing(card);
  await dialog.getByLabel('Цена заказчику, ₽',{exact:true}).fill('1200.23');
  for(const name of ['Сохранить расчёт','Применить к черновику КП']){
   await dialog.getByRole('button',{name,exact:true}).click();

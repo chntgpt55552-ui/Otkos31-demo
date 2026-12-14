@@ -733,12 +733,13 @@ test('staged wages preserve the legacy budget and prevent old PWA from editing s
  }
 });
 
-for(const [baselineSha,packageDigest,sameVersion] of [
+for(const [baselineSha,packageDigest,sameVersion,schema=7] of [
  ['15ec2a3d1c20c5a0acebb58408c0bd28ff5ff774','003555235c8433d1cf6cfde8fada1ee153e50a2965811bb8d032b7bda7550776',false],
  ['410530c3e2359be2934f78a94ec67f643ca85a29','531fc3861fec3364146defb908541319475231cce12026cb355dfde1b2fbd515',true],
-])test(sameVersion?'current published TEST keeps schema 7 through same-number update, offline and code rollback':'installed TEST identifies the exact active build after upgrade, offline reopening and rollback',async({browser})=>{
+ ['79424114f3d6797fe8185698a12756370d73f481','3a7132b76491499acadfec5b210f9d81f0c341db87ddb695b9ebb0936c181001',true,10],
+])test(sameVersion?'TEST '+baselineSha.slice(0,7)+' keeps schema '+schema+' through same-number update, offline and code rollback':'installed TEST identifies the exact active build after upgrade, offline reopening and rollback',async({browser})=>{
  test.setTimeout(50000);
- const initial=sameVersion?JSON.stringify({...fixture,schemaVersion:7}):bytes;
+ const initial=sameVersion?JSON.stringify({...fixture,schemaVersion:schema}):bytes;
  const baselineRead=name=>execFileSync('git',['show',baselineSha+':'+name],{cwd:root});
  const targetSha=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');

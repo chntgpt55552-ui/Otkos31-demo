@@ -2,6 +2,37 @@ const {test,expect}=require('@playwright/test');
 const syntheticFullReview=require('./fixtures/full-review-synthetic.cjs');
 const {readFileSync}=require('node:fs');
 
+async function disclose(panel){
+ if(!await panel.evaluate(el=>el.open))await panel.locator(':scope > summary').click();
+ await expect(panel).toHaveJSProperty('open',true);
+}
+
+async function calculationSection(page,key){
+ const card=page.locator('#ot-order-card');
+ const tab=card.getByRole('tab',{name:'Расчёт',exact:true});
+ if(await tab.getAttribute('aria-selected')!=='true')await tab.click();
+ const section=card.locator('[data-calc-section="'+key+'"]');
+ await disclose(section);
+ return section;
+}
+
+async function openProduction(page,route){
+ const measure=await calculationSection(page,'measure');
+ await measure.locator('[data-oc-route="'+route+'"]').click();
+}
+
+async function quoteEditorButton(page){
+ const quote=await calculationSection(page,'quote');
+ await disclose(quote.locator('[data-quote-actions]'));
+ return quote.locator('[data-oc-route="kp"]');
+}
+
+async function openOrderConstructor(page){
+ const management=page.locator('#oc-management');
+ await disclose(management);
+ await management.locator('[data-oc-route="constructor"]').click();
+}
+
 test('full review cutting opens original formats and marks without reordering stock as new',async({page})=>{
  await page.setViewportSize({width:320,height:800});
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -25,7 +56,7 @@ test('full review cutting opens original formats and marks without reordering st
   window.OtCutting.pack=(...args)=>{window.sourceCutPackCalls++;return pack(...args);};
   window.print=()=>{window.sourceCutPrinted=document.querySelector('[data-cutting-print-document]').textContent;window.dispatchEvent(new Event('afterprint'));};
  });
- await card.locator('#oc-sheet button.vc-jump[data-oc-route="cut"]').click();
+ await openProduction(page,'cut');
  const dialog=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
  await expect(dialog).toHaveAttribute('data-source-cut','');
  await expect(page.locator('dialog[open]')).toHaveCount(1);
@@ -131,7 +162,7 @@ test('full review saved quote keeps customer terms and source cutting map in sev
   expect(dossier.texts[0]).toContain(label+':\n'+value);
   for(const text of dossier.texts.slice(1))expect(text).not.toContain(value);
  }
- await card.locator('#oc-sheet .cc-block > summary').filter({hasText:/^Документы/}).click();
+ await calculationSection(page,'docs');
  await page.evaluate(()=>{
   window.fullReviewPrinted=[];const original=CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText=function(text,...args){window.fullReviewPrinted.push(String(text));return original.call(this,text,...args);};
@@ -211,6 +242,9 @@ test('full review import uses one preview, keeps physical measurements and prese
  await importSnapshot(true);
  const card=page.locator('#ot-order-card');
  await expect(card).toBeVisible();
+ await expect(card.locator('#oc-sheet')).toBeHidden();
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await expect(card.locator('[data-calc-section][open]')).toHaveCount(0);
  await expect(card.locator('[data-cc="revenue"]')).toHaveText('269 ₽');
  await expect(card.locator('[data-cc="planned"]')).toHaveText('213,06 ₽');
  await expect(card.locator('[data-cc="profit"]')).toHaveText('55,94 ₽');
@@ -221,24 +255,26 @@ test('full review import uses one preview, keeps physical measurements and prese
  await snapshot.locator('summary').click();
  await expect(snapshot).toContainText('Суммы сверены с черновиком');
  await expect(snapshot).toContainText('4%');await expect(snapshot).toContainText('10%');
- await card.locator('#oc-sheet .cc-block > summary').filter({hasText:/^Замеры/}).click();
+ await calculationSection(page,'measure');
  await expect(card.locator('#oc-sheet')).not.toContainText('undefined');
  const imported=await page.evaluate(()=>window.otDatabaseSnapshot());
  expect(imported.orders).toHaveLength(before.orders.length+1);
  expect(imported.orders[0]).toEqual(before.orders[0]);expect(imported.journal).toEqual(before.journal);
  const added=imported.orders.find(order=>order.fullReviewV1);
  expect(added.fullReviewV1.source).toEqual(source);expect(added.quoteVersionsV1).toEqual([]);
- await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await expect(card.getByRole('heading',{name:'Позиции КП',exact:true})).toBeVisible();
- const calcNav=card.locator('.vc-nav'), financeHead=card.locator('.cc-head');
- expect((await financeHead.boundingBox()).y).toBeLessThan((await calcNav.boundingBox()).y);
- await expect(card.locator('.oc-measure-actions')).toBeHidden();
+ const quote=await calculationSection(page,'quote');
+ await expect(quote.locator('[data-cc-field="quote-0-3"]')).toBeVisible();
+ await expect(card.locator('.vc-nav')).toHaveCount(0);
+ expect((await card.locator('.cc-head').boundingBox()).y).toBeLessThan((await quote.boundingBox()).y);
+ await expect(card.locator('#oc-add-window')).toBeHidden();
  await card.locator('[data-cc-field="quote-0-3"]').fill('21');
  await expect(card.locator('#oc-add-window')).toBeDisabled();
  await expect(card.locator('#oc-window-constructor')).toBeDisabled();
  await card.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
  await card.getByRole('tab',{name:'Обзор',exact:true}).click();
- if(!await snapshot.evaluate(el=>el.open))await snapshot.locator('summary').click();
+ await expect(snapshot).toBeHidden();
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await disclose(snapshot);
  await expect(snapshot).toContainText('Данные заказа изменены; суммы ниже исторические');
  await expect(card.locator('[data-cc="revenue"]')).toHaveText('276 ₽');
  const edited=await page.evaluate(()=>window.otDatabaseSnapshot());
@@ -267,8 +303,12 @@ test('one live calculation summary edits the quote and classified costs without 
  await expect(stack).toHaveCount(1);
  await expect(total('cost')).toHaveText('175,40 ₽');
  await expect(total('planned')).toHaveText('213,06 ₽');
- await card.locator('[data-cc-field="quote-0-3"]').fill('21');
- await card.locator('.vc-nav').getByRole('button',{name:'Затраты',exact:true}).click();
+ await expect(stack.locator(':scope > summary [data-cc=planned]')).toBeVisible();
+ await expect(card.locator('.vc-nav')).toHaveCount(0);
+ const quote=await calculationSection(page,'quote');
+ await quote.locator('[data-cc-field="quote-0-3"]').fill('21');
+ await disclose(stack);
+ await expect(quote).toHaveJSProperty('open',false);
  const labour=stack.locator('[data-cost-group=labour]');
  await expect(labour).not.toHaveAttribute('open','');
  await labour.locator(':scope > summary').click();
@@ -311,15 +351,16 @@ for(const width of [320,430,1024]){
   const quick=card.locator('#oc-add-window');
   const construct=card.getByRole('button',{name:'Конструктор окон',exact:true});
   await expect(card.getByRole('tab')).toHaveCount(3);
-  await expect(quick).toBeVisible();await expect(construct).toBeVisible();
-  for(const launch of [quick,construct]){
-   const bounds=await launch.boundingBox();expect(bounds.height).toBeGreaterThanOrEqual(48);
-   expect(bounds.y).toBeLessThan(350);
-  }
+  await expect(quick).toBeInViewport({ratio:1});
+  await expect(construct).toBeHidden();
+  expect((await quick.boundingBox()).height).toBeGreaterThanOrEqual(48);
   await quick.click();
   await expect(page.locator('dialog[open]')).toHaveCount(1);
   await expect(page.getByRole('dialog',{name:'Окна и размеры'}).getByLabel('Высота, мм',{exact:true})).toBeVisible();
   await page.goBack();await expect(quick).toBeFocused();
+  await calculationSection(page,'measure');
+  await expect(construct).toBeInViewport({ratio:1});
+  expect((await construct.boundingBox()).height).toBeGreaterThanOrEqual(48);
   await construct.click();
   await expect(page).toHaveURL(/\/window-constructor$/);
   await expect(page.locator('dialog[open]')).toHaveCount(1);
@@ -331,7 +372,7 @@ for(const width of [320,430,1024]){
   expect(await editor.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   await page.goBack();await expect(construct).toBeFocused();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
-  await expect(card.getByRole('tab',{name:'Обзор',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(card.getByRole('tab',{name:'Расчёт',exact:true})).toHaveAttribute('aria-selected','true');
   expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   expect(errors).toEqual([]);
@@ -349,11 +390,13 @@ test('UX empty measurements have one primary entry and passport expands inside t
  const card=page.locator('#ot-order-card');
  const before=await page.evaluate(()=>window.otDatabaseSnapshot());
  await expect(card.getByRole('button',{name:'Ввести замеры',exact:true})).toHaveCount(1);
+ await calculationSection(page,'measure');
  await card.getByRole('button',{name:'Конструктор окон',exact:true}).click();
  const editor=page.getByRole('dialog',{name:'Окна и размеры'});
  await expect(editor.getByRole('button',{name:'+ Добавить тип окна',exact:true})).toBeVisible();
  await expect(editor.getByLabel('Высота, мм',{exact:true})).toHaveCount(0);
  await page.goBack();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await card.locator('#oc-management > summary').click();
  const object=card.locator('#oc-info > [data-pass-group="object"]');
  const heading=object.locator('summary .oc-section-name');
@@ -400,7 +443,7 @@ for(const width of [320,375,390,430,1024]){
   await expect(tabs).toHaveCount(3);
   await expect(tabs.first()).toHaveAttribute('aria-selected','true');
   await expect(card.locator('#oc-management')).toBeVisible();
-  for(const [tab,section] of [['Расчёт','#oc-calculation-overview'],['Финансы','#oc-full'],['Обзор','#oc-management']]){
+  for(const [tab,section] of [['Расчёт','#oc-sheet .cc-head'],['Финансы','#oc-full'],['Обзор','#oc-management']]){
    const button=card.getByRole('tab',{name:tab,exact:true});
    await button.click();
    await expect(card.locator(section)).toBeVisible();
@@ -412,20 +455,25 @@ for(const width of [320,375,390,430,1024]){
   await expect(tabs.nth(1)).toBeFocused();
   await tabs.nth(1).press('End');
   await expect(tabs.nth(2)).toHaveAttribute('aria-selected','true');
-  const journal=card.locator('[data-oc-section="finance"] [data-oc-route="finance"]');
+  const inline=card.locator('#az-app.az-inline');
+  await expect(inline).toBeVisible();
+  await expect(inline.locator('#az-back')).toBeHidden();
+  await expect(card.locator('[data-oc-route="finance"]')).toHaveCount(0);
+  const before=await page.evaluate(()=>window.otDatabaseSnapshot());
+  const journal=card.locator('#oc-summary [data-oc-fin="receivable"]');
   await journal.scrollIntoViewIfNeeded();
   const position=await card.evaluate(el=>el.scrollTop);
-  const before=await page.evaluate(()=>window.otDatabaseSnapshot());
   await journal.click();
-  await expect(page.locator('#az-app')).toBeVisible();
+  await expect(page.locator('#az-app.az-on')).toBeVisible();
   await page.goBack();
   await expect(card).toBeVisible();
+  await expect(inline).toBeVisible();
   await expect(tabs.nth(2)).toHaveAttribute('aria-selected','true');
   await expect(journal).toBeFocused();
   expect(await card.evaluate(el=>el.scrollTop)).toBe(position);
   expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
   await tabs.first().click();
-  await card.locator('[data-oc-route="constructor"]').click();
+  await openOrderConstructor(page);
   const constructor=card.locator('#ot-project-constructor');
   await expect(constructor).toBeVisible();
   const next=constructor.getByRole('button',{name:/^Далее ·/});
@@ -468,7 +516,11 @@ for(const width of [320,360,375,390,412,430,1024]){
    await page.locator('[data-orders-open="ux06"]').click();
    const card=page.locator('#ot-order-card');
    await card.getByRole('tab',{name:'Финансы',exact:true}).click();
-   const launch=card.getByRole('button',{name:'Операция по заказу'});
+   const menu=card.locator('#oc-operation-menu');
+   await expect(menu).toHaveJSProperty('open',false);
+   await disclose(menu);
+   const launch=menu.locator('[data-oc-route="order-operation"]');
+   await expect(launch).toHaveText('Корректировка и возврат');
    const launchSize=await launch.boundingBox();
    expect(launchSize.height).toBeGreaterThanOrEqual(48);
    expect(launchSize.width).toBeGreaterThanOrEqual(48);
@@ -532,9 +584,11 @@ for(const width of [320,360,375,390,412,430,1024]){
    await expect(cancel).toBeInViewport();
    await cancel.click();
    await expect(modal).toHaveCount(0);
-   await expect(launch).toBeFocused();
+   await expect(menu).toHaveJSProperty('open',false);
+   await expect(menu.locator(':scope > summary')).toBeFocused();
    expect(await getJournal()).toEqual(fixture.journal);
 
+   await disclose(menu);
    await launch.click();
    await type.selectOption('customerRefund');
    await amount.fill('25');
@@ -653,7 +707,7 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
  },key);
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="wizard-fixture"]').click();
- await page.locator('[data-oc-route="constructor"]').click();
+ await openOrderConstructor(page);
  const constructor=page.locator('#ot-project-constructor');
  const stages=constructor.getByRole('combobox',{name:'Этап конструктора'});
  const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
@@ -715,7 +769,7 @@ test('constructor materials shows the chosen plan and flags extras without writi
  const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="materials-ux"]').click();
- await page.locator('[data-oc-route="constructor"]').click();
+ await openOrderConstructor(page);
  const dialog=page.locator('dialog[data-order-planning][open]');
  const step=page.locator('#ot-project-constructor');
  await step.getByRole('combobox',{name:'Этап конструктора'}).selectOption('cut');
@@ -771,7 +825,7 @@ test('constructor manual materials persist, allow editing and leave legacy stock
  const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="manual-ux"]').click();
- await page.locator('[data-oc-route="constructor"]').click();
+ await openOrderConstructor(page);
  const step=page.locator('#ot-project-constructor');
  const materials=step.locator('[data-material-draft]');
  const openDraft=async()=>{
@@ -885,7 +939,8 @@ for(const width of [320,390])test('DEV-003 manual materials preview keeps the sa
  await costs.locator(':scope > summary').click();
  await expect(costs.locator('[data-cost-group="labour"] > summary > b')).toHaveText('3 000 ₽');
  await expect(costs.locator('[data-cost-group="materials"] > summary > b')).toHaveText('1 000 ₽');
- const openPreview=card.getByRole('button',{name:'Сравнить ручные материалы',exact:true});
+ const measure=await calculationSection(page,'measure');
+ const openPreview=measure.getByRole('button',{name:'Сравнить ручные материалы',exact:true});
  await openPreview.click();
  const preview=page.locator('[data-material-preview]'),choice=index=>preview.locator('[data-preview-index="'+index+'"]');
  await expect(preview).toContainText('сохранённый подбор');
@@ -933,7 +988,7 @@ for(const [title,fields,source,price,before,after] of [
 ])test('DEV-003 manual materials preview resolves '+title+' via constructor',async({page})=>{
  const card=await openManualPreviewOrder(page,fields,390);
  await card.getByRole('tab',{name:'Обзор',exact:true}).click();
- await card.locator('[data-oc-route="constructor"]').click();
+ await openOrderConstructor(page);
  const step=page.locator('#ot-project-constructor');
  await step.getByRole('combobox',{name:'Этап конструктора'}).selectOption('cut');
  const snapshot=await previewStorage(page),materials=step.locator('[data-material-draft]');
@@ -969,7 +1024,8 @@ for(const width of [320,360,375,390,412,430,1024]){
   await expect(summary).toBeVisible();
   const totals=await summary.textContent();
   await expect(summary.locator('button[data-oc-fin]')).toHaveCount(4);
-  for(const label of ['Стоимость','Получено','Мне должны','Я должен'])expect(totals).toContain(label);
+  expect(totals).toMatch(/Начислено|Цена по КП/);
+  for(const label of ['Получено','Мне должны','Я должен'])expect(totals).toContain(label);
   for(const name of ['Расчёт','Финансы','Обзор']){
    const tab=card.getByRole('tab',{name,exact:true});
    await tab.click();
@@ -982,7 +1038,7 @@ for(const width of [320,360,375,390,412,430,1024]){
     await expect(summary).toBeVisible();
     for(const metric of await summary.locator('button[data-oc-fin]').all()){
      await expect(metric).toBeVisible();
-     await expect(metric.locator('small')).toBeVisible();
+     await expect(metric.locator('small').first()).toBeVisible();
      await expect(metric.locator('b')).toBeVisible();
     }
    }
@@ -1012,9 +1068,10 @@ for(const width of [320,390,430]){
   const before=await read();
   const primary=card.getByRole('button',{name:'Открыть КП №1',exact:true});
   await expect(primary).toBeInViewport({ratio:1});
-  await expect(card.getByText('План затрат',{exact:false})).toBeInViewport();
+  await expect(card.locator('#oc-plan-link')).toBeInViewport();
+  await expect(card.locator('#oc-plan-link')).toContainText('850 ₽');
   await expect(card.locator('#oc-management')).not.toHaveAttribute('open','');
-  await expect(card.locator('[data-oc-section="measure"]')).toBeHidden();
+  await expect(card.locator('[data-calc-section="measure"]')).toBeHidden();
   await primary.click();
   const dialog=page.getByRole('dialog',{name:'Коммерческое предложение',exact:true});
   await expect(dialog).toBeVisible();
@@ -1033,8 +1090,8 @@ for(const width of [320,390,430]){
   await expect(primary).toBeFocused();
   expect(await read()).toEqual(before);
   await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
-  await expect(card.locator('[data-oc-section="measure"]')).toBeVisible();
-  const commercial=card.locator('[data-oc-section="commercial"] [data-oc-route="kp"]');
+  await expect(card.locator('[data-calc-section="measure"]')).toBeVisible();
+  const commercial=await quoteEditorButton(page);
   await card.evaluate(e=>{e.scrollTop=150;});
   await commercial.scrollIntoViewIfNeeded();
   const position=await card.evaluate(e=>e.scrollTop);
@@ -1080,27 +1137,26 @@ for(const width of [320,390,430]){
   await calculation.click();
   const read=()=>page.evaluate(()=>({db:window.otDatabaseSnapshot(),stock:window.otStorage.getItem('otRemnantsV1')}));
   const before=await read();
-  const measurements=card.getByRole('button',{name:/^Замеры и виды работ/});
-  const cutting=card.getByRole('button',{name:'Раскрой',exact:true});
-  const measureExtras=card.getByRole('button',{name:'Дополнительно к замерам'});
-  const cutExtras=card.getByRole('button',{name:'Дополнительно к раскрою'});
-  for(const entry of [measurements,cutting,measureExtras,cutExtras]){
+  const section=card.locator('[data-calc-section=measure]');
+  const heading=section.locator(':scope > summary');
+  const measurements=section.locator('[data-oc-route=windows]');
+  const cutting=section.locator('[data-oc-route=cut]');
+  const sills=section.locator('[data-oc-route=sills]');
+  const formats=section.locator('[data-oc-route=plan]');
+  await expect(section).toHaveJSProperty('open',false);
+  await heading.click();
+  await expect(section).toHaveJSProperty('open',true);
+  for(const entry of [heading,measurements,cutting,sills,formats]){
+   await expect(entry).toBeVisible();
    const bounds=await entry.boundingBox();
    expect(bounds.height).toBeGreaterThanOrEqual(48);
    expect(bounds.width).toBeGreaterThanOrEqual(48);
   }
-  await expect(measureExtras).toHaveAttribute('aria-expanded','false');
-  await measureExtras.click();
-  await expect(measureExtras).toHaveAttribute('aria-expanded','true');
-  await expect(card.getByRole('button',{name:'Подоконники',exact:true})).toBeVisible();
-  await measureExtras.click();
-  await expect(cutExtras).toHaveAttribute('aria-expanded','false');
-  await cutExtras.click();
-  await expect(cutExtras).toHaveAttribute('aria-expanded','true');
-  await expect(card.getByRole('button',{name:'Сравнение форматов',exact:true})).toBeVisible();
-  await cutExtras.click();
+  await heading.click();
+  await expect(sills).toBeHidden();
+  await expect(formats).toBeHidden();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
-
+  await heading.click();
   await measurements.click();
   const measure=page.getByRole('dialog',{name:'Окна и размеры',exact:true});
   await expect(measure).toBeVisible();
@@ -1148,7 +1204,7 @@ for(const format of ['строки','JSON'])test('UX-04 reviews chat measurement
  },key);
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="review-demo"]').click();
- await page.locator('[data-oc-route="constructor"]').click();
+ await openOrderConstructor(page);
  const panel=page.locator('#ot-project-constructor');
  const nav=panel.getByRole('combobox',{name:'Этап конструктора'});
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
@@ -1220,14 +1276,17 @@ for(const width of [320,390,1024]){
   const documents=card.locator('[data-oc-section="docs"] [data-oc-route="docs"]');
   await visit(documents,'Предпросмотр PDF','Обзор',true);
   await tab('Расчёт').click();
-  await visit(card.locator('[data-oc-section="cost"] [data-oc-route="plan"]'),'Листы и затраты','Расчёт',true);
-  await visit(documents,'Предпросмотр PDF','Расчёт',false);
+  const measure=await calculationSection(page,'measure');
+  await visit(measure.locator('[data-oc-route=plan]'),'Листы и затраты','Расчёт',true);
+  const docs=await calculationSection(page,'docs');
+  await visit(docs.locator('[data-oc-route=docs]'),'Предпросмотр PDF','Расчёт',false);
+  await tab('Обзор').click();
   const wizard=card.locator('[data-oc-route="constructor"]');
-  await wizard.click();
+  await openOrderConstructor(page);
   await card.getByRole('button',{name:/^Далее ·/}).click();
   await page.goBack();
   await expect(wizard).toBeFocused();
-  await expect(tab('Расчёт')).toHaveAttribute('aria-selected','true');
+  await expect(tab('Обзор')).toHaveAttribute('aria-selected','true');
   await tab('Финансы').click();
   const details=card.locator('#oc-full .oc-finance-details');
   await expect(details.getByText(/Зарплата начислена/)).toBeHidden();
@@ -1255,13 +1314,13 @@ test('empty order starts with measurements and cutting points back to input',asy
  await page.goBack();
  await expect(start).toBeFocused();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await card.locator('[data-oc-section=cutting] [data-oc-route=cut]').click();
+ await openProduction(page,'cut');
  const cut=page.getByRole('dialog',{name:'Раскрой заказа'});
  await expect(cut.getByLabel('Длина листа, мм')).toBeHidden();
  await cut.getByRole('button',{name:'Ввести замеры'}).click();
  await expect(page.getByRole('dialog',{name:'Окна и размеры'})).toBeVisible();
  await page.goBack();
- await expect(card.locator('[data-oc-section=cutting] [data-oc-route=cut]')).toBeFocused();
+ await expect(card.locator('[data-calc-section=measure] [data-oc-route=cut]')).toBeFocused();
  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
 });
 
@@ -1533,7 +1592,7 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
  const expand=async line=>{if(!await line.evaluate(el=>el.open))await line.locator(':scope > summary').click();};
  const openPlan=async()=>{
   await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
-  await card.getByRole('button',{name:'Открыть раскрой и плановые затраты',exact:true}).click();
+  await openProduction(page,'plan');
   if(await cost.evaluate(el=>el.tagName==='DETAILS'))await expand(cost);
  };
  const saveWindow=async(height,count)=>{
@@ -1640,7 +1699,7 @@ test('historical imported labour uses measured metres only after linking and kee
  const costs=card.locator('[data-calc-costs] > summary > b');
  const calculation=card.getByRole('tab',{name:'Расчёт',exact:true});
  await calculation.click();await expect(costs).toHaveText(/1\s500 ₽/);
- await card.getByRole('button',{name:'Открыть раскрой и плановые затраты',exact:true}).click();
+ await openProduction(page,'plan');
  const dialog=page.locator('dialog[open][data-order-planning]');
  const labour=dialog.locator('[data-cost-row]').filter({hasText:'Монтаж откосов'});
  const profile=dialog.locator('[data-cost-row]').filter({hasText:'F-профиль'});
@@ -1712,11 +1771,8 @@ for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+
  const card=page.locator('#ot-order-card');
  const panel=card.locator('[data-pass-group="windowTypes"]');
  const reveal=async()=>{
-  const tab=card.getByRole('tab',{name:'Расчёт',exact:true});
-  if(await tab.getAttribute('aria-selected')!=='true')await tab.click();
-  const measure=card.locator('[data-oc-section="measure"]');
-  if(!await measure.evaluate(el=>el.open))await measure.getByRole('button',{name:'Дополнительно к замерам'}).click();
-  if(!await panel.evaluate(el=>el.open))await panel.locator(':scope > summary').click();
+  await calculationSection(page,'measure');
+  await disclose(panel);
  };
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const add=panel.getByRole('button',{name:'+ Вариант · Тип окна XPS',exact:true});
@@ -1811,13 +1867,13 @@ for(const width of [320,375,430])test('XPS r8 configuration variants on '+width+
   expect(configured.orders[0].windowTypes).toEqual(fixture.orders[0].windowTypes);
   expect(configured.journal).toEqual(fixture.journal);
   expect(configured.orders[0].quoteVersionsV1).toEqual([quote]);
-  await card.getByRole('button',{name:'Раскрой',exact:true}).click();
+  await openProduction(page,'cut');
   const cutting=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
   await expect(cutting.getByText('Список деталей · 60 шт.')).toBeVisible();
   await cutting.getByText('Список деталей · 60 шт.').click();
   await expect(cutting.locator('[data-cutting-parts]')).toContainText('Белые · 15 шт. · Ламинированные · 45 шт.');
   await cutting.getByRole('button',{name:'Закрыть',exact:true}).click();
-  await card.getByRole('button',{name:'Открыть раскрой и плановые затраты',exact:true}).click();
+  await openProduction(page,'plan');
   const planning=page.locator('dialog[open][data-order-planning]');
   await planning.getByRole('button',{name:'Сравнить форматы и себестоимость',exact:true}).click();
   await expect(planning.getByText(/20 окон · 60 деталей · 68.00 п.м./)).toBeVisible();
@@ -1856,7 +1912,7 @@ test('XPS r8 edits arc and segment settings in a detached window copy',async({pa
  await page.locator('[data-orders-open="xps-copy"]').click();
  const card=page.locator('#ot-order-card');
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await card.locator('[data-oc-section=measure]').getByRole('button',{name:'Дополнительно к замерам'}).click();
+ await calculationSection(page,'measure');
  const panel=card.locator('[data-pass-group="windowTypes"]');
  await panel.locator(':scope > summary').click();
  const copy=panel.getByRole('button',{name:'Копировать · Арочный тип',exact:true});
@@ -1911,7 +1967,7 @@ test('XPS r8 joint cost preview consumes each configured allocation once',async(
  await page.locator('[data-orders-open="xps-joint"]').click();
  const card=page.locator('#ot-order-card');
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await card.getByRole('button',{name:'Раскрой',exact:true}).click();
+ await openProduction(page,'cut');
  const cut=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
  await cut.getByRole('button',{name:'Совместный раскрой подпроектов',exact:true}).click();
  const joint=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Совместный раскрой · предварительно',exact:true})});
@@ -1944,7 +2000,7 @@ test('full import binds the selected stock number to one side and excludes only 
  const before=await read();
  const open=async()=>{
   await page.locator('[data-orders-open="'+order.id+'"]').click();
-  await page.locator('#ot-order-card #oc-sheet button.vc-jump[data-oc-route="cut"]').click();
+  await openProduction(page,'cut');
   return page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
  };
  let dialog=await open();
@@ -2022,7 +2078,7 @@ test('numbered stock detail is issued and installed once through the real mobile
  },{key,ledgerKey,id:fixture.stock.materialId});
  const open=async()=>{
   await page.locator('[data-orders-open="'+fixture.orderId+'"]').click();
-  await page.locator('#ot-order-card #oc-sheet button.vc-jump[data-oc-route="cut"]').click();
+  await openProduction(page,'cut');
   const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();return panel;
  };
  let panel=await open(),item=panel.locator('[data-review-stock-status]');
@@ -2088,7 +2144,7 @@ test('return to reserve keeps the exact number and ledger through cancel, write 
  await page.goto('http://127.0.0.1:8080/');
  const open=async()=>{
   await page.locator('[data-orders-open="'+fixture.orderId+'"]').click();
-  await page.locator('#ot-order-card #oc-sheet button.vc-jump[data-oc-route="cut"]').click();
+  await openProduction(page,'cut');
   const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();return panel;
  };
  const snapshot=()=>page.evaluate(({key,ledgerKey,materialId})=>{
@@ -2164,7 +2220,7 @@ test('mounted numbered detail is excluded from ordinary stock return; stage reve
  },{key,ledgerKey,orderId:fixture.orderId,workId:fixture.work.id});
  await page.goto(url);
  await open();
- await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ await openProduction(page,'cut');
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  const item=panel.locator('[data-review-stock-status]');
  page.once('dialog',d=>d.accept());
@@ -2199,7 +2255,8 @@ test('mounted numbered detail is excluded from ordinary stock return; stage reve
  const modal=page.getByRole('dialog',{name:'Операция по заказу'});
  const launch=async()=>{
   await card.getByRole('tab',{name:'Финансы',exact:true}).click();
-  await card.getByRole('button',{name:'Операция по заказу',exact:true}).click();
+  await disclose(card.locator('#oc-operation-menu'));
+  await card.locator('[data-oc-route="order-operation"]').click();
   await modal.getByLabel('Тип операции').selectOption('executionReversal');
  };
  const preview=modal.getByRole('button',{name:'Предпросмотр'});
@@ -2265,7 +2322,7 @@ test('closing requires resolving a numbered detail still issued to that order',a
   await expect(status).toHaveText(value);
  };
  const openStock=async()=>{
-  await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+  await openProduction(page,'cut');
   const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
   return panel.locator('[data-review-stock-status]');
  };
@@ -2346,7 +2403,7 @@ test('measurement edits preserve the numbered opening and block ambiguous change
  expect(saved.reviewStockLinksV1).toEqual(before.db.orders[0].reviewStockLinksV1);
  expect(after.db.journal).toEqual(before.db.journal);expect(after.ledger).toBe(before.ledger);
  await page.reload();expect(await read()).toEqual(after);
- await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ await openProduction(page,'cut');
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  await expect(panel.locator('[data-review-stock-status]')).toContainText('Переименованный учебный проём · проём 1 · Правая · 600 × 100 мм ← №11');
 });
@@ -2382,7 +2439,7 @@ for(const first of ['individual','group'])test(`numbered stages overlap safely w
  const card=page.locator('#ot-order-card');
  const open=async()=>{await page.goto(url);await page.locator('[data-orders-open="'+order.id+'"]').click();};
  const cutting=async()=>{
-  await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+  await openProduction(page,'cut');
   const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();return panel;
  };
  const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
@@ -2397,7 +2454,7 @@ for(const first of ['individual','group'])test(`numbered stages overlap safely w
  };
  const batch=async number=>{
   await card.getByRole('tab',{name:'Финансы',exact:true}).click();
-  await card.locator('[data-oc-route="finance"]:visible').first().click();
+  await expect(card.locator('#az-app.az-inline')).toBeVisible();
   await page.locator('#az-app [data-mode=list]').click();
   await page.locator('#az-content .az-grow[data-edit="'+workId+'"]').click();
   await page.locator('#az-status-toggle').click();
@@ -2477,7 +2534,7 @@ test('decimal remaining metres after numbered installation finish without a seco
  };
  const quantity=stage.getByLabel('Объём работ за этап');
  const submit=stage.getByRole('button',{name:'Подтвердить и начислить'});
- await open();await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ await open();await openProduction(page,'cut');
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  const item=panel.locator('[data-review-stock-status]');
  page.once('dialog',d=>d.accept());
@@ -2491,7 +2548,7 @@ test('decimal remaining metres after numbered installation finish without a seco
  expect(partial.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
  await open();
  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
- await card.locator('[data-oc-route="finance"]:visible').first().click();
+ await expect(card.locator('#az-app.az-inline')).toBeVisible();
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+fixture.work.id+'"]').click();
  await page.locator('#az-status-toggle').click();
@@ -2539,7 +2596,7 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
   await page.goto('http://127.0.0.1:8080/');await page.locator('[data-orders-open="'+order.id+'"]').click();
  };
  const card=page.locator('#ot-order-card');
- await open();await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ await open();await openProduction(page,'cut');
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  const item=panel.locator('[data-review-stock-status]');
  page.once('dialog',d=>d.accept());await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
@@ -2555,7 +2612,10 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  expect(mounted).toMatchObject({planned:4,actual:1,issues:[],stockIssues:[],summary:{accrued:4000,performed:1000,received:500,salaryAccrued:200}});
  expect(mounted.db.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
  await open();await card.getByRole('tab',{name:'Финансы',exact:true}).click();
- const launch=card.getByRole('button',{name:'Операция по заказу',exact:true});await launch.click();
+ const menu=card.locator('#oc-operation-menu');
+ const launch=menu.locator('[data-oc-route="order-operation"]');
+ await disclose(menu);
+ await launch.click();
  const dialog=page.getByRole('dialog',{name:'Операция по заказу'});
  await expect(dialog.getByLabel('Исходная запись')).toHaveValue(work.id);
  await dialog.getByLabel('Оставшиеся работы').selectOption(action);
@@ -2579,6 +2639,7 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  expect(added).toHaveLength(action==='cancel'?1:2);
  expect(added[0]).toMatchObject({kind:'orderAdjustment',workId:work.id,remainingWorkQty:1,amount:0});
  if(action==='replace')expect(added[1]).toMatchObject({kind:'accrual',id:added[0].replacementId,adjustmentId:added[0].id,qty:2,amount:2400,done:false});
+ await disclose(menu);
  await launch.click();
  const choices=dialog.getByLabel('Исходная запись').locator('option');
  expect(await choices.evaluateAll(options=>options.map(o=>o.value))).toEqual(action==='cancel'?[]:[added[1].id]);
@@ -2630,8 +2691,9 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
  const crew='Бригада: '+fixture.directory.brigadesV1[0].name,az=page.locator('#az-app');
  const earlyAdvance=settle==='firstAdvance'||settle==='closeAdvance';
  const draftPayment=async sum=>{
-  if(await az.isVisible())await az.locator('#az-back').click();
+  if(await page.locator('#az-app.az-on').isVisible())await az.locator('#az-back').click();
   await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await disclose(card.locator('#oc-operation-menu'));
   await card.locator('[data-oc-route="quick:payment"]').click();
   await modal.locator('#az-kind').selectOption('salaryPay');
   await modal.locator('#az-name').selectOption({label:work.name});
@@ -2669,7 +2731,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   expect(advanceBeforeStage.db.journal.slice(0,-1)).toEqual(initial.db.journal);
   await page.reload();expect(await read()).toEqual(advanceBeforeStage);
  }
- await open();await card.locator('button.vc-jump[data-oc-route="cut"]').click();
+ await open();await openProduction(page,'cut');
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  const item=panel.locator('[data-review-stock-status]');
  page.once('dialog',d=>d.accept());await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
@@ -2720,6 +2782,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   await expect(statusMenu).not.toContainText('Не оплачены обязательства');
   await statusMenu.getByRole('button',{name:'Закрыть',exact:true}).click();
   await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await disclose(card.locator('#oc-operation-menu'));
   await card.locator('[data-oc-route="quick:payment"]').click();
   await modal.locator('#az-kind').selectOption('payment');
   await modal.locator('#az-name').selectOption({label:work.name});
@@ -2762,6 +2825,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   first=paid;
  }
  await open();await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await disclose(card.locator('#oc-operation-menu'));
  await card.locator('[data-oc-route="quick:payment"]').click();
  await modal.locator('#az-kind').selectOption('accrual');
  await modal.locator('#az-name').selectOption({label:work.name});
@@ -2871,7 +2935,7 @@ test('client PDF optionally prints versioned dimensions and sketches for both qu
   return await page.evaluate(()=>({text:window.geometryPDF.lines.join('\n'),sketches:window.geometryPDF.sketches}));
  };
  await open();await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
- await card.locator('[data-oc-section=commercial] [data-oc-route=kp]').click();
+ await (await quoteEditorButton(page)).click();
  await planning.getByRole('button',{name:'Зафиксировать версию КП',exact:true}).click();
  await planning.getByRole('button',{name:'Подтвердить новую версию КП',exact:true}).click();
  await expect(planning).toContainText('КП №2 зафиксировано');
@@ -2955,7 +3019,7 @@ test('manual customer conditions are frozen per quote version without operationa
  const open=async()=>{await page.goto('http://127.0.0.1:8080/');await page.locator('[data-orders-open="'+id+'"]').click();};
  const edit=async()=>{
   await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
-  await card.locator('[data-oc-section=commercial] [data-oc-route=kp]').click();
+  await (await quoteEditorButton(page)).click();
  };
  const docs=async()=>{
   await card.getByRole('tab',{name:'Обзор',exact:true}).click();
