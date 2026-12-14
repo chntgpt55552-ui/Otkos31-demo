@@ -2110,6 +2110,21 @@ test('full import binds the selected stock number to one side and excludes only 
 
 });
 
+async function confirmReviewRecut(page,stock){
+  const cut=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
+  await cut.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
+  await cut.getByText('Формат, припуски и склад',{exact:true}).click();
+  await cut.getByLabel('Длина листа, мм').fill('3000');
+  await cut.getByLabel('Ширина листа, мм').fill('2000');
+  await cut.getByLabel('Исходный материал').selectOption(stock.materialId);
+  await cut.getByLabel('Место хранения').selectOption(stock.location);
+  page.once('dialog',d=>d.accept());
+  await cut.getByRole('button',{name:'Подтвердить раскрой',exact:true}).click();
+  await expect(cut).toContainText('Раскрой проведён');
+  await cut.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await openProduction(page,'cut');
+}
+
 for(const afterCut of [false,true]){
 test('numbered stock detail is issued and installed once through the real mobile order card'+(afterCut?' after a confirmed recut':''),async({page})=>{
  await page.setViewportSize({width:320,height:820});
@@ -2135,18 +2150,7 @@ test('numbered stock detail is issued and installed once through the real mobile
  };
  let panel=await open();
  if(afterCut){
-  const cut=page.getByRole('dialog',{name:'Раскрой заказа',exact:true});
-  await cut.getByRole('button',{name:'Новый предварительный расчёт',exact:true}).click();
-  await cut.getByText('Формат, припуски и склад',{exact:true}).click();
-  await cut.getByLabel('Длина листа, мм').fill('3000');
-  await cut.getByLabel('Ширина листа, мм').fill('2000');
-  await cut.getByLabel('Исходный материал').selectOption(fixture.stock.materialId);
-  await cut.getByLabel('Место хранения').selectOption(fixture.stock.location);
-  page.once('dialog',d=>d.accept());
-  await cut.getByRole('button',{name:'Подтвердить раскрой',exact:true}).click();
-  await expect(cut).toContainText('Раскрой проведён');
-  await cut.getByRole('button',{name:'Закрыть',exact:true}).click();
-  await openProduction(page,'cut');
+  await confirmReviewRecut(page,fixture.stock);
   panel=page.locator('[data-review-stock-links]');
   await panel.locator('summary').click();
  }
@@ -2726,9 +2730,10 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  await page.reload();expect(await read()).toEqual(corrected);
 });
 
-for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(settle==='closeAdvance'?'closing an order after a crew advance requires both final payments and preserves the journal':settle==='firstAdvance'?'crew advance before the first stage survives reload and reduces the first debt':settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
+for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(settle==='closeAdvance'?'closing after confirmed recut and crew advance requires both final payments and preserves the journal':settle==='firstAdvance'?'crew advance before the first stage survives reload and reduces the first debt':settle==='advance'?'crew advance reduces the balance of a later stage without rewriting the payment':settle?'partial crew payment across two completed stages preserves fact and stock':'adding the same work after numbered completion uses a separate plan and a separate stage',async({page})=>{
  await page.setViewportSize({width:320,height:820});
  const fixture=require('./fixtures/review-stock-issue.cjs')(),order=fixture.db.orders[0],work=fixture.work;
+ if(settle==='closeAdvance')Object.assign(fixture.db.journal[0],{qty:3,amount:1800});
  order.quoteVersionsV1=[{mode:'simple',rows:[[work.name,'п/м',4,1000]],version:1,total:4000,vat:0}];
  fixture.directory.person=['Учебный монтажник'];
  fixture.directory.brigadesV1.push({id:'archived-review-crew',name:'Архивная учебная бригада',archived:true,members:['Другой монтажник']});
@@ -2811,6 +2816,10 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   await page.reload();expect(await read()).toEqual(advanceBeforeStage);
  }
  await open();await openProduction(page,'cut');
+ if(settle==='closeAdvance'){
+  await confirmReviewRecut(page,fixture.stock);
+  expect(JSON.parse((await read()).ledger).cuts).toHaveLength(1);
+ }
  const panel=page.locator('[data-review-stock-links]');await panel.locator('summary').click();
  const item=panel.locator('[data-review-stock-status]');
  page.once('dialog',d=>d.accept());await item.getByRole('button',{name:'Выдать в заказ',exact:true}).click();
