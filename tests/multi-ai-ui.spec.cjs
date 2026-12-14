@@ -384,8 +384,12 @@ test('procurement and wages change planned profit while commercial drafts and ap
  await dialog.getByLabel('Целевая маржинальность, %',{exact:true}).fill('50');
  const proposal=dialog.locator('[data-price-proposal]');
  await expect(dialog.getByLabel('Цена заказчику, ₽',{exact:true})).toHaveValue('7900');
- await expect(proposal).toContainText(/1\s580,00 ₽/);
- await expect(proposal).toContainText(/3\s950,00 ₽/);
+ await expect(dialog.getByRole('spinbutton',{name:'За оплачиваемый п.м., ₽',exact:true})).toHaveValue('1580');
+ await expect(dialog.getByRole('spinbutton',{name:'За окно в КП, ₽',exact:true})).toHaveValue('3950');
+ await expect(dialog.getByRole('button',{name:'Открыть затраты заказа',exact:true})).toContainText(/Себестоимость · 3\s950,00 ₽/);
+ await expect(proposal.locator('[data-price-row]').filter({has:page.getByText('Прогноз прибыли',{exact:true})})).toContainText(/3\s950,00 ₽/);
+ await expect(proposal.getByText('Комиссия',{exact:true})).toHaveCount(0);
+ await expect(proposal).toContainText(/Зафиксированное КП №1 · 7\s250,00 ₽/);
  const unchanged=await read();
  expect(unchanged.importedCostsV1).toEqual([['Зарплата монтажника','п.м.',5,350],['Пена закупка','балл.',4,550]]);
  expect(unchanged.quoteDraftsV1).toEqual(order.quoteDraftsV1);
@@ -396,6 +400,7 @@ test('procurement and wages change planned profit while commercial drafts and ap
  expect(stored.quoteDraftsV1.simple).toEqual(order.quoteDraftsV1.simple);
  expect(stored.quoteDraftsV1.extended.map(r=>r.slice(0,3))).toEqual(order.quoteDraftsV1.extended.map(r=>r.slice(0,3)));
  expect(stored.quoteDraftsV1.extended.reduce((sum,row)=>sum+Math.round(row[2]*row[3]*100),0)).toBe(790000);
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual([]);
  await dialog.getByRole('button',{name:'Подобрать цену',exact:true}).click();
  await dialog.getByLabel('Цена заказчику, ₽',{exact:true}).fill('9000');
  await expect(dialog.getByLabel('Цена заказчику, ₽',{exact:true})).toHaveValue('9000');
