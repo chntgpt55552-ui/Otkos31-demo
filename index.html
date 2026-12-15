@@ -809,7 +809,7 @@ dialog.oc-picker.ot-stage footer button{margin:0}
 :is(#ot-order-card,dialog.oc-picker) .oc-work-list article details>button{margin:0 14px 0 0;display:inline-block}
 :is(#ot-order-card,dialog.oc-picker) .oc-work-list article details>button+div+button{color:#c0c4c3}
 dialog.oc-picker.ot-stage :is(input,select,option),.oc-work-list article :is(input,select,option){font-family:Arial,sans-serif}
-dialog.oc-picker.ot-stage{max-height:92dvh;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+dialog.oc-picker.ot-stage{font-family:Roboto,system-ui,Arial,sans-serif;max-height:92dvh;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 dialog.ot-stage [hidden],dialog.ot-order-operation label[hidden]{display:none!important}
 dialog.ot-stage .stage-fields,dialog.ot-stage footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:6px}
 dialog.ot-stage .stage-fields label{margin:0}
@@ -855,7 +855,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.44.4';
+window.otVersion = '127-preview31.44.5';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -4700,6 +4700,10 @@ if(route==='windows'){
     const viewport=window.visualViewport;
     const place=()=>{
      if(!panel.classList.contains('wm-on-sketch'))return;
+     // Keep the entire editor inside the sketch, including wrapped labels
+     // and the arc controls. The contour and profile buttons stay tappable.
+     const required=Math.ceil(panel.getBoundingClientRect().height)+'px';
+     if(sketch.style.minHeight!==required)sketch.style.minHeight=required;
      const r=sketch.getBoundingClientRect();
      panel.style.top=(r.top+r.height/2-sec.getBoundingClientRect().top-sec.clientTop)+'px';
      // On Android the keyboard may shrink only the visual viewport.
@@ -4721,7 +4725,8 @@ if(route==='windows'){
      viewport?.removeEventListener('resize',place);
      panel.removeEventListener('focusin',place);
      if(fold&&slot.isConnected){slot.before(panel);dimensions.hidden=fold.open;}
-     resize.disconnect();slot.remove();done.remove();more?.remove();
+     resize.disconnect();sketch.style.removeProperty('min-height');
+     slot.remove();done.remove();more?.remove();
      panel.classList.remove('wm-on-sketch');panel.style.removeProperty('top');
     };
     const finish=()=>{
@@ -4748,7 +4753,7 @@ if(route==='windows'){
      if(e.target===length){depth.focus();depth.select();}else finish();
     };
     done.type='button';done.onclick=finish;
-    panel.classList.add('wm-on-sketch');place();resize.observe(sketch);resize.observe(orderFold);
+    panel.classList.add('wm-on-sketch');place();resize.observe(sketch);resize.observe(orderFold);resize.observe(panel);resize.observe(summary);
     viewport?.addEventListener('resize',place);
     d.addEventListener('close',close,{once:true});
     panel.addEventListener('focusin',place);
@@ -4827,6 +4832,7 @@ if(route==='windows'){
      }
     }));
     const nextThumb=sketch.cloneNode(true);
+    nextThumb.style.removeProperty('min-height');
     nextThumb.setAttribute('width','72');nextThumb.setAttribute('height','54');
     for(const label of nextThumb.querySelectorAll('rect,text'))label.remove();
     for(const group of nextThumb.querySelectorAll('g')){group.removeAttribute('tabindex');group.removeAttribute('role');}

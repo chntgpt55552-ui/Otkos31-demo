@@ -326,6 +326,16 @@ test.describe('UX-04 mobile measurement draft',()=>{
      const depth=d.getByRole('region',{name:'Правая',exact:true}).getByLabel('Глубина, мм',{exact:true});
      await expect(depth).toBeFocused();await depth.fill('220');
      await expect(d.locator('.wm-type > summary')).toContainText('300 / 220 / 300');
+     // A side editor can be taller than a short phone's sketch. Neither
+     // the contour switch nor the profile selector may be covered by it.
+     await expect.poll(()=>d.evaluate(dialog=>{
+      const side=dialog.querySelector('.wm-on-sketch');
+      if(!side)return false;
+      const panel=side.getBoundingClientRect();
+      const bounds=side.closest('.wm-type').querySelector(':scope > svg.wm-scheme').getBoundingClientRect();
+      return panel.top>=bounds.top-1&&panel.bottom<=bounds.bottom+1;
+     })).toBe(true);
+     await expect(mode).toBeInViewport({ratio:1});
     }
    }
    await button('Отмена').tap();await expect(d.getByRole('alertdialog')).toBeVisible();
