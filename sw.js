@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.40.0-c7851f0954f642bd';
+const CACHE='otkos31-demo-v127-preview31.40.0-c25a2dc1e7ea43a1';
 const ASSETS=[
  [
   "./",
-  "sha256-5Vbn4gzCA1DL4hJd5nu46DISgZNxFabcPRtc1ZgLdf4="
+  "sha256-0TpFY5DvnsNZayR2k4klth3CPCFaVShI9myTCOzkihs="
  ],
  [
   "icon-512.png",
@@ -34,7 +34,7 @@ const ASSETS=[
  ],
  [
   "measure-model.js",
-  "sha256-lAKCPkxDptKzAn0QrmIZmmt+RNiMMXXgZ0II7fp4Aas="
+  "sha256-CKuCRakm50qiRMtMvcTU9osDqqjGODpbqHncwSP8Y4Y="
  ],
  [
   "cutting-material-cost.js",
@@ -126,7 +126,7 @@ const ASSETS=[
  ],
  [
   "opening-kit-ui.js",
-  "sha256-081q/xYP7yHCxg3T4t4x6BDt4LExvsO3rX9ANGcx4Es="
+  "sha256-azVjR/GMWnI5F/AFlP6wF/thxU12GOmqwKoqhzZBPhY="
  ],
  [
   "work-analytics.js",

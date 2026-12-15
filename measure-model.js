@@ -8,6 +8,18 @@ function normalize(w){
  if(!Array.isArray(w.parts))throw Error('Нет деталей окна');
  return {...w,mode,parts:w.parts.map((p,i)=>({...p,id:p.id??String(w.id)+':'+i,geometry:p.geometry??(/арка/i.test(p.side)?(/полуарка/i.test(p.side)?'halfarch':'arch'):'straight'),pieces:p.pieces?.map(x=>({...x}))}))};
 }
+function windowParts(geometry){
+ const types={
+  rectangle:['Левая','Правая','Верхняя'],
+  triangle:['Левая','Правая','Верхняя наклонная левая','Верхняя наклонная правая'],
+  house:['Левая','Правая','Верхняя левая','Верхняя правая'],
+  arch:['Левая','Правая','Арка'],
+  halfarch:['Левая','Правая','Полуарка'],
+  square:['Левая','Правая','Верхняя','Нижняя']
+ };
+ if(!Object.hasOwn(types,geometry))throw Error('Неизвестная геометрия');
+ return types[geometry].map(side=>({side,length:0,depth:0}));
+}
 function simpleParts(width,height,depth,bottom=false){
  if(![width,height,depth].every(n=>Number.isFinite(n)&&n>0))throw Error('Укажите размеры окна');
  return [['Левая',height],['Правая',height],['Верхняя',width],...(bottom?[['Нижняя',width]]:[])].map(([side,length])=>({side,length,depth,geometry:'straight'}));
@@ -25,6 +37,6 @@ function constructorNodes(w,idFactory){
  if(![top.length,left.length].every(n=>Number.isFinite(n)&&n>0))throw Error('Укажите размеры окна');
  return [[0,0,top],[top.length,0,right],[top.length,left.length,bottom],[0,left.length,left]].map(([x,y,p])=>({id:idFactory(),x,y,depth:p?.depth??top.depth,enabled:!!p&&p.enabled!==false,pieces:p?.pieces?.map(s=>({...s}))}));
 }
-const api={normalize,simpleParts,specification,constructorNodes};
+const api={windowParts,normalize,simpleParts,specification,constructorNodes};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.OtMeasurementModel=api;
 })(globalThis);

@@ -125,6 +125,8 @@ function dimensions(row){
 function sizeCaption(size){
  const {width,height,depth,parts,geometry,custom}=size;
  if(custom)return 'Контур · '+parts.length+' дет.';
+ const shaped=parts.find(p=>kindOf(p)!=='straight'&&!['Арка','Полуарка'].includes(p.side));
+ if(shaped)return shaped.side+' · '+({arch:'Арка',halfarch:'Полуарка',triangle:'Треугольная',house:'Домик'}[kindOf(shaped)]||'По деталям');
  if(geometry&&geometry!=='rectangle'){
   const shape={triangle:'Треугольный верх',house:'Верх домиком',arch:'Арка',halfarch:'Полуарка',square:'С нижним откосом'};
   return shape[geometry]||'По деталям';
@@ -137,6 +139,20 @@ function depthCaption(size){
  if(!parts.length||parts.every(p=>p.depth===parts[0].depth))return '';
  const label=s=>({'Левая':'Л','Правая':'П','Верхняя':'В','Нижняя':'Н'}[s]||s);
  return 'Глубины, мм · '+parts.map(p=>label(p.side)+' '+p.depth).join(' / ');
+}
+function kindOf(p){
+ return p?.geometry||(/полуарка/i.test(p?.side)?'halfarch':/арка/i.test(p?.side)?'arch':'straight');
+}
+// Same edge on the editable diagram and the saved thumbnail, in clockwise order.
+function edgePath(part,x,y,endX,endY,rise){
+ const dx=endX-x,dy=endY-y,size=Math.hypot(dx,dy)||1;
+ const offset=(part?.direction==='in'?-1:1)*rise/size;
+ const point=(k,bend=0)=>[x+dx*k+dy*offset*bend,y+dy*k-dx*offset*bend].join(' ');
+ const shape=kindOf(part);
+ return (shape==='arch'?' Q'+point(.5,2)+' ':
+  shape==='halfarch'?' Q'+point(0,1.5)+' ':
+  shape==='triangle'?' L'+point(.5,1)+' ':
+  shape==='house'?' L'+point(.2,.5)+' '+point(.5,1)+' '+point(.8,.5)+' ':' L')+point(1);
 }
 // A scaled front elevation. No user text or markup is interpolated into the SVG.
 function sketch(host,size,slopes,sill,c={},large=false){
@@ -189,69 +205,162 @@ function sketch(host,size,slopes,sill,c={},large=false){
  const g=size.geometry||'rectangle';
  const crown=['triangle','house','arch','halfarch'].includes(g)?h*.28:0;
  const left=y+crown,base=y+h,right=x+w;
- const roof=g==='arch'?' Q120 '+(y-crown)+' '+right+' '+left:
-  g==='halfarch'?' Q'+x+' '+y+' '+right+' '+y:
-  crown?' L120 '+y+' L'+right+' '+left:' H'+right;
- const outline='M'+x+' '+base+' V'+left+roof+' V'+base;
- draw('path',{d:outline+' Z',fill:'#30474e',stroke:'#9baeb0','stroke-width':3,opacity:slopes?1:.4,'data-shape':g});
+ const named=side=>size.parts?.find(p=>p.side===side);
+ const top=root.OtMeasurementModel.windowParts(profiles.some(([k])=>k===g)?g:'rectangle').filter(p=>p.side!=='Нижняя').slice(2);
+ const edgeOf=(p,...points)=>edgePath(p,...points,p?.rise>0?Math.min(20,p.rise*h/(+size.height||1400)):17);
+ const roof=top.length===2?
+  edgeOf(named(top[0].side),x,left,120,y)+edgeOf(named(top[1].side),120,y,right,left):
+  edgeOf(named(top[0].side)||top[0],x,left,right,left);
+ const outline='M'+x+' '+base+edgeOf(named('Левая'),x,base,x,left)+roof+edgeOf(named('Правая'),right,left,right,base);
+ const lower=named('Нижняя'),closed=outline+edgeOf(lower,right,base,x,base)+' Z';
+ draw('path',{d:closed,fill:'#30474e',stroke:'#9baeb0','stroke-width':3,opacity:slopes?1:.4,'data-shape':g});
  path('M'+(x+w*.15)+' '+(y+h*.61)+'l'+w*.29+' '+(-h*.33)+' M'+(x+w*.26)+' '+(y+h*.62)+'l'+w*.18+' '+(-h*.2),'#526e77',1.8);
- if(slopes)path(outline+(g==='square'||size.parts?.some(p=>p.side==='Нижняя')?' Z':''),edge,6);
+ if(slopes)path(g==='square'||lower?closed:outline,edge,6);
  if(sill)draw('rect',{x:x-10,y:base-1,width:w+20,height:8,rx:1,fill:sillColor});
- if(large&&slopes&&!crown){
+ if(large&&slopes&&!crown&&!size.parts?.some(p=>kindOf(p)!=='straight')){
   path('M'+x+' '+(y-5)+'v-10m0 5h'+w+'m0 -5v10 M'+(x-6)+' '+y+'h-10m5 0v'+h+'m-5 0h10','#dfb985',1.2);
  }
  host.replaceChildren(svg);
 }
-// The same labelled inputs travel between the drawing and the list. Native
-// validity, selection, decimal input and the actual order always use one value.
+// The sketch and the list share these inputs. Keep inactive measurements only
+// in the dialog. A straight width is not an arc length or a roof slope.
+const profiles=[
+ ['rectangle','Прямое','M4 23V5H28V23'],
+ ['arch','Арка','M4 23V14A12 11 0 0 1 28 14V23'],
+ ['house','Домик','M4 23V12L16 3 28 12V23'],
+ ['halfarch','Полуарка','M4 23V19Q4 4 28 4V23'],
+ ['triangle','Треугольник','M4 23V13L16 3 28 13V23M4 13H28'],
+ ['square','С нижним откосом','M4 23V5H28V23Z']
+];
+function icon(control,d){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 32 27');svg.setAttribute('aria-hidden','true');
+ path.setAttribute('d',d);svg.append(path);control.prepend(svg);
+}
+function profileBar(host,dims,change,title='Форма проёма'){
+ const bar=div(host,'ok-shape-bar');
+ bar.setAttribute('role','group');bar.setAttribute('aria-label',title);
+ const extra=div(host,'ok-more-shapes');
+ const buttons=new Map();
+ function collapse(){
+  const wasOpen=!extra.hidden;
+  extra.hidden=true;more.setAttribute('aria-expanded','false');
+  if(wasOpen)more.focus({preventScroll:true});
+  return wasOpen;
+ }
+ for(const [i,[key,label,path]] of profiles.entries()){
+  const b=button(i<3?bar:extra,label,()=>{
+   if(key!==dims.current()){dims.select(key);change();}
+   collapse();sync();
+  });
+  icon(b,path);buttons.set(key,b);
+ }
+ const more=button(bar,'Ещё',()=>{
+  if(!extra.hidden)collapse();
+  else{extra.hidden=false;more.setAttribute('aria-expanded','true');}
+ });
+ function sync(){
+  const active=dims.current();
+  for(const [key,b] of buttons)b.setAttribute('aria-pressed',String(key===active));
+  const other=profiles.slice(3).find(([key])=>key===active);
+  more.textContent=other?({halfarch:'½ арки',triangle:'Треуг.',square:'С низом'})[active]:'Ещё';
+  more.setAttribute('aria-label',other?'Ещё формы · '+other[1]:'Ещё формы');
+  more.classList.toggle('ok-more-selected',!!other);
+  icon(more,other?other[2]:'M7 11L16 19 25 11');
+ }
+ collapse();sync();
+ return {bar,extra,collapse,sync,show(v){bar.hidden=!v;if(!v)collapse();}};
+}
 function dimensionsEntry(fields,inputs,size,quantity){
- const sides=[['left','Левая','Слева'],['right','Правая','Справа'],['top','Верхняя','Сверху']];
  const parts=size?.parts||[];
- const separate=!!parts.length&&!size.depth;
+ let profile=size?.geometry||'rectangle';
  const options=div(fields.parentElement,'ok-dimension-options ok-kit');
  fields.after(options);
- const toggle=tick(options,'Разные глубины',separate);
+ const toggle=tick(options,'Разные глубины',!!parts.length&&!size.depth);
  const bySide=div(fields,'ok-depths');
- for(const [key,side,label] of sides){
-  const v=parts.find(p=>p.side===side)?.depth;
-  inputs[key]=number(bySide,'Глубина '+label.toLowerCase()+', мм',separate?v:'');
+ const splitKeys=['left','right','top','topRight','lowDepth'];
+ const keys=['height','width','second','bottom','depth',...splitKeys];
+ for(const k of ['second','bottom'])inputs[k]=number(fields,'');
+ for(const k of splitKeys)inputs[k]=number(bySide,'');
+ const sides=()=>root.OtMeasurementModel.windowParts(profile).map(p=>p.side);
+ const cache=new Map(parts.map(p=>[p.side,{length:p.length,depth:p.depth}]));
+ const pitched=()=>profile==='triangle'||profile==='house';
+ const arc=()=>profile==='arch'||profile==='halfarch';
+ const roles=()=>sides().map((side,i)=>({
+  side,len:i<2?'height':i===2?'width':pitched()?'second':'bottom',
+  dep:i===3&&!pitched()?'lowDepth':splitKeys[i]
+ }));
+ function saveFields(){
+  for(const {side,len,dep} of roles())cache.set(side,{length:inputs[len].value,depth:toggle.checked||separatedBefore?inputs[dep].value:undefined});
  }
- let separatedBefore=separate;
+ function loadFields(){
+  for(const {side,len,dep} of roles()){
+   const old=cache.get(side);
+   inputs[len].value=old?.length??'';
+   inputs[dep].value=old?.depth??inputs.depth.value;
+  }
+ }
+ if(parts.length)loadFields();
+ let separatedBefore=toggle.checked;
+ const captions=()=>{
+  const slopes=pitched(),roof=slopes?'Левый скат':arc()?'По дуге':'Ширина';
+  return {height:['Высота',profile==='rectangle'?'Высота':'Высота боковин'],
+   width:[roof,arc()?'Длина по дуге':slopes?'Длина левого ската':'Ширина'],
+   second:['Правый скат','Длина правого ската'],bottom:['Низ','Длина нижнего откоса'],
+   depth:['Гл. откоса','Глубина откоса'],left:['Гл. слева','Глубина слева'],right:['Гл. справа','Глубина справа'],
+   top:[slopes?'Гл. лев.':arc()?'Гл. дуги':'Гл. верха',slopes?'Глубина левого ската':'Глубина сверху'],
+   topRight:['Гл. прав.','Глубина правого ската'],lowDepth:['Гл. низа','Глубина снизу']};
+ };
+ const active=()=>['height','width',...(pitched()?['second']:profile==='square'?['bottom']:[]),
+  ...(toggle.checked?roles().map(x=>x.dep):['depth'])];
  function sync(wall){
   const split=toggle.checked;
   toggle.parentElement.hidden=!wall;
   if(split&&!separatedBefore){
-   for(const [key] of sides)inputs[key].value=inputs.depth.value;
+   for(const {dep} of roles())inputs[dep].value=inputs.depth.value;
    separatedBefore=true;
   }
   bySide.hidden=!wall||!split;
-  for(const key of ['height','width','depth','left','right','top']){
-   const input=inputs[key],active=wall&&(key==='depth'?!split:key==='height'||key==='width'||split);
-   input.parentElement.hidden=input.disabled=!active;
-   input.required=active;
+  const labels=captions(),enabled=new Set(active());
+  for(const k of keys){
+   const f=inputs[k],label=f.parentElement,visible=wall&&enabled.has(k);
+   f.disabled=label.hidden=!visible;f.required=visible;
+   const [short,long]=labels[k];
+   f.setAttribute('aria-label',long+', мм');
+   if(label.firstChild===f)label.prepend(document.createTextNode(''));
+   label.firstChild.nodeValue=label.classList.contains('ok-dim')?short:long+', мм';
   }
+  bySide.classList.toggle('ok-four',roles().length===4);
   if(quantity)quantity.parentElement.classList.toggle('ok-single',!wall||split);
  }
  function apply(row){
-  if(!toggle.checked)return row;
-  const depths=new Map(sides.map(([key,side])=>[side,+inputs[key].value]));
-  const parts=row.parts.map(p=>({...p,depth:depths.get(p.side)}));
-  const result={...row,mode:'advanced',parts};
-  if(new Set(depths.values()).size===1){result.depth=parts[0].depth;result.mode=row.mode;}
+  const split=toggle.checked,source=new Map(row.parts.map(p=>[p.side,p]));
+  const list=roles().map(({side,len,dep})=>({...source.get(side),side,length:+inputs[len].value,depth:+inputs[split?dep:'depth'].value}));
+  const result={...row,geometry:profile,parts:list};
+  const common=list.every(p=>p.depth===list[0].depth);
+  if(profile!=='rectangle'||!common)result.mode='advanced';
+  if(profile==='rectangle')result.width=+inputs.width.value;
+  else if(profile!==row.geometry)delete result.width;
+  result.height=+inputs.height.value;
+  if(common)result.depth=list[0].depth;
   else delete result.depth;
   return result;
  }
- return {toggle,options,sync,apply,reset(){toggle.checked=false;separatedBefore=false;},hasDepth:()=>sides.some(([key])=>!!inputs[key].value)};
+ return {toggle,options,sync,apply,keys,current:()=>profile,active:()=>active().map(k=>inputs[k]),
+  select(v){saveFields();profile=v;loadFields();},
+  reset(){cache.clear();profile='rectangle';toggle.checked=false;separatedBefore=false;},
+  hasDepth:()=>keys.some(k=>!!inputs[k].value)||[...cache.values()].some(p=>!!(p.length||p.depth))};
 }
 function drawing(p,inputs,read,dimensions,size={},quantity){
  const box=div(p,'ok-drawing'),picture=div(box,'ok-picture'),events=new AbortController();
- const labels={height:'Высота',width:'Ширина',depth:'Гл. откоса',left:'Слева',right:'Справа',top:'Сверху',length:'Подоконник',sillDepth:'Гл. подок.'};
+ const labels={length:'Подоконник',sillDepth:'Гл. подок.'};
  const places=[];
- for(const key of ['height','width','depth','left','right','top','length','sillDepth']){
+ for(const key of [...(dimensions?.keys||[]),'length','sillDepth']){
   const input=inputs[key];if(!input)continue;
   const label=input.parentElement,slot=document.createComment(key);
   label.before(slot);
-  const title=label.firstChild.textContent;
+  if(label.firstChild===input)label.prepend(document.createTextNode(''));
+  const title=input.getAttribute('aria-label')||label.firstChild.textContent;
   input.setAttribute('aria-label',title);
   input.placeholder='—';
   input.addEventListener('input',refresh,{signal:events.signal});
@@ -262,7 +371,7 @@ function drawing(p,inputs,read,dimensions,size={},quantity){
   for(const {key,input,label,slot,title} of places){
    if(show){
     label.classList.add('ok-dim','ok-'+key);box.append(label);
-    label.firstChild.nodeValue=labels[key];
+    if(labels[key])label.firstChild.nodeValue=labels[key];
    }else{
     label.classList.remove('ok-dim','ok-'+key);slot.after(label);
     label.firstChild.nodeValue=title;
@@ -293,13 +402,18 @@ function drawing(p,inputs,read,dimensions,size={},quantity){
   if(box.hidden)return;
   box.classList.toggle('has-sill',sill);
   box.classList.toggle('ok-only-sill',!slopes);
+  const geometry=dimensions?.current()||size.geometry;
+  const pitched=['house','triangle'].includes(geometry);
   box.classList.toggle('ok-split',slopes&&!!dimensions?.toggle.checked);
-  sketch(picture,{...size,width:inputs.width?.value??size.width,height:inputs.height?.value??size.height,
+  box.classList.toggle('ok-pitched',slopes&&pitched&&!!dimensions);
+  box.classList.toggle('ok-low',slopes&&geometry==='square'&&!!dimensions);
+  const width=pitched?+inputs.width?.value + +inputs.second?.value:['arch','halfarch'].includes(geometry)?null:inputs.width?.value??size.width;
+  sketch(picture,{...size,parts:dimensions&&geometry!==size.geometry?[]:size.parts,geometry,width,height:inputs.height?.value??size.height,
    length:inputs.length?.value,sillDepth:inputs.sillDepth?.value},slopes,sill,choice,true);
  }
  return {box,refresh,display,detach(){events.abort();display(false);for(const {slot} of places)slot.remove();}};
 }
-function quick({db,order,form,fields,width,height,depth,quantity,refresh,initialKind}){
+function quick({db,order,form,fields,width,height,depth,quantity,refresh,initialKind,initialShape}){
  const enabled=model.canEdit(db,order);
  const controls=div(form,'ok-kit');form.insertBefore(controls,fields);
  const kindSection=div(controls,'ok-kind');
@@ -319,8 +433,12 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  const chooseKind=value=>{kind=value;sync();};
  const countLabel=quantity.parentElement.firstChild;
  if(!enabled)el(controls,'small','Подоконники можно ввести в черновике без утверждённого КП и операций.');
- const switcher=div(controls,'ok-pair ok-tabs');
- const list=button(switcher,'Список',()=>mode(false)),plan=button(switcher,'Эскиз',()=>mode(true));
+ const views=div(controls,'ok-view-switch');
+ const plan=button(views,'',()=>mode(true)),list=button(views,'',()=>mode(false));
+ for(const [v,t,path] of [[plan,'Эскиз','M5 22V5H27V22ZM16 5V22M3 23H29'],[list,'Список','M4 6H6M4 13H6M4 20H6M11 6H28M11 13H28M11 20H28']]){
+  v.setAttribute('aria-label',t);v.title=t;icon(v,path);
+ }
+ units.after(views);views.classList.add('ok-kit');
  plan.dataset.sketchView='';
  const extras=div(form,'ok-kit');fields.after(extras);
  const sillFields=div(extras,'ok-pair ok-sill');
@@ -358,6 +476,9 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  const state=()=>({slopes:hasWall(),sill:hasSill(),choice:options.read(false)});
  const inputs={width,height,depth,length,sillDepth};
  const dimensions=dimensionsEntry(fields,inputs,null,quantity);
+ if(enabled&&initialShape)dimensions.select(initialShape);
+ const profiles=enabled?profileBar(controls,dimensions,sync):null;
+ const switcher=profiles?.bar||div(controls,'ok-pair ok-tabs');
  const frame=drawing(controls,inputs,state,dimensions,{},quantity);
  dimensions.toggle.onchange=sync;
  const countBox=div(form,'ok-sketch-meta ok-kit');
@@ -375,11 +496,11 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  function updateShortcut(){
   sillShortcut.hidden=kind!=='both'||(!length.value&&!sillDepth.value)||wallInputs().every(i=>+i.value>0);
  }
- const wallInputs=()=>[height,width,...(dimensions.toggle.checked?[inputs.left,inputs.right,inputs.top]:[depth])];
+ const wallInputs=dimensions.active;
  function sync(){
   const wall=hasWall(),pane=hasSill();
   for(const [key,control] of kindButtons)control.setAttribute('aria-pressed',String(kind===key));
-  dimensions.sync(wall);
+  dimensions.sync(wall);profiles?.show(wall);profiles?.sync();
   for(const i of [length,sillDepth]){i.required=pane;i.disabled=!pane;}
   if(countLabel?.nodeType===Node.TEXT_NODE)countLabel.nodeValue=wall?'Одинаковых окон, шт.':'Одинаковых подоконников, шт.';
   quantity.setAttribute('aria-label',countLabel.nodeValue);
@@ -396,10 +517,10 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  mode(enabled);
  return {
   hasWall,hasSill,focus:()=>frame.box.hidden?focus():plan.focus({preventScroll:true}),switcher,
-  geometry:dimensions.apply,
+  geometry:dimensions.apply,collapse:()=>profiles?.collapse(),
   ready:()=>wallInputs().every(i=>!!i.value),
   firstMissing:()=>[...(hasWall()?wallInputs():[]),...(hasSill()?[length,sillDepth]:[])].find(i=>!(+i.value>0)),
-  changed:()=>choices()!==originalChoices,
+  changed:()=>choices()!==originalChoices||dimensions.current()!=='rectangle',
   hasInput:()=>!!(length.value||sillDepth.value||dimensions.hasDepth()),
   hasChoice:()=>Object.values(options.read(false)).some(Boolean),
   mountAdvanced(host){
@@ -421,7 +542,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   clear(source){
    lines(source);
    for(const i of Object.values(inputs))i.value='';
-   dimensions.reset();quantity.value='1';
+   dimensions.reset();profiles?.collapse();quantity.value='1';
    if(persist.checked)initial={...initial,...options.read(false)};
    if(!persist.checked){
     info.querySelector('.ok-options').remove();options=picker(info,initial,false,sync);
@@ -457,9 +578,10 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    'При выходе все изменения в списке будут отменены. Чтобы записать их в заказ, вернитесь и нажмите «Сохранить».',
   discard:()=>editing?gallery():finish()
  });
- let choosing=false;
+ let choosing=false,closeShapes;
  const checkDraft=dialog.otCanLeave;
  dialog.otCanLeave=()=>{
+  if(editing&&closeShapes?.())return false;
   if(!editing&&choosing){selection.clear();choosing=false;scroll=main.scrollTop;gallery();return false;}
   if(!checkDraft())return false;
   if(editing){gallery();return false;}
@@ -583,6 +705,7 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   main.scrollTop=scroll;
  }
  function edit(draft,items,row){
+  closeShapes=null;
   const one=items.length===1?items[0]:null,defaults=!items.length;
   const slopes=defaults||items.some(i=>i.rowId!==undefined),sills=defaults||items.some(i=>i.sill);
   editing=true;reset(one?'Проём №'+one.no:defaults?'Для новых окон':'Выбрано · '+items.length);
@@ -596,25 +719,29 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    el(main,'p',(row?.name||'Только подоконник')+' · мм','ok-note');
    frame=div(main,'');
    const measures=div(main,'ok-measures'),fields=div(main,'ok-pair');fields.hidden=true;
+   let profiles;
+   closeShapes=()=>profiles?.collapse();
    function createDimensions(){
     const base=staged||source;
-    if(!base||base.mode==='custom'||base.geometry!=='rectangle'||base.parts.length!==3||
-       base.parts.some(p=>p.enabled===false||p.pieces?.length||p.geometry&&p.geometry!=='straight')||
-       !['Левая','Правая','Верхняя'].every(side=>base.parts.some(p=>p.side===side))||
-       base.parts.find(p=>p.side==='Правая').length!==base.parts.find(p=>p.side==='Левая').length)return;
+    if(!base||base.mode==='custom'||!['rectangle','triangle','house','arch','halfarch','square'].includes(base.geometry))return;
+    const template=root.OtMeasurementModel.windowParts(base.geometry);
+    if(template.length!==base.parts.length||base.parts.some((p,i)=>p.side!==template[i].side||
+       p.enabled===false||p.pieces?.length||p.geometry&&p.geometry!==(p.side==='Арка'?'arch':p.side==='Полуарка'?'halfarch':'straight'))||
+       base.parts[0].length!==base.parts[1].length)return;
     for(const [key,t] of [['height','Высота, мм'],['width','Ширина, мм'],['depth','Глубина откоса, мм']])
      inputs[key]=number(fields,t,size[key]);
     dims=dimensionsEntry(fields,inputs,size);
     dims.sync(true);
-    dims.toggle.onchange=()=>{dims.sync(true);drawingView.refresh();};
+    const refresh=()=>{dims.sync(true);drawingView?.refresh();};
+    dims.toggle.onchange=refresh;
+    profiles=profileBar(frame,dims,refresh);
+    frame.before(profiles.bar,profiles.extra);
    }
    createDimensions();
    geometry=()=>{
     const base=staged||source;
     if(!inputs.width)return structuredClone(base);
-    return dims.apply(model.withDimensions(base,{
-     width:+inputs.width.value,height:+inputs.height.value,depth:+inputs.depth.value
-    }));
+    return dims.apply(base);
    };
    function showMeasures(){
     measures.replaceChildren();measures.hidden=!row;
@@ -629,17 +756,18 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
         if(JSON.stringify(edited)===before)return;
         staged=structuredClone(edited);size=dimensions(staged);
         drawingView.detach();drawingView=null;
-        dims?.options.remove();dims=null;fields.querySelector('.ok-depths')?.remove();
-        for(const key of ['width','height','depth','left','right','top']){
+        profiles?.bar.remove();profiles?.extra.remove();profiles=null;
+        dims?.options.remove();fields.querySelector('.ok-depths')?.remove();
+        for(const key of dims?.keys||[]){
          inputs[key]?.parentElement.remove();delete inputs[key];
         }
-        createDimensions();showMeasures();draw();status.textContent='';
+        dims=null;createDimensions();showMeasures();draw();status.textContent='';
         measures.querySelector('button').focus({preventScroll:true});
        });
       }catch(e){status.textContent=e.message;}
      },'ok-geometry');
-     edit.setAttribute('aria-label','Форма и глубины');
-     const label=el(edit,'span','Форма и глубины');
+     edit.setAttribute('aria-label','Вид детали и стыки');
+     const label=el(edit,'span','Вид детали и стыки');
      if(!inputs.width){
       el(label,'small',sizeCaption(size));
       if(depthCaption(size))el(label,'small',depthCaption(size));
@@ -673,10 +801,10 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    if(!frame)return;
    drawingView?.detach();frame.replaceChildren();
    drawingView=drawing(frame,inputs,()=>({slopes,sill:sills||!!addSill?.checked,choice:picks.read(false)}),dims,size);
-   drawingView.display(true);
+   drawingView.display(true);dims?.sync(true);
   }
   draw();
-  const values=()=>JSON.stringify([...main.querySelectorAll('input,select')].map(e=>e.type==='checkbox'?e.checked:e.value));
+  const values=()=>JSON.stringify([dims?.current(),...[...main.querySelectorAll('input,select')].map(e=>e.type==='checkbox'?e.checked:e.value)]);
   const original=values();
   editDirty=()=>!!staged||values()!==original;
   if(!editable){
@@ -714,5 +842,5 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
  try{gallery();}catch(e){reset('Комплектация');status.textContent=e.message;}
  dialog.showModal();return dialog;
 }
-root.OtKitUI={quick,board};
+root.OtKitUI={quick,board,icon,kindOf,edgePath,profileBar};
 })(globalThis);

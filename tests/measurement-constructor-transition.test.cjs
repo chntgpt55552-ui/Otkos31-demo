@@ -242,3 +242,17 @@ test('wage budget contributes only the unperformed volume after adjustment or re
  assert.equal(forecast([...ledger,{kind:'executionReversal',done:true,orderId:work.orderId,workId:work.id,executionId:stage.id}]),100000);
  assert.equal(forecast([{...work,done:true},draft,stage,{...stage,id:'b',stageId:'b',amount:300}]),70000);
 });
+test('quick profiles expand to the measured sides exactly once per physical opening',()=>{
+ for(const [name,n,kind] of [['rectangle',3,'straight'],['square',4,'straight'],['house',4,'straight'],
+  ['triangle',4,'straight'],['arch',3,'arch'],['halfarch',3,'halfarch']]){
+  const parts=model.windowParts(name);
+  assert.equal(parts.length,n);assert.equal(new Set(parts.map(p=>p.side)).size,n);
+  assert.throws(()=>model.specification({id:'m',count:2,parts},geometry.expand),/размеры детали/);
+  parts.forEach((p,i)=>{p.length=850+i*10;p.depth=200+i*5;});
+  const spec=model.specification({id:'m',count:2,geometry:name,mode:'advanced',parts},geometry.expand);
+  assert.equal(spec.length,n);assert.equal(spec[2].geometry,kind);
+  assert.deepEqual(spec.map(s=>[s.side,s.linear,s.area]),parts.map(p=>[p.side,p.length*2/1000,p.length*p.depth*2/1e6]));
+  assert.equal(model.windowParts(name)[0].length,0);
+ }
+ assert.throws(()=>model.windowParts('unknown'),/геометрия/);
+});
