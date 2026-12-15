@@ -142,9 +142,12 @@ window.otCalculationEditor=function({order,variant,source,sourceFor,save,packet}
   let projection='Прибыль —';
   try{
    const draft=model.draftQuote(next),q=draft??model.orderQuote(next);
-   if(q)projection=(draft?'Прибыль по черновику ':'Прибыль по КП №'+q.version+' · ')+money(model.savedQuoteFinance(next,q,cost).profit);
+   if(q){
+    const label=next.fullReviewV1?.summary?.stockCostCents===null?'Предв. прибыль':'Прибыль';
+    projection=label+(draft?' по черновику ':' по КП №'+q.version+' · ')+money(model.savedQuoteFinance(next,q,cost).profit);
+   }
   }catch{projection='Прибыль — проверьте КП';}
-  return {patch,info:'Материалы · '+money(known/100)+' · затраты '+money(source?.total==null?null:source.total/100)+' → '+money(cost==null?null:cost/100)+' · '+projection};
+  return {patch,info:'Материалы · '+money(known/100)+' · затраты без комиссий '+money(source?.total==null?null:source.total/100)+' → '+money(cost==null?null:cost/100)+' · '+projection};
  }
  function refresh(){
   try{const p=calculate();status.textContent=p.info;commit.disabled=false;}

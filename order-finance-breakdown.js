@@ -105,8 +105,14 @@ function workKey(orderId,workId){
 }
 // An empty stage ID denotes an ordinary wage entry. Only posted stage wages
 // describe progress; material movements from the same stage carry its ID too.
+function hasStageId(row){
+ return row?.stageId!=null && row.stageId!=='';
+}
 function isStageWage(row){
- return row?.kind==='salaryPlan' && row.stageId!=null && row.stageId!=='';
+ return row?.kind==='salaryPlan' && hasStageId(row);
+}
+function isStageIssue(row){
+ return row?.kind==='stockOut' && row.done===true && hasStageId(row);
 }
 const autoWageOrigin='Автоматически по продаже работ';
 function isStageWageBudget(row){
@@ -210,7 +216,7 @@ function validStageId(id){
 function validateBackupStages(entries){
  if(!Array.isArray(entries))throw Error('Некорректный журнал');
  const wages=entries.filter(t=>isStageWage(t)&&t.done===true);
- const movements=entries.filter(t=>t?.kind==='stockOut'&&t.done===true&&t.stageId!=null&&t.stageId!=='');
+ const movements=entries.filter(isStageIssue);
  if(!wages.length&&!movements.length)return;
  const works=new Map(),stages=new Map(),issuedOn=new Map();
  for(const t of entries)if(t?.reviewStockPhase==='issue')issuedOn.set(t.id,t.date);
@@ -325,5 +331,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
 })(globalThis);

@@ -537,11 +537,25 @@ test('stage commit uses the current brigade directory, not submitted details',as
  expect(await stageState(page,stock)).toEqual(after);
 });
 
-test('real stage commit rejects insufficient stock without changing journal',async({page})=>{
+// Exercise the real legacy conversion without depending on which demo order
+// happens to be first. Only the first successful post confirms this estimate.
+async function openLegacyStockStage(page){
+ const work={...stageWork,origin:'Просчёт'};
+ const wage={id:'stock-estimate',kind:'salaryPlan',orderId:work.orderId,name:work.name,
+  qty:work.qty,unit:work.unit,price:300,person:'Учебный монтажник',origin:'Просчёт',done:false};
+ await page.addInitScript(({key,work,wage})=>{
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,
+   orders:[{id:work.orderId,name:'Учебный заказ',parent:null,status:'В работе'}],journal:[work,wage]}));
+ },{key:stageDbKey,work,wage});
  await page.goto('http://127.0.0.1:8080/');
+}
+
+test('real stage commit rejects insufficient stock without changing journal',async({page})=>{
+ await openLegacyStockStage(page);
  const result=await page.evaluate(()=>{
   const journal=window.otStockJournal();
-  const work=journal.find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0&&!journal.some(x=>x.kind==='salaryPlan'&&String(x.workId)===String(t.id)&&String(x.orderId)===String(t.orderId)));
+  const [work,confirmedLegacy]=journal;
   const material=window.otMaterialCore.read().items.find(m=>window.otMaterialCore.units(m).some(u=>u.factor>0));
   if(!work||!material)throw Error('Missing control fixture');
   const unit=window.otMaterialCore.units(material).find(u=>u.factor>0).name;
@@ -550,7 +564,7 @@ test('real stage commit rejects insufficient stock without changing journal',asy
   const qty=Number(work.qty)/2;
   const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty}],brigadeIds:[brigade.id]});
   let error='';
-  try{window.otCommitBrigadeStage({plan,event:{id:'atomic-test-stage',workId:work.id,brigadeId:brigade.id,qty,date:'2026-11-27'},work,brigade,rate:300,usage:[{materialId:material.id,unit,qty:1000000000}]});}catch(e){error=e.message;}
+  try{window.otCommitBrigadeStage({plan,confirmedLegacy,event:{id:'atomic-test-stage',workId:work.id,brigadeId:brigade.id,qty,date:'2026-11-27'},work,brigade,rate:300,usage:[{materialId:material.id,unit,qty:1000000000}]});}catch(e){error=e.message;}
   return {error,unchanged:JSON.stringify(journal)===JSON.stringify(window.otStockJournal()),before:journal};
  });
  expect(result.error).toMatch(/Недостаток/);
@@ -560,11 +574,11 @@ test('real stage commit rejects insufficient stock without changing journal',asy
 });
 
 test('stage consumes available brigade stock and posts wage once',async({page})=>{
- await page.goto('http://127.0.0.1:8080/');
+ await openLegacyStockStage(page);
  const result=await page.evaluate(()=>{
   const materials=window.otMaterialCore.read().items;
   const journal=window.otStockJournal();
-  const work=journal.find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0&&!journal.some(x=>x.kind==='salaryPlan'&&String(x.workId)===String(t.id)&&String(x.orderId)===String(t.orderId)));
+  const [work,confirmedLegacy]=journal;
   const material=materials.find(m=>window.otMaterialCore.units(m).some(u=>u.name===m.unit&&u.factor===1));
   if(!work||!material)throw Error('Missing work or material fixture');
   const brigade={id:'control-stock-crew',name:'Контроль',members:['Монтажник']};
@@ -581,12 +595,14 @@ test('stage consumes available brigade stock and posts wage once',async({page})=
   const qty=Number(work.qty)/2;
   const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty}],brigadeIds:[brigade.id]});
   const args={plan,event:{id:'control-stock-stage',workId:work.id,brigadeId:brigade.id,qty,date},work,brigade,rate:300,usage:[{materialId:material.id,unit:material.unit,qty:q}]};
-  const posted=window.otCommitBrigadeStage(args);
+  const posted=window.otCommitBrigadeStage({...args,confirmedLegacy});
   const after=window.otStockJournal();
   let rejected=false;
   try{window.otCommitBrigadeStage(args)}catch(e){rejected=true}
   return {entries:posted.entries,rejected,unchanged:JSON.stringify(after)===JSON.stringify(window.otStockJournal()),after,qty,q,balance:window.otStockReport(after,materials).rows.find(r=>r.id===row.id).locations['brigade:'+brigade.id]||0};
  });
+ expect(result.after[1]).toMatchObject({id:'stock-estimate',stageWageBudgetV1:true,done:false});
+ expect(result.entries[0].stageWageBudgetId).toBe('stock-estimate');
  expect(result.entries).toHaveLength(2);
  expect(result.entries[0].amount).toBe(Math.round(result.qty*300*100)/100);
  expect(result.entries[1].qty).toBe(result.q);
@@ -600,11 +616,11 @@ test('stage consumes available brigade stock and posts wage once',async({page})=
 });
 
 test('specification proposal drives two persisted partial stages',async({page})=>{
- await page.goto('http://127.0.0.1:8080/');
+ await openLegacyStockStage(page);
  const result=await page.evaluate(()=>{
   const materials=window.otMaterialCore.read().items;
   const journal=window.otStockJournal();
-  const work=journal.find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0&&!journal.some(x=>x.kind==='salaryPlan'&&String(x.workId)===String(t.id)&&String(x.orderId)===String(t.orderId)));
+  const [work,confirmedLegacy]=journal;
   const material=materials.find(m=>window.otMaterialCore.units(m).some(u=>u.name===m.unit&&u.factor===1));
   if(!work||!material)throw Error('Missing work or material fixture');
   const brigade={id:'control-stock-crew',name:'Контроль',members:['Монтажник']};
@@ -624,17 +640,21 @@ test('specification proposal drives two persisted partial stages',async({page})=
   if(usage.length!==1||usage[0].qty!==5)throw Error('Wrong first stage proposal');
   const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:Number(work.qty)}],brigadeIds:[brigade.id]});
   const args={plan,event:{id:'control-stock-stage',workId:work.id,brigadeId:brigade.id,qty,date},work,brigade,rate:300,usage};
-  const posted=window.otCommitBrigadeStage(args);
+  const posted=window.otCommitBrigadeStage({...args,confirmedLegacy});
   const first=window.otStockJournal();
   const secondUsage=window.OtMaterialUsagePlan.propose({work,completed:qty,quantity:qty,specification,actual:first});
   if(secondUsage.length!==1||secondUsage[0].qty!==5)throw Error('Wrong second stage proposal');
   const second=window.otCommitBrigadeStage({...args,event:{...args.event,id:'control-stock-stage-2'},usage:secondUsage});
   if(!second.fullyCompleted)throw Error('Work not completed');
+  const summary=window.otFinancialSummary(work.orderId);
+  if(summary.salaryAccrued!==work.qty*300||summary.salaryPaid!==0)throw Error('Budget counted as a wage or payment');
   const after=window.otStockJournal();
   let rejected=false;
   try{window.otCommitBrigadeStage(args)}catch(e){rejected=true}
   return {entries:posted.entries,rejected,unchanged:JSON.stringify(after)===JSON.stringify(window.otStockJournal()),after,qty,q,balance:window.otStockReport(after,materials).rows.find(r=>r.id===row.id).locations['brigade:'+brigade.id]||0};
  });
+ expect(result.after[1]).toMatchObject({id:'stock-estimate',stageWageBudgetV1:true,done:false});
+ expect(result.entries[0].stageWageBudgetId).toBe('stock-estimate');
  expect(result.entries).toHaveLength(2);
  expect(result.entries[0].amount).toBe(Math.round(result.qty*300*100)/100);
  expect(result.entries[1].qty).toBe(result.q/2);

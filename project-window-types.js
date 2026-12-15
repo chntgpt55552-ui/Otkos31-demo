@@ -195,7 +195,7 @@ function projectWindowFinishPlan(database,projectId){
      ['Исполнено','Выполнено','Закрыто'].includes(o.status))return true;
   }
   return database.journal.some(t=>t.done&&(path.has(String(t.preparedOrderId))||
-   path.has(String(t.orderId))&&(t.cutMovement||t.kind==='stockOut'||t.kind==='accrual'||t.kind==='salaryPlan'&&t.stageId)));
+   path.has(String(t.orderId))&&(t.cutMovement||t.kind==='stockOut'||t.kind==='accrual'||t.kind==='salaryPlan'&&t.stageId!=null&&t.stageId!=='')));
  }
  for(const owner of members){
   const bindings=new Map(),rows=new Map();

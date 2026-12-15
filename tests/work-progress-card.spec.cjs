@@ -945,3 +945,29 @@ test('P0 an old name reused by another crew cannot claim the first crew’s wage
  await expect(card).toContainText('Выплачено · 0 ₽');
  await expect(card).toContainText('Я должен (весь период) · 0 ₽');
 });
+
+test('Historic numeric stage zero keeps its linked materials, payment state and stock protection',async({page})=>{
+ const {form,panel}=await openReport(page);
+ await form.getByLabel('Количество проёмов').fill('30');
+ await form.getByRole('button',{name:'Заполнить по спецификации'}).click();
+ await post(page,form);
+ const prior=await read(page);
+ const [wage,foam,tape]=prior.journal.slice(-3);
+ wage.stageId=foam.stageId=0;
+ tape.stageId='0';
+ await page.evaluate(db=>{
+  window.OtOrderFinanceBreakdown.validateBackupStages(db.journal);
+  window.otStorage.setItem('otkos31_orders_alzex_one_journal_v1',JSON.stringify(db));
+ },prior);
+ await page.goto('http://127.0.0.1:8080/');await enter(page);
+ await panel.locator(':scope > summary').click();
+ await panel.locator('article summary').click();
+ await expect(panel).toContainText('Пена 3 бал.');
+ await expect(panel).toContainText('Лента 3 рул.');
+ await page.locator('#oc-tab-finance').click();
+ const ledger=page.locator('#az-content');
+ await expect(ledger).toContainText('Выплата · Не исполнено');
+ await expect(ledger.locator('.ot-automatic-row').filter({hasText:'Исполнено · Списано'})).toHaveCount(2);
+ await expect(ledger.locator('[data-check="'+foam.id+'"]')).toHaveCount(0);
+ expect(await read(page)).toEqual(prior);
+});

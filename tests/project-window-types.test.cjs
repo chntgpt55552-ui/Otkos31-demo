@@ -495,4 +495,6 @@ test('bulk finishes protect locked branches and parent facts, skip archived and 
  assert.equal(measurements(next,'r')[0].cuttingMaterial,'white');
  const issued={...other,journal:[{kind:'stockOut',orderId:'h',done:true}]};
  assert.throws(()=>api.projectWindowFinishPlan(issued,'r').preview('r').apply({wall:'white'}),/операций/);
+ const prior={...other,journal:[{kind:'salaryPlan',orderId:'h',done:true,stageId:0}]};
+ assert.throws(()=>api.projectWindowFinishPlan(prior,'r').preview('r').apply({wall:'white'}),/операций/);
 });
