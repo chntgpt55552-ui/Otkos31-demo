@@ -1077,6 +1077,46 @@ function open(ctx,initial){
   }
   const margin=percentField(controls,'Целевая маржинальность, %','Изменить маржинальность','margin',method==='margin'?scenario.value:'');
   margin.field.dataset.priceInput='margin';
+  const compare=fold(controls,'Варианты цены',ctx.consoleAction==='pricing'||ctx.consoleAction==='measurePrice');
+  compare.className='ot-margin-options';
+  const termsHint=el('small','',compare);
+  const columnLabels=el('div','',compare);
+  for(const label of ['Маржа','Цена','Прибыль'])el('span',label,columnLabels);
+  const options=[30,35,40,45,50].map(value=>{
+   const row=button('',()=>{
+    margin.field.value=String(value);
+    margin.field.dispatchEvent(new Event('input',{bubbles:true}));
+    compare.open=false;
+    compare.querySelector('summary').focus({preventScroll:true});
+   },compare);
+   row.dataset.marginOption=String(value);
+   el('strong',value+' %',row);
+   return {row,value,total:el('span','',row),profit:el('span','',row)};
+  });
+  function comparePrices(cost){
+   // Same quote model and same cents as the manual editor. A selection only
+   // fills the proposal. It must not save a scenario or rewrite any quote.
+   compare.hidden=!(cost>0);
+   let config;
+   try{
+    config={...cfg,fee:number(fee,'комиссия'),vat:number(vat,'НДС')};
+    if(config.fee<0||config.fee>100||config.vat<0||config.vat>100)throw Error();
+   }catch{config=null;}
+   termsHint.textContent=!config?'Проверьте комиссию и НДС.':!cost?'Для сравнения нужна положительная себестоимость.':
+    'Комиссия '+percent(config.fee)+' · НДС '+percent(config.vat)+
+    (current().fullReviewV1?.summary?.stockCostCents===null?' · затраты неполные':'');
+   for(const {row,value,total,profit} of options){
+    let result=null;
+    if(config&&cost>0){
+     try{result=model.quotePricePreview(cost,config,{mode:'margin',value});}
+     catch{/* Some margin targets are unreachable after fees and VAT. */}
+    }
+    row.disabled=!result;
+    row.setAttribute('aria-pressed',String(!!result&&method==='margin'&&Number(margin.field.value)===value));
+    total.textContent=result?rub(result.revenue):'Недоступно';
+    profit.textContent=result?rub(result.profit):'—';
+   }
+  }
   // A manually entered low price can legitimately display a negative achieved margin.
   margin.field.removeAttribute('min');
   for(const field of [manual,margin.field]){
@@ -1113,6 +1153,13 @@ function open(ctx,initial){
   const saveBar=el('div','',editor);saveBar.dataset.priceActions='';
   let preview=null;
   const savePlanButton=button('Сохранить расчёт',()=>persist(preview),saveBar);
+  const restore=button('Отменить подбор',()=>{
+   delete priceScenarios[mode];
+   pendingPriceSaves.delete(mode);
+   select('pricing');
+   body.querySelector('[data-price-input=price]').focus();
+  },saveBar);
+  restore.className='ot-restore-price';
   const saveState=el('small','',saveBar);saveState.dataset.priceState='';saveState.setAttribute('aria-live','polite');
   const draftPrice=el('small','',saveBar);
 
@@ -1167,7 +1214,7 @@ function open(ctx,initial){
     ctx.save({pricingScenarioV1:book});
     acceptPricing(book);pendingPriceSaves.delete(mode);
     for(const key of Object.keys(edits))delete edits[key];
-    saveState.textContent='Расчёт сохранён';return;
+    restore.hidden=true;saveState.textContent='Расчёт сохранён';return;
    }
    const next=structuredClone(draft);
    const basisChanged=(storedBasis?.metres??null)!==record.metres||(storedBasis?.openings??null)!==record.openings;
@@ -1196,6 +1243,8 @@ function open(ctx,initial){
   }
   function draw(editing){
    const cost=optionalCost();
+   comparePrices(cost);
+   restore.hidden=!Object.keys(edits).length;
    let available={};
    try{available=paidVolume().volume;}catch{/* The proposal below shows the validation message. */}
    for(const [key,field] of Object.entries(units)){
@@ -1701,6 +1750,7 @@ function open(ctx,initial){
   const documentType=el('select','',el('label','Документ PDF',body));
   documentType.setAttribute('aria-label','Документ PDF');
   labels.forEach((name,i)=>documentType.add(new Option(i===0?'КП заказчику':name,String(i))));
+  if(ctx.consoleAction==='supply')documentType.value='3';
   const packetOption=new Option('Комплект · 7 PDF и ZIP','packet');
   if(packet)documentType.add(packetOption);
   const note=el('p','',body);note.className='ot-document-note';

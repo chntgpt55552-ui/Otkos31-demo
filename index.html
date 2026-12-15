@@ -859,7 +859,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.44.6';
+window.otVersion = '127-preview31.45.0';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -909,7 +909,9 @@ const otNavigation = (() => {
  function open(screen, data = {}, replace = false) {
   if (pendingBack) return;
   const top = current.at(-1);
-  if (screen === top?.screen && !replace) return;
+  // A subproject reuses the card DOM, but needs its own Back entry.
+  const child=screen==='card'&&top?.screen==='card'&&data.parentCard===String(top.id)&&String(data.id)!==String(top.id);
+  if (screen === top?.screen && !replace && !child) return;
   const previous = current;
   const next = [...(replace ? current.slice(0, -1) : current), {screen, ...data}];
   try {
@@ -3197,12 +3199,14 @@ function otPacketContext(o,facts){
   stock:a=>window.otPacketStock(base.journal,a),
  };
 }
-function otOpenOrderPlanning(initial,onClose,fromProgress=false){
+function otOpenOrderPlanning(initial,onClose,fromProgress=false,consoleAction){
  const order=currentOrder();
  if(!order)return;
  const load=()=>database.orders.find(o=>String(o.id)===String(order.id));
  const save=patch=>{
   if(String(activeOrder)!==String(order.id)||!load()||load().archived)throw Error('Карточка заказа изменилась');
+  if((patch.pricingScenarioV1!==undefined||consoleAction)&&!window.otCalculationCard.editable(load()))
+   throw Error('Расчёт недоступен для изменения в текущем статусе.');
   if(patch.quoteVersionsV1){
    const o=load(),saved=patch.quoteVersionsV1.at(-1);
    if(patch.quoteVersionsV1.length!==(o.quoteVersionsV1?.length??0)+1||o.calcPacketsV1?.some(x=>x.reference.version===saved.version))throw Error('Повторная редакция КП');
@@ -3237,7 +3241,7 @@ function otOpenOrderPlanning(initial,onClose,fromProgress=false){
   save({windowTypes:[...(load().windowTypes||[]),...additions]});
  };
  return window.OtOrderPlanningUI.open({
-  load,measure,save,works:workRows,import:importRows,fromProgress,
+  load,measure,save,works:workRows,import:importRows,fromProgress,consoleAction,
   saleCatalog:()=>otPacketContext(load()).catalog(),
   brigades:()=>structuredClone((otReadDirectories().brigadesV1||[]).filter(b=>!b.archived&&(load().brigadeIds||[]).map(String).includes(String(b.id)))),
 
@@ -3413,12 +3417,24 @@ otNavigation.register('card', {
  valid: knownOrderRoute,
  hash: ({id}) => 'order-' + encodeURIComponent(id),
  show(layer){
-  showOrderCard(layer);
+  showOrderCard(layer,!layer.parentCard);
+  if(layer.parentCard)$('ot-order-card').scrollTop=0;
   if(layer.pane==='finance')otSelectCardTab('finance');
  },
- hide(){otDetachOrderLedger();closeOrderCard();},
+ hide(parent,layer){
+  otDetachOrderLedger();
+  if(parent?.screen==='card'&&otNavigation.active('card')&&knownOrderRoute(parent)){
+   showOrderCard(parent,false);
+   const card=$('ot-order-card');
+   const button=card.querySelector('[data-oc-route="child:'+CSS.escape(String(layer.id))+'"]');
+   otRestoreCardFocus(button);
+   card.scrollTop=layer.parentScroll||0;
+   button?.scrollIntoView({block:'nearest'});
+  }else closeOrderCard();
+ },
 });
 // Keep the card as the parent even when an editor opens its import, estimate or preview dialog.
+const otConsoleEditors=Object.freeze({pricing:'pricing',measurePrice:'pricing',addWindow:'addWindow',supply:'docs'});
 const otCardProductionRoutes=Object.freeze({
  kp:{slug:'quote',section:'quote'},
  sills:{slug:'sills',section:'measure'},
@@ -3448,6 +3464,8 @@ const otOrderEditorController={
  },
  valid(layer){
   const {id,screen,route,position,tab}=layer;
+  if(typeof layer.source==='string'&&layer.source.startsWith('console:')&&route!=='docs'&&
+     !window.otCalculationCard.editable(database.orders.find(o=>String(o.id)===String(id))))return false;
   if(screen==='constructorEditor')return database.orders.some(o=>String(o.id)===String(id)&&!o.archived)&&
    otConstructorSteps.some(item=>item.routes.includes(route));
   return knownOrderRoute({id})&&Object.hasOwn(otCardProductionRoutes,otEditorRoute(layer))&&
@@ -3496,7 +3514,9 @@ const otOrderEditorController={
     else leave();
    },{once:true});
   }
-  const dialog=otOpenProductionEditor(route,undefined,undefined,{fromProgress:source==='workProgress'});
+  const action=typeof source==='string'&&source.startsWith('console:')?source.slice(8):null;
+  const consoleAction=Object.hasOwn(otConsoleEditors,action)&&otConsoleEditors[action]===route?action:null;
+  const dialog=otOpenProductionEditor(route,undefined,undefined,{fromProgress:source==='workProgress',consoleAction});
   if(!dialog?.open)throw Error('Редактор заказа недоступен');
   watch(dialog);
  },
@@ -3513,6 +3533,14 @@ const otOrderEditorController={
   }
   if(!otNavigation.active('card'))return;
   const section=entry.source||otCardProductionRoutes[entry.route].section;
+  if(typeof section==='string'&&section.startsWith('console:')){
+   const action=section.slice(8);
+   const button=card.querySelector('#oc-sheet [data-console-open="'+CSS.escape(action)+'"]');
+   otRestoreCardFocus(button||$('oc-tab-calculation'));
+   card.scrollTop=entry.position;
+   button?.scrollIntoView({block:'nearest'});
+   return;
+  }
   if(section==='workProgress'){
    const progress=$('oc-progress');progress.open=true;
    otRestoreCardFocus(progress.querySelector(':scope > summary'));
@@ -4399,7 +4427,7 @@ function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='addWindow'){const order=currentOrder();if(order&&!order.archived)return otQuickWindowEditor(order);return;}
  if(route==='windowConstructor')return otOpenProductionEditor('windows'); // Saved links from older versions.
  if(route==='cut'&&currentOrder()?.fullReviewV1&&!options.sourceAuto)return otOpenSourceCutPreview(currentOrder());
- if(route==='plan'||route==='docs'||route==='pricing')return otOpenOrderPlanning(route);
+ if(route==='plan'||route==='docs'||route==='pricing')return otOpenOrderPlanning(route,undefined,false,options.consoleAction);
 if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Раскрой заказа');d.dataset.orderCut='';const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}add('p',options.sourceAuto?'Новый предварительный вариант · не исходная карта · без списания со склада':'Предварительный расчёт · без списания со склада');
  const settings=add('details','');settings.className='ot-cut-settings';
  add('summary','Формат, припуски и склад',settings);
@@ -5040,6 +5068,16 @@ if(route==='windows'){
 }
 }
 $('ot-order-card').addEventListener('click',e=>{
+ const shortcut=e.target.closest('#oc-sheet [data-console-open]');
+ if(shortcut){
+  const key=shortcut.dataset.consoleOpen,card=$('ot-order-card');
+  if(!Object.hasOwn(otConsoleEditors,key)||!otNavigation.active('card')||!otAllowCardTransition())return;
+  try{
+   otNavigation.open('cardProduction',{id:activeOrder,route:otConsoleEditors[key],tab:'calculation',
+    position:card.scrollTop,source:'console:'+key});
+  }catch(error){alert(error.message);}
+  return;
+ }
  const b=e.target.closest('[data-oc-route]');if(!b)return;const route=b.dataset.ocRoute;
  if(!$('ot-order-card').classList.contains('ot-section-open'))ocScroll[activeOrder]=window.scrollY;
  if(route.startsWith('passport:')&&b.closest('#oc-info')){
@@ -5049,7 +5087,14 @@ $('ot-order-card').addEventListener('click',e=>{
  if(route.startsWith('passport:')){otOpenPassportSection(route.slice(9));return;}
  if(route.startsWith('filter:')){loadOrder(activeOrder,'card',route.slice(7),b);return;}
  if(route.startsWith('ledger:')){loadOrder(route.slice(7),'card','finance',b);return;}
- if(route.startsWith('child:')){openOrderCard(route.slice(6));return;}
+ if(route.startsWith('child:')){
+  const id=route.slice(6),parentCard=String(activeOrder);
+  if(otNavigation.active('card')&&otAllowCardTransition()&&database.orders.some(o=>
+    String(o.id)===id&&String(o.parent)===parentCard&&!o.archived)){
+   otNavigation.open('card',{id,parentCard,parentScroll:$('ot-order-card').scrollTop});
+  }
+  return;
+ }
  if(route==='info'){const d=$('ot-order-card').querySelector('.oc-details');d.open=true;d.scrollIntoView({block:'nearest'});return;}
  if(route.startsWith('quick:')){
   if(!otNavigation.active('card')||!$('az-app').classList.contains('az-inline'))return;
@@ -9567,6 +9612,42 @@ dialog[data-order-planning] [data-price-state]{display:block;color:#d9c5a6;line-
 dialog[data-order-planning] [data-price-state]:empty{display:none}
 dialog[data-order-planning] [data-price-proposal]{margin-top:4px;padding:8px 10px}
 dialog[data-order-planning] .ot-price-breakdown{gap:5px;margin:4px 0}
+</style>
+<style id="ot-project-console">
+#oc-sheet .cc-context{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#oc-sheet .cc-context:has(.cc-basis[hidden]):not(:has(button))~.cc-note:last-child{border:0;margin:0;padding:0}
+#oc-sheet .cc-context button{flex:none;color:#edc482;background:#38332a;border:0;border-radius:10px;font-size:13px;font-weight:600;min-height:48px;padding:0 12px}
+#oc-sheet .cc-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+#oc-sheet .cc-breakdown button{min-width:0;display:grid;grid-template-columns:1fr 8px;align-items:center;gap:2px 6px;text-align:left;background:#272e2f;border:1px solid #394142;color:#f0f3f2;padding:8px 10px;min-height:52px;border-radius:10px;font-size:15px}
+#oc-sheet .cc-breakdown button>*{grid-column:1;min-width:0}
+#oc-sheet .cc-breakdown button::after,#oc-sheet .cc-price-launch::after{content:'';width:7px;height:7px;transform:rotate(-45deg);border:solid currentColor;border-width:0 1.5px 1.5px 0}
+#oc-sheet .cc-breakdown button::after{grid-column:2;grid-row:1/3;color:#e5b970}
+#oc-sheet .vc-hub>details+details{border-top:1px solid #363c3d}
+#oc-sheet button.cc-price-launch{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;background:#e5b970;color:#201707;min-height:50px;border-radius:10px;border:0;padding:10px 15px 10px 12px;font-size:16px;text-align:left;font-weight:650;margin:4px 0}
+#oc-sheet button.cc-price-launch small{color:#46321b;text-align:right;margin-left:auto}
+#oc-sheet .cc-price-launch:disabled{background:#3c4142;color:#fff}
+#oc-sheet .cc-price-launch:disabled small{color:#ddd}
+#oc-sheet :is(.cc-breakdown button,.cc-price-launch,.cc-context button):focus-visible{outline:2px solid #f5ce92;outline-offset:2px}
+#oc-sheet .cc-context button:active,#oc-sheet .cc-breakdown button:active{background:#494239}
+#oc-sheet [data-console-open=supply],#oc-sheet [data-console-open=measurePrice]{color:#e5b970}
+dialog[data-order-planning][data-planning-tab=pricing],dialog[data-order-planning] [data-price-editor] :is(button,input,label,small,span,strong){font-family:Roboto,system-ui,Arial,sans-serif!important}
+dialog[data-order-planning] .ot-margin-options{padding:0 10px;background:#212728;border:1px solid #3c4445;border-radius:10px;margin:2px 0 6px}
+dialog[data-order-planning] .ot-margin-options summary{min-height:48px;align-content:center;color:#e5b970;cursor:pointer}
+dialog[data-order-planning] .ot-margin-options small{display:block;color:#cad2d1;line-height:1.35}
+dialog.oc-picker[data-order-planning] .ot-margin-options :is(div,button){display:grid;grid-template-columns:3.4em repeat(2,minmax(0,1fr));align-items:center;gap:5px;width:100%;font-size:14px;text-align:right;padding:6px 0!important;margin:0!important;box-sizing:border-box;font-variant-numeric:tabular-nums}
+dialog.oc-picker[data-order-planning] .ot-margin-options div{font-size:13px;color:#b5c3c4}
+dialog.oc-picker[data-order-planning] .ot-margin-options button{min-height:48px!important;color:#f3f5f4;border:0;border-top:1px solid #394142;background:none;cursor:pointer;border-radius:0}
+dialog[data-order-planning] .ot-margin-options :is(div,button)>:first-child{text-align:left}
+dialog[data-order-planning] .ot-margin-options button strong{color:#e5b970}
+dialog[data-order-planning] .ot-margin-options button span:last-child{color:#80dbac}
+dialog[data-order-planning] .ot-margin-options button:disabled{opacity:.55;cursor:default}
+dialog.oc-picker[data-order-planning] .ot-margin-options button[aria-pressed=true]{background:#354038}
+dialog.oc-picker[data-order-planning] [data-price-actions]>button.ot-restore-price{background:transparent;color:#e5b970;border:1px solid #494339}
+@media(max-width:355px){
+ #oc-sheet button.cc-price-launch{padding-inline:10px;gap:6px;font-size:15px}
+ #oc-sheet button.cc-price-launch small{font-size:12px}
+ dialog.oc-picker[data-order-planning] .ot-margin-options button{font-size:13px}
+}
 </style>
 <style id="ot-cut-dialog-ux">
 dialog.oc-picker[data-order-cut]{overflow-wrap:anywhere}

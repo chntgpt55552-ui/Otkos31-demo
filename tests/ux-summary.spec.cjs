@@ -143,3 +143,173 @@ for(const width of [320,375,430]){
   expect(after.journal).toEqual(initial.journal);
  });
 }
+
+for(const width of [320,390,430]){
+ test('Project console: compare margins, reset, reopen and keep approval separate at '+width,async({page})=>{
+  const card=await open(page,width,o=>{o.quoteDraftsV1.vat=22;});
+  const before=await read(page);
+  await card.locator('#oc-tab-calculation').click();
+  const launch=card.locator('[data-console-open=pricing]');
+  await launch.click();
+  const dialog=page.locator('dialog[data-planning-tab=pricing]');
+  const choices=dialog.locator('[data-margin-option]');
+  const price=dialog.locator('[data-price-input=price]');
+  const row=dialog.locator('[data-margin-option="45"]');
+  await expect(choices).toHaveCount(5);
+  await expect(row).toBeVisible();
+  await expect(row).toContainText(/4\s079,03/);
+  expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await choices.evaluateAll(list=>list.every(el=>el.getBoundingClientRect().height>=48))).toBe(true);
+  await row.click();
+  await expect(price).toHaveValue('4079.03');
+  await expect(dialog.locator('[data-price-input=margin]')).toHaveValue('45');
+  await dialog.getByText('Отменить подбор',{exact:true}).click();
+  await expect(price).toHaveValue('2525');
+  await dialog.getByText('Комиссия и НДС',{exact:true}).click();
+  const fee=dialog.getByLabel('Комиссия, %',{exact:true});
+  await fee.fill('40');
+  await expect(row).toBeDisabled();
+  await expect(row).not.toContainText(/4\s079,03/);
+  await fee.fill('');
+  await expect(dialog.locator('[data-margin-option]:enabled')).toHaveCount(0);
+  await fee.fill('10');
+  await dialog.getByLabel('НДС, %',{exact:true}).fill('0');
+  await expect(row).toContainText(/2\s444,44/);
+  await row.click();
+  await expect(price).toHaveValue('2444.44');
+  expect(await read(page)).toEqual(before);
+  await dialog.getByText('Сохранить расчёт',{exact:true}).click();
+  await dialog.getByText('Закрыть',{exact:true}).click();
+  await expect(launch).toBeFocused();
+  const saved=await read(page);
+  expect(saved.orders[0].pricingScenarioV1.simple).toMatchObject({method:'margin',value:45,fee:10,vat:0});
+  const expected=structuredClone(before);
+  expected.orders[0].pricingScenarioV1=saved.orders[0].pricingScenarioV1;
+  expect(saved).toEqual(expected);
+  await page.reload();
+  await card.locator('#oc-tab-calculation').click();
+  await launch.click();
+  await expect(price).toHaveValue('2444.44');
+  await dialog.getByText('Применить к черновику КП',{exact:true}).click();
+  await page.getByRole('dialog').getByText('Закрыть',{exact:true}).click();
+  await expect(card.locator('[data-cc=revenue]')).toHaveText(/2\s444,44 ₽/);
+  const applied=await read(page);
+  expect(applied.orders[0].quoteVersionsV1).toEqual(before.orders[0].quoteVersionsV1);
+  expect(applied.orders[0].importedCostsV1).toEqual(before.orders[0].importedCostsV1);
+  expect(applied.orders[0].windowTypes).toEqual(before.orders[0].windowTypes);
+  expect(applied.journal).toEqual(before.journal);
+ });
+}
+
+test('Project console keeps one editable breakdown, history and supplier preview',async({page})=>{
+ const card=await open(page,360,()=>{});
+ const before=await read(page);
+ await card.locator('#oc-tab-calculation').click();
+ await card.getByRole('button',{name:'Сравнить с КП №4'}).click();
+ await expect(card.locator('[data-oc-quote-history]')).toHaveJSProperty('open',true);
+ const materials=card.locator('[data-calc-jump=materials]');
+ await expect(materials).toContainText('370 ₽');
+ await materials.click();
+ const supply=card.locator('[data-console-open=supply]');
+ await supply.click();
+ const pdf=page.getByRole('dialog',{name:'Предпросмотр PDF'});
+ await expect(pdf.getByLabel('Документ PDF')).toHaveValue('3');
+ await page.goBack();
+ await expect(supply).toBeFocused();
+ await card.getByLabel('Разрешить корректировку затрат').check();
+ const field=card.locator('[data-cc-field=materials-3-3]');
+ await field.fill('200');
+ await expect(materials).toContainText('390 ₽');
+ await expect(supply).toBeDisabled();
+ await expect(card.locator('[data-console-open=pricing]')).toBeDisabled();
+ await card.locator('[data-calc-jump=labour]').click();
+ await expect(card.locator('[data-cost-group=labour]')).toHaveJSProperty('open',true);
+ await expect(card.locator('[data-calc-section][open]')).toHaveCount(1);
+ await materials.click();
+ await expect(field).toHaveValue('200');
+ await card.getByText('Отменить правки',{exact:true}).click();
+ await expect(materials).toContainText('370 ₽');
+ expect(await read(page)).toEqual(before);
+});
+
+test('Project console returns to the same measurement and handles missing estimates',async({page})=>{
+ const card=await open(page,320,o=>{
+  for(const key of ['windowTypes','importedSillsV1','importedCostsV1','quoteVersionsV1','quoteDraftsV1'])delete o[key];
+ });
+ const before=await read(page);
+ await card.locator('#oc-tab-calculation').click();
+ await card.locator('[data-calc-section=measure]>summary').click();
+ const add=card.locator('[data-console-open=addWindow]');
+ await add.click();
+ await expect(page.locator('dialog.ot-first-window[open]')).toHaveCount(1);
+ await page.goBack();
+ await expect(add).toBeFocused();
+ const price=card.locator('[data-console-open=measurePrice]');
+ await price.click();
+ await expect(page.locator('dialog[data-planning-tab=pricing]')).toBeVisible();
+ await expect(page.locator('.ot-margin-options')).toBeHidden();
+ await page.goBack();
+ await expect(price).toBeFocused();
+ expect(await read(page)).toEqual(before);
+});
+
+test('Project console separates a child scenario from its parent and the journal',async({page})=>{
+ const card=await open(page,375,(parent,db)=>{
+  db.orders.push({id:'side',parent:parent.id,name:'Учебный подпроект',status:'В работе',
+   importedCostsV1:[['Монтаж откосов','п.м.',4,100]],
+   quoteDraftsV1:{mode:'simple',simple:[['Откосы','п.м.',4,180]],extended:[],fee:0,vat:0}});
+  db.journal.push({id:'stage',orderId:parent.id,kind:'accrual',name:'Откосы',amount:100,qty:1,done:true});
+ });
+ const before=await read(page);
+ await card.locator('#oc-management > summary').click();
+ await card.locator('[data-pass-group=object] summary .oc-section-name').click();
+ await card.locator('[data-oc-route="child:side"]').click();
+ await expect(card.locator('#oc-title')).toHaveText('Учебный подпроект');
+ await card.locator('#oc-tab-calculation').click();
+ await expect(card.locator('[data-cc=revenue]')).toHaveText('720 ₽');
+ await expect(card.locator('[data-console-open=supply]')).toHaveCount(0);
+ await card.locator('[data-console-open=pricing]').click();
+ const dialog=page.locator('dialog[data-planning-tab=pricing]');
+ await dialog.locator('[data-margin-option="50"]').click();
+ await expect(dialog.locator('[data-price-input=price]')).toHaveValue('800');
+ await expect(dialog.locator('[data-price-input=metres]')).toHaveValue('200');
+ await dialog.getByText('Сохранить расчёт',{exact:true}).click();
+ await dialog.getByText('Закрыть',{exact:true}).click();
+ await expect(card.locator('[data-console-open=pricing]')).toBeFocused();
+ const after=await read(page);
+ expect(after.orders[1].pricingScenarioV1.simple).toMatchObject({method:'margin',value:50});
+ expect(after.orders[0]).toEqual(before.orders[0]);
+ expect(after.orders[1].quoteDraftsV1).toEqual(before.orders[1].quoteDraftsV1);
+ expect(after.journal).toEqual(before.journal);
+ await card.getByRole('button',{name:'Сохранённая цена',exact:true}).click();
+ await expect(card.locator('[data-saved-pricing]')).toBeVisible();
+ await page.goBack();
+ await expect(card.locator('#oc-title')).toHaveText('Учебный расчёт R04');
+ await expect(card.locator('[data-oc-route="child:side"]')).toBeFocused();
+ await card.locator('#oc-tab-calculation').click();
+ await expect(card.locator('[data-cc=revenue]')).toHaveText(/2\s525 ₽/);
+ await page.goForward();
+ await expect(card.locator('#oc-title')).toHaveText('Учебный подпроект');
+ await page.reload();
+ await expect(card.locator('#oc-title')).toHaveText('Учебный подпроект');
+ await page.goBack();
+ await expect(card.locator('#oc-title')).toHaveText('Учебный расчёт R04');
+ expect(await read(page)).toEqual(after);
+});
+
+test('Project console skips an obsolete pricing route on a closed project',async({page})=>{
+ const card=await open(page,390,()=>{});
+ await card.locator('#oc-tab-calculation').click();
+ await card.locator('[data-console-open=pricing]').click();
+ await expect(page.locator('dialog[data-planning-tab=pricing]')).toBeVisible();
+ const snapshot=await read(page);
+ snapshot.orders[0].status='Закрыто';
+ await page.evaluate(data=>window.otStorage.setItem('otkos31_orders_alzex_one_journal_v1',JSON.stringify(data)),snapshot);
+ await page.reload();
+ await expect(card.locator('#oc-status')).toHaveText('Закрыто');
+ await card.locator('#oc-tab-calculation').click();
+ await expect(page.locator('dialog[open]')).toHaveCount(0);
+ await expect(card.locator('[data-console-open]:not([data-console-open=supply])')).toHaveCount(0);
+ await expect(card.locator('[data-cc-field]')).toHaveCount(0);
+ expect(await read(page)).toEqual(snapshot);
+});
