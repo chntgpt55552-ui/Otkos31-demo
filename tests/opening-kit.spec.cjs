@@ -568,3 +568,21 @@ test.describe('reopen individual geometry on a touch screen',()=>{
   expect(saved.journal).toEqual([]);
  });
 });
+
+test('saving the kit leaves the dialog on screen until the order route is restored',async({page})=>{
+ const {button,quick,open,d,slopes,fill,closed,read}=await start(page,320);
+ await quick();await slopes();await button('Сохранить замеры').click();await closed();
+ await open();await d.locator('.ok-item').click();await fill('Ширина, мм',1525);
+ await button('Применить').click();
+ // Capture the exact route when the modal stops shielding its parent, before any reload.
+ await d.evaluate(dialog=>{
+  const observer=new MutationObserver(()=>{
+   if(!dialog.open){window.kitClosedAt=location.hash;observer.disconnect();}
+  });
+  observer.observe(dialog,{attributes:true,attributeFilter:['open']});
+ });
+ await button('Сохранить').click();await closed();
+ expect(await page.evaluate(()=>window.kitClosedAt)).toBe('#order-sample-kit');
+ await page.reload();await expect(page.locator('#oc-opening-kit')).toBeVisible();
+ expect((await read()).orders[0].windowTypes[0].geometry.width).toBe(1525);
+});

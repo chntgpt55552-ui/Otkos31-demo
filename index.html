@@ -2878,6 +2878,9 @@ const otOrderEditorController={
    return;
   }
   function watch(dialog){
+   // A saved kit must keep its modal until popstate restores the parent route.
+   // hide() will close the dialog after the address and history state agree.
+   if(dialog.classList.contains('ok-board'))dialog.otReturnToOrder=leave;
    if(wizard)dialog.classList.add('ot-constructor-fullscreen');
    dialog.addEventListener('close',()=>{
     if(otOrderEditor!==entry||!otNavigation.active(screen))return;
@@ -3284,8 +3287,10 @@ function otProtectMeasurementDraft(dialog,dirty,settings={}){
   stay.focus({preventScroll:true});
   return false;
  };
- dialog.addEventListener('cancel',e=>{if(!dialog.otCanLeave())e.preventDefault();});
- return ()=>{if(dialog.otCanLeave())dialog.close();};
+ const finish=settings.close||(()=>dialog.close());
+ const close=()=>{if(dialog.otCanLeave())finish();};
+ dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+ return close;
 }
 function otQuickWindowEditor(order,initialKind){
  const dialog=document.createElement('dialog');

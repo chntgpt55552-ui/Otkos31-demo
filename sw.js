@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.40.0-c01afc445679793b';
+const CACHE='otkos31-demo-v127-preview31.40.0-fe427da9ea4b7696';
 const ASSETS=[
  [
   "./",
-  "sha256-TpMbZtgnotmC+4ld3uwSxVbNWTEdZytZjUe30jkCRJc="
+  "sha256-p40Sp3eWO7UMZYwV/y3nkskglJ+663/HIr7XYmTThLw="
  ],
  [
   "icon-512.png",
@@ -126,7 +126,7 @@ const ASSETS=[
  ],
  [
   "opening-kit-ui.js",
-  "sha256-7SUXn9D3CTXZCJz/KcA6+MlzhNr1IEDaPx5zud9FnWE="
+  "sha256-2oh/O6T8r5mtFEdmhilpQS4caMHs/FU6NUL/iffn9d0="
  ],
  [
   "work-analytics.js",

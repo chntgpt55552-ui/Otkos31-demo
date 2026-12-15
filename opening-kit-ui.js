@@ -357,11 +357,18 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft}){
  let work=db,selection=new Set(),pending=false,listMode=false,folded=false,editing=false,scroll=0;
  let currentDraft,editDirty;
  const closed=new Set();
+ function finish(){
+  pending=false;
+  if(!dialog.otReturnToOrder){dialog.close();return;}
+  dialog.inert=true;
+  dialog.otReturnToOrder();
+ }
  const close=protectDraft(dialog,()=>editing?!!editDirty?.():pending,{
+  close:finish,
   title:'Изменения не сохранены',stay:'Продолжить правку',cancel:'Отменить правки',
   note:()=>editing?'Правки этой карточки будут отменены. Остальные проёмы сохранятся в списке.':
    'При выходе все изменения в списке будут отменены. Чтобы записать их в заказ, вернитесь и нажмите «Сохранить».',
-  discard:()=>editing?gallery():dialog.close()
+  discard:()=>editing?gallery():finish()
  });
  const checkDraft=dialog.otCanLeave;
  dialog.otCanLeave=()=>{
@@ -455,7 +462,7 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft}){
    open(selected,selected.length===1?groups.find(g=>g.items.includes(selected[0])).row:null);
   });
   const save=button(actions,'Сохранить',()=>{
-   try{if(work!==db)commit(work);dialog.close();}catch(e){status.textContent=e.message;}
+   try{if(work!==db)commit(work);finish();}catch(e){status.textContent=e.message;}
   },'ok-primary');
   function sync(){
    for(const {i,items} of checks){
