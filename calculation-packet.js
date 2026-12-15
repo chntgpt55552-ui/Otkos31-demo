@@ -362,15 +362,26 @@ function pdf(doc){
    const {w,mark,name}=b.sketch;
    room(345);fill(60,y,1070,310,'#f1f5f4');
    text(mark+'   '+name,85,y+44,1000,26,true);
-   const ratio=Math.min(410/w.width,175/w.height),width=w.width*ratio,height=w.height*ratio;
-   if(width>0&&height>0&&Number.isFinite(width+height)){
-    const x=330-width/2,top=y+175-height/2;
-    c.lineWidth=7;c.strokeStyle=green;c.strokeRect(x,top,width,height);
-    text(w.width+' мм',270,y+293,200,21,true);text(w.height+' мм',565,y+175,160,21,true);
+   const nodes=w.mode==='custom'&&Array.isArray(w.nodes)&&w.nodes.length>=3?w.nodes:null;
+   const valid=nodes&&nodes.every(n=>Number.isFinite(n.x)&&Number.isFinite(n.y));
+   const outline=valid?nodes.map(n=>[n.x,n.y]):[[0,0],[w.width,0],[w.width,w.height],[0,w.height]];
+   const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
+   const minX=Math.min(...xs),minY=Math.min(...ys),spanX=Math.max(...xs)-minX,spanY=Math.max(...ys)-minY;
+   if(spanX>0&&spanY>0&&Number.isFinite(spanX+spanY)){
+    const ratio=Math.min(410/spanX,175/spanY),width=spanX*ratio,height=spanY*ratio;
+    const left=330-width/2,top=y+175-height/2;
+    c.lineWidth=7;c.strokeStyle=green;c.beginPath();
+    outline.forEach(([px,py],i)=>{const a=left+(px-minX)*ratio,b=top+(py-minY)*ratio;i?c.lineTo(a,b):c.moveTo(a,b);});
+    c.closePath();c.stroke();
+    if(valid&&w.nodes.some(n=>n.rise||n.arc))text('Контур: проверьте дуги по исходным замерам',85,y+274,650,18);
+    text(fmt(spanX)+' мм',270,y+293,200,21,true);text(fmt(spanY)+' мм',565,y+175,160,21,true);
    }
    text('Габаритный эскиз',764,y+96,340,23,true);
    text('Количество   '+fmt(w.count),764,y+140,340);
-   text('Глубина   '+fmt(w.depth)+' мм',764,y+180,340);
+   const depths=(w.parts||[]).filter(p=>p.enabled!==false&&Number.isFinite(p.depth)&&p.depth>0);
+   const unique=[...new Set(depths.map(p=>p.depth))];
+   text('Глубина   '+(unique.length===1?fmt(unique[0]):unique.length?'по сторонам':'—')+' мм',764,y+180,340);
+   if(unique.length>1)text(depths.map(p=>p.side+': '+p.depth).join(' / '),85,y+303,1010,18);
    y+=329;paragraph('Детали   '+(b.labels.join(', ')||'—'));
   }else if(b.sheet){
    const {sheet,i,map}=b;page();
