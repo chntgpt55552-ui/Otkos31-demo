@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.42.0-38b2cd3be9062e66';
+const CACHE='otkos31-demo-v127-preview31.42.0-ebf2837fd754dc0f';
 const ASSETS=[
  [
   "./",
@@ -106,7 +106,7 @@ const ASSETS=[
  ],
  [
   "measure-contour-editor.js",
-  "sha256-Ck5/CMPCanptDqXClIb5D+RHb/fMOIPJIQ+galHoJgk="
+  "sha256-s6EW4eZrs5ySRzr6OE3msx4RJIffErmxby/bk5QEje4="
  ],
  [
   "measure-segment-editor.js",

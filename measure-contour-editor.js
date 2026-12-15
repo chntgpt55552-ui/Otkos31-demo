@@ -43,7 +43,8 @@ function mount(host,nodes,onCommit,{onError,onEdit,onPreview}={}){
    const h=a.rise||0,x=X((a.x+b.x)/2+nx*h),y=Y((a.y+b.y)/2+ny*h);
    const side=Math.abs(b.y-a.y)>Math.abs(b.x-a.x);
    text(x+(side?(x<160?-30:30):0),y+(side?0:y<120?-20:20),Math.round(length),'#f9dfae');
-   el('path',{d:'M'+x+' '+(y-10)+'l10 10 -10 10 -10 -10Z',fill:active?.i===i&&active.arc?'#fff':'#edc586',stroke:'#152022','stroke-width':2});
+   // Keep path elements exclusive to measured edges, including when comparing the drawing with the PDF.
+   el('polygon',{points:[x,y-10,x+10,y,x,y+10,x-10,y].join(' '),'aria-hidden':'true',fill:active?.i===i&&active.arc?'#fff':'#edc586',stroke:'#152022','stroke-width':2});
    grips.push({i,x,y,arc:true,nx,ny});
   }
   points.forEach((n,i)=>{
