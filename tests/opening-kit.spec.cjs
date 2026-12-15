@@ -204,9 +204,13 @@ for(const shape of ['triangle','house']){
   page.once('dialog',dlg=>dlg.accept());
   await d.getByLabel('Геометрия',{exact:true}).selectOption(shape);
   const leftRoof=shape==='triangle'?'Верхняя наклонная левая':'Верхняя левая';
-  const chips=d.locator('.wm-type > svg.wm-scheme rect');
-  const [a,b]=await Promise.all([chips.nth(0).boundingBox(),chips.nth(1).boundingBox()]);
-  expect(a.x+a.width).toBeLessThan(b.x);
+  // Compare both roof captions and the transparent hit areas across sides.
+  for(const selector of ['rect:not([fill="transparent"])','rect[fill="transparent"]']){
+   const chips=d.locator('.wm-type > svg.wm-scheme '+selector);
+   await expect(chips).toHaveCount(4);
+   const [a,b]=await Promise.all([chips.nth(0).boundingBox(),chips.nth(1).boundingBox()]);
+   expect(a.x+a.width).toBeLessThan(b.x);
+  }
   const roof=await d.getByRole('button',{name:leftRoof,exact:true}).locator('path[stroke="#e6ad55"]').getAttribute('d');
   const coords=roof.match(/-?\d+(?:\.\d+)?/g).map(Number);
   expect(coords[1]).not.toBe(coords[3]);
