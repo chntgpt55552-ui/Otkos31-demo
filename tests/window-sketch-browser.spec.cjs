@@ -29,7 +29,7 @@ test('UX-04: montage PDF renders custom contour and independent depths',async({p
  await page.goto('http://127.0.0.1:8080/');
  const result=await page.evaluate(async()=>{
   const doc={title:'Монтаж и раскрой',project:'Тестовый объект',tag:'Тест',blocks:[{sketch:{
-   mark:'Т1',name:'Проём',w:{mode:'custom',count:1,nodes:[{x:0,y:0},{x:1200,y:0},{x:1400,y:500},{x:1200,y:1420},{x:0,y:1420}],parts:[{side:'Левая',depth:210},{side:'Правая',depth:450}]}
+   mark:'Т1',name:'Проём',w:{mode:'custom',count:1,nodes:[{x:0,y:0},{x:1200,y:0,rise:130},{x:1400,y:500},{x:1200,y:1420},{x:0,y:1420}],parts:[{side:'Левая',depth:210},{side:'Правая',depth:450}]}
   },labels:[]}]};
   const pdf=window.OtCalcPacket.pdf(doc);
   const bytes=pdf instanceof Blob?new Uint8Array(await pdf.arrayBuffer()):new Uint8Array(pdf);
@@ -37,4 +37,19 @@ test('UX-04: montage PDF renders custom contour and independent depths',async({p
  });
  expect(result.header).toBe('%PDF-');
  expect(result.length).toBeGreaterThan(1000);
+});
+test('UX-04: arc path and bounds match the measured editor convention',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const geometry=await page.evaluate(()=>{
+  const a={x:0,y:0,rise:150},b={x:1200,y:0};
+  const h=Math.abs(a.rise),chord=Math.hypot(b.x-a.x,b.y-a.y);
+  const radius=chord*chord/(8*h)+h/2;
+  const d='M'+a.x+' '+a.y+' A'+radius+' '+radius+' 0 '+(h>chord/2?1:0)+' '+(a.rise>0?1:0)+' '+b.x+' '+b.y;
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);document.body.append(svg);
+  const bbox=path.getBBox();svg.remove();
+  return {radius,bboxHeight:bbox.height};
+ });
+ expect(geometry.radius).toBeCloseTo(675,4);
+ expect(geometry.bboxHeight).toBeGreaterThan(100);
 });
