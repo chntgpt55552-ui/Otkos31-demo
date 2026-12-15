@@ -89,9 +89,150 @@ test('Card and installation share subproject stages, cancellation, balance and r
  expect(errors).toEqual([]);
 });
 
-test('No empty work controls before a sale is recorded',async({page})=>{
- const panel=await open(page,[]);
- await expect(panel).toBeHidden();
+test('The same overview leads from an empty estimate to measurement without posting work',async({page})=>{
+ const panel=await open(page,[],[{...order,status:'Просчёт'}]);
+ const before=await read(page);
+ for(const id of ['oc-profit','oc-progress','oc-add-window','oc-opening-kit','oc-photos','oc-management'])
+  await expect(page.locator('#'+id)).toBeVisible();
+ await panel.locator(':scope > summary').tap();
+ await expect(panel).toContainText('замер');
+ await expect(panel.getByRole('button',{name:/Отметить/})).toHaveCount(0);
+ await page.getByRole('button',{name:'Ввести замеры',exact:true}).tap();
+ await expect(page.locator('dialog[open]').last()).toBeVisible();
+ await page.goBack();
+ await expect(panel).toHaveJSProperty('open',true);
+ await page.locator('#oc-opening-kit').tap();
+ await expect(page.locator('dialog.ok-kit[open]')).toBeVisible();
+ await page.goBack();
+ expect(await read(page)).toEqual(before);
+});
+
+const measured={...order,status:'Просчёт',counterparty:'Учебный заказчик',
+ windowTypes:[{id:'type1',name:'Окно',mode:'simple',geometry:'rectangle',
+ width:2000,height:1500,depth:200,count:2,
+ parts:['Левая','Правая','Верхняя'].map((side,i)=>({id:String(i+1),side,enabled:true,geometry:'straight',length:i===2?2000:1500,depth:200}))}]};
+test('Measured estimate to first partial stage from Work progress with no manual ledger entry',async({page})=>{
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ const panel=await open(page,[],[measured]);
+ const before=await read(page);
+ await panel.locator(':scope > summary').tap();
+ const prepare=panel.getByRole('button',{name:'Указать цену работ'});
+ await prepare.tap();
+ const quote=page.locator('dialog[data-order-planning][open]');
+ const line=quote.locator('[data-quote-draft]').first();
+ await expect(line.getByLabel('Количество')).toHaveValue('10');
+ await expect(line.getByLabel('Количество')).toHaveAttribute('readonly','');
+ await expect(quote.getByRole('button',{name:'Сохранить черновик и вернуться'})).toBeInViewport();
+ await line.getByLabel('Цена, ₽').fill('0');
+ await quote.getByRole('button',{name:'Сохранить черновик и вернуться'}).tap();
+ await expect(quote.getByRole('status').last()).toContainText('Укажите цену');
+ expect(await read(page)).toEqual(before);
+ await line.getByLabel('Цена, ₽').fill('1000');
+ await page.goBack();
+ await expect(panel).toHaveJSProperty('open',true);
+ expect(await read(page)).toEqual(before);
+ await prepare.tap();
+ await line.getByLabel('Цена, ₽').fill('1000');
+ await quote.getByRole('button',{name:'Сохранить черновик и вернуться'}).tap();
+ await expect(quote).toHaveCount(0);
+ const draft=await read(page);
+ expect(draft.journal).toEqual([]);
+ expect(draft.orders[0].status).toBe('Просчёт');
+ expect(draft.orders[0].quoteDraftsV1.simple).toEqual([['Белые откосы','п/м',10,1000]]);
+ const start=panel.getByRole('button',{name:'Передать в работу'});
+ page.once('dialog',d=>d.dismiss());await start.tap();
+ expect(await read(page)).toEqual(draft);
+ page.once('dialog',d=>d.accept());await start.tap();
+ const active=await read(page);
+ expect(active.orders[0].status).toBe('В работе');
+ expect(active.journal.filter(t=>t.kind==='accrual')).toHaveLength(1);
+ expect(active.journal.every(t=>!t.done)).toBe(true);
+ await panel.getByRole('button',{name:'Отметить этап'}).tap();
+ const form=page.locator('dialog.ot-stage');
+ await form.getByLabel('Количество проёмов').fill('1');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5');
+ await form.getByLabel('Тариф этапа').fill('300');
+ await post(page,form);
+ await expect(panel).toContainText('1 из 2');
+ const after=await read(page);
+ expect(after.journal.filter(t=>t.kind==='salaryPlan'&&t.done)).toMatchObject([{amount:1500,qty:5,paid:false}]);
+ expect(after.journal.filter(t=>t.kind==='salaryPay')).toHaveLength(0);
+ expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+ expect(errors).toEqual([]);
+});
+
+test('Manual work without measurements uses the same plan, customer picker and stage dialog',async({page})=>{
+ const panel=await open(page,[],[{...order,status:'Просчёт'}]);
+ const before=await read(page);
+ await panel.locator(':scope > summary').tap();
+ await panel.getByRole('button',{name:'Добавить работы вручную'}).tap();
+ const form=page.getByRole('dialog',{name:'Цена работ'});
+ await form.getByLabel('Название').fill('Отделка');
+ await form.getByLabel('Количество').fill('2,5');
+ await form.getByLabel('Цена, ₽').fill('1000');
+ expect(await read(page)).toEqual(before);
+ await form.getByRole('button',{name:'Сохранить черновик и вернуться'}).tap();
+ await panel.getByRole('button',{name:'Указать заказчика'}).tap();
+ page.once('dialog',d=>d.accept('Учебный заказчик'));
+ await page.getByRole('button',{name:'+ Создать',exact:true}).tap();
+ const prepared=await read(page);
+ expect(prepared.orders[0].counterparty).toBe('Учебный заказчик');
+ expect(prepared.journal).toEqual([]);
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Передать в работу'}).tap();
+ await panel.getByRole('button',{name:'Отметить этап'}).tap();
+ const stageDialog=page.locator('dialog.ot-stage');
+ await expect(stageDialog.getByLabel('Объём работ за этап')).toHaveValue('2.5');
+ await stageDialog.getByRole('button',{name:'Закрыть',exact:true}).tap();
+ expect((await read(page)).journal).toMatchObject([{kind:'accrual',amount:2500,done:false}]);
+});
+
+test('Switching from the short price form keeps the measured rows unsaved and unique',async({page})=>{
+ const panel=await open(page,[],[measured]);
+ const before=await read(page);
+ await panel.locator(':scope > summary').tap();
+ await panel.getByRole('button',{name:'Указать цену работ'}).tap();
+ const quote=page.locator('dialog[data-order-planning][open]');
+ await quote.getByLabel('Цена, ₽',{exact:true}).fill('1200');
+ await quote.getByRole('button',{name:'Полное КП'}).tap();
+ const lines=quote.locator('[data-quote-draft] input[aria-label="Цена, ₽"]');
+ await expect(lines).toHaveCount(1);
+ await expect(lines).toHaveValue('1200');
+ await page.goBack();
+ await expect(panel).toHaveJSProperty('open',true);
+ expect(await read(page)).toEqual(before);
+});
+
+test('A settled stage of another work does not block the next legacy budget',async({page})=>{
+ const rows=['Белые откосы','Ламинированные откосы','Арочные откосы'].flatMap((name,i)=>{
+  const w={...work,id:'w'+i,qty:5,amount:5000,orderId:order.id,origin:'Просчёт',name,done:i===0};
+  return [w,{id:'salary'+i,orderId:w.orderId,kind:'salaryPlan',name,qty:5,unit:w.unit,price:200,
+   origin:'Просчёт',person:'Учебный монтажник',done:false}];
+ });
+ const panel=await open(page,rows,[{...measured,status:'В работе'}]);
+ await panel.locator(':scope > summary').tap();
+ await expect(panel.locator('article').first()).toHaveAttribute('data-work-id','w1');
+ await expect(panel.locator('[data-work-id=w0] footer')).toHaveCount(0);
+ for(const id of ['w2','w1']){
+  await panel.locator('[data-work-id='+id+']').getByRole('button',{name:'Отметить этап'}).tap();
+  const form=page.locator('dialog.ot-stage');
+  await expect(form).toBeVisible();
+  await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+  await form.getByLabel('Объём работ за этап').fill('2');
+  if(id==='w2'){
+   await form.getByRole('switch',{name:'Зарплата выплачена'}).check();
+   await form.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+  }
+  await post(page,form);
+ }
+ const db=await read(page);
+ const stages=db.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId);
+ expect(stages).toMatchObject([{workId:'w2',amount:400},{workId:'w1',amount:400}]);
+ expect(db.journal.filter(t=>t.kind==='salaryPay')).toMatchObject([{stageWageIdV1:stages[0].id,amount:400}]);
+ expect(db.journal.slice(0,2)).toEqual(rows.slice(0,2));
+ expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+ await page.reload();
+ expect(await read(page)).toEqual(db);
 });
 
 test('Incomplete quantities and locked subprojects cannot be marked from the overview',async({page})=>{
@@ -377,7 +518,7 @@ async function openReport(page,width=320){
  await enter(page);
  const panel=page.locator('#oc-progress');
  await panel.locator(':scope > summary').click();
- await panel.getByRole('button',{name:'Отметить проёмы'}).click();
+ await panel.getByRole('button',{name:'Отметить этап'}).click();
  const form=page.locator('dialog.ot-stage');
  await expect(form).toBeVisible();
  return {form,panel};
@@ -438,7 +579,7 @@ test('Period, actual consumption, linked wage, later settlement and remaining op
  await page.goto('http://127.0.0.1:8080/');await enter(page);
  expect(await read(page)).toEqual(paid);
  await panel.locator(':scope > summary').click();
- await panel.getByRole('button',{name:'Отметить проёмы'}).click();
+ await panel.getByRole('button',{name:'Отметить этап'}).click();
  await form.getByRole('button',{name:'Все 70'}).click();
  await expect(form.getByLabel('Объём работ за этап')).toHaveValue('385');
  await expect(form).toContainText('№ 31–100');
@@ -446,7 +587,7 @@ test('Period, actual consumption, linked wage, later settlement and remaining op
  await form.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
  await post(page,form);
  await expect(panel).toContainText('100 из 100');
- await expect(panel.getByRole('button',{name:'Отметить проёмы'})).toHaveCount(0);
+ await expect(panel.getByRole('button',{name:'Отметить этап'})).toHaveCount(0);
  expect(await totals()).toMatchObject({salaryAccrued:165000,salaryOwed:0,salaryPaid:165000,performed:550000});
  const complete=await read(page);
  expect(complete.journal.filter(t=>t.kind==='salaryPay')).toHaveLength(2);
@@ -607,7 +748,7 @@ test('A partial stock return changes the next suggestion and stage history after
  await panel.locator(':scope > summary').click();
  await panel.locator('article summary').click();
  await expect(panel).toContainText('Пена 3 бал. · возврат 1 · расход 2 бал.');
- await panel.getByRole('button',{name:'Отметить проёмы'}).click();
+ await panel.getByRole('button',{name:'Отметить этап'}).click();
  await count.fill('20');await fill.click();
  await expect(form.getByLabel(/Основной склад: Пена/)).toHaveValue('3');
  await expect(form.getByLabel(/Основной склад: Лента/)).toHaveValue('2');

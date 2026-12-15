@@ -222,7 +222,7 @@ test('An older measurement opens the correct non-first slot and adds a second nu
  await reenter(page,after);
  const panel=await progressRows(page);
  await expect(panel).toContainText('2 из 15 проёмов');
- await byButton(panel,'Отметить проёмы').tap();
+ await byButton(panel,'Отметить этап').tap();
  await expect(number(form,2)).toHaveCount(0);
  await expect(number(form,7)).toHaveCount(0);
  await expect(number(form,1)).toHaveCount(1);
@@ -240,7 +240,8 @@ test('15 measured windows and 55 sold metres do not relabel an unlinked historic
  await expect(panel).toHaveJSProperty('open',true);
  await expect(panel).toContainText('30 % по сумме');
  await expect(panel).toContainText('Выполнено 20 из 20 п/м');
- await expect(byButton(panel,'Отметить проёмы')).toHaveCount(0);
+ await expect(panel.locator('[data-stage-entry=openings]')).toHaveCount(0);
+ await expect(byButton(panel,'Отметить этап')).toHaveCount(2);
  await byButton(panel.locator('[data-work-id=film]'),'Отметить этап').tap();
  const form=formFor(page);
  await expect(form.getByLabel('Объём работ за этап')).toBeEditable();
@@ -333,7 +334,7 @@ test('mixed review: subprojects, advance, returned piece, grouped report, paid w
  const panel=page.locator('#oc-progress');
  await disclose(panel);
  const row=panel.locator('[data-work-id="review-mount-work"]');
- await byButton(row,'Отметить проёмы').tap();
+ await byButton(row,'Отметить этап').tap();
  const form=formFor(page);
  await form.locator('.stage-openings summary').tap();
  await number(form,3).tap();
