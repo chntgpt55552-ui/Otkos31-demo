@@ -195,3 +195,33 @@ test('one custom contour recalculates from nodes, retains a disabled bottom, and
  assert.equal(spec(result).parts.reduce((n,p)=>n+p.count,0),9);
  assert.deepEqual(result.orders[1].importedSillsV1,db.orders[1].importedSillsV1);
 });
+
+test('one remeasured sketch updates linked labour without rewriting the quoted price or journal',()=>{
+ require('node:vm').runInThisContext(require('node:fs').readFileSync(require.resolve('../order-planning-shared.js'),'utf8'));
+ const plan=globalThis.OtOrderPlanning;
+ const db=kit.add(project(),'child','a',3,{length:1650,depth:300},{wall:'white'});
+ const order=db.orders[1];
+ order.importedCostsV1=[['Монтаж откосов','п.м.',1,300],['Монтаж подоконников','п.м.',1,400]];
+ const groups=plan.costMeasurementGroups(order,spec(db));
+ order.importedCostLinksV1=order.importedCostsV1.map(([name,unit],i)=>({name,unit,
+  source:groups.find(g=>g.label.includes(i?'Подоконники':'основная ставка')).id}));
+ order.quoteDraftsV1={mode:'simple',simple:[['Откосы','п.м.',12.24,1000]],extended:[],fee:0,vat:0};
+ const before=structuredClone(db),draft=kit.getDraft(db,'child'),{row,items}=draft.groups[0];
+ const seed=kit.withDimensions(kit.editableType(db,'child',row),{width:1400,height:1440,depth:200});
+ seed.mode='advanced';seed.parts[1].depth=275;
+ items[1].sill=kit.linkedSill(items[1],1820,300);
+ const cost=d=>plan.productionCostSource({order:d.orders[1],spec:spec(d)}).total;
+ assert.equal(cost(db),565200);
+ const next=kit.save(kit.reshape(db,'child',draft,items[1],seed),'child',draft);
+ types.validateWindowVariants(next);
+ const after=next.orders[1];
+ assert.deepEqual(plan.linkedImportedCosts(after,spec(next)).map(r=>r[2]),[12.44,5.12]);
+ assert.equal(cost(next),578000);
+ assert.equal(plan.orderQuote(after).total,12240);
+ assert.deepEqual(after.quoteDraftsV1,order.quoteDraftsV1);
+ assert.deepEqual(after.importedCostsV1,order.importedCostsV1);
+ assert.deepEqual(after.openingKitV1.items.map(i=>i.id),order.openingKitV1.items.map(i=>i.id));
+ for(const i of [0,2])assert.deepEqual(after.importedSillsV1[i],order.importedSillsV1[i]);
+ assert.deepEqual(next.journal,db.journal);
+ assert.deepEqual(db,before);
+});

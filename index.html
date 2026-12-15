@@ -394,7 +394,6 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 .ok-notebook p{font-size:13px;border-top:1px solid #394343;margin:0;padding:9px 0}
 .ok-kit .ok-sill.ok-inactive{opacity:.82}
 .ok-caption strong{display:block;font:600 14px/1.35 system-ui}
-dialog .ok-kit .ok-drawing input.ok-inline,dialog.ok-kit .ok-drawing input.ok-inline{position:absolute;width:42%;max-width:125px;border:2px solid #eabb78;background:#121819;color:#ffdc9e;text-align:center;margin:0;font:650 18px system-ui}
 #ot-order-card #oc-opening-kit[hidden],.ok-kit [hidden],dialog.ot-first-window form [hidden]{display:none!important}
 #ot-order-card #oc-opening-kit{color:#eac18a;text-align:left;background:none}
 #ot-order-card #oc-opening-kit::after{content:'›';font-size:21px}
@@ -440,15 +439,55 @@ dialog .ok-kit input[type=checkbox],dialog.ok-kit input[type=checkbox]{appearanc
 .ok-kit summary{cursor:pointer;min-height:48px;align-content:center;color:#e6c286}
 .ok-kit .ok-fold{border-block:1px solid #374041;margin:10px 0}
 .ok-kit .ok-note{color:#bdc8c6;margin:6px 0 10px}
-.ok-kit .ok-drawing{position:relative;background:#172123;border:1px solid #374644;border-radius:12px;margin:6px 0 12px;padding:35px 20px 10px}
-.ok-kit .ok-drawing.has-sill{padding-bottom:44px}
-.ok-kit .ok-picture svg{display:block;width:100%;height:174px}
-.ok-kit .ok-drawing .ok-dim{position:absolute;background:#222928ed;color:#f3cd90;font-size:12px;border:1px solid #65553c;max-width:46%;padding:5px}
-.ok-kit .ok-width{top:3px;left:50%;transform:translateX(-50%)}
-.ok-kit .ok-height{top:43%;left:3px}
-.ok-kit .ok-depth{top:43%;right:3px}
-.ok-kit .ok-length{bottom:3px;left:3px}
-.ok-kit .ok-sillDepth{bottom:3px;right:3px}
+dialog.ok-kit footer .ok-single-action{grid-template-columns:1fr}
+dialog.ok-kit .ok-select{margin-bottom:4px}
+dialog.ok-kit .ok-select .ok-link{padding-inline:6px;color:#edc680}
+dialog.ok-kit .ok-number{flex:none;padding:0 4px;color:#f1ce95;font-size:15px}
+dialog.ok-kit .ok-item{gap:9px}
+dialog.ok-kit .ok-item[aria-pressed=true]{color:#ffdc9e}
+dialog.ok-kit .ok-item .ok-caption{font-variant-numeric:tabular-nums}
+dialog.ok-kit .ok-type-name{font-size:15px}
+dialog.ok-kit .ok-entry:has(:checked){box-shadow:inset 3px 0 #e5b970}
+dialog .ok-depths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:7px;grid-column:1/-1}
+dialog .ok-dimension-options .ok-check{display:flex;align-items:center;gap:8px;min-height:48px;cursor:pointer;margin:0;color:#e8c48a;font:500 14px/1.2 system-ui}
+dialog .ok-dimension-options .ok-check input{width:20px;min-width:20px;height:20px;min-height:20px!important;margin:0;accent-color:#e5b970}
+dialog.ot-first-window .ok-sketch-meta{display:flex;justify-content:space-between;align-items:center;gap:6px}
+dialog.ot-first-window .ok-sketch-meta>label{white-space:nowrap;display:flex;align-items:center;gap:6px;color:#c5cccb;font-size:14px}
+dialog.ot-first-window .ok-sketch-meta>label>input[type=number]{width:60px;box-sizing:border-box;margin:0;padding:5px;text-align:center}
+dialog.ot-first-window .ok-count-only .ok-dimension-options{display:none}
+dialog.ot-first-window .ok-count-only>label{flex:1;justify-content:space-between}
+@media(max-height:700px){
+ dialog.ot-first-window .ok-kit .ok-kind{margin-bottom:4px}
+ dialog.ot-first-window .ok-drawing.ok-split .ok-picture svg{height:130px}
+ dialog.ot-first-window .ok-drawing.has-sill:not(.ok-only-sill,.ok-split) .ok-picture svg{height:145px}
+}
+.ok-kit .ok-drawing{position:relative;background:#142022;border:1px solid #3c5050;border-radius:12px;margin:6px 0;padding:39px 4px 8px;isolation:isolate}
+.ok-kit .ok-drawing.has-sill{padding-bottom:54px}
+.ok-kit .ok-picture svg{display:block;width:100%;height:clamp(157px,25dvh,217px)}
+dialog .ok-kit .ok-drawing .ok-dim,dialog.ok-kit .ok-drawing .ok-dim{
+ position:absolute;display:flex;flex-direction:column;justify-content:center;align-items:stretch;cursor:text;
+ width:clamp(78px,30%,114px);min-height:54px;border:1px solid #887048;border-radius:10px;
+ background:#222b2bfa;color:#f0cc91;font:500 13px/1.2 system-ui;text-align:center;padding:4px 2px 2px;box-sizing:border-box}
+dialog .ok-kit .ok-drawing label.ok-dim input,dialog.ok-kit .ok-drawing label.ok-dim input{
+ appearance:textfield;-moz-appearance:textfield;text-align:center;min-height:0!important;height:26px;
+ background:none;color:#fff4d8;border:0;border-radius:5px;font:650 18px/1.2 system-ui;outline:0;margin:0;padding:0 2px;box-shadow:none}
+.ok-drawing input::-webkit-inner-spin-button,.ok-sketch-meta input::-webkit-inner-spin-button{appearance:none}
+.ok-drawing input::placeholder{color:#e5c28a;opacity:1}
+dialog .ok-kit .ok-drawing .ok-dim:focus-within,dialog.ok-kit .ok-drawing .ok-dim:focus-within{border-color:#f6cb86;box-shadow:inset 0 0 0 1px #f6cb86;background:#342e22;z-index:1}
+.ok-kit .ok-width,.ok-kit .ok-top{top:5px;left:50%;transform:translateX(-50%)}
+.ok-kit .ok-height,.ok-kit .ok-left{top:calc(50% - 13px);left:5px}
+.ok-kit .ok-depth,.ok-kit .ok-right{top:calc(50% - 13px);right:5px}
+.ok-kit .has-sill :is(.ok-height,.ok-depth,.ok-left,.ok-right){top:calc(50% - 30px)}
+.ok-kit .ok-drawing .ok-length{bottom:5px;left:5px;width:46%!important}
+.ok-kit .ok-drawing .ok-sillDepth{bottom:5px;right:5px;width:46%!important}
+.ok-kit .ok-drawing.ok-split{padding-top:98px}
+.ok-kit .ok-split .ok-top{top:64px}
+.ok-kit .ok-split .ok-height{top:5px;left:5px;width:46%!important}
+.ok-kit .ok-split .ok-width{top:5px;right:5px;left:auto;transform:none;width:46%!important}
+.ok-kit .ok-split :is(.ok-left,.ok-right){top:calc(50% + 17px)}
+.ok-kit .ok-drawing.ok-only-sill{padding-top:0}
+.ok-kit .ok-only-sill .ok-picture svg{height:122px}
+.ok-kit .ok-drawing:not(:has(.ok-dim:not([hidden]))){padding-block:3px}
 .ok-kit .ok-type{margin:0 0 10px;padding:5px 9px;background:#1e2324;border-radius:13px}
 .ok-kit .ok-entry{display:flex;align-items:center;border-top:1px solid #363e3f}
 dialog.ok-kit .ok-item,dialog.ok-kit .ok-type-name{display:flex;align-items:center;gap:6px;flex:1;background:none;text-align:left;padding:7px 2px}
@@ -469,7 +508,7 @@ dialog.ot-first-window form>button{width:100%}
 </style>
 <style>
 .ok-kit .ok-kind{margin-bottom:8px}
-.ok-kit .ok-kind-label{display:block;color:#c1cac9;margin:0 0 4px 2px}
+dialog.ot-first-window header .ok-units{color:#bec9c8;margin-right:auto;font-size:14px}
 .ok-kit .ok-kind-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 dialog .ok-kit .ok-kind-choices button{padding:5px 3px;white-space:normal;font-size:13px}
 dialog .ok-kit .ok-sill-shortcut{width:100%;margin-bottom:7px;color:#f5ce92;border-color:#805f36;background:#372d20}
@@ -3338,11 +3377,12 @@ function otQuickWindowEditor(order,initialKind){
  function draft(){
   const w=Number(width.value),h=Number(height.value),d=Number(depth.value);
   const parts=otWindowParts('rectangle').map(part=>({...part,length:part.side==='Верхняя'?w:h,depth:d}));
-  return {id,name:nextName(),mode:'simple',geometry:'rectangle',width:w,height:h,depth:d,count:Number(quantity.value),parts};
+  return kit.geometry({id,name:nextName(),mode:'simple',geometry:'rectangle',width:w,height:h,depth:d,count:Number(quantity.value),parts});
  }
  function checkedRow(){
   const row=draft();
-  row.parts=window.OtMeasurementModel.simpleParts(row.width,row.height,row.depth);
+  if(row.mode==='advanced')otWindowSpec([row]);
+  else row.parts=window.OtMeasurementModel.simpleParts(row.width,row.height,row.depth);
   return row;
  }
  const lengthText=rows=>{
@@ -3361,7 +3401,7 @@ function otQuickWindowEditor(order,initialKind){
     if(!wall){preview.textContent='Только подоконник';return;}
    }
    const measured=projectMeasurementRows(database,order.id);
-   if(!height.value||!width.value||!depth.value){preview.textContent=measured.length?'Сохранено в заказе · '+lengthText(measured):'';return;}
+   if(!kit?.ready()){preview.textContent=measured.length?'Сохранено в заказе · '+lengthText(measured):'';return;}
    const row=checkedRow();
    preview.textContent=measured.length?'Всего с этим окном · '+lengthText([...measured,row]):'Откосы · '+lengthText([row]);
    if(kit?.hasSill()){costPreview.textContent='Подоконник считается отдельно.';return;}
@@ -3398,6 +3438,8 @@ function otQuickWindowEditor(order,initialKind){
   event.preventDefault();
   try{
    const current=checkedOrder();
+   const missing=kit.firstMissing();
+   if(missing){missing.focus();missing.select();throw Error('Укажите размер больше нуля');}
    const {size,choice,defaults,needed}=kit.data();
    const row=kit.hasWall()?otSaveMeasurementRows([checkedRow()],new Map())[0]:null;
    const matches=row&&!needed?measuredWindowMatches(database,current.id,row):[];
@@ -3770,7 +3812,7 @@ if(route==='windows'){
    if(JSON.stringify(rows)!==original){msg.textContent='Сначала сохраните изменения размеров.';return;}
    d.close();
    if(assigned.size||rows.length||o.importedSillsV1?.length)otOpenProductionEditor('openingKit');
-   else otQuickWindowEditor(o).querySelector('.ok-tabs.ok-pair button:nth-child(2)').click();
+   else otQuickWindowEditor(o).querySelector('[data-sketch-view]').click();
   };
   if(window.OtOpeningKit.canEdit(database,o)){
    const sill=add('button','＋ Подоконник без откосов');sill.className='ok-goto';
@@ -4012,6 +4054,43 @@ if(route==='windows'){
    sketch.classList.add('wm-scheme');
    sec.append(sketch);
    const targets=new Map();
+   // Lift the real pair of fields onto the scheme. No duplicate data or second save action.
+   function editOnSketch({length,depth},target){
+    const panel=target.closest('.wm-side');
+    if(!panel||!newOpening)return false;
+    const slot=add('div','',sec);
+    slot.style.height=(panel.offsetHeight+8)+'px';panel.before(slot);
+    const done=add('button','Готово',panel);
+    done.className='wm-side-done';
+    const place=()=>{
+     const r=sketch.getBoundingClientRect();
+     panel.style.top=(r.top+r.height/2-sec.getBoundingClientRect().top-sec.clientTop)+'px';
+    };
+    const resize=new ResizeObserver(place);
+    const close=()=>{
+     panel.removeEventListener('focusout',leave);panel.onkeydown=null;
+     resize.disconnect();slot.remove();done.remove();
+     panel.classList.remove('wm-on-sketch');panel.style.removeProperty('top');
+    };
+    const finish=()=>{
+     const side=panel.getAttribute('aria-label');
+     close();
+     [...sketch.querySelectorAll('[role=button]')].find(g=>g.getAttribute('aria-label')===side)?.focus({preventScroll:true});
+    };
+    const leave=e=>{if(!panel.contains(e.relatedTarget))close();};
+    panel.addEventListener('focusout',leave);
+    done.onpointerdown=e=>e.preventDefault();
+    panel.onkeydown=e=>{
+     if(e.key!=='Enter'||e.isComposing||e.target===done)return;
+     e.preventDefault();e.stopPropagation();
+     if(e.target===length){depth.focus();depth.select();}else finish();
+    };
+    done.type='button';done.onclick=finish;
+    panel.classList.add('wm-on-sketch');place();resize.observe(sketch);
+    sketch.scrollIntoView({block:'center',inline:'nearest'});
+    target.focus({preventScroll:true});target.select();
+    return true;
+   }
    let thumb;
    // Updating dimensions must not replace the input the user is moving to.
    function redrawSketch(){
@@ -4057,6 +4136,7 @@ if(route==='windows'){
      const activate=()=>{
       const pair=targets.get(part);if(!pair)return;
       const target=part.length?pair.depth:pair.length;
+      if(editOnSketch(pair,target))return;
       const fold=target.closest('.wm-parts');if(fold)fold.open=true;
       reveal(target);target.select();
      };
@@ -4108,6 +4188,7 @@ if(route==='windows'){
     },'number',pair);
     length.onchange=checkLongSide;
     const depth=field('Глубина, мм',p.depth,v=>{p.depth=v;editor?.refresh();redrawSketch();},'number',pair);
+    length.enterKeyHint='next';depth.enterKeyHint='done';
     targets.set(p,{length,depth});
     let settings=panel;
     if(w.mode!=='simple'){
@@ -7732,6 +7813,13 @@ dialog.ot-first-window [data-measured-cost-preview]{margin:6px 0;font-size:13px}
 dialog.ot-first-window>button[hidden]{display:none!important}
 dialog :is(.wm-scheme,.wm-contour){display:block;width:100%;height:clamp(170px,32dvh,285px);margin:9px auto 4px;box-sizing:border-box;border:1px solid #3b5050;border-radius:12px;background-color:#152022;background-image:linear-gradient(#2c3b3c70 1px,transparent 1px),linear-gradient(90deg,#2c3b3c70 1px,transparent 1px);background-size:20px 20px;touch-action:pan-y;user-select:none}
 dialog .wm-scheme g[role=button]{cursor:pointer}
+dialog.ot-window-editor .wm-type{position:relative}
+dialog.ot-window-editor .wm-side.wm-on-sketch{position:absolute;left:50%;transform:translate(-50%,-50%);z-index:2;
+ width:min(94%,330px);margin:0;box-sizing:border-box;padding:8px 10px 10px;border:1px solid #c29a5b;border-radius:12px;
+ background:#1b2526;box-shadow:0 6px 24px #0009}
+dialog.ot-window-editor .wm-on-sketch>details{display:none}
+dialog.ot-window-editor .wm-on-sketch>strong{display:flex;align-items:center;min-height:44px;margin:0 80px 3px 0}
+dialog.ot-window-editor .wm-on-sketch>.wm-side-done{width:auto!important;position:absolute;top:6px;right:8px;color:#edc586;min-height:44px;min-width:72px;margin:0;padding:4px 8px}
 dialog .wm-scheme g:focus-visible rect{stroke:#f5ce90;stroke-width:3}
 dialog.ot-window-editor .wm-type>summary svg{margin:0;border:0;border-radius:6px}
 dialog.ot-window-editor .wm-type label{margin:0;display:grid;min-width:0;gap:4px}

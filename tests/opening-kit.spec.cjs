@@ -32,8 +32,10 @@ for(const width of [320,360,390,430]){
   const {d,button,fill,choose,read,open,quick,fit,slopes,sill,closed}=await start(page,width);
   await quick();await button('Вместе').click();await slopes();await sill();await fill('Одинаковых окон, шт.',3);
   await button('Эскиз').click();await fit();
-  await button('Изменить · Ширина').click();await fill('Ширина на эскизе, мм',1510);
-  await d.locator('.ok-inline').press('Enter');await button('Список').click();
+  const widthInput=d.locator('.ok-drawing').getByLabel('Ширина, мм',{exact:true});
+  await widthInput.click();await widthInput.fill('1510');await widthInput.press('Enter');
+  await expect(d.getByLabel('Глубина откоса, мм',{exact:true})).toBeFocused();
+  await button('Список').click();
   await expect(d.getByLabel('Ширина, мм',{exact:true})).toHaveValue('1510');
   await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();
   await choose('Откосы','laminated');await choose('Плёнка откосов',{index:1});
@@ -43,7 +45,7 @@ for(const width of [320,360,390,430]){
   expect(o.windowTypes).toHaveLength(1);expect(o.importedSillsV1).toHaveLength(3);
   expect(o.openingKitV1.items.map(i=>i.no)).toEqual([1,2,3]);
   await open();await fit();
-  await d.getByLabel('№1',{exact:true}).check();await d.getByLabel('№3',{exact:true}).check();
+  await button('Выбрать').click();await d.getByLabel('№1',{exact:true}).check();await d.getByLabel('№3',{exact:true}).check();
   await button('Список').click();await button('Изменить · 2').click();
   await choose('Подоконник','LG Hausys');await choose('Плёнка подоконника',{index:2});
   await expect(d).toContainText('Основа производства включена');await fit();
@@ -92,7 +94,7 @@ test('select type or all, skip unchanged fields, cancel draft, reject incomplete
  await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();await choose('Откосы','laminated');
  await button('Сохранить замеры').click();await expect(d.getByRole('status')).toContainText('Выберите плёнку');
  await choose('Плёнка откосов',{index:1});await button('Сохранить замеры').click();await closed();
- const initial=await read();await open();await d.getByLabel('Тип',{exact:true}).check();
+ const initial=await read();await open();await button('Выбрать').click();await d.getByLabel('Тип',{exact:true}).check();
  await button('Изменить · 1').click();await choose('Подоконник','Estera');await choose('Декор · Estera','Мрамор');
  await button('Отмена').click();expect(await read()).toEqual(initial);
  await d.getByLabel('Все · 1',{exact:true}).check();await button('Изменить · 1').click();
@@ -444,8 +446,8 @@ test('UX-04 sketch shortcut opens slopes on the sketch and respects the explicit
  await expect(button('Только откосы')).toHaveAttribute('aria-pressed','true');
  await expect(button('Эскиз')).toHaveAttribute('aria-pressed','true');
  await expect(d.locator('.ok-picture')).toBeVisible();
- await expect(button('Изменить · Подоконник')).toBeHidden();
- await button('Вместе').click();await expect(button('Изменить · Подоконник')).toBeVisible();await fit();
+ await expect(d.locator('.ok-drawing').getByLabel('Длина подоконника, мм',{exact:true})).toBeHidden();
+ await button('Вместе').click();await expect(d.locator('.ok-drawing').getByLabel('Длина подоконника, мм',{exact:true})).toBeVisible();await fit();
  await page.goBack();await expect(d).toHaveCount(0);expect(await read()).toEqual(before);
 });
 
@@ -471,7 +473,8 @@ test('edit one of two measured openings, keep its sill draft and unwind three le
  await page.goBack();await expect(d.getByRole('alertdialog')).toBeVisible();
  await button('Продолжить замер').click();await expect(depths.nth(1)).toHaveValue('275');
  await button('Применить размеры').click();await fit();
- await expect(d.locator('.ok-geometry')).toContainText('Л 170 / П 275 / В 310');
+ for(const [side,v] of [['слева','170'],['справа','275'],['сверху','310']])
+  await expect(d.locator('.ok-drawing').getByLabel('Глубина '+side+', мм',{exact:true})).toHaveValue(v);
  await expect(d.getByLabel('Декор · Витраж VPL',{exact:true})).toHaveValue('Орех матовый');
  await page.goBack();await expect(d.getByRole('alertdialog')).toBeVisible();
  await button('Продолжить правку').click();await button('Применить').click();
@@ -493,7 +496,7 @@ test('edit one of two measured openings, keep its sill draft and unwind three le
  await open();await d.locator('.ok-item').nth(1).click();await button('Форма и глубины').click();
  await expect(depths.nth(1)).toHaveValue('275');await page.keyboard.press('Escape');
  await expect(button('Применить')).toBeVisible();await page.goBack();
- await expect(button('Сохранить')).toBeDisabled();await page.goBack();await closed();
+ await expect(button('Сохранить')).toBeHidden();await page.goBack();await closed();
  expect(errors).toEqual([]);
 });
 
@@ -560,7 +563,7 @@ test.describe('reopen individual geometry on a touch screen',()=>{
   await button('Форма и глубины').tap();await expect(node.getByLabel('X',{exact:true})).toHaveValue('1550');
   await node.getByLabel('X',{exact:true}).fill('1700');await page.goBack();
   await button('Выйти без сохранения').tap();await expect(button('Применить')).toBeVisible();
-  await page.goBack();await expect(button('Сохранить')).toBeDisabled();await page.goBack();await closed();
+  await page.goBack();await expect(button('Сохранить')).toBeHidden();await page.goBack();await closed();
   const saved=await read();
   expect(saved.orders[0].windowTypes.map(t=>t.planned)).toEqual([1,1]);
   expect(saved.orders[0].windowTypes[1].geometry.nodes[1].x).toEqual(1550);
@@ -608,4 +611,84 @@ test('quick sill and advanced measurements restore the order before a reload can
  expect(saved.orders[0].importedSillsV1).toHaveLength(1);
  expect(saved.orders[0].windowTypes).toHaveLength(1);
  expect(saved.journal).toEqual([]);
+});
+
+test.describe('UX-04 touch input on the sketch',()=>{
+ test.use({isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ for(const width of [320,390]){
+  test('one live set of dimensions, separate depths and an individual correction at '+width,async({page})=>{
+   const {d,button,quick,open,read,fit,closed}=await start(page,width);
+   await page.setViewportSize({width,height:width===320?640:844});
+   const before=await read();
+   await quick();await button('Вместе').tap();
+   const field=name=>d.locator('.ok-drawing').getByLabel(name+', мм',{exact:true});
+   const split=d.getByLabel('Разные глубины',{exact:true});
+   const count=d.getByLabel('Одинаковых окон, шт.',{exact:true});
+   await expect(button('Эскиз')).toHaveAttribute('aria-pressed','true');
+   await expect(field('Высота')).not.toBeFocused();
+   await field('Высота').tap();
+   for(const [name,n,next] of [['Высота',1400,'Ширина'],['Ширина',1500,'Глубина откоса'],['Глубина откоса',180,'Длина подоконника']]){
+    await expect(field(name)).toBeFocused();await field(name).fill(String(n));await field(name).press('Enter');
+    await expect(field(next)).toBeFocused();
+   }
+   await split.tap();
+   await expect(field('Глубина откоса')).toBeDisabled();
+   for(const side of ['слева','справа','сверху'])await expect(field('Глубина '+side)).toHaveValue('180');
+   const right=field('Глубина справа');
+   await right.tap();await right.fill('0');
+   await field('Глубина сверху').fill('265');
+   await field('Длина подоконника').fill('1650');await field('Глубина подоконника').fill('300');
+   await count.fill('3');await count.press('Enter');expect(await read()).toEqual(before);
+   await button('Сохранить замеры').tap();await expect(right).toBeFocused();expect(await read()).toEqual(before);
+   await right.fill('240');await right.press('Enter');await expect(field('Глубина сверху')).toBeFocused();
+   await split.tap();await expect(field('Глубина откоса')).toHaveValue('180');
+   await split.tap();await expect(right).toHaveValue('240');
+   await button('Только подоконник').tap();await expect(right).toBeDisabled();
+   await button('Вместе').tap();await button('Список').tap();
+   await expect(d.getByLabel('Глубина справа, мм',{exact:true})).toHaveCount(1);
+   await d.getByLabel('Глубина справа, мм',{exact:true}).fill('245');
+   await button('Эскиз').tap();await expect(right).toHaveValue('245');await fit();
+   const hitAreas=await d.locator('.ok-drawing .ok-dim:visible').evaluateAll(nodes=>nodes.map(el=>{
+    const a=el.getBoundingClientRect();return a.height>=44&&a.width>=44&&nodes.every(other=>{
+     const b=other.getBoundingClientRect();return el===other||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top;
+    });
+   }));
+   expect(hitAreas).toEqual(Array(7).fill(true));
+   await button('Сохранить замеры').tap();await closed();
+   const first=await read(),order=first.orders[0];
+   expect(order.windowTypes[0].geometry.parts.map(p=>p.depth)).toEqual([180,245,265]);
+   expect(order.importedSillsV1).toHaveLength(3);
+   await open();await button('Выбрать').tap();await d.getByLabel('№1',{exact:true}).check();
+   await page.goBack();await expect(button('Выбрать')).toBeVisible();
+   await d.locator('.ok-item').nth(1).tap();await expect(right).toHaveValue('245');
+   await right.tap();await right.fill('275');await field('Длина подоконника').fill('1820');
+   await button('Применить').tap();expect(await read()).toEqual(first);
+   await button('Сохранить').tap();await closed();await page.reload();
+   const after=await read(),changed=after.orders[0];
+   expect(changed.windowTypes.map(t=>t.planned)).toEqual([2,1]);
+   expect(changed.windowTypes[0].geometry).toEqual(order.windowTypes[0].geometry);
+   expect(changed.windowTypes[1].geometry.parts.map(p=>p.depth)).toEqual([180,275,265]);
+   expect(changed.importedSillsV1.map(s=>s.length)).toEqual([1650,1820,1650]);
+   expect(changed.openingKitV1.items.map(i=>[i.id,i.no])).toEqual(order.openingKitV1.items.map(i=>[i.id,i.no]));
+   expect(after.journal).toEqual(before.journal);
+  });
+ }
+ test('edit an arch on the diagram, close the pair without saving, then reopen the updated depth',async({page})=>{
+  const {d,button,quick,slopes,fit,read,closed}=await start(page,320);
+  await page.setViewportSize({width:320,height:640});
+  const before=await read();
+  await quick();await slopes();await button('Другая форма или разные глубины').tap();
+  page.once('dialog',dlg=>dlg.accept());await d.getByLabel('Геометрия',{exact:true}).selectOption('arch');
+  await button('Арка').tap();
+  const part=d.getByRole('region',{name:'Арка',exact:true});
+  const len=part.getByLabel('Длина по дуге, мм',{exact:true}),depth=part.getByLabel('Глубина, мм',{exact:true});
+  await expect(len).toBeFocused();await expect(len).toBeInViewport({ratio:1});await fit();
+  await len.fill('1840');await len.press('Enter');await expect(depth).toBeFocused();
+  await depth.fill('265');await button('Готово').tap();await expect(button('Готово')).toBeHidden();
+  await button('Арка').tap();await expect(depth).toBeFocused();await expect(depth).toHaveValue('265');
+  await depth.press('Enter');await expect(button('Готово')).toBeHidden();
+  expect(await read()).toEqual(before);
+  await button('Сохранить замеры').tap();await closed();
+  expect((await read()).orders[0].windowTypes[0].geometry.parts.at(-1)).toMatchObject({length:1840,depth:265});
+ });
 });

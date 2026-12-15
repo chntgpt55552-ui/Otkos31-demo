@@ -155,6 +155,14 @@ function sketch(host,size,slopes,sill,c={},large=false){
  if(large){
   for(let i=0;i<240;i+=16)path('M'+i+' 0v160 M0 '+i+'h240','#2b3537',.5);
  }
+ if(!slopes&&sill){
+  const length=+size.length||1500,depth=+size.sillDepth||300;
+  const h=Math.min(84,Math.max(18,184*depth/length)),y=80-h/2;
+  draw('rect',{x:28,y,width:184,height:h,rx:2,fill:sillColor,stroke:'#eee3cd','data-shape':'sill'});
+  path('M28 '+(y-5)+'v-10m0 5h184m0 -5v10 M217 '+y+'h10m-5 0v'+h+'m-5 0h10','#dfb985',1.5);
+  path('M29 '+(y+h-5)+'h182','#746854',1.5);
+  host.replaceChildren(svg);return;
+ }
  if(size.custom&&size.nodes.length>=3){
   // Use the measured contour including arcs; a disabled edge closes the glass only.
   const contour=draw('g',{'data-shape':'custom'});
@@ -194,47 +202,110 @@ function sketch(host,size,slopes,sill,c={},large=false){
  }
  host.replaceChildren(svg);
 }
-function drawing(p,inputs,read,update,size={}){
- const box=div(p,'ok-drawing'),picture=div(box,'ok-picture');
- const keys=[['width','Ширина'],['height','Высота'],['depth','Глубина'],['length','Подоконник'],['sillDepth','Глубина подоконника']];
- const buttons=[],events=new AbortController();
- for(const [key,title] of keys){
+// The same labelled inputs travel between the drawing and the list. Native
+// validity, selection, decimal input and the actual order always use one value.
+function dimensionsEntry(fields,inputs,size,quantity){
+ const sides=[['left','Левая','Слева'],['right','Правая','Справа'],['top','Верхняя','Сверху']];
+ const parts=size?.parts||[];
+ const separate=!!parts.length&&!size.depth;
+ const options=div(fields.parentElement,'ok-dimension-options ok-kit');
+ fields.after(options);
+ const toggle=tick(options,'Разные глубины',separate);
+ const bySide=div(fields,'ok-depths');
+ for(const [key,side,label] of sides){
+  const v=parts.find(p=>p.side===side)?.depth;
+  inputs[key]=number(bySide,'Глубина '+label.toLowerCase()+', мм',separate?v:'');
+ }
+ let separatedBefore=separate;
+ function sync(wall){
+  const split=toggle.checked;
+  toggle.parentElement.hidden=!wall;
+  if(split&&!separatedBefore){
+   for(const [key] of sides)inputs[key].value=inputs.depth.value;
+   separatedBefore=true;
+  }
+  bySide.hidden=!wall||!split;
+  for(const key of ['height','width','depth','left','right','top']){
+   const input=inputs[key],active=wall&&(key==='depth'?!split:key==='height'||key==='width'||split);
+   input.parentElement.hidden=input.disabled=!active;
+   input.required=active;
+  }
+  if(quantity)quantity.parentElement.classList.toggle('ok-single',!wall||split);
+ }
+ function apply(row){
+  if(!toggle.checked)return row;
+  const depths=new Map(sides.map(([key,side])=>[side,+inputs[key].value]));
+  const parts=row.parts.map(p=>({...p,depth:depths.get(p.side)}));
+  const result={...row,mode:'advanced',parts};
+  if(new Set(depths.values()).size===1){result.depth=parts[0].depth;result.mode=row.mode;}
+  else delete result.depth;
+  return result;
+ }
+ return {toggle,options,sync,apply,reset(){toggle.checked=false;separatedBefore=false;},hasDepth:()=>sides.some(([key])=>!!inputs[key].value)};
+}
+function drawing(p,inputs,read,dimensions,size={},quantity){
+ const box=div(p,'ok-drawing'),picture=div(box,'ok-picture'),events=new AbortController();
+ const labels={height:'Высота',width:'Ширина',depth:'Гл. откоса',left:'Слева',right:'Справа',top:'Сверху',length:'Подоконник',sillDepth:'Гл. подок.'};
+ const places=[];
+ for(const key of ['height','width','depth','left','right','top','length','sillDepth']){
   const input=inputs[key];if(!input)continue;
-  const b=button(box,'',()=>{
-   if(input.disabled)return;
-   // Edit in place on the drawing. The original form field remains authoritative.
-   const inline=el(box,'input','','ok-inline ok-'+key);
-   inline.type='number';inline.inputMode='decimal';inline.step='any';inline.value=input.value;
-   inline.setAttribute('aria-label',title+' на эскизе, мм');
-   b.style.visibility='hidden';
-   inline.oninput=()=>{input.value=inline.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
-   inline.onkeydown=e=>{
-    if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();e.stopPropagation();inline.blur();}
-   };
-   inline.onblur=()=>{inline.remove();b.style.visibility='';};
-   inline.focus();inline.select();
-  },'ok-dim ok-'+key);
-  b.setAttribute('aria-label','Изменить · '+title);
-  input.addEventListener('input',()=>{refresh();update?.();},{signal:events.signal});
-  buttons.push({b,key,title,input});
+  const label=input.parentElement,slot=document.createComment(key);
+  label.before(slot);
+  const title=label.firstChild.textContent;
+  input.setAttribute('aria-label',title);
+  input.placeholder='—';
+  input.addEventListener('input',refresh,{signal:events.signal});
+  places.push({key,input,label,slot,title});
+ }
+ function display(show){
+  box.hidden=!show;
+  for(const {key,input,label,slot,title} of places){
+   if(show){
+    label.classList.add('ok-dim','ok-'+key);box.append(label);
+    label.firstChild.nodeValue=labels[key];
+   }else{
+    label.classList.remove('ok-dim','ok-'+key);slot.after(label);
+    label.firstChild.nodeValue=title;
+   }
+  }
+  refresh();
+ }
+ const sequence=()=>[...places.map(v=>v.input),quantity].filter(i=>i&&!i.disabled&&!i.parentElement.hidden);
+ for(const input of [...places.map(v=>v.input),quantity].filter(Boolean)){
+  input.addEventListener('keydown',e=>{
+   if(e.key!=='Enter'||e.isComposing)return;
+   e.preventDefault();e.stopPropagation();
+   if(!input.reportValidity())return;
+   const list=sequence(),next=list[list.indexOf(input)+1];
+   if(next){next.focus();next.select();}else input.blur();
+  },{signal:events.signal});
+  input.addEventListener('focus',()=>input.select(),{signal:events.signal});
  }
  function refresh(){
   const {slopes,sill,choice}=read();
-  sketch(picture,{...size,width:inputs.width?.value??size.width,height:inputs.height?.value??size.height},slopes,sill,choice,true);
-  for(const {b,key,title,input} of buttons){
-   b.hidden=['length','sillDepth'].includes(key)?!sill:!slopes;
-   b.textContent=(key==='sillDepth'?'Гл. подок.':key==='depth'?'Гл. откоса':title)+' '+(input.value||'—');
+  for(const {key,label} of places){
+   if(key==='length'||key==='sillDepth')label.hidden=!sill;
+   if(!box.hidden&&key==='length')label.firstChild.nodeValue=slopes?'Подоконник':'Длина';
+   if(!box.hidden&&key==='sillDepth')label.firstChild.nodeValue=slopes?'Гл. подок.':'Глубина';
   }
+  const visible=sequence();
+  visible.forEach((f,i)=>f.enterKeyHint=i+1<visible.length?'next':'done');
+  if(box.hidden)return;
   box.classList.toggle('has-sill',sill);
+  box.classList.toggle('ok-only-sill',!slopes);
+  box.classList.toggle('ok-split',slopes&&!!dimensions?.toggle.checked);
+  sketch(picture,{...size,width:inputs.width?.value??size.width,height:inputs.height?.value??size.height,
+   length:inputs.length?.value,sillDepth:inputs.sillDepth?.value},slopes,sill,choice,true);
  }
- refresh();return {box,refresh,detach:()=>events.abort()};
+ return {box,refresh,display,detach(){events.abort();display(false);for(const {slot} of places)slot.remove();}};
 }
 function quick({db,order,form,fields,width,height,depth,quantity,refresh,initialKind}){
  const enabled=model.canEdit(db,order);
  const controls=div(form,'ok-kit');form.insertBefore(controls,fields);
  const kindSection=div(controls,'ok-kind');
  kindSection.hidden=!enabled;
- el(kindSection,'span','Что замеряем','ok-kind-label');
+ const units=el(form.previousElementSibling,'small','мм','ok-units');
+ form.previousElementSibling.querySelector('h3').after(units);
  const kinds=div(kindSection,'ok-tabs ok-kind-choices');
  kinds.setAttribute('role','group');kinds.setAttribute('aria-label','Что замеряем');
  const kindButtons=new Map([
@@ -250,6 +321,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  if(!enabled)el(controls,'small','Подоконники можно ввести в черновике без утверждённого КП и операций.');
  const switcher=div(controls,'ok-pair ok-tabs');
  const list=button(switcher,'Список',()=>mode(false)),plan=button(switcher,'Эскиз',()=>mode(true));
+ plan.dataset.sketchView='';
  const extras=div(form,'ok-kit');fields.after(extras);
  const sillFields=div(extras,'ok-pair ok-sill');
  const length=number(sillFields,'Длина подоконника, мм'),sillDepth=number(sillFields,'Глубина подоконника, мм');
@@ -284,37 +356,54 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  const choices=()=>JSON.stringify([...info.querySelectorAll('input,select')].map(e=>e.type==='checkbox'?e.checked:e.value));
  let originalChoices=choices();
  const state=()=>({slopes:hasWall(),sill:hasSill(),choice:options.read(false)});
- const frame=drawing(controls,{width,height,depth,length,sillDepth},state);
+ const inputs={width,height,depth,length,sillDepth};
+ const dimensions=dimensionsEntry(fields,inputs,null,quantity);
+ const frame=drawing(controls,inputs,state,dimensions,{},quantity);
+ dimensions.toggle.onchange=sync;
+ const countBox=div(form,'ok-sketch-meta ok-kit');
+ extras.before(countBox);
+ const countSlot=document.createComment('quantity');
+ quantity.parentElement.before(countSlot);
  function mode(show){
-  list.setAttribute('aria-pressed',String(!show));plan.setAttribute('aria-pressed',String(show));frame.box.hidden=!show;
-  if(show)frame.refresh();
+  list.setAttribute('aria-pressed',String(!show));plan.setAttribute('aria-pressed',String(show));
+  fields.hidden=sillFields.hidden=show;
+  if(show)countBox.append(dimensions.options,quantity.parentElement);
+  else{fields.after(dimensions.options);countSlot.after(quantity.parentElement);}
+  countBox.hidden=!show;
+  frame.display(show);sync();
  }
  function updateShortcut(){
-  sillShortcut.hidden=kind!=='both'||(!length.value&&!sillDepth.value)||[width,height,depth].every(i=>+i.value>0);
+  sillShortcut.hidden=kind!=='both'||(!length.value&&!sillDepth.value)||wallInputs().every(i=>+i.value>0);
  }
+ const wallInputs=()=>[height,width,...(dimensions.toggle.checked?[inputs.left,inputs.right,inputs.top]:[depth])];
  function sync(){
   const wall=hasWall(),pane=hasSill();
   for(const [key,control] of kindButtons)control.setAttribute('aria-pressed',String(kind===key));
-  for(const i of [height,width,depth]){i.disabled=!wall;i.required=wall;i.parentElement.hidden=!wall;}
+  dimensions.sync(wall);
   for(const i of [length,sillDepth]){i.required=pane;i.disabled=!pane;}
   if(countLabel?.nodeType===Node.TEXT_NODE)countLabel.nodeValue=wall?'Одинаковых окон, шт.':'Одинаковых подоконников, шт.';
-  quantity.parentElement.classList.toggle('ok-single',!wall);
-  sillFields.hidden=!pane;info.hidden=!enabled;
+  quantity.setAttribute('aria-label',countLabel.nodeValue);
+  if(!frame.box.hidden)countLabel.nodeValue=wall?'Шт.':'Количество';
+  sillFields.hidden=!pane||!frame.box.hidden;info.hidden=!enabled;
+  countBox.classList.toggle('ok-count-only',!wall);
   options.show(wall,pane);
   label.textContent='Комплектация';
   const c=state().choice;
   if(c.wall||c.brand)label.textContent+=' · '+brief(c,wall,pane);
   if(!inAdvanced){updateShortcut();frame.refresh();refresh();}
  }
- for(const i of [width,height,depth,length,sillDepth])i.addEventListener('input',updateShortcut);
- mode(false);sync();
+ for(const i of Object.values(inputs))i.addEventListener('input',updateShortcut);
+ mode(enabled);
  return {
-  hasWall,hasSill,focus,switcher,
+  hasWall,hasSill,focus:()=>frame.box.hidden?focus():plan.focus({preventScroll:true}),switcher,
+  geometry:dimensions.apply,
+  ready:()=>wallInputs().every(i=>!!i.value),
+  firstMissing:()=>[...(hasWall()?wallInputs():[]),...(hasSill()?[length,sillDepth]:[])].find(i=>!(+i.value>0)),
   changed:()=>choices()!==originalChoices,
-  hasInput:()=>!!(length.value||sillDepth.value),
+  hasInput:()=>!!(length.value||sillDepth.value||dimensions.hasDepth()),
   hasChoice:()=>Object.values(options.read(false)).some(Boolean),
   mountAdvanced(host){
-   inAdvanced=true;
+   inAdvanced=true;frame.detach();sillFields.hidden=!hasSill();
    const panel=el(host,'section','','ok-kit ok-advanced-opening');
    panel.setAttribute('aria-label','Комплектация нового проёма');
    if(hasSill()){
@@ -331,8 +420,8 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   },
   clear(source){
    lines(source);
-   for(const i of [width,height,depth,length,sillDepth])i.value='';
-   quantity.value='1';
+   for(const i of Object.values(inputs))i.value='';
+   dimensions.reset();quantity.value='1';
    if(persist.checked)initial={...initial,...options.read(false)};
    if(!persist.checked){
     info.querySelector('.ok-options').remove();options=picker(info,initial,false,sync);
@@ -368,8 +457,10 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    'При выходе все изменения в списке будут отменены. Чтобы записать их в заказ, вернитесь и нажмите «Сохранить».',
   discard:()=>editing?gallery():finish()
  });
+ let choosing=false;
  const checkDraft=dialog.otCanLeave;
  dialog.otCanLeave=()=>{
+  if(!editing&&choosing){selection.clear();choosing=false;scroll=main.scrollTop;gallery();return false;}
   if(!checkDraft())return false;
   if(editing){gallery();return false;}
   return true;
@@ -380,6 +471,7 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   if(checkDraft(go))go();
  }
  function reset(t){
+  footer.hidden=false;actions.classList.remove('ok-single-action');
   main.replaceChildren();actions.replaceChildren();status.textContent='';heading.textContent=t;main.scrollTop=0;
  }
  function gallery(){
@@ -394,16 +486,22 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   }
   if(!editable)el(main,'p','Только просмотр. Изменения доступны в черновике без утверждённого КП, операций и складских привязок.','ok-note');
   if(!all.length)el(main,'p','Добавьте замер или задайте комплектацию для следующих окон.','ok-note');
-  const toolbar=div(main,'ok-line');
+  const toolbar=div(main,'ok-line ok-select');
+  const select=editable&&all.length?button(toolbar,choosing?'Снять выбор':'Выбрать',()=>{
+   choosing=!choosing;if(!choosing)selection.clear();scroll=main.scrollTop;gallery();
+  },'ok-link'):null;
+  select?.setAttribute('aria-pressed',String(choosing));
+  toolbar.hidden=!all.length||(!editable&&listMode);
   const checks=[];
   function mark(p,items,t){
+   if(!choosing)return;
    const i=tick(p,t);checks.push({i,items});
    i.onchange=()=>{for(const item of items)i.checked?selection.add(item.id):selection.delete(item.id);sync();};
    i.disabled=!editable;
   }
   if(all.length){
    mark(toolbar,all,'Все · '+all.length);
-   if(!listMode)button(toolbar,folded?'Развернуть':'Свернуть',()=>{
+   if(!choosing&&!listMode)button(toolbar,folded?'Развернуть':'Свернуть',()=>{
     folded=!folded;closed.clear();if(folded)groups.forEach(g=>closed.add(g.items[0].id));gallery();
    },'ok-link');
   }
@@ -417,9 +515,13 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   function entry(parent,row,item){
    const line=div(parent,'ok-entry');
    mark(line,[item],'№'+item.no);
-   const b=button(line,'',()=>open([item],row),'ok-item');
+   const b=button(line,'',()=>{
+    if(choosing)line.querySelector('input').click();
+    else open([item],row);
+   },'ok-item');
+   if(!choosing)el(b,'strong','№'+item.no,'ok-number');
    const c=item.choice,s=item.sill,size=dimensions(row);
-   if(!listMode)thumb(b,row,item);
+   if(!listMode&&!choosing)thumb(b,row,item);
    const caption=div(b,'ok-caption');
    const dims=row?sizeCaption(size):'';
    if(dims)el(caption,'strong',dims);
@@ -427,7 +529,9 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    if(s)el(caption,'strong','Под. '+s.length+' × '+s.depth);
    const inherited=!c.wall&&(row?.cuttingMaterial||row?.finish);
    const wallLabel=inherited==='laminated'?'Ламинация по типу':inherited==='white'?'Белые по типу':'';
-   el(caption,'small',brief(c,!!row,!!s).replace('Откосы · не выбрано',wallLabel||'Откосы · не выбрано'));el(b,'span','›');
+   const finish=brief(c,!!row,!!s).replace('Откосы · не выбрано',wallLabel||'Откосы · не выбрано');
+   el(caption,'small',!wallLabel&&!c.wall&&!c.brand?'Комплектация не выбрана':finish);
+   if(choosing)checks.at(-1).button=b;
    b.setAttribute('aria-label','Проём №'+item.no+' · '+[...caption.children].map(c=>c.textContent).join(' · '));
   }
   groups.forEach(({row,items},index)=>{
@@ -436,7 +540,7 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    const first=items[0],key=first.id,collapsed=!listMode&&closed.has(key);
    const name=row?.name||'Подоконники';
    const fold=button(bar,'',()=>{
-    if(listMode){open(items,row);return;}
+    if(listMode){if(choosing)bar.querySelector('input').click();else open(items,row);return;}
     collapsed?closed.delete(key):closed.add(key);
     scroll=main.scrollTop;gallery();
    },'ok-type-name');
@@ -463,12 +567,16 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    try{if(work!==db)commit(work);finish();}catch(e){status.textContent=e.message;}
   },'ok-primary');
   function sync(){
-   for(const {i,items} of checks){
+   for(const {i,items,button} of checks){
     const checked=items.filter(item=>selection.has(item.id)).length;
     i.checked=checked===items.length;i.indeterminate=checked>0&&!i.checked;
+    button?.setAttribute('aria-pressed',String(i.checked));
    }
-   apply.textContent=selection.size?'Изменить · '+selection.size:'Выберите окна';
+   apply.textContent=selection.size?'Изменить · '+selection.size:'Выберите проёмы';
    apply.disabled=!editable||!selection.size;save.disabled=!pending;
+   apply.hidden=!choosing;save.hidden=!pending;
+   actions.classList.toggle('ok-single-action',!choosing||!pending);
+   footer.hidden=editable&&!pending&&!choosing;
   }
   sync();
   if(!editable){actions.replaceChildren();button(actions,'Закрыть',close,'ok-primary');}
@@ -481,35 +589,51 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   back.setAttribute('aria-label','К списку проёмов');
   hint.textContent=editable?'Сохранение — в списке проёмов':'';
   const initial=one?.choice||model.inherited(work,id);
-  let size=dimensions(row),staged,frame,addSill,drawingView;
+  let size=dimensions(row),staged,frame,addSill,drawingView,dims,geometry;
+  const source=one?model.editableType(work,id,row):null;
   const inputs={};
   if(one){
-   const source=model.editableType(work,id,row);
-   el(main,'p',row?.name||'Только подоконник','ok-note');
+   el(main,'p',(row?.name||'Только подоконник')+' · мм','ok-note');
    frame=div(main,'');
-   const measures=div(main,'ok-measures'),fields=div(main,'ok-pair');
-   if(model.isSimple(source)){
-    for(const [key,t] of [['width','Ширина, мм'],['height','Высота, мм'],['depth','Глубина откоса, мм']])
+   const measures=div(main,'ok-measures'),fields=div(main,'ok-pair');fields.hidden=true;
+   function createDimensions(){
+    const base=staged||source;
+    if(!base||base.mode==='custom'||base.geometry!=='rectangle'||base.parts.length!==3||
+       base.parts.some(p=>p.enabled===false||p.pieces?.length||p.geometry&&p.geometry!=='straight')||
+       !['Левая','Правая','Верхняя'].every(side=>base.parts.some(p=>p.side===side))||
+       base.parts.find(p=>p.side==='Правая').length!==base.parts.find(p=>p.side==='Левая').length)return;
+    for(const [key,t] of [['height','Высота, мм'],['width','Ширина, мм'],['depth','Глубина откоса, мм']])
      inputs[key]=number(fields,t,size[key]);
+    dims=dimensionsEntry(fields,inputs,size);
+    dims.sync(true);
+    dims.toggle.onchange=()=>{dims.sync(true);drawingView.refresh();};
    }
+   createDimensions();
+   geometry=()=>{
+    const base=staged||source;
+    if(!inputs.width)return structuredClone(base);
+    return dims.apply(model.withDimensions(base,{
+     width:+inputs.width.value,height:+inputs.height.value,depth:+inputs.depth.value
+    }));
+   };
    function showMeasures(){
     measures.replaceChildren();measures.hidden=!row;
     if(source){
      const edit=button(measures,'',()=>{
       try{
-       const seed=inputs.width?model.withDimensions(source,{
-        width:+inputs.width.value,height:+inputs.height.value,depth:+inputs.depth.value
-       }):structuredClone(staged||source);
+       const seed=geometry();
        if(seed.mode==='simple')seed.mode='advanced';
        const before=JSON.stringify(seed);
        editGeometry(seed,one.no,edited=>{
         if(!edited.parts.some(p=>p.enabled!==false))throw Error('Добавьте хотя бы одну деталь откоса');
         if(JSON.stringify(edited)===before)return;
         staged=structuredClone(edited);size=dimensions(staged);
-        for(const key of ['width','height','depth']){
+        drawingView.detach();drawingView=null;
+        dims?.options.remove();dims=null;fields.querySelector('.ok-depths')?.remove();
+        for(const key of ['width','height','depth','left','right','top']){
          inputs[key]?.parentElement.remove();delete inputs[key];
         }
-        showMeasures();draw();status.textContent='';
+        createDimensions();showMeasures();draw();status.textContent='';
         measures.querySelector('button').focus({preventScroll:true});
        });
       }catch(e){status.textContent=e.message;}
@@ -548,10 +672,11 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   function draw(){
    if(!frame)return;
    drawingView?.detach();frame.replaceChildren();
-   drawingView=drawing(frame,inputs,()=>({slopes,sill:sills||!!addSill?.checked,choice:picks.read(false)}),undefined,size);
+   drawingView=drawing(frame,inputs,()=>({slopes,sill:sills||!!addSill?.checked,choice:picks.read(false)}),dims,size);
+   drawingView.display(true);
   }
   draw();
-  const values=()=>JSON.stringify([...main.querySelectorAll('input:not(.ok-inline),select')].map(e=>e.type==='checkbox'?e.checked:e.value));
+  const values=()=>JSON.stringify([...main.querySelectorAll('input,select')].map(e=>e.type==='checkbox'?e.checked:e.value));
   const original=values();
   editDirty=()=>!!staged||values()!==original;
   if(!editable){
@@ -568,15 +693,20 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
     for(const item of copy.kit.items.filter(i=>chosen.has(i.id))){
      if(one){
       if(one.sill||addSill?.checked)item.sill=model.linkedSill(item,+inputs.length.value,+inputs.sillDepth.value);
-      if(staged)next=model.reshape(work,id,copy,item,staged);
-      else if(inputs.width){
-       const changed={width:+inputs.width.value,height:+inputs.height.value,depth:+inputs.depth.value};
-       if(Object.keys(changed).some(k=>changed[k]!==size[k]))next=model.resize(work,id,copy,item,changed);
+      if(staged||inputs.width){
+       const edited=geometry();
+       const invalid=Object.values(inputs).find(i=>!i.parentElement.hidden&&!i.disabled&&!(+i.value>0));
+       if(invalid){invalid.focus();throw Error('Укажите размер больше нуля');}
+       if(!staged&&model.isSimple(source)&&edited.mode==='simple'){
+        const {width,height,depth}=edited;
+        if(width!==size.width||height!==size.height||depth!==size.depth)
+         next=model.resize(work,id,copy,item,{width,height,depth});
+       }else next=model.reshape(work,id,copy,item,edited);
       }
      }
      model.apply(item,patch);
     }
-    work=model.save(next,id,copy);currentDraft=null;pending=true;selection.clear();gallery();
+    work=model.save(next,id,copy);currentDraft=null;pending=true;selection.clear();choosing=false;gallery();
    }catch(e){status.textContent=e.message;}
   },'ok-primary');
  }
