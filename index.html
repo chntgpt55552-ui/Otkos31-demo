@@ -399,6 +399,41 @@ html,body{margin:0;background:#090909;color:#f2f2f2;font-family:system-ui,Arial}
 #ot-order-card #oc-opening-kit::after{content:'›';font-size:21px}
 dialog.ok-board[open]{display:flex;flex-direction:column;position:fixed;inset:0;width:min(100%,600px);height:min(100dvh,940px);max-width:100%;max-height:100dvh;background:#111415;color:#f1f3f2;border:0;margin:auto;padding:0;overflow:hidden;font:15px/1.35 system-ui}
 dialog.ok-board::backdrop{background:#000b}
+dialog.ok-board.ok-kit>header{gap:4px;padding-inline:8px}
+dialog.ok-board.ok-kit>header>div{flex:1}
+dialog.ok-board.ok-kit>header>div :is(h3,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dialog.ok-board.ok-kit>header>h3,dialog.ok-board.ok-kit>header h3{font-size:16px}
+dialog.ok-board.ok-kit>header button{padding-inline:4px;flex-shrink:0;min-width:40px}
+dialog.ok-board.ok-kit>header button.kg-paper{font-size:13px;font-weight:650}
+dialog.ok-board.ok-kit>header [data-window-sketch-export]{font-size:12px;color:#c5cccb}
+dialog.ok-board.ok-kit .kg-tabs{grid-template-columns:1fr .73fr 1.28fr;margin:0;padding:0;gap:3px}
+dialog.ok-board.ok-kit .kg-tabs button{font-size:14px;padding:3px}
+dialog.ok-board.ok-kit .kg-summary,dialog.ok-board.ok-kit .kg-project-title{display:flex;justify-content:space-between;align-items:center;width:100%;gap:7px;min-height:44px;background:none;padding:0 3px;text-align:left}
+dialog.ok-board.ok-kit .kg-project-title{padding:10px 3px}
+dialog.ok-board.ok-kit .kg-project-title>span{color:#edc783;font-size:13px;flex-shrink:0}
+dialog.ok-board.ok-kit .kg-current{box-shadow:inset 0 0 0 1px #886d42}
+dialog.ok-board.ok-kit .kg-summary strong{font-size:14px;font-weight:520;color:#c0ccca}
+dialog.ok-board.ok-kit .kg-desc{font-size:12px;color:#abb8b8}
+dialog.ok-board.ok-kit .kg-type-action{width:100%;background:#272e2f}
+dialog.ok-board.ok-kit .kg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:6px;padding:5px 0}
+dialog.ok-board.ok-kit .kg-grid:not(:empty){grid-template-columns:repeat(4,1fr)}
+dialog.ok-board.ok-kit .kg-mini{border:1px solid #343c3e;border-radius:10px;background:#1f2729;flex-direction:column;align-items:stretch;overflow:hidden;padding:0}
+dialog.ok-board.ok-kit .kg-mini :is(.ok-check,.ok-item){justify-content:center;padding:0 1px;gap:1px;min-height:44px}
+dialog.ok-board.ok-kit .kg-mini .ok-item{width:100%;flex-direction:column-reverse;padding:4px 1px 5px}
+dialog.ok-board.ok-kit .kg-mini .ok-thumb{width:100%;max-width:92px;background:none;padding:0}
+dialog.ok-board.ok-kit .kg-mini .ok-caption{display:none}
+dialog.ok-board.ok-kit .kg-mini[data-wall=laminated]{border-color:#b5824a}
+dialog.ok-board.ok-kit .kg-mini[data-wall=white]{border-color:#879898}
+dialog.ok-board.ok-kit .kg-mini:has(:checked){background:#463722;box-shadow:inset 0 0 0 1px var(--ochre)}
+dialog.ok-board.ok-kit .kg-filters{display:grid;grid-template-columns:1fr 1.35fr 1.14fr;gap:4px}
+dialog.ok-board.ok-kit .kg-filters button{font-size:12px;padding:2px}
+dialog.ok-board.ok-kit .kg-filters button[aria-pressed=true]{color:#ffdc9e;background:#42351f;border-color:#946833}
+dialog.ok-board.ok-kit .ok-type-name>.ok-thumb{width:clamp(64px,23vw,100px)}
+dialog.ok-board.ok-kit .ok-type-name,dialog.ok-board.ok-kit .ok-item{touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
+dialog.ok-board.ok-kit .ok-type-name>div strong{color:#f9d79e}
+@media(min-width:380px){dialog.ok-board.ok-kit .kg-grid:not(:empty){grid-template-columns:repeat(5,1fr)}}
+@media(min-width:520px){dialog.ok-board.ok-kit .kg-grid:not(:empty){grid-template-columns:repeat(6,1fr)}}
+@media(max-width:359px){dialog.ok-board.ok-kit>header h3{font-size:13px}dialog.ok-board.ok-kit>header button.kg-paper{max-width:61px}dialog.ok-board.ok-kit .kg-tabs button{font-size:13px}}
 .ok-kit,.ok-kit *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
 .ok-kit{font:14px/1.35 system-ui;color:#eff1ef;font-variant-numeric:tabular-nums;color-scheme:dark;--ochre:#e5b970}
 dialog .ok-kit :is(input:not([type=checkbox]),select),dialog.ok-kit :is(input:not([type=checkbox]),select){width:100%;margin:4px 0 0;padding:8px;min-height:48px;color:#eff1ef;background:#272d2e;border:1px solid #414a4a;border-radius:9px;font:16px/1.25 system-ui}
@@ -679,7 +714,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.40.0';
+window.otVersion = '127-preview31.41.0';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2171,8 +2206,8 @@ function showOrderCard({id}, captureScroll = true){
  catch(error){pricingError=error.message;}
  const volume=$('oc-volume');volume.textContent=measureSummary?'Замеры · '+measureSummary:'';volume.hidden=!measureSummary;
  const kitLink=$('oc-opening-kit'),sills=o.importedSillsV1||[];
- kitLink.hidden=!!o.archived||!(openings||sills.length||o.openingKitV1);
- kitLink.textContent='Комплектация';
+ kitLink.hidden=!!o.archived||!(openings||sills.length||o.openingKitV1||database.orders.some(p=>String(p.parent)===String(o.id)&&!p.archived));
+ kitLink.textContent='Комплектация · Эскизы';
  if(sills.length){
   const qty=sills.reduce((n,s)=>n+Number(s.count),0);
   if(Number.isSafeInteger(qty)&&qty>0)kitLink.textContent+=qty===1?
@@ -3756,7 +3791,7 @@ function otOpenSourceCutPreview(order){
 function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='openingKit'){
   const order=currentOrder(),base=database;if(!order)return;
-  return window.OtKitUI.board({db:base,order,protectDraft:otProtectMeasurementDraft,finishMeasurement:otFinishMeasurement,
+  return window.OtKitUI.board({db:base,order,isCurrent:()=>database===base&&currentOrder()===order,protectDraft:otProtectMeasurementDraft,finishMeasurement:otFinishMeasurement,
    editGeometry:(row,openingNumber,apply,sideDrafts)=>otOpenProductionEditor('windows',[row],apply,{openingNumber,sideDrafts}),
    addWindow:()=>otQuickWindowEditor(order),editSills:()=>otOpenSillEditor(),
    commit:next=>{

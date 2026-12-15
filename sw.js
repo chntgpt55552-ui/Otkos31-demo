@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.40.0-9fd861718278cda0';
+const CACHE='otkos31-demo-v127-preview31.41.0-f10a6a6e6907c7cd';
 const ASSETS=[
  [
   "./",
-  "sha256-SuXYkGxs38wJKRQJloQ0lwAgWGUhCOOlQ1ZUAPmb6OY="
+  "sha256-dEPNH4pJfknpeJZR3KlgUIkNarSvWT1i/FuHoS0n7FA="
  ],
  [
   "icon-512.png",
@@ -122,11 +122,11 @@ const ASSETS=[
  ],
  [
   "opening-kit.js",
-  "sha256-TFaLj3Snw4a3PkcB4nfYZpjJPBQILuYKNilZ4Il3rJM="
+  "sha256-PSoY0WuxdwtrKsYAhSpv8PWbtmu5MElDUPpk4GYtEr0="
  ],
  [
   "opening-kit-ui.js",
-  "sha256-TO4qiiw1seFNnxKEplOwp3trNKqCqF/Kdxhv94mnvEM="
+  "sha256-wPeHJW8s09LYWFnTZO9uFuBuX+iyUosSq3DGRH3hYiU="
  ],
  [
   "work-analytics.js",
@@ -158,7 +158,7 @@ const ASSETS=[
  ],
  [
   "window-sketch-bridge.js",
-  "sha256-DZtM7q666gXe79QSye67gwY4hZRehQz37yT40XO/B84="
+  "sha256-EjjbYXL73BD4YW7sQPGmqGi44QJGbk+bRwo6pqscAj4="
  ],
  [
   "calculation-editor.js",

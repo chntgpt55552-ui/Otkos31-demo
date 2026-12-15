@@ -12,9 +12,14 @@
   button.setAttribute('aria-label','Учебный расчёт R04');
   const status = document.createElement('div');
   status.setAttribute('role', 'status');
-  panel.append(button, status);
+  const sample=document.createElement('button');
+  sample.type='button';sample.id='ot-test-gallery';sample.className='az-btn';
+  sample.textContent='23 окна';sample.title='Открыть учебный заказ с 23 окнами';
+  panel.append(sample, button, status);
   host.append(panel);
-  button.onclick = () => {
+  button.onclick=()=>openSample(fixture,'testFixtureR04V1');
+  sample.onclick=()=>openSample({id:'ot-gallery-23',name:'Эскизы · 23 окна',parent:null,status:'Замеры'},'testGalleryV1');
+  function openSample(fixture,flag){
    status.textContent = '';
    try {
     const raw = window.otStorage.getItem(KEY);
@@ -28,7 +33,7 @@
     }
     const sameId = o => String(o?.id) === fixture.id;
     const existing = database.orders.find(sameId);
-    if (existing?.testFixtureR04V1 === true && !existing.archived) {
+    if (existing?.[flag] === true && !existing.archived) {
      openOrderCard(fixture.id);
      return;
     }
@@ -38,8 +43,20 @@
         database.journal.some(row => String(row.orderId) === fixture.id)) {
      throw Error('Учебный заказ уже есть, находится в архиве или его идентификатор занят.');
     }
-    const order = {...structuredClone(fixture), testFixtureR04V1: true};
-    const next = {...database, orders: [...database.orders, order]};
+    const order = {...structuredClone(fixture), [flag]: true};
+    let next = {...database, orders: [...database.orders, order]};
+    if(flag==='testGalleryV1'){
+     // Use the existing synthetic measurement only. No prices or payment entries.
+     const rows=otReleaseOrders3129.data[0].w;
+     if(rows.length!==4||rows.reduce((n,r)=>n+r[3],0)!==23)throw Error('Проверьте пример из 23 окон.');
+     rows.forEach(([height,width,depth,count],i)=>{
+      const row={height,width,depth,count,mode:'simple',geometry:'rectangle',
+       parts:window.OtMeasurementModel.simpleParts(width,height,depth),
+       id:crypto.randomUUID(),name:'Окно '+(i+1)};
+      next=addMeasuredWindowType(next,order.id,row);
+     });
+     next=window.OtOpeningKit.save(next,order.id,window.OtOpeningKit.getDraft(next,order.id));
+    }
     commitDatabase(next, {preserveJournal: true, preserveRecoverySnapshot: true});
     database = next;
     renderOrders();

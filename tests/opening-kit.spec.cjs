@@ -1,8 +1,8 @@
 const {test,expect}=require('@playwright/test');
 const key='otkos31_orders_alzex_one_journal_v1';
-async function start(page,width=360,status='Просчёт'){
+async function start(page,width=360,status='Просчёт',preloaded=false){
  await page.setViewportSize({width,height:820});
- await page.addInitScript(({key,status})=>{
+ if(!preloaded)await page.addInitScript(({key,status})=>{
   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,
    orders:[{id:'sample-kit',name:'Учебный объект',parent:null,status}],journal:[]}));
  },{key,status});
@@ -976,4 +976,58 @@ test('DEV-006 P0: mobile catalog blocks old executed allocation, copies changed 
  expect(after.orders[0].windowAllocations).toHaveLength(2);
  await page.reload();
  expect(await read()).toEqual(after);
+});
+
+test('UX-04: 23 openings, physical assignment, sheet and project totals survive saving, reload and offline',async({page,context})=>{
+ await page.setViewportSize({width:360,height:820});
+ await page.addInitScript(key=>{
+  if(localStorage.getItem(key))return;
+  const rows=[[1420,1200,210,13],[1420,2200,210,1],[1450,2200,450,1],[1420,1210,450,8]];
+  const windowTypes=rows.map(([height,width,depth,planned],i)=>({id:'type'+i,number:i+1,name:'Окно '+(i+1),planned,revision:1,
+   geometry:{mode:'simple',geometry:'rectangle',width,height,depth,parts:[{side:'Левая',length:height,depth},{side:'Правая',length:height,depth},{side:'Верхняя',length:width,depth}]}}));
+  const windowAllocations=windowTypes.map(t=>({projectId:'sample-kit',typeId:t.id,quantity:t.planned}));
+  localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,journal:[],orders:[
+    {id:'sample-kit',name:'Учебный объект',parent:null,status:'Просчёт',windowTypes,windowAllocations}]}));
+ },key);
+ const {d,button,choose,read,open,closed,fit}=await start(page,360,'Просчёт',true);
+ const before=await read();
+ await open();await fit();
+ await expect(d.locator('.kg-summary')).toContainText('95,06');
+ await expect(d.locator('.ok-type-name')).toHaveCount(4);
+ await button('Лист замера').click();
+ const paper=page.locator('#ot-sketch-sheet');
+ await expect(paper).toBeVisible();
+ await expect(paper.locator('[data-view="section"]')).toHaveCount(1);
+ await expect(paper.locator('[data-type]')).toHaveCount(4);
+ await expect(paper).toContainText('23 окна');
+ await button('Увеличить').click();await button('Уменьшить').click();await button('Закрыть').click();
+ await expect(paper).toHaveCount(0);
+ await button('Окна').click();await expect(d.locator('.kg-mini')).toHaveCount(23);
+ for(const width of [320,390,430]){await page.setViewportSize({width,height:820});await fit();}
+ await button('Выбрать').click();await button('По типам').click();
+ await d.getByLabel('Тип',{exact:true}).first().check();
+ await button('Изменить · 13').click();await choose('Откосы','white');
+ await choose('Подпроект','new');await d.getByLabel('Название подпроекта',{exact:true}).fill('Этаж 1');
+ await button('Применить').click();
+ await expect(d.locator('.kg-project')).toHaveCount(2);
+ await expect(d.locator('.kg-current .kg-mini')).toHaveCount(10);
+ await expect(d.locator('.kg-project:not(.kg-current) .kg-mini')).toHaveCount(13);
+ await expect(d.locator('.kg-summary')).toContainText('95,06');
+ expect(await read()).toEqual(before);await fit();
+ await button('Сохранить').click();await closed();
+ const saved=await read();expect(saved.journal).toEqual([]);
+ const child=saved.orders.find(o=>o.name==='Этаж 1');
+ expect(child.openingKitV1.items.map(i=>i.no)).toEqual(Array.from({length:13},(_,i)=>i+1));
+ expect(child.openingKitV1.items.every(i=>i.choice.wall==='white')).toBe(true);
+ await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+ await context.setOffline(true);
+ try{
+  await page.reload();await open();await button('Подпроекты').click();
+  await expect(d.locator('.kg-mini')).toHaveCount(23);
+  await d.locator('.kg-project-title').filter({hasText:'Этаж 1'}).click();await button('Окна').click();
+  await button('Белые · 13').click();await expect(d.locator('.kg-mini')).toHaveCount(13);
+  await button('Лист замера').click();await expect(paper).toContainText('13 окон');
+  await button('Закрыть').click();await expect(paper).toHaveCount(0);
+  expect(await read()).toEqual(saved);
+ }finally{await context.setOffline(false);}
 });

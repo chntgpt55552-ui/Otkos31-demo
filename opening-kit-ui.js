@@ -564,7 +564,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   }
  };
 }
-function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,finishMeasurement}){
+function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,protectDraft,finishMeasurement}){
  const dialog=el(document.body,'dialog','','ok-board ok-kit');
  dialog.setAttribute('aria-label','Комплектация');
  const header=el(dialog,'header'),back=button(header,'‹',()=>dialog.close());
@@ -575,7 +575,7 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
  const status=el(footer,'p','','ok-error');status.setAttribute('role','alert');
  const hint=el(footer,'p','','ok-pending');hint.setAttribute('role','status');
  const actions=div(footer,'ok-pair');
- const id=order.id,editable=model.canEdit(db,order);
+ let id=order.id,editable=model.canEdit(db,order);
  let work=db,selection=new Set(),pending=false,listMode=false,folded=false,editing=false,scroll=0;
  let currentDraft,editDirty;
  const closed=new Set();
@@ -608,24 +608,108 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   footer.hidden=false;actions.classList.remove('ok-single-action');
   main.replaceChildren();actions.replaceChildren();status.textContent='';heading.textContent=t;main.scrollTop=0;
  }
+
+ const findOrder=(key=id)=>work.orders.find(o=>String(o.id)===String(key));
+ dialog.otSketchSource=()=>{
+  if(pending||editing&&editDirty?.())throw Error('Сначала сохраните изменения в заказе.');
+  if(isCurrent&&!isCurrent())throw Error('Карточка изменилась. Откройте заказ заново.');
+  return {db:work,order:findOrder()};
+ };
+ const paper=button(header,'Лист замера',()=>{
+  try{
+   const args=dialog.otSketchSource();
+   root.OtSketchDocumentBridge.preview(args.db,args.order);
+  }catch(e){status.textContent=e.message;footer.hidden=false;}
+ },'ok-link kg-paper');
+ let mode='types',filter='all',autoFold=true;
+ const remember=()=>{selection.clear();choosing=false;filter='all';scroll=0;closed.clear();autoFold=true;};
+ const switchTo=(project,nextDraft)=>{
+  id=project.id;editable=model.canEdit(work,project);currentDraft=nextDraft;remember();listMode=false;
+  title.querySelector('small').textContent=projectName(project);
+ };
+ function projectName(o){
+  const chain=[o.name],seen=new Set([String(o.id)]);
+  while(o.parent!=null){
+   o=findOrder(o.parent);
+   if(!o||seen.has(String(o.id)))break;
+   seen.add(String(o.id));if(o.parent!=null)chain.unshift(o.name);
+  }
+  return chain.join(' / ');
+ }
+ function metrics(groups){
+  const rows=groups.filter(g=>g.row);
+  const n=rows.reduce((s,g)=>s+g.items.length,0);
+  const sills=groups.filter(g=>!g.row).reduce((s,g)=>s+g.items.length,0);
+  if(!n)return sills?'Подоконники · '+sills:'Нет замеров';
+  let text='Окна · '+n;
+  try{
+   const total=rows.flatMap(g=>root.OtMeasurementModel.specification(g.row,root.OtMeasureGeometry.expand)).reduce((s,p)=>s+p.linear,0);
+   if(Number.isFinite(total)&&total>0)text+='  ·  '+total.toLocaleString('ru-RU',{maximumFractionDigits:3})+' п.м.';
+  }catch{ text+=' · проверьте замер'; }
+  return text+(sills?' · Под. '+sills:'');
+ }
+ const finishOf=(row,item)=>item.choice.wall||row?.cuttingMaterial||row?.finish||'';
+ const wallKey=(row,item)=>['white','laminated'].includes(finishOf(row,item))?finishOf(row,item):'';
+ function watchHold(b,items){
+  if(choosing||!editable)return;
+  let timer,x,y,held=false;
+  const cancel=()=>clearTimeout(timer);
+  b.addEventListener('pointerdown',e=>{
+   cancel();if(!e.isPrimary||e.button!==0)return;
+   x=e.clientX;y=e.clientY;held=false;
+   timer=setTimeout(()=>{
+    if(!b.isConnected)return;
+    held=true;choosing=true;for(const item of items)selection.add(item.id);
+    scroll=main.scrollTop;gallery();
+   },500);
+  });
+  b.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>10)cancel();});
+  for(const name of ['pointerup','pointercancel','pointerleave','lostpointercapture'])b.addEventListener(name,cancel);
+  b.addEventListener('click',e=>{if(held){e.stopImmediatePropagation();e.preventDefault();}},true);
+  b.oncontextmenu=e=>e.preventDefault();
+ }
  function gallery(){
   editing=false;editDirty=null;reset('Комплектация');back.setAttribute('aria-label','Назад к заказу');
   hint.textContent=pending?'Изменения ещё не записаны в заказ':'';
   const draft=currentDraft??=model.getDraft(work,id),{groups,other}=draft;
   const all=groups.flatMap(g=>g.items);
-  const controls=div(main,'ok-pair ok-tabs');
-  for(const [name,list] of [['По типам',false],['Список',true]]){
-   const b=button(controls,name,()=>{listMode=list;scroll=0;gallery();});
-   b.setAttribute('aria-pressed',String(list===listMode));
+
+  title.querySelector('small').textContent=projectName(findOrder());
+  const visible=(row,item)=>mode!=='windows'||filter==='all'||filter===wallKey(row,item);
+  const shown=groups.flatMap(g=>g.items.filter(i=>visible(g.row,i)));
+  const projectMode=mode==='projects',windows=mode==='windows';
+  const projects=model.projectChoices(work,id);
+  if(autoFold){
+   folded=all.length>8;
+   if(folded)groups.forEach(g=>closed.add(g.items[0].id));
+   autoFold=false;
   }
+  paper.hidden=!groups.some(g=>g.row);
+  const controls=div(main,'ok-pair ok-tabs kg-tabs');
+  for(const [name,value] of [['По типам','types'],['Окна','windows'],['Подпроекты','projects']]){
+   const b=button(controls,name,()=>{mode=value;listMode=false;filter='all';scroll=0;gallery();});
+   b.setAttribute('aria-pressed',String(mode===value&&!listMode));
+  }
+  const summary=div(main,'kg-summary');
+  el(summary,'strong',metrics(groups));
+  if(!projectMode)button(summary,listMode?'Эскизы':'Список',()=>{listMode=!listMode;scroll=0;gallery();},'ok-link');
+  if(windows&&all.length&&!choosing){
+   const filters=div(main,'kg-filters');
+   for(const [key,name] of [['white','Белые'],['laminated','Ламинация'],['','Не задано']]){
+    const n=groups.reduce((s,g)=>s+g.items.filter(i=>wallKey(g.row,i)===key).length,0);
+    const f=button(filters,name+' · '+n,()=>{filter=filter===key?'all':key;scroll=0;gallery();});
+    f.setAttribute('aria-pressed',String(filter===key));f.disabled=!n;
+   }
+  }
+
   if(!editable)el(main,'p','Только просмотр. Изменения доступны в черновике без утверждённого КП, операций и складских привязок.','ok-note');
-  if(!all.length)el(main,'p','Добавьте замер или задайте комплектацию для следующих окон.','ok-note');
+  if(!all.length&&!projectMode)el(main,'p','Добавьте замер или задайте комплектацию для следующих окон.','ok-note');
   const toolbar=div(main,'ok-line ok-select');
   const select=editable&&all.length?button(toolbar,choosing?'Снять выбор':'Выбрать',()=>{
    choosing=!choosing;if(!choosing)selection.clear();scroll=main.scrollTop;gallery();
   },'ok-link'):null;
   select?.setAttribute('aria-pressed',String(choosing));
-  toolbar.hidden=!all.length||(!editable&&listMode);
+  toolbar.hidden=!all.length||(!editable&&(listMode||windows||projectMode));
   const checks=[];
   function mark(p,items,t){
    if(!choosing)return;
@@ -634,8 +718,8 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    i.disabled=!editable;
   }
   if(all.length){
-   mark(toolbar,all,'Все · '+all.length);
-   if(!choosing&&!listMode)button(toolbar,folded?'Развернуть':'Свернуть',()=>{
+   mark(toolbar,shown,'Все · '+shown.length);
+   if(!choosing&&!listMode&&!windows&&!projectMode)button(toolbar,folded?'Развернуть':'Свернуть',()=>{
     folded=!folded;closed.clear();if(folded)groups.forEach(g=>closed.add(g.items[0].id));gallery();
    },'ok-link');
   }
@@ -644,18 +728,19 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   }
   function thumb(p,row,item,group=false){
    const holder=div(p,'ok-thumb');
-   sketch(holder,dimensions(row),!!row,!!item.sill,group?{}:item.choice);
+   sketch(holder,{...dimensions(row),length:item.sill?.length,sillDepth:item.sill?.depth},!!row,!!item.sill,group?{}:{...item.choice,wall:finishOf(row,item)});
   }
-  function entry(parent,row,item){
-   const line=div(parent,'ok-entry');
-   mark(line,[item],'№'+item.no);
+  function entry(parent,row,item,mini=false,remote=null){
+   const line=div(parent,'ok-entry'+(mini?' kg-mini':''));
+   if(!remote)mark(line,[item],'№'+item.no);
    const b=button(line,'',()=>{
-    if(choosing)line.querySelector('input').click();
+    if(remote){switchTo(remote.project,remote.draft);edit(remote.draft,[item],row);}
+    else if(choosing)line.querySelector('input').click();
     else open([item],row);
    },'ok-item');
    if(!choosing)el(b,'strong','№'+item.no,'ok-number');
    const c=item.choice,s=item.sill,size=dimensions(row);
-   if(!listMode&&!choosing)thumb(b,row,item);
+   if(!listMode&&(mini||!choosing))thumb(b,row,item);
    const caption=div(b,'ok-caption');
    const dims=row?sizeCaption(size):'';
    if(dims)el(caption,'strong',dims);
@@ -665,34 +750,81 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    const wallLabel=inherited==='laminated'?'Ламинация по типу':inherited==='white'?'Белые по типу':'';
    const finish=brief(c,!!row,!!s).replace('Откосы · не выбрано',wallLabel||'Откосы · не выбрано');
    el(caption,'small',!wallLabel&&!c.wall&&!c.brand?'Комплектация не выбрана':finish);
-   if(choosing)checks.at(-1).button=b;
+   if(!remote){if(choosing)checks.at(-1).button=b;else watchHold(b,[item]);}
+   if(mini)line.dataset.wall=wallKey(row,item)||'unset';
    b.setAttribute('aria-label','Проём №'+item.no+' · '+[...caption.children].map(c=>c.textContent).join(' · '));
   }
-  groups.forEach(({row,items},index)=>{
+
+  function drawProjects(){
+   const active=findOrder();
+   const projectList=[active,...projects.map(p=>findOrder(p.id))];
+   const aggregate=[];
+   let incomplete=false;
+   for(const project of projectList){
+    const here=project===active;
+    if(choosing&&!here)continue;
+    const card=el(main,'section','','ok-type kg-project');
+    if(here)card.classList.add('kg-current');
+    const label=projectName(project);
+    let source;
+    try{source=here?draft:model.getDraft(work,project.id);}
+    catch(e){el(card,'strong',label);el(card,'p',e.message,'ok-error');incomplete=true;continue;}
+    aggregate.push(...source.groups);
+    const link=button(card,'',()=>{
+     if(here){mode='types';scroll=0;gallery();return;}
+     switchTo(project,source);gallery();
+    },'kg-project-title');
+    const h=div(link,'');el(h,'strong',label);el(h,'small',metrics(source.groups));
+    el(link,'span',here?'Открыто':'Открыть');
+    if(project.parent==null&&projects.length)el(card,'small','Без подпроекта','kg-root');
+    const tiles=div(card,'kg-grid');
+    for(const g of source.groups)for(const item of g.items)entry(tiles,g.row,item,true,here?null:{project,draft:source});
+   }
+   if(!choosing)summary.firstChild.textContent=incomplete?'Проверьте замеры проектов':'Всего · '+metrics(aggregate);
+   if(!projects.length&&editable)el(main,'p','Откройте проём или выберите несколько. В поле «Подпроект» можно создать новый.','ok-note');
+  }
+  function drawWindows(){
+   const deck=div(main,listMode?'kg-list':'kg-grid');
+   const rows=groups.flatMap(g=>g.items.filter(i=>visible(g.row,i)).map(i=>({i,row:g.row})));
+   for(const {i,row} of rows.sort((a,b)=>a.i.no-b.i.no))entry(deck,row,i,!listMode);
+  }
+  if(projectMode)drawProjects();else if(windows)drawWindows();else groups.forEach(({row,items},index)=>{
    const section=el(main,'section','','ok-type');
    const bar=div(section,'ok-line');
    const first=items[0],key=first.id,collapsed=!listMode&&closed.has(key);
    const name=row?.name||'Подоконники';
    const fold=button(bar,'',()=>{
-    if(listMode){if(choosing)bar.querySelector('input').click();else open(items,row);return;}
-    collapsed?closed.delete(key):closed.add(key);
+    if(choosing){bar.querySelector('input').click();return;}
+    if(listMode){open(items,row);return;}
+    collapsed?closed.delete(key):closed.add(key);folded=closed.size>0;
     scroll=main.scrollTop;gallery();
    },'ok-type-name');
    if(!listMode)thumb(fold,row,first,true);
    const label=div(fold,'');
-   el(label,'strong',name);el(label,'small',(row?'Тип '+(draft.numbers[row.id]??index+1):first.sill.length+' × '+first.sill.depth)+' · '+items.length+' шт.');
+   const type=row?'Тип '+(draft.numbers[row.id]??index+1):'Подоконники';
+   el(label,'strong',type+' · '+items.length+' шт.');
+   const size=dimensions(row);
+   el(label,'small',row?sizeCaption(size):first.sill.length+' × '+first.sill.depth);
+   if(row&&depthCaption(size))el(label,'small',depthCaption(size));
+   if(row&&name!==type)el(label,'small',name,'kg-desc');
    if(!listMode){fold.setAttribute('aria-expanded',String(!collapsed));el(fold,'span',collapsed?'＋':'−');}
+   watchHold(fold,items);
    mark(bar,items,'Тип');
-   if(!collapsed)items.forEach(item=>entry(section,row,item));
+   if(!collapsed){
+    if(!listMode&&items.length>1&&editable&&!choosing)button(section,'Изменить весь тип',()=>open(items,row),'ok-link kg-type-action');
+    const mini=items.length>4&&!listMode;
+    const holder=mini?div(section,'kg-grid'):section;
+    items.forEach(item=>entry(holder,row,item,mini));
+   }
   });
-  if(other.length){
+  if(other.length&&String(id)===String(order.id)){
    const legacy=el(main,'details','','ok-fold');
    el(legacy,'summary','Без привязки · подоконники '+other.reduce((n,s)=>n+s.count,0)+' шт.');
    other.forEach(s=>el(legacy,'p',s.label+' · '+s.material+' · '+s.length+' × '+s.depth+' · '+s.count+' шт.'));
    button(legacy,'Открыть подоконники',()=>openOther(editSills));
   }
   if(editable)button(main,'Для новых окон…',()=>open([],null),'ok-link');
-  if(!order.archived)button(main,'＋ Новый замер',()=>openOther(addWindow),'ok-link');
+  if(!order.archived&&String(id)===String(order.id))button(main,'＋ Новый замер',()=>openOther(addWindow),'ok-link');
   const apply=button(actions,'',()=>{
    const selected=all.filter(i=>selection.has(i.id));
    open(selected,selected.length===1?groups.find(g=>g.items.includes(selected[0])).row:null);
@@ -713,11 +845,11 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
    footer.hidden=editable&&!pending&&!choosing;
   }
   sync();
-  if(!editable){actions.replaceChildren();button(actions,'Закрыть',close,'ok-primary');}
+  if(!editable&&!pending){actions.replaceChildren();button(actions,'Закрыть',close,'ok-primary');}
   main.scrollTop=scroll;
  }
  function edit(draft,items,row){
-  closeShapes=null;
+  closeShapes=null;paper.hidden=true;
   const one=items.length===1?items[0]:null,defaults=!items.length;
   const slopes=defaults||items.some(i=>i.rowId!==undefined),sills=defaults||items.some(i=>i.sill);
   editing=true;reset(one?'Проём №'+one.no:defaults?'Для новых окон':'Выбрано · '+items.length);
@@ -814,6 +946,33 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   else el(main,'p','Выбор подставится в следующие замеры. Сохранённые окна останутся прежними.','ok-note');
   const picks=picker(main,initial,items.length>1,()=>drawingView?.refresh());
   picks.show(slopes,sills);
+
+  const targetable=editable&&!defaults&&items.every(i=>i.rowId!==undefined);
+  let move,targetName,targets=[];
+  if(targetable){
+   targets=model.projectChoices(work,id);
+   move=option(main,'Подпроект',[['','Оставить · '+projectName(findOrder())],
+    ...targets.map((p,i)=>['to'+i,projectName(findOrder(p.id))]),['new','＋ Новый подпроект']],'');
+   targetName=el(el(main,'label','Название подпроекта'),'input');
+   targetName.parentElement.hidden=true;targetName.placeholder='Например, 2-й этаж';targetName.autocomplete='off';
+   move.onchange=()=>{
+    targetName.parentElement.hidden=move.value!=='new';
+    if(move.value==='new')targetName.focus();
+   };
+  }
+  function applyAssignment(next,ids){
+   if(!move?.value)return next;
+   let destination;
+   if(move.value==='new'){
+    const name=targetName.value.trim();
+    if(!name)throw Error('Введите название подпроекта.');
+    if(next.orders.some(o=>String(o.parent)===String(id)&&String(o.name||'').trim().toLowerCase()===name.toLowerCase()))
+     throw Error('Подпроект уже существует. Выберите его из списка.');
+    destination='project_'+crypto.randomUUID();
+    next={...next,orders:[...next.orders,{id:destination,name,parent:id,status:'Новый замер'}]};
+   }else destination=targets.find((p,i)=>move.value==='to'+i)?.id;
+   return model.assignProject(next,id,destination,ids);
+  }
   function draw(){
    if(!frame)return;
    drawingView?.detach();frame.replaceChildren();
@@ -831,7 +990,7 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   button(actions,'Применить',()=>{
    try{
     const patch=picks.read(),copy=structuredClone(draft);
-    if(!Object.keys(patch).length)throw Error('Выберите, что изменить');
+    if(!move?.value&&!Object.keys(patch).length)throw Error('Выберите, что изменить');
     const chosen=new Set(items.map(i=>i.id));
     if(defaults)copy.kit.defaults={...copy.kit.defaults,...patch};
     let next=work;
@@ -851,7 +1010,11 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
      }
      model.apply(item,patch);
     }
-    work=model.save(next,id,copy);currentDraft=null;pending=true;selection.clear();choosing=false;gallery();
+    const updated=applyAssignment(model.save(next,id,copy),[...chosen]);
+    work=updated;currentDraft=null;pending=true;selection.clear();choosing=false;
+    filter='all';
+    if(move?.value){remember();mode='projects';listMode=false;}
+    gallery();
    }catch(e){status.textContent=e.message;}
   },'ok-primary');
  }

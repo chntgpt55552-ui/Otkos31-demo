@@ -640,3 +640,28 @@ for(const width of [320,430]){
   expect(errors).toEqual([]);
  });
 }
+
+test('packaged TEST: open the 23-opening example only on request, no finance entries or duplicate on reopen',async({page})=>{
+ const release=await serveTest();
+ try{
+  await page.setViewportSize({width:360,height:800});
+  await seed(page,JSON.stringify(baseline));
+  await page.goto(release.url);
+  await expect(page.locator('#ot-test-gallery')).toBeVisible();
+  const before=await snapshot(page);
+  await page.locator('#ot-test-gallery').click();
+  await expect(page.locator('#oc-title')).toHaveText('Эскизы · 23 окна');
+  const after=await snapshot(page);
+  const added=JSON.parse(after[0]),initial=JSON.parse(before[0]);
+  expect(added.orders.slice(0,-1)).toEqual(initial.orders);
+  expect(added.orders.at(-1).openingKitV1.items).toHaveLength(23);
+  expect(added.journal).toEqual(initial.journal);
+  await page.locator('#oc-opening-kit').click();
+  await expect(page.locator('.kg-summary')).toContainText('95,06');
+  await page.getByRole('button',{name:'Назад к заказу',exact:true}).click();
+  await page.locator('#oc-back').click();
+  await page.locator('#ot-test-gallery').click();
+  await expect(page.locator('#oc-title')).toHaveText('Эскизы · 23 окна');
+  expect(await snapshot(page)).toEqual(after);
+ }finally{await release.close();}
+});

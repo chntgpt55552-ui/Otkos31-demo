@@ -206,6 +206,62 @@ function transfer(db,next,from,to,movements,openingIds){
  validate(result,orderFor(result,from));validate(result,orderFor(result,to));
  return result;
 }
+// Only the projects sharing this catalog can receive its physical openings.
+// An archived branch or a nested catalog is a boundary, even several levels down.
+function projectChoices(db,id){
+ const current=String(id),{rootId}=catalog.projectWindowCatalog(db,current);
+ const byId=new Map(db.orders.map(o=>[String(o.id),o]));
+ if(byId.size!==db.orders.length)throw Error('Повтор идентификатора проекта');
+ const seen=new Set();
+ for(let o=byId.get(rootId);o;o=o.parent==null?null:byId.get(String(o.parent))){
+  if(o.archived)return [];
+  if(seen.has(o))throw Error('Цикл проектов');
+  seen.add(o);
+ }
+ const children=new Map();
+ for(const o of db.orders){
+  if(o.parent==null||o.archived||o.windowAllocations?.length||o.windowTypes?.some(catalog.isCatalogWindowType))continue;
+  const key=String(o.parent);
+  if(!children.has(key))children.set(key,[]);
+  children.get(key).push(String(o.id));
+ }
+ const members=new Set([rootId]);
+ for(const key of members)for(const child of children.get(key)??[])members.add(child);
+ if(!members.has(current))return [];
+ members.delete(current);
+ return Array.from(members,key=>({id:key,name:String(byId.get(key).name||key)}));
+}
+function assignProject(db,from,to,ids){
+ if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)
+  throw Error('Выберите один или несколько проёмов без повторов.');
+ if(!projectChoices(db,from).some(p=>p.id===String(to)))
+  throw Error('Выберите другой доступный проект из этого каталога.');
+ const source=orderFor(db,from);
+ validate(db,source);
+ const byId=new Map(source.openingKitV1?.items.map(i=>[i.id,i]));
+ // A variant row ID may be disambiguated by the catalog. Never parse that ID
+ // or infer a match from dimensions, array order, labels or opening numbers.
+ const bindings=new Map(),groups=new Map();
+ catalog.projectBaseMeasurementRows(db,from,bindings);
+ for(const [key,row] of bindings)groups.set(String(row.id),{key,selected:[]});
+ for(const id of ids){
+  const item=byId.get(id);
+  if(!item)throw Error('Выбранный проём больше не входит в эту комплектацию.');
+  if(item.rowId===undefined)throw Error('Отдельный подоконник нельзя перенести вместе с проёмами.');
+  const group=groups.get(item.rowId);
+  if(!group)throw Error('Проём №'+item.no+' не привязан к типу в каталоге проекта. Перенос отменён.');
+  group.selected.push(id);
+ }
+ // The existing transfer validates each group and returns a new database.
+ // No intermediate result is committed if a later group fails.
+ let next=db;
+ for(const {key,selected} of groups.values()){
+  if(!selected.length)continue;
+  const [type,variant]=JSON.parse(key);
+  next=catalog.transferProjectWindowAllocation(next,from,to,type,selected.length,variant,selected);
+ }
+ return next;
+}
 // Same physical quantities, split only when a choice affects the cutting specification.
 function project(rows,kit){
  if(!kit)return rows;
@@ -317,6 +373,6 @@ function reshape(db,id,draft,item,edited){
  item.rowId=newId;item.copy=1;
  return next;
 }
-const api={transfer,editableType,isSimple:rectangle,withDimensions,reshape,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,inherited,linkedSill};
+const api={projectChoices,assignProject,transfer,editableType,isSimple:rectangle,withDimensions,reshape,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,inherited,linkedSill};
 if(typeof module!=='undefined')module.exports=api;else root.OtOpeningKit=api;
 })(globalThis);

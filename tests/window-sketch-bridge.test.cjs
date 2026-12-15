@@ -87,3 +87,52 @@ test('UX-04 packet: missing saved measurements never fall back to another revisi
  const legacy=attempt('packet',[rectangle()],{legacy:true});
  assert.equal(legacy.currentReads,1);assert.equal(legacy.blobs.length,1);
 });
+
+test('UX-04: project sheet and direct SVG use only the active project, protect drafts, close one layer',()=>{
+ require('../order-planning.js');
+ const types=require('../project-window-types.js'),kit=require('../opening-kit.js');
+ const db={orders:[{id:'p',name:'Объект',parent:null,status:'Просчёт'},
+  {id:'a',name:'Зал <А> & Б',parent:'p',status:'Просчёт'},
+  {id:'b',name:'Этаж 2',parent:'p',status:'Просчёт'}],journal:[]};
+ const a=types.addMeasuredWindowType(db,'a',{...rectangle(1420,1200,210,13),id:'first',name:'Окно 1'});
+ const saved=types.addMeasuredWindowType(a,'b',{...rectangle(1450,2200,450,1),id:'second',name:'Окно 2'});
+ const before=structuredClone(saved),buttons=[],alerts=[],downloads=[],openDialogs=[];
+ let printed=0;
+ function element(tag){
+  const node={tag,children:[],append(child){this.children.push(child);},setAttribute(k,v){this[k]=v;},
+   classList:{toggle(){return true;}},scrollTo(){},showModal(){openDialogs.push(this);},
+   click(){this.onclick?.();},close(){this.onclose();},remove(){if(tag==='dialog')openDialogs.splice(openDialogs.indexOf(this),1);}};
+  if(tag==='button')buttons.push(node);
+  return node;
+ }
+ const board={querySelector:()=>element('header')};
+ const root={OtWindowSketchDocument:require('../window-sketch-document.js'),OtKitUI:{board:()=>board},
+  OtCalcPacket:{mount(){}},OtOpeningKit:kit,projectBaseMeasurementRows:types.projectBaseMeasurementRows,print:()=>printed++};
+ const sandbox={globalThis:root,Blob:class {constructor([text]){downloads.push(text);}},
+  alert:m=>alerts.push(m),setTimeout(){},URL:{createObjectURL(){return 'blob:test'}},
+  DOMParser:class {parseFromString(svg){return {documentElement:{localName:'svg',svg},querySelector:()=>null};}},
+  document:{body:element('body'),createElement:element,importNode:node=>node}};
+ vm.runInNewContext(source,sandbox);
+ root.OtKitUI.board({db:saved,order:saved.orders[1]});
+ const direct=buttons[0];
+ board.otSketchSource=()=>{throw Error('Сначала сохраните замеры');};
+ direct.click();assert.deepEqual(alerts,['Сначала сохраните замеры']);assert.equal(downloads.length,0);
+ board.otSketchSource=()=>({db:saved,order:saved.orders[2]});
+ direct.click();assert.match(downloads[0],/1 окно/);assert.match(downloads[0],/Г = 450 мм/);
+ const sheet=root.OtSketchDocumentBridge.preview(saved,saved.orders[1]);
+ assert.equal(openDialogs.length,1);assert.equal(sheet['aria-label'],'Лист замера');
+ const zoom=buttons.find(b=>b['aria-label']==='Увеличить');zoom.click();assert.equal(zoom['aria-label'],'Уменьшить');
+ buttons.find(b=>b.textContent==='Печать / PDF').click();assert.equal(printed,1);
+ buttons.find(b=>b.textContent==='Скачать SVG').click();
+ assert.match(downloads[1],/Зал &lt;А&gt; &amp; Б — 13 окон/);
+ assert.doesNotMatch(downloads[1],/Г = 450 мм|Этаж 2|<А>/);
+ assert.equal(sheet.otCanLeave(),false);assert.equal(openDialogs.length,0);assert.deepEqual(saved,before);
+ assert.throws(()=>root.OtSketchDocumentBridge.preview(saved,{id:'missing'}),/Проект не найден/);
+ const parts=structuredClone(saved);
+ parts.orders[1].windowTypes=[{id:'part',measurementKind:'parts',count:1}];
+ assert.throws(()=>root.OtSketchDocumentBridge.preview(parts,parts.orders[1]),/отдельные детали/);
+ const mixed=structuredClone(saved);
+ mixed.orders[0].windowTypes[0].geometry.parts[0].depth=450;
+ assert.throws(()=>root.OtSketchDocumentBridge.preview(mixed,mixed.orders[1]),/разные глубины/);
+ assert.equal(openDialogs.length,0);assert.equal(downloads.length,2);
+});
