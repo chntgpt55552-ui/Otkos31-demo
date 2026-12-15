@@ -350,3 +350,89 @@ test('XPS r8 production adapter drives panel dimensions, finish and measured cos
  assert.equal(draft.total,68000);
  assert.equal(JSON.stringify(next),stable);
 });
+
+test('DEV-006 P0: partial execution blocks ambiguous legacy transfers in both directions; independent geometry copy changes only new planned volume',()=>{
+ const api=require('../project-window-types.js'),model=require('../measure-model.js'),{expand}=require('../measure-geometry.js');
+ require('../order-finance-breakdown.js');const finance=globalThis.OtOrderFinanceBreakdown;
+ const geometry={mode:'advanced',geometry:'rectangle',width:1500,height:1400,depth:200,parts:model.simpleParts(1500,1400,200)};
+ const work={id:'w',orderId:'f',kind:'accrual',qty:8.6,unit:'п/м',amount:8600,done:false};
+ const stage={id:'e',orderId:'f',kind:'salaryPlan',workId:'w',stageId:'s1',qty:4.3,unit:'п/м',amount:1290,done:true};
+ const stock={id:'s',orderId:'f',kind:'stockOut',qty:1,amount:500,done:true};
+ const payment={id:'p',orderId:'f',kind:'payment',amount:1000,paid:true,done:true};
+ const tree=orders.map(o=>o.id==='f'?{...o,status:'В работе',quoteVersionsV1:[{version:1,total:8600}]}:o);
+ const db=api.addMeasuredWindowType({orders:tree,journal:[work,stage,stock,payment]},'f',{...geometry,id:'a',name:'Окно А',count:2});
+ const snapshot=structuredClone(db);
+ const progress=finance.workProgress(db.journal).get(work);
+ assert.equal(progress.performed,4.3);assert.equal(progress.complete,false);
+ assert.throws(()=>api.transferProjectWindowAllocation(db,'f','r','a',1),/проведённый факт/);
+ // Copy on the receiving project is an entirely new type, not a transfer of an executed item.
+ const draft=api.measuredWindowCopyDraft(api.projectWindowCatalog(db,'r').types[0],'new');
+ draft.name='Дополнительный объём';draft.parts[2].length=1600;draft.parts[1].depth=250;
+ const copy=api.normalizeMeasuredWindowCopy(draft);
+ assert.equal(copy.width,1600);assert.equal(copy.height,1400);assert.equal(copy.depth,undefined);
+ const next=api.addMeasuredWindowType(db,'r',copy);
+ assert.deepEqual(api.projectMeasurementRows(next,'f'),api.projectMeasurementRows(db,'f'));
+ assert.equal(api.projectMeasurementRows(next,'r')[0].count,1);
+ assert.equal(next.journal,db.journal);
+ assert.deepEqual(finance.workProgress(next.journal).get(work),progress);
+ assert.equal(next.orders.find(o=>o.id==='f').quoteVersionsV1,db.orders.find(o=>o.id==='f').quoteVersionsV1);
+ const spec=id=>api.projectWindowSpecification(api.projectMeasurementRows(next,id),model,expand);
+ assert.ok(Math.abs(spec('f').parts.reduce((sum,p)=>sum+p.linear,0)-8.6)<1e-8);
+ assert.ok(Math.abs(spec('r').parts.reduce((sum,p)=>sum+p.linear,0)-4.4)<1e-8);
+ assert.throws(()=>api.transferProjectWindowAllocation(next,'r','f','new',1),/проведённый факт/);
+ api.validateWindowVariants(JSON.parse(JSON.stringify(next)));
+ assert.deepEqual(db,snapshot);
+});
+
+test('DEV-006 P0: history guard includes unbound opening-kit rows, ancestors, stock preparation and reversal; payment alone is not execution',()=>{
+ const api=require('../project-window-types.js');
+ const db=api.addMeasuredWindowType({orders,journal:[]},'f',{id:'a',count:2,parts:[{length:1200,depth:200}]});
+ for(const row of [
+  {kind:'salaryPlan',stageId:'s',orderId:'f',done:true},
+  {kind:'accrual',orderId:'r',done:true},
+  {kind:'stockOut',orderId:'l',done:true},
+  {kind:'stockOut',orderId:'warehouse',preparedOrderId:'f',done:true},
+  {kind:'executionReversal',orderId:'f',done:true},
+  {kind:'orderAdjustment',orderId:'h',done:true}
+ ]){
+  const before={...db,journal:[row]},snapshot=structuredClone(before);
+  assert.throws(()=>api.transferProjectWindowAllocation(before,'f','r','a',1),/Перенос отменён/);
+  assert.deepEqual(before,snapshot);
+ }
+ const protectedDb={...db,orders:db.orders.map(o=>o.id==='h'?{...o,jointEstimateV1:{status:'confirmed'}}:o)};
+ assert.throws(()=>api.transferProjectWindowAllocation(protectedDb,'f','r','a',1),/подтверждённый раскрой/);
+ const blankKit={...db,orders:db.orders.map(o=>o.id==='f'?{...o,openingKitV1:{items:[]}}:o),journal:[{kind:'stockOut',orderId:'f',done:true}]};
+ assert.throws(()=>api.transferProjectWindowAllocation(blankKit,'f','r','a',1),/Перенос отменён/);
+ const unpaid={...db,journal:[{kind:'accrual',orderId:'f',done:false},{kind:'payment',orderId:'f',done:true,paid:true}]};
+ assert.equal(api.transferProjectWindowAllocation(unpaid,'f','r','a',1).journal,unpaid.journal);
+ assert.throws(()=>api.transferProjectWindowAllocation(db,'f','r','a',1,'x',{}));
+});
+
+test('DEV-006 P0: programmatic copy validates segments and clears stale rectangle dimensions',()=>{
+ const api=require('../project-window-types.js'),model=require('../measure-model.js');
+ const source={id:'a',count:1,mode:'advanced',geometry:'rectangle',width:1500,height:1400,depth:200,parts:model.simpleParts(1500,1400,200)};
+ const db=api.addMeasuredWindowType({orders,journal:[]},'f',source);
+ const parts=source.parts.map((p,i)=>({...p,length:i===2?1700:p.length,depth:i===0?250:p.depth}));
+ const next=api.copyMeasuredWindowType(db,'r','a',{id:'copy',count:1,parts});
+ const copied=api.projectMeasurementRows(next,'r')[0];
+ assert.equal(copied.width,1700);assert.equal(copied.height,1400);assert.equal(copied.depth,undefined);
+ assert.equal(api.projectMeasurementRows(db,'f')[0].width,1500);
+ const draft={...source,id:'broken',parts:source.parts.map((p,i)=>i===2?{...p,pieces:[{length:400}]}:p)};
+ assert.throws(()=>api.normalizeMeasuredWindowCopy(draft),/Сумма составляющих/);
+});
+
+test('DEV-006 P0: changed custom contour copy derives arc and segment dimensions from independent nodes',()=>{
+ const api=require('../project-window-types.js'),{contour}=require('../measure-custom-contour.js');
+ const nodes=[{id:'a',x:0,y:0,depth:200,rise:100},{id:'b',x:1000,y:0,depth:200},
+  {id:'c',x:1000,y:1200,depth:200},{id:'d',x:0,y:1200,depth:200,enabled:false}];
+ const db=api.addMeasuredWindowType({orders,journal:[]},'f',{id:'arc',count:2,mode:'custom',geometry:'rectangle',width:1000,height:1200,depth:200,nodes,parts:contour(nodes)});
+ const source=api.projectWindowCatalog(db,'f').types[0],snapshot=structuredClone(source);
+ const edited=api.measuredWindowCopyDraft(source,'copy');
+ edited.nodes[0].rise=150;
+ const row=api.normalizeMeasuredWindowCopy(edited);
+ assert.equal(row.parts[0].rise,150);assert.ok(row.parts[0].length>source.geometry.parts[0].length);
+ assert.equal(row.width,undefined);assert.equal(row.height,undefined);assert.equal(row.depth,undefined);
+ assert.equal(row.parts[3].enabled,false);
+ assert.deepEqual(source,snapshot);
+ assert.throws(()=>api.copyMeasuredWindowType(db,'r','arc',{id:'p',count:1,parts:row.parts}),/узлы контура/);
+});

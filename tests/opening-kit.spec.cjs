@@ -929,3 +929,51 @@ test.describe('UX-04 repeated measurements on the sketch',()=>{
   expect(after.journal).toEqual(original.journal);
  });
 });
+
+test('DEV-006 P0: mobile catalog blocks old executed allocation, copies changed geometry as a separate type',async({page})=>{
+ await page.setViewportSize({width:360,height:820});
+ await page.addInitScript(key=>{
+  if(localStorage.getItem(key))return;
+  const geometry={mode:'simple',geometry:'rectangle',width:1500,height:1400,depth:200,parts:[
+   {side:'Левая',length:1400,depth:200},{side:'Правая',length:1400,depth:200},{side:'Верхняя',length:1500,depth:200}]};
+  localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,journal:[
+   {id:'work',orderId:'src',kind:'accrual',name:'Монтаж',qty:8.6,unit:'п/м',amount:8600,price:1000,done:false},
+   {id:'fact',orderId:'src',kind:'salaryPlan',name:'Монтаж',workId:'work',stageId:'stage-1',qty:4.3,unit:'п/м',amount:1290,price:300,done:true},
+  ],orders:[
+   {id:'root',name:'Учебный объект',parent:null,status:'Просчёт',windowTypes:[{id:'type',name:'Окно А',number:1,revision:1,planned:2,geometry}],
+    windowAllocations:[{projectId:'src',typeId:'type',quantity:2}]},
+   {id:'src',name:'Подпроект А',parent:'root',status:'Просчёт'},
+   {id:'dst',name:'Подпроект Б',parent:'root',status:'Просчёт'},
+  ]}));
+ },key);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips [data-value="Просчёт"]').click();
+ const children=page.locator('[data-orders-kids="root"]');
+ if(await children.getAttribute('aria-expanded')==='false')await children.click();
+ await page.locator('[data-orders-open="src"]').click();
+ await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await page.locator('[data-calc-section=measure] > summary').click();
+ await page.locator('[data-pass-group=windowTypes] > summary').click();
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const before=await read(),messages=[];
+ const handle=async d=>{messages.push(d.message());if(d.type()==='prompt')await d.accept(d.message().startsWith('Куда')?'2':'1');else await d.accept();};
+ page.on('dialog',handle);
+ await page.getByRole('button',{name:'Перенести · Окно А',exact:true}).click();
+ page.off('dialog',handle);
+ expect(messages.at(-1)).toContain('проведённый факт');
+ expect(await read()).toEqual(before);
+ await page.getByRole('button',{name:'Копировать · Окно А',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Копирование типа окна'});
+ await dialog.getByLabel('Название типа',{exact:true}).fill('Дополнительное окно');
+ await dialog.getByLabel('Ширина, мм',{exact:true}).fill('1700');
+ await dialog.getByRole('button',{name:'Сохранить новый тип'}).click();
+ await expect(dialog).toHaveCount(0);
+ const after=await read();
+ expect(after.journal).toEqual(before.journal);
+ expect(after.orders[0].windowTypes[0]).toEqual(before.orders[0].windowTypes[0]);
+ expect(after.orders[0].windowTypes[1]).toMatchObject({name:'Дополнительное окно',planned:1,geometry:{width:1700,height:1400,depth:200}});
+ expect(after.orders[0].windowAllocations).toHaveLength(2);
+ await page.reload();
+ expect(await read()).toEqual(after);
+});

@@ -2095,7 +2095,7 @@ function showOrderCard({id}, captureScroll = true){
  const panel=renderProjectWindowPanel({database:windowPanelBase,projectId:o.id,opened:!!opened.windowTypes,save:saveWindowPanel,
   editCopy:draft=>otOpenProductionEditor('windows',[draft],row=>{
    if(database!==windowPanelBase||String(currentOrder()?.id)!==String(o.id))throw Error('Заказ изменился. Откройте каталог заново.');
-   saveWindowPanel(addMeasuredWindowType(database,o.id,row));
+   saveWindowPanel(addMeasuredWindowType(database,o.id,normalizeMeasuredWindowCopy(row)));
   }),
  });
  $('oc-info').append(panel);

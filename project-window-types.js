@@ -303,6 +303,28 @@ function windowTransferRows(database,projectId,typeId){
  }
  return rows;
 }
+// A type-only allocation has no reliable link to completed metres or issued pieces.
+// Do not guess which windows the historical facts belong to. Payment alone is
+// independent of execution and must not block an otherwise safe draft transfer.
+function assertWindowTransferHistory(database,byId,from,to){
+ const scope=new Set();
+ for(const start of [from,to]){
+  for(let id=start;id!=null&&!scope.has(id);){
+   scope.add(id);
+   const parent=byId.get(id)?.parent;
+   id=parent==null?null:String(parent);
+  }
+ }
+ const protectedPlan=Array.from(scope,id=>byId.get(id)).some(o=>o&&(
+  ['Выполнено','Закрыто'].includes(o.status)||o.fullReviewV1||o.reviewStockLinksV1?.length||
+  o.jointEstimateV1?.status==='confirmed'||o.jointEstimateV1?.postedAt||o.jointEstimateV1?.consumablesPostedAt));
+ const historicalFact=(database.journal??[]).some(t=>t.done===true&&
+  (scope.has(String(t.orderId))||scope.has(String(t.preparedOrderId)))&&
+  (['accrual','stockOut','executionReversal','orderAdjustment'].includes(t.kind)||
+   t.kind==='salaryPlan'&&t.stageId!=null&&t.stageId!==''||t.cutMovement));
+ if(protectedPlan||historicalFact)
+  throw Error('Перенос отменён: есть проведённый факт или подтверждённый раскрой. Нельзя определить исполненные окна по общему объёму. Создайте новый тип в принимающем подпроекте для дополнительного объёма.');
+}
 function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,variantId,openingIds){
  const from=String(fromId),to=String(toId),type=String(typeId);
  if(from===to||!Number.isSafeInteger(quantity)||quantity<1)throw Error('Некорректный перенос');
@@ -310,6 +332,8 @@ function transferProjectWindowAllocation(database,fromId,toId,typeId,quantity,va
  if(c.rootId!==target.rootId)throw Error('Разные каталоги проектов');
  const byId=new Map(database.orders.map(o=>[String(o.id),o]));
  if([from,to,c.rootId].some(id=>byId.get(id)?.archived))throw Error('Архивный проект');
+ assertWindowTransferHistory(database,byId,from,to);
+ if(openingIds!==undefined&&!Array.isArray(openingIds))throw Error('Проверьте список выбранных проёмов.');
  summarizeWindowTypes(database.orders,c.rootId,c.types,c.allocations);
  const get=id=>c.allocations.find(a=>String(a.projectId)===id&&String(a.typeId)===type);
  const fromAllocation=get(from),toAllocation=get(to);
@@ -366,12 +390,31 @@ function measuredWindowCopyDraft(type,id){
  if(!Array.isArray(source.geometry.parts)||!source.geometry.parts.length)throw Error('Исходный тип без замера');
  return {...source.geometry,id,name:'',count:1};
 }
+// Both the catalog editor and programmatic copy use the same validated geometry.
+// The old scalar dimensions are a derived cache, never an input for a new type.
+function normalizeMeasuredWindowCopy(row){
+ const copy=structuredClone(row);
+ if(copy.mode==='custom')copy.parts=(globalThis.OtCustomContour||require('./measure-custom-contour.js')).contour(copy.nodes);
+ const m=globalThis.OtMeasurementModel||require('./measure-model.js');
+ const geo=globalThis.OtMeasureGeometry||require('./measure-geometry.js');
+ if(!m.specification(copy,geo.expand).length)throw Error('Добавьте хотя бы одну деталь откоса');
+ for(const k of ['width','height','depth'])delete copy[k];
+ if(copy.mode!=='custom'&&copy.geometry==='rectangle'){
+  const parts=copy.parts.filter(p=>p.enabled!==false);
+  const top=parts.find(p=>p.side==='Верхняя'),left=parts.find(p=>p.side==='Левая'),right=parts.find(p=>p.side==='Правая');
+  if(top)copy.width=top.length;
+  if(left&&left.length===right?.length)copy.height=left.length;
+  if(parts.every(p=>p.depth===parts[0].depth&&!p.pieces?.some(x=>x.depth!=null&&x.depth!==p.depth)))copy.depth=parts[0].depth;
+ }
+ return copy;
+}
 function copyMeasuredWindowType(database,projectId,sourceId,change){
  const c=projectWindowCatalog(database,projectId);
  const source=c.types.find(t=>String(t.id)===String(sourceId));
  if(!source?.geometry?.parts?.length)throw Error('Исходный тип без замера');
  const geometry=JSON.parse(JSON.stringify(source.geometry));
  if(change.parts!==undefined){
+  if(geometry.mode==='custom')throw Error('Изменяйте узлы контура в редакторе замеров');
   if(!Array.isArray(change.parts)||change.parts.length!==geometry.parts.length)throw Error('Некорректные детали');
   geometry.parts=geometry.parts.map((p,i)=>{
    const q=change.parts[i];
@@ -379,6 +422,6 @@ function copyMeasuredWindowType(database,projectId,sourceId,change){
    return {...p,length:q.length,depth:q.depth};
   });
  }
- return addMeasuredWindowType(database,projectId,{...geometry,id:change.id,name:change.name,count:change.count});
+ return addMeasuredWindowType(database,projectId,normalizeMeasuredWindowCopy({...geometry,id:change.id,name:change.name,count:change.count}));
 }
-if(typeof module!=='undefined')module.exports={projectBaseMeasurementRows,summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft,projectWindowDefaults,updateProjectWindowDefaults,hasInheritedWindowConfiguration,projectWindowSpecification,windowAllocationVariants};
+if(typeof module!=='undefined')module.exports={projectBaseMeasurementRows,summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,normalizeMeasuredWindowCopy,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft,projectWindowDefaults,updateProjectWindowDefaults,hasInheritedWindowConfiguration,projectWindowSpecification,windowAllocationVariants};
