@@ -25,31 +25,83 @@ test('UX-04: measurement and document bridge available in running application',a
  }));
  expect(result).toEqual({board:'function',packet:'function',bridge:'function'});
 });
-test('UX-04: montage PDF renders custom contour and independent depths',async({page})=>{
+test('UX-04: montage PDF strokes the actual editor arcs and prints per-side depths',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
- const result=await page.evaluate(async()=>{
-  const doc={title:'Монтаж и раскрой',project:'Тестовый объект',tag:'Тест',blocks:[{sketch:{
-   mark:'Т1',name:'Проём',w:{mode:'custom',count:1,nodes:[{x:0,y:0},{x:1200,y:0,rise:130},{x:1400,y:500},{x:1200,y:1420},{x:0,y:1420}],parts:[{side:'Левая',depth:210},{side:'Правая',depth:450}]}
-  },labels:[]}]};
-  const pdf=window.OtCalcPacket.pdf(doc);
-  const bytes=pdf instanceof Blob?new Uint8Array(await pdf.arrayBuffer()):new Uint8Array(pdf);
-  return {length:bytes.length,header:String.fromCharCode(...bytes.slice(0,5))};
+ const results=await page.evaluate(async()=>{
+  const results=[];
+  for(const rise of [150,-150,750]){
+   const nodes=[{x:0,y:0,rise},{x:1200,y:0},{x:1200,y:1400},{x:0,y:1400}];
+   const before=JSON.stringify(nodes);
+   const host=document.createElement('div');document.body.append(host);
+   const editor=window.OtContourEditor.mount(host,nodes);
+   const segments=[...editor.querySelectorAll('path')].map(e=>e.getAttribute('d'));
+   const expected=segments[0]+segments.slice(1).map(d=>d.slice(d.indexOf(' L')>=0?d.indexOf(' L'):d.indexOf(' A'))).join('')+' Z';
+   const rects=[...editor.querySelectorAll('path')].map(e=>e.getBBox());
+   const bounds={width:Math.max(...rects.map(b=>b.x+b.width))-Math.min(...rects.map(b=>b.x)),height:Math.max(...rects.map(b=>b.y+b.height))-Math.min(...rects.map(b=>b.y))};
+   host.remove();
+   const paths=[],strokes=[],printed=[];
+   const Native=window.Path2D,proto=CanvasRenderingContext2D.prototype,stroke=proto.stroke,fillText=proto.fillText;
+   window.Path2D=new Proxy(Native,{construct(target,args){const path=Reflect.construct(target,args);paths.push({d:args[0],path});return path;}});
+   proto.stroke=function(path,...args){if(path)strokes.push(path);return stroke.call(this,path,...args);};
+   proto.fillText=function(text,...args){printed.push(String(text));return fillText.call(this,text,...args);};
+   let bytes;
+   try{
+    const doc={title:'Монтаж и раскрой',project:'Учебный объект',tag:'Тест',blocks:[{sketch:{
+     mark:'Т1',name:'Проём',w:{mode:'custom',count:1,nodes,parts:[{side:'Левая',depth:210},{side:'Правая',depth:450}]}
+    },labels:[]}]};
+    const pdf=window.OtCalcPacket.pdf(doc);
+    bytes=pdf instanceof Blob?new Uint8Array(await pdf.arrayBuffer()):new Uint8Array(pdf);
+   }finally{window.Path2D=Native;proto.stroke=stroke;proto.fillText=fillText;}
+   const chosen=paths.find(p=>p.d===expected);
+   results.push({rise,expected,actual:paths.map(p=>p.d),drawn:!!chosen&&strokes.includes(chosen.path),untouched:JSON.stringify(nodes)===before,
+    width:bounds.width,height:bounds.height,printed,length:bytes.length,header:String.fromCharCode(...bytes.slice(0,5))});
+  }
+  return results;
  });
- expect(result.header).toBe('%PDF-');
- expect(result.length).toBeGreaterThan(1000);
+ for(const r of results){
+  expect(r.actual).toContain(r.expected);
+  expect(r.drawn).toBe(true);
+  expect(r.untouched).toBe(true);
+  expect(r.header).toBe('%PDF-');
+  expect(r.length).toBeGreaterThan(1000);
+  expect(r.printed).toContain('Левая: 210 / Правая: 450');
+  expect(r.printed).toContain(r.width.toLocaleString('ru-RU',{maximumFractionDigits:3})+' мм');
+  expect(r.printed).toContain(r.height.toLocaleString('ru-RU',{maximumFractionDigits:3})+' мм');
+ }
+ // Known independent geometry: chord 1200, sagitta 150 -> radius 1275.
+ expect(results[0].expected).toContain('A1275 1275 0 0 1');
+ expect(results[1].expected).toContain('A1275 1275 0 0 0');
+ expect(results[2].expected).toContain('A615 615 0 1 1');
+ expect(results[0].height).toBeCloseTo(1550,3);
 });
-test('UX-04: arc path and bounds match the measured editor convention',async({page})=>{
+test('UX-04: SVG download stays available after gallery rerenders and does not change order',async({page})=>{
+ const key='otkos31_orders_alzex_one_journal_v1';
+ await page.setViewportSize({width:360,height:820});
+ await page.addInitScript(key=>localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,
+  orders:[{id:'sample-svg',name:'Учебный объект SVG',parent:null,status:'Просчёт'}],journal:[]})),key);
  await page.goto('http://127.0.0.1:8080/');
- const geometry=await page.evaluate(()=>{
-  const a={x:0,y:0,rise:150},b={x:1200,y:0};
-  const h=Math.abs(a.rise),chord=Math.hypot(b.x-a.x,b.y-a.y);
-  const radius=chord*chord/(8*h)+h/2;
-  const d='M'+a.x+' '+a.y+' A'+radius+' '+radius+' 0 '+(h>chord/2?1:0)+' '+(a.rise>0?1:0)+' '+b.x+' '+b.y;
-  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);document.body.append(svg);
-  const bbox=path.getBBox();svg.remove();
-  return {radius,bboxHeight:bbox.height};
- });
- expect(geometry.radius).toBeCloseTo(675,4);
- expect(geometry.bboxHeight).toBeGreaterThan(100);
+ await page.locator('#ot-status-summary').click();
+ await page.locator('#ot-status-chips [data-value="Просчёт"]').click();
+ await page.locator('[data-orders-open="sample-svg"]').click();
+ await page.locator('#oc-add-window').click();
+ const d=page.locator('dialog[open]').last();
+ const button=name=>d.getByRole('button',{name,exact:true});
+ await d.getByLabel('Высота, мм',{exact:true}).fill('1400');
+ await d.getByLabel('Ширина, мм',{exact:true}).fill('1500');
+ await d.getByLabel('Глубина откоса, мм',{exact:true}).fill('200');
+ await button('Сохранить замеры').click();
+ await expect(d).toHaveCount(0);
+ const before=await page.evaluate(()=>window.otDatabaseSnapshot());
+ await page.locator('#oc-opening-kit').click();
+ const exportButton=d.locator('[data-window-sketch-export]');
+ await expect(exportButton).toBeVisible();
+ for(const name of ['Список','По типам','Свернуть','Развернуть']){
+  await button(name).click();await expect(exportButton).toBeVisible();
+ }
+ const pending=page.waitForEvent('download');await exportButton.click();const downloaded=await pending;
+ expect(downloaded.suggestedFilename()).toMatch(/\.svg$/);
+ const svg=require('node:fs').readFileSync(await downloaded.path(),'utf8');
+ expect(svg).toContain('Эскиз замера — 1 окна');
+ expect(svg).toContain('Г = 200 мм');
+ expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
 });
