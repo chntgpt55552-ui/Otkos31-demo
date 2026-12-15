@@ -313,3 +313,25 @@ test('Project console skips an obsolete pricing route on a closed project',async
  await expect(card.locator('[data-cc-field]')).toHaveCount(0);
  expect(await read(page)).toEqual(snapshot);
 });
+
+test('Order console opens the same editable sections and work journal without mutation',async({page})=>{
+ const card=await open(page,320,()=>{});
+ const before=await read(page);
+ const console=card.locator('#oc-console');
+ await expect(console.getByRole('button')).toHaveCount(6);
+ await console.getByRole('button',{name:'Материалы и закупки'}).click();
+ await expect(card.locator('[data-cost-group=materials]')).toHaveJSProperty('open',true);
+ await expect(card.locator('[data-cc-field=materials-3-3]')).toBeVisible();
+ await card.locator('#oc-tab-overview').click();
+ await console.getByRole('button',{name:'Цена и маржа'}).click();
+ await expect(page.getByRole('dialog',{name:'Цена и маржинальность'})).toBeVisible();
+ await page.goBack();
+ await card.locator('#oc-console-progress').click();
+ await expect(card.locator('#oc-progress')).toHaveJSProperty('open',true);
+ await console.getByRole('button',{name:'Замеры и раскрой'}).click();
+ await expect(card.locator('#oc-window-constructor')).toBeVisible();
+ await card.locator('#oc-tab-finance').click();
+ await expect(page.locator('#az-app.az-inline')).toBeVisible();
+ expect(await read(page)).toEqual(before);
+ expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+});
