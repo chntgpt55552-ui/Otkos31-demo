@@ -137,3 +137,61 @@ test('DEV-006 P0: rebind to the destination variant without replacing its indepe
  assert.deepEqual(types.projectBaseMeasurementRows(next,'dst').map(r=>[r.name,r.count]),[['Окно 1',1],['Окно 1 · Б',1],['Окно 1 · А',1]]);
  types.validateWindowVariants(next);
 });
+
+test('edit inherited depths without freezing defaults or replacing the sill label, number or template metadata',()=>{
+ const db=kit.add(project(),'child','a',3,sill,lg);
+ db.orders[0].cuttingSettings={cuttingMaterial:'white',cutPlanningV1:{length:50,depth:20}};
+ const type=db.orders[0].windowTypes[0];
+ Object.assign(type.geometry,{comment:'Проверить',customField:{keep:1},cutPlanningV1:{length:35}});
+ db.orders[1].openingKitV1.items[1].sill.label=db.orders[1].importedSillsV1[1].label='П-07';
+ const before=structuredClone(db),draft=kit.getDraft(db,'child'),{row,items}=draft.groups[0];
+ const seed=kit.editableType(db,'child',row);
+ assert.deepEqual(seed.cutPlanningV1,{length:35});assert.equal(row.cutPlanningV1.depth,20);
+ seed.mode='advanced';seed.parts[1].depth=275;seed.comment='overwrite';seed.cuttingMaterial='laminated';
+ items[1].sill=kit.linkedSill(items[1],1720,320);
+ const saved=kit.save(kit.reshape(db,'child',draft,items[1],seed),'child',draft);
+ types.validateWindowVariants(saved);
+ const [first,second]=saved.orders[0].windowTypes;
+ assert.deepEqual(first.geometry,type.geometry);assert.equal(second.geometry.comment,'Проверить');
+ assert.deepEqual(second.geometry.customField,{keep:1});assert.equal(second.geometry.cuttingMaterial,undefined);
+ assert.equal(second.geometry.depth,undefined);assert.deepEqual(second.geometry.cutPlanningV1,{length:35});
+ assert.deepEqual(second.geometry.parts.map(p=>p.depth),[200,275,200]);
+ assert.deepEqual(saved.orders[1].openingKitV1.items.map(i=>[i.id,i.no,i.sill.label]),db.orders[1].openingKitV1.items.map(i=>[i.id,i.no,i.sill.label]));
+ assert.equal(saved.orders[1].importedSillsV1[1].length,1720);
+ assert.equal(spec(saved).parts.reduce((n,p)=>n+p.count,0),9);
+ assert.deepEqual(db,before);
+});
+
+test('reject invalid, unbound, posted or empty edits before changing peers, ignore mode-only changes',()=>{
+ const db=kit.add(project(),'child','a',3,sill,lg),draft=kit.getDraft(db,'child'),{row,items}=draft.groups[0];
+ const before=structuredClone({db,draft});
+ const seed=kit.editableType(db,'child',row);seed.mode='advanced';
+ const apply=edit=>kit.reshape(db,'child',draft,items[1],edit);
+ assert.equal(apply(seed),db);
+ for(const patch of [{id:'wrong'},{count:2},{parts:[]},{parts:[{length:1,depth:0}]},{parts:[{depth:20,length:4200}]},
+   {parts:seed.parts.map(p=>({...p,enabled:false}))},{mode:'custom',nodes:[]},{parts:[{depth:20,length:50,pieces:[{length:20}]}]}])
+  assert.throws(()=>apply({...seed,...patch}));
+ assert.throws(()=>kit.reshape(db,'child',draft,{...items[1]},seed));
+ assert.deepEqual({db,draft},before);
+ for(const i of [0,1]){
+  const locked=structuredClone(db);
+  locked.journal.push({orderId:locked.orders[i].id});
+  assert.equal(kit.editableType(locked,'child',row),null);
+  assert.throws(()=>kit.reshape(locked,'child',draft,items[1],seed));
+ }
+ assert.deepEqual({db,draft},before);
+});
+
+test('one custom contour recalculates from nodes, retains a disabled bottom, and does not change quantity',()=>{
+ const db=kit.add(project(),'child','a',3,sill,lg),draft=kit.getDraft(db,'child'),{row,items}=draft.groups[0];
+ const seed=kit.editableType(db,'child',row);
+ seed.nodes=m.constructorNodes(seed,()=>crypto.randomUUID());seed.mode='custom';
+ seed.nodes[1].x=1280;seed.nodes[1].depth=254;
+ const result=kit.save(kit.reshape(db,'child',draft,items[0],seed),'child',draft);
+ types.validateWindowVariants(result);
+ const g=result.orders[0].windowTypes[1].geometry;
+ assert.deepEqual(g.nodes,JSON.parse(JSON.stringify(seed.nodes)));assert.equal(g.parts[0].length,1280);
+ assert.equal(g.parts[1].depth,254);assert.equal(g.parts[2].enabled,false);
+ assert.equal(spec(result).parts.reduce((n,p)=>n+p.count,0),9);
+ assert.deepEqual(result.orders[1].importedSillsV1,db.orders[1].importedSillsV1);
+});

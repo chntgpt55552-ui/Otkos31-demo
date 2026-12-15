@@ -197,7 +197,7 @@ function sketch(host,size,slopes,sill,c={},large=false){
 function drawing(p,inputs,read,update,size={}){
  const box=div(p,'ok-drawing'),picture=div(box,'ok-picture');
  const keys=[['width','Ширина'],['height','Высота'],['depth','Глубина'],['length','Подоконник'],['sillDepth','Глубина подоконника']];
- const buttons=[];
+ const buttons=[],events=new AbortController();
  for(const [key,title] of keys){
   const input=inputs[key];if(!input)continue;
   const b=button(box,'',()=>{
@@ -215,7 +215,7 @@ function drawing(p,inputs,read,update,size={}){
    inline.focus();inline.select();
   },'ok-dim ok-'+key);
   b.setAttribute('aria-label','Изменить · '+title);
-  input.addEventListener('input',()=>{refresh();update?.();});
+  input.addEventListener('input',()=>{refresh();update?.();},{signal:events.signal});
   buttons.push({b,key,title,input});
  }
  function refresh(){
@@ -227,7 +227,7 @@ function drawing(p,inputs,read,update,size={}){
   }
   box.classList.toggle('has-sill',sill);
  }
- refresh();return {box,refresh};
+ refresh();return {box,refresh,detach:()=>events.abort()};
 }
 function quick({db,order,form,fields,width,height,depth,quantity,refresh,initialKind}){
  const enabled=model.canEdit(db,order);
@@ -342,7 +342,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   }
  };
 }
-function board({db,order,commit,addWindow,editSills}){
+function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft}){
  const dialog=el(document.body,'dialog','','ok-board ok-kit');
  dialog.setAttribute('aria-label','Комплектация');
  const header=el(dialog,'header'),back=button(header,'‹',()=>dialog.close());
@@ -351,18 +351,35 @@ function board({db,order,commit,addWindow,editSills}){
  const heading=el(title,'h3','Комплектация');
  const main=el(dialog,'main'),footer=el(dialog,'footer');
  const status=el(footer,'p','','ok-error');status.setAttribute('role','alert');
+ const hint=el(footer,'p','','ok-pending');hint.setAttribute('role','status');
  const actions=div(footer,'ok-pair');
  const id=order.id,editable=model.canEdit(db,order);
  let work=db,selection=new Set(),pending=false,listMode=false,folded=false,editing=false,scroll=0;
- let currentDraft;
+ let currentDraft,editDirty;
  const closed=new Set();
- const leave=()=>!pending||confirm('Закрыть без сохранения изменений комплектации?');
- const close=()=>{if(leave())dialog.close();};
+ const close=protectDraft(dialog,()=>editing?!!editDirty?.():pending,{
+  title:'Изменения не сохранены',stay:'Продолжить правку',cancel:'Отменить правки',
+  note:()=>editing?'Правки этой карточки будут отменены. Остальные проёмы сохранятся в списке.':
+   'При выходе все изменения в списке будут отменены. Чтобы записать их в заказ, вернитесь и нажмите «Сохранить».',
+  discard:()=>editing?gallery():dialog.close()
+ });
+ const checkDraft=dialog.otCanLeave;
+ dialog.otCanLeave=()=>{
+  if(!checkDraft())return false;
+  if(editing){gallery();return false;}
+  return true;
+ };
+ back.onclick=close;
+ function openOther(open){
+  const go=()=>{dialog.close();open();};
+  if(checkDraft(go))go();
+ }
  function reset(t){
   main.replaceChildren();actions.replaceChildren();status.textContent='';heading.textContent=t;main.scrollTop=0;
  }
  function gallery(){
-  editing=false;reset('Комплектация');back.onclick=close;
+  editing=false;editDirty=null;reset('Комплектация');back.setAttribute('aria-label','Назад к заказу');
+  hint.textContent=pending?'Изменения ещё не записаны в заказ':'';
   const draft=currentDraft??=model.getDraft(work,id),{groups,other}=draft;
   const all=groups.flatMap(g=>g.items);
   const controls=div(main,'ok-pair ok-tabs');
@@ -429,11 +446,10 @@ function board({db,order,commit,addWindow,editSills}){
    const legacy=el(main,'details','','ok-fold');
    el(legacy,'summary','Без привязки · подоконники '+other.reduce((n,s)=>n+s.count,0)+' шт.');
    other.forEach(s=>el(legacy,'p',s.label+' · '+s.material+' · '+s.length+' × '+s.depth+' · '+s.count+' шт.'));
-   button(legacy,'Открыть подоконники',()=>{if(leave()){dialog.close();editSills();}});
+   button(legacy,'Открыть подоконники',()=>openOther(editSills));
   }
   if(editable)button(main,'Для новых окон…',()=>open([],null),'ok-link');
-  if(!order.archived)button(main,'＋ Новый замер',()=>{if(leave()){dialog.close();addWindow();}},'ok-link');
-  if(pending)el(main,'p','Есть несохранённые изменения','ok-note');
+  if(!order.archived)button(main,'＋ Новый замер',()=>openOther(addWindow),'ok-link');
   const apply=button(actions,'',()=>{
    const selected=all.filter(i=>selection.has(i.id));
    open(selected,selected.length===1?groups.find(g=>g.items.includes(selected[0])).row:null);
@@ -457,21 +473,57 @@ function board({db,order,commit,addWindow,editSills}){
   const one=items.length===1?items[0]:null,defaults=!items.length;
   const slopes=defaults||items.some(i=>i.rowId!==undefined),sills=defaults||items.some(i=>i.sill);
   editing=true;reset(one?'Проём №'+one.no:defaults?'Для новых окон':'Выбрано · '+items.length);
-  back.onclick=gallery;
+  back.setAttribute('aria-label','К списку проёмов');
+  hint.textContent=editable?'Сохранение — в списке проёмов':'';
   const initial=one?.choice||model.inherited(work,id);
-  const size=dimensions(row),inputs={};
-  let frame,addSill;
+  let size=dimensions(row),staged,frame,addSill,drawingView;
+  const inputs={};
   if(one){
+   const source=model.editableType(work,id,row);
    el(main,'p',row?.name||'Только подоконник','ok-note');
-   const art=div(main,'');
-   const fields=div(main,'ok-pair');
-   if(model.canResize(work,id,row)){
+   frame=div(main,'');
+   const measures=div(main,'ok-measures'),fields=div(main,'ok-pair');
+   if(model.isSimple(source)){
     for(const [key,t] of [['width','Ширина, мм'],['height','Высота, мм'],['depth','Глубина откоса, мм']])
      inputs[key]=number(fields,t,size[key]);
-   }else if(row){
-    el(main,'small','Размеры по деталям · редактируются в конструкторе типа.');
-    for(const p of row.parts.filter(p=>p.enabled!==false))el(main,'small',p.side+' · '+p.length+' × '+p.depth+' мм');
    }
+   function showMeasures(){
+    measures.replaceChildren();measures.hidden=!row;
+    if(source){
+     const edit=button(measures,'',()=>{
+      try{
+       const seed=inputs.width?model.withDimensions(source,{
+        width:+inputs.width.value,height:+inputs.height.value,depth:+inputs.depth.value
+       }):structuredClone(staged||source);
+       if(seed.mode==='simple')seed.mode='advanced';
+       const before=JSON.stringify(seed);
+       editGeometry(seed,one.no,edited=>{
+        if(!edited.parts.some(p=>p.enabled!==false))throw Error('Добавьте хотя бы одну деталь откоса');
+        if(JSON.stringify(edited)===before)return;
+        staged=structuredClone(edited);size=dimensions(staged);
+        for(const key of ['width','height','depth']){
+         inputs[key]?.parentElement.remove();delete inputs[key];
+        }
+        showMeasures();draw();status.textContent='';
+        measures.querySelector('button').focus({preventScroll:true});
+       });
+      }catch(e){status.textContent=e.message;}
+     },'ok-geometry');
+     edit.setAttribute('aria-label','Форма и глубины');
+     const label=el(edit,'span','Форма и глубины');
+     if(!inputs.width){
+      el(label,'small',sizeCaption(size));
+      if(depthCaption(size))el(label,'small',depthCaption(size));
+     }
+    }
+    if(row&&!inputs.width){
+     const details=el(measures,'details');
+     el(details,'summary','Размеры деталей · '+size.parts.length);
+     for(const p of size.parts)el(details,'small',p.side+' · '+Number(Number(p.length).toFixed(2))+' × '+p.depth+' мм');
+     if(!source)details.open=true;
+    }
+   }
+   showMeasures();
    if(!one.sill&&editable){
     addSill=tick(main,'Добавить подоконник');
     addSill.onchange=()=>{
@@ -484,12 +536,19 @@ function board({db,order,commit,addWindow,editSills}){
     inputs.sillDepth=number(fields,'Глубина подоконника, мм',one.sill?.depth);
     if(addSill)inputs.length.parentElement.hidden=inputs.sillDepth.parentElement.hidden=true;
    }
-   frame=art;
   }else if(!defaults)el(main,'p','Изменятся только выбранные свойства существующих изделий. Размеры сохранятся.','ok-note');
   else el(main,'p','Выбор подставится в следующие замеры. Сохранённые окна останутся прежними.','ok-note');
   const picks=picker(main,initial,items.length>1,()=>drawingView?.refresh());
   picks.show(slopes,sills);
-  const drawingView=frame&&drawing(frame,inputs,()=>({slopes,sill:sills||!!addSill?.checked,choice:picks.read(false)}),undefined,size);
+  function draw(){
+   if(!frame)return;
+   drawingView?.detach();frame.replaceChildren();
+   drawingView=drawing(frame,inputs,()=>({slopes,sill:sills||!!addSill?.checked,choice:picks.read(false)}),undefined,size);
+  }
+  draw();
+  const values=()=>JSON.stringify([...main.querySelectorAll('input:not(.ok-inline),select')].map(e=>e.type==='checkbox'?e.checked:e.value));
+  const original=values();
+  editDirty=()=>!!staged||values()!==original;
   if(!editable){
    main.querySelectorAll('input,select,button').forEach(e=>e.disabled=true);button(actions,'Назад',gallery);return;
   }
@@ -504,7 +563,8 @@ function board({db,order,commit,addWindow,editSills}){
     for(const item of copy.kit.items.filter(i=>chosen.has(i.id))){
      if(one){
       if(one.sill||addSill?.checked)item.sill=model.linkedSill(item,+inputs.length.value,+inputs.sillDepth.value);
-      if(inputs.width){
+      if(staged)next=model.reshape(work,id,copy,item,staged);
+      else if(inputs.width){
        const changed={width:+inputs.width.value,height:+inputs.height.value,depth:+inputs.depth.value};
        if(Object.keys(changed).some(k=>changed[k]!==size[k]))next=model.resize(work,id,copy,item,changed);
       }
@@ -515,7 +575,6 @@ function board({db,order,commit,addWindow,editSills}){
    }catch(e){status.textContent=e.message;}
   },'ok-primary');
  }
- dialog.oncancel=e=>{e.preventDefault();editing?gallery():close();};
  dialog.onclose=()=>dialog.remove();
  try{gallery();}catch(e){reset('Комплектация');status.textContent=e.message;}
  dialog.showModal();return dialog;

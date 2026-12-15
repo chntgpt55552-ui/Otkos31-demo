@@ -92,7 +92,7 @@ function getDraft(db,id){
 }
 function linkedSill(item,length,depth){
  if(![length,depth].every(x=>Number.isFinite(x)&&x>0))throw Error('Укажите длину и глубину подоконника');
- return {label:'Проём №'+item.no,material:material(item.choice),length,depth,count:1};
+ return {...item.sill,label:item.sill?.label??'Проём №'+item.no,material:material(item.choice),length,depth,count:1};
 }
 function apply(item,patch){
  const c=item.choice;
@@ -237,24 +237,69 @@ function rectangle(w){
  const a=w.parts.find(p=>p.side==='Левая'),b=w.parts.find(p=>p.side==='Правая'),t=w.parts.find(p=>p.side==='Верхняя');
  return !!(a&&b&&t&&a.length===b.length&&a.depth===b.depth&&a.depth===t.depth);
 }
-function canResize(db,id,row){
- if(!rectangle(row))return false;
+// Edit the stored template, never the projected row with inherited finishes and allowances.
+function editableType(db,id,row){
+ if(!row||row.measurementKind==='parts'||!canEdit(db,orderFor(db,id)))return null;
  const c=catalog.projectWindowCatalog(db,id);
  const t=c.types.find(t=>String(t.id)===String(row.id));
  const a=c.allocations.find(a=>String(a.projectId)===String(id)&&String(a.typeId)===String(row.id));
- return !!(t&&a&&!a.variantsV1?.length&&Number.isSafeInteger(t.planned)&&t.planned>=a.quantity&&a.quantity===row.count&&
-  !orderFor(db,c.rootId).archived);
+ if(!t?.geometry?.parts?.length||!a||a.variantsV1?.length||!Number.isSafeInteger(t.planned)||
+    t.planned<a.quantity||a.quantity!==row.count||!canEdit(db,orderFor(db,c.rootId)))return null;
+ return structuredClone({...t.geometry,id:t.id,name:t.name,count:1});
+}
+function canResize(db,id,row){
+ return rectangle(row)&&!!editableType(db,id,row);
+}
+function withDimensions(row,{width,height,depth}){
+ return {...row,width,height,depth,parts:row.parts.map(p=>({...p,depth,length:p.side==='Верхняя'?width:height}))};
+}
+function resizedRow(row,{width,height,depth}){
+ if(!rectangle(row))throw Error('Для этой геометрии используйте редактор типа окна');
+ if(![width,height,depth].every(x=>Number.isFinite(x)&&x>0))throw Error('Укажите все размеры окна');
+ if(width>3000||height>3000)throw Error('Для составных сторон используйте редактор типа окна');
+ return withDimensions(row,{width,height,depth});
+}
+function resize(db,id,draft,item,size){
+ const row=baseRows(db,id).find(w=>String(w.id)===item.rowId);
+ return reshape(db,id,draft,item,resizedRow(editableType(db,id,row),size));
+}
+function checkedGeometry(source,edited){
+ if(!edited||edited.id!==source.id||edited.count!==1)throw Error('Проверьте тип и количество окон');
+ const m=root.OtMeasurementModel||require('./measure-model.js');
+ const geo=root.OtMeasureGeometry||require('./measure-geometry.js');
+ const {id,name,count,...geometry}=source;
+ const keys=['mode','geometry','parts','nodes','previousMode','previousParts','drawingWidth','drawingHeight'];
+ for(const key of keys){
+  if(edited[key]===undefined)delete geometry[key];
+  else geometry[key]=structuredClone(edited[key]);
+ }
+ if(geometry.mode==='custom')geometry.parts=(root.OtCustomContour||require('./measure-custom-contour.js')).contour(geometry.nodes);
+ if(!m.specification({...geometry,id,count},geo.expand).length)throw Error('Добавьте хотя бы одну деталь откоса');
+ // Opening the advanced controls alone must not create another type.
+ const sameMode=source.mode!=='custom'&&geometry.mode!=='custom';
+ if(keys.every(k=>(k==='mode'&&sameMode)||JSON.stringify(geometry[k])===JSON.stringify(source[k])))return null;
+ // Legacy scalar dimensions are only valid when all corresponding sides agree.
+ for(const k of ['width','height','depth'])delete geometry[k];
+ if(geometry.mode!=='custom'&&geometry.geometry==='rectangle'){
+  const parts=geometry.parts.filter(p=>p.enabled!==false);
+  const top=parts.find(p=>p.side==='Верхняя'),left=parts.find(p=>p.side==='Левая'),right=parts.find(p=>p.side==='Правая');
+  if(top)geometry.width=top.length;
+  if(left&&left.length===right?.length)geometry.height=left.length;
+  if(parts.every(p=>p.depth===parts[0].depth&&!p.pieces?.some(x=>x.depth!=null&&x.depth!==p.depth)))geometry.depth=parts[0].depth;
+ }
+ return geometry;
 }
 // Separate an exception into a real type so every reader sees its true measurements.
 // The selected physical ID survives. Peers keep their IDs and their own sills.
-function resize(db,id,draft,item,size){
+function reshape(db,id,draft,item,edited){
  const row=baseRows(db,id).find(w=>String(w.id)===item.rowId);
- if(!canResize(db,id,row))throw Error('Для этой геометрии используйте редактор типа окна');
- const {width,height,depth}=size;
- if(![width,height,depth].every(x=>Number.isFinite(x)&&x>0))throw Error('Укажите все размеры окна');
- if(width>3000||height>3000)throw Error('Для составных сторон используйте редактор типа окна');
+ const source=editableType(db,id,row);
+ const original=orderFor(db,id).openingKitV1?.items.find(i=>i.id===item.id||(i.rowId===item.rowId&&i.copy===item.copy));
+ if(!source||!draft.kit.items.includes(item)||!Number.isInteger(item.copy)||item.copy<1||item.copy>row.count||
+  original&&(original.id!==item.id||original.no!==item.no||original.rowId!==item.rowId||original.copy!==item.copy))throw Error('Проверьте привязку проёма и доступность замера');
+ const geometry=checkedGeometry(source,edited);
+ if(!geometry)return db;
  const c=catalog.projectWindowCatalog(db,id),t=c.types.find(w=>String(w.id)===item.rowId);
- const geometry={...t.geometry,width,height,depth,parts:t.geometry.parts.map(p=>({...p,depth,length:p.side==='Верхняя'?width:height}))};
  const solo=t.planned===1&&c.rootId===String(id);
  const changed=solo?{...t,geometry,revision:(t.revision||1)+1}:{...t,planned:t.planned-1};
  let next={...db,orders:db.orders.map(o=>String(o.id)===c.rootId?{...o,windowTypes:o.windowTypes.map(w=>w===t?changed:w)}:o)};
@@ -266,6 +311,6 @@ function resize(db,id,draft,item,size){
  item.rowId=newId;item.copy=1;
  return next;
 }
-const api={transfer,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,inherited,linkedSill};
+const api={transfer,editableType,isSimple:rectangle,withDimensions,reshape,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,inherited,linkedSill};
 if(typeof module!=='undefined')module.exports=api;else root.OtOpeningKit=api;
 })(globalThis);

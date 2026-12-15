@@ -415,7 +415,16 @@ dialog.ok-kit button,dialog .ok-kit button,dialog .ok-goto{display:block;cursor:
 .ok-kit main{flex:auto;overflow:auto;overscroll-behavior:contain;padding:12px}
 .ok-kit>footer{padding-bottom:max(12px,env(safe-area-inset-bottom));border-top:1px solid #353d3e}
 .ok-kit .ok-error{color:#ffb4a1;margin:0 0 8px}
-.ok-kit .ok-error:empty{display:none}
+.ok-kit .ok-error:empty,.ok-kit .ok-pending:empty{display:none}
+.ok-kit .ok-pending{margin:0 0 5px;color:#edcc96;font-size:13px;text-align:center}
+dialog.ok-kit .ok-geometry{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#f5ce92;border-color:#6e5838;background:#322b20}
+dialog.ok-kit .ok-geometry:after{content:'›';font-size:23px}
+.ok-kit .ok-measures{margin:7px 0 9px}
+.ok-kit .ok-measures small{line-height:1.55}
+.ok-kit .ok-geometry>span{display:block}
+dialog.ok-kit .ok-measures .ok-geometry small{line-height:1.3}
+dialog.ok-kit .wm-discard button+button{margin-top:8px!important}
+.ok-kit .ok-geometry small{font-weight:400;color:#ede2d1}
 .ok-kit .ok-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:6px 0}
 .ok-kit .ok-tabs{gap:4px;background:#101314;padding:4px;border-radius:13px;margin:0 0 7px}
 .ok-kit .ok-tabs button{background:none;color:#b9c3c4}
@@ -2823,7 +2832,10 @@ let otOrderEditor=null;
 const otOrderEditorController={
  canLeave(){
   const top=otOrderEditor?.dialogs().at(-1);
-  return top?.otCanLeave?.()!==false;
+  if(top?.otCanLeave?.()===false)return false;
+  // Android Back unwinds the single-opening editor before the kit behind it.
+  if(top?.classList.contains('wm-edit-opening')){top.close();return false;}
+  return true;
  },
  valid(layer){
   const {id,screen,route,position,tab}=layer;
@@ -3243,23 +3255,23 @@ $('ot-order-card').addEventListener('click',e=>{
 });
 // Back may arrive as a native dialog cancel or as a history transition.
 // Both keep the same live controls and draft until the user explicitly exits.
-function otProtectMeasurementDraft(dialog,dirty){
+function otProtectMeasurementDraft(dialog,dirty,settings={}){
  let prompt;
- dialog.otCanLeave=()=>{
+ dialog.otCanLeave=(onDiscard=settings.discard)=>{
   if(prompt){prompt.resume();return false;}
   if(!dirty())return true;
   const focused=document.activeElement,children=[...dialog.children].filter(e=>!e.inert);
   const box=document.createElement('section');
   box.className='wm-discard';
   box.setAttribute('role','alertdialog');
-  box.setAttribute('aria-label','Замер не сохранён');
+  box.setAttribute('aria-label',settings.title||'Замер не сохранён');
   const panel=document.createElement('div'),title=document.createElement('strong');
-  title.textContent='Замер не сохранён';
+  title.textContent=box.getAttribute('aria-label');
   const note=document.createElement('p');
-  note.textContent='При выходе введённые размеры и изменения чертежа будут потеряны.';
+  note.textContent=settings.note?.()||'При выходе введённые размеры и изменения чертежа будут потеряны.';
   const stay=document.createElement('button'),discard=document.createElement('button');
   stay.type=discard.type='button';
-  stay.textContent='Продолжить замер';discard.textContent='Выйти без сохранения';
+  stay.textContent=settings.stay||'Продолжить замер';discard.textContent=settings.cancel||'Выйти без сохранения';
   panel.append(title,note,stay,discard);box.append(panel);dialog.append(box);
   children.forEach(e=>e.inert=true);
   prompt={resume(){
@@ -3268,7 +3280,7 @@ function otProtectMeasurementDraft(dialog,dirty){
    if(dialog.contains(focused))focused.focus({preventScroll:true});
   }};
   stay.onclick=prompt.resume;
-  discard.onclick=()=>dialog.close();
+  discard.onclick=()=>{prompt.resume();if(onDiscard)onDiscard();else dialog.close();};
   stay.focus({preventScroll:true});
   return false;
  };
@@ -3684,7 +3696,8 @@ function otOpenSourceCutPreview(order){
 function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='openingKit'){
   const order=currentOrder(),base=database;if(!order)return;
-  return window.OtKitUI.board({db:base,order,
+  return window.OtKitUI.board({db:base,order,protectDraft:otProtectMeasurementDraft,
+   editGeometry:(row,openingNumber,apply)=>otOpenProductionEditor('windows',[row],apply,{openingNumber}),
    addWindow:()=>otQuickWindowEditor(order),editSills:()=>otOpenSillEditor(),
    commit:next=>{
     if(database!==base||currentOrder()!==order)throw Error('Заказ изменился. Откройте комплектацию заново.');
@@ -3714,7 +3727,8 @@ if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createEle
 if(route==='windows'){
  const o=currentOrder();if(!o)return;
  const copying=typeof saveCopy==='function';
- const newOpening=copying&&typeof options.mountOpeningDetails==='function';
+ const editingOpening=copying&&options.openingNumber!=null;
+ const newOpening=editingOpening||copying&&typeof options.mountOpeningDetails==='function';
  const {rows,catalog}=copying?{rows:[],catalog:new Map()}:otMeasurementDraft(o);
  const stockBoundRows=otStockBoundWindowRows(o,copying);
  const owner=copying?null:projectWindowCatalog(database,o.id);
@@ -3724,7 +3738,8 @@ if(route==='windows'){
  if(!rows.length&&!initialRows&&!o.archived&&!assigned.size)return otQuickWindowEditor(o);
  if(initialRows)rows.push(...initialRows);
  const d=document.createElement('dialog');d.className='oc-picker ot-window-editor';
- const title=copying&&!newOpening?'Копирование типа окна':'Окна и размеры';
+ if(editingOpening)d.classList.add('wm-edit-opening');
+ const title=editingOpening?'Проём №'+options.openingNumber+' · форма':copying&&!newOpening?'Копирование типа окна':'Окна и размеры';
  d.setAttribute('aria-label',title);
  const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};
  const head=add('header','');
@@ -3758,7 +3773,7 @@ if(route==='windows'){
  const totals=add('span','',foldTitle);totals.setAttribute('role','status');
  const body=add('div','',orderFold);
  const windowOpen=new Set(initialRows?.length?[initialRows[0].id]:rows.length===1?[rows[0].id]:[]);
- const opening=newOpening?options.mountOpeningDetails(orderFold):null;
+ const opening=newOpening?options.mountOpeningDetails?.(orderFold):null;
  function reveal(control){
   orderFold.open=true;
   for(let parent=control.parentElement;parent&&parent!==d;parent=parent.parentElement)
@@ -3845,6 +3860,7 @@ if(route==='windows'){
    otWindowPlanningFields(sec,w);
    const meta=[...sec.children].slice(1);
    function placeMeta(){
+    if(editingOpening){meta.forEach(el=>el.remove());return;}
     if(!newOpening&&w.mode!=='custom'&&w.mode!=='advanced')return;
     const extra=add('div','',sec);extra.className='wm-meta';
     extra.append(...meta);
@@ -4128,7 +4144,7 @@ if(route==='windows'){
   };
  }
  const cancel=add('button','Отмена',footer);
- add('button',copying&&!newOpening?'Сохранить новый тип':'Сохранить замеры',footer).onclick=()=>{
+ add('button',editingOpening?'Применить размеры':copying&&!newOpening?'Сохранить новый тип':'Сохранить замеры',footer).onclick=()=>{
   try{
    const saved=otSaveMeasurementRows(rows,catalog);
    if(copying)saveCopy(saved[0]);
