@@ -796,3 +796,136 @@ test.describe('UX-04 shape picker on the sketch',()=>{
   await expect(arc).toHaveValue('1850');
  });
 });
+
+test.describe('UX-04 repeated measurements on the sketch',()=>{
+ test.use({isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ const fields=d=>({
+  profile:async name=>{
+   d.page().once('dialog',dlg=>dlg.accept());
+   await d.getByLabel('Геометрия',{exact:true}).selectOption(name);
+  },
+  part:name=>d.getByRole('region',{name,exact:true}),
+  mm:name=>d.getByLabel(name+', мм',{exact:true})
+ });
+ test('switching editors preserves alternate profiles and independent depths without saving hidden sides',async({page})=>{
+  const {quick,d,slopes,sill,button,fit,read,closed,open}=await start(page,320);
+  await page.setViewportSize({width:320,height:640});
+  const {profile,part,mm}=fields(d),before=await read();
+  await quick();await button('Вместе').tap();await slopes();await sill();
+  await d.getByLabel('Разные глубины').tap();await mm('Глубина сверху').fill('225');
+  await button('Арка').tap();await mm('Длина по дуге').fill('1840');await mm('Глубина сверху').fill('255');
+  await button('Домик').tap();await mm('Длина левого ската').fill('820');await mm('Длина правого ската').fill('880');
+  await mm('Глубина правого ската').fill('265');await button('Вид детали').tap();
+  await profile('arch');await fit();
+  await expect(part('Арка').getByLabel('Длина по дуге, мм')).toHaveValue('1840');
+  await expect(part('Арка').getByLabel('Глубина, мм',{exact:true})).toHaveValue('255');
+  await profile('rectangle');
+  await expect(part('Верхняя').getByLabel('Длина детали, мм')).toHaveValue('1500');
+  await expect(part('Верхняя').getByLabel('Глубина, мм',{exact:true})).toHaveValue('225');
+  await profile('house');await expect(part('Верхняя правая').getByLabel('Длина детали, мм')).toHaveValue('880');
+  expect(await read()).toEqual(before);await button('Сохранить замеры').tap();await closed();
+  const first=await read(),o=first.orders[0];
+  expect(o.windowTypes[0].geometry.parts.map(p=>p.length)).toEqual([1400,1400,820,880]);
+  await page.reload();await open();await d.locator('.ok-item').tap();
+  await button('Арка').tap();await expect(mm('Длина по дуге')).toHaveValue('');
+  await mm('Длина по дуге').fill('1910');await mm('Глубина сверху').fill('245');
+  await button('Вид детали и стыки').tap();await profile('house');
+  await expect(part('Верхняя правая').getByLabel('Глубина, мм',{exact:true})).toHaveValue('265');
+  await part('Верхняя правая').getByLabel('Длина детали, мм').fill('890');
+  await button('Применить размеры').tap();await button('Арка').tap();
+  await expect(mm('Длина по дуге')).toHaveValue('1910');await expect(mm('Глубина сверху')).toHaveValue('245');
+  await button('Домик').tap();await expect(mm('Длина правого ската')).toHaveValue('890');
+  await button('Применить').tap();expect(await read()).toEqual(first);
+  await button('Сохранить').tap();await closed();await page.reload();
+  const after=await read(),updated=after.orders[0];
+  expect(updated.windowTypes).toHaveLength(1);
+  expect(updated.windowTypes[0].geometry.parts.map(p=>p.length)).toEqual([1400,1400,820,890]);
+  expect(updated.openingKitV1.items).toEqual(o.openingKitV1.items);
+  expect(updated.importedSillsV1).toEqual(o.importedSillsV1);expect(after.journal).toEqual(before.journal);
+ });
+
+ test('each kind keeps its own joints, only the selected edge reaches the measured order',async({page})=>{
+  const {quick,d,slopes,sill,button,fit,read,closed,open}=await start(page,360);
+  const {part,mm}=fields(d),before=await read();
+  await quick();await button('Вместе').tap();await slopes();await sill();await button('Домик').tap();
+  await mm('Длина левого ската').fill('820');await mm('Длина правого ската').fill('880');
+  await d.getByLabel('Разные глубины').tap();await mm('Глубина правого ската').fill('265');
+  await button('Вид детали').tap();
+  const right=part('Верхняя правая'),kind=right.getByLabel('Вид детали');
+  const pieces=right.getByLabel('Длина, мм',{exact:true});
+  await button('Верхняя правая').tap();await expect(button('Стыки')).toBeInViewport({ratio:1});
+  await button('Стыки').tap();await expect(right.locator('summary')).toBeFocused();
+  await right.getByText('Разбить деталь').tap();await pieces.first().fill('500');
+  await right.getByText('Добавить составляющую').tap();await expect(pieces.nth(1)).toHaveValue('380');
+  await button('Верхняя правая').tap();await kind.selectOption('arch');
+  await expect(pieces).toHaveCount(0);await mm('Длина по дуге').fill('920');
+  await expect(right.getByLabel('Глубина, мм',{exact:true})).toHaveValue('265');
+  await kind.selectOption('straight');await expect(pieces).toHaveCount(2);
+  await expect(pieces.first()).toHaveValue('500');await expect(pieces.nth(1)).toHaveValue('380');
+  await kind.selectOption('arch');await expect(mm('Длина по дуге')).toHaveValue('920');
+  await mm('Длина по дуге').tap();
+  await page.setViewportSize({width:360,height:360});
+  const fieldFits=field=>field.evaluate(input=>{
+   const area=input.closest('dialog').querySelector(':scope > details').getBoundingClientRect();
+   const rect=input.getBoundingClientRect();
+   return rect.top>=area.top&&rect.bottom<=area.bottom&&document.elementFromPoint(rect.x+8,rect.y+8)===input;
+  });
+  await expect.poll(()=>fieldFits(mm('Длина по дуге'))).toBe(true);
+  await mm('Длина по дуге').press('Enter');
+  await expect.poll(()=>fieldFits(right.getByLabel('Глубина, мм',{exact:true}))).toBe(true);
+  await page.setViewportSize({width:360,height:740});
+  await button('Подъём и стыки').tap();await fit();
+  const rise=right.getByLabel('Подъём / высота формы, мм');
+  await expect(rise).toBeFocused();await rise.fill('160');
+  await expect(d.getByRole('status')).toContainText('4,54');
+  expect(await read()).toEqual(before);await button('Сохранить замеры').tap();await closed();await page.reload();
+  const saved=await read(),geometry=saved.orders[0].windowTypes[0].geometry;
+  expect(geometry.parts[3]).toMatchObject({geometry:'arch',length:920,depth:265,rise:160});
+  expect(geometry.parts[3]).not.toHaveProperty('pieces');
+  expect(saved.orders[0].importedSillsV1).toHaveLength(1);expect(saved.journal).toEqual(before.journal);
+  await open();await d.locator('.ok-item').tap();await button('Вид детали и стыки').tap();
+  await expect(kind).toHaveValue('arch');await expect(pieces).toHaveCount(0);await expect(rise).toHaveValue('160');
+ });
+
+ test('cancelled changes stay local, a second shape kept for this opening is not a second order line',async({page,context})=>{
+  const {quick,d,slopes,button,fit,read,closed,open}=await start(page,430);
+  const {profile,part,mm}=fields(d);
+  await quick();await slopes();await button('Сохранить замеры').tap();await closed();const original=await read();
+  await open();await d.locator('.ok-item').tap();await button('Вид детали и стыки').tap();
+  await profile('arch');await mm('Длина по дуге').fill('1770');
+  await part('Арка').getByLabel('Глубина, мм',{exact:true}).fill('240');
+  await profile('rectangle');await button('Применить размеры').tap();await button('Арка').tap();
+  await expect(mm('Длина по дуге')).toHaveValue('1770');await expect(mm('Глубина сверху')).toHaveValue('240');
+  await button('Домик').tap();await mm('Длина левого ската').fill('820');await mm('Длина правого ската').fill('880');
+  await button('Вид детали и стыки').tap();await profile('arch');await mm('Длина по дуге').fill('1999');
+  await page.goBack();await button('Выйти без сохранения').tap();await button('Арка').tap();await fit();
+  await expect(mm('Длина по дуге')).toHaveValue('1770');expect(await read()).toEqual(original);
+  await button('Применить').tap();await button('Сохранить').tap();await closed();
+  await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+  await context.setOffline(true);
+  try{
+   await page.reload();await open();await d.locator('.ok-item').tap();
+   await expect(mm('Длина по дуге')).toHaveValue('1770');await expect(mm('Глубина сверху')).toHaveValue('240');
+   await button('Домик').tap();await expect(mm('Длина левого ската')).toHaveValue('');
+   const saved=await read();expect(saved.orders[0].windowTypes).toHaveLength(1);
+   expect(saved.orders[0].windowTypes[0].geometry.parts.map(p=>p.length)).toEqual([1400,1400,1770]);
+   expect(saved.journal).toEqual(original.journal);
+  }finally{await context.setOffline(false);}
+ });
+
+ test('changing a part kind and back keeps a shared type, both numbers and sills',async({page})=>{
+  const {d,button,fill,quick,open,read,closed,slopes,sill}=await start(page,390);
+  await quick();await button('Вместе').tap();await slopes();await sill();await fill('Одинаковых окон, шт.',2);
+  await button('Сохранить замеры').tap();await closed();const original=await read();
+  await open();await d.locator('.ok-item').nth(1).tap();await button('Вид детали и стыки').tap();
+  const upper=fields(d).part('Верхняя'),kind=upper.getByLabel('Вид детали');
+  await kind.selectOption('arch');await upper.getByLabel('Длина по дуге, мм').fill('1840');
+  await kind.selectOption('straight');await expect(upper.getByLabel('Длина детали, мм')).toHaveValue('1500');
+  await button('Применить размеры').tap();await button('Применить').tap();
+  await button('Сохранить').tap();await closed();await page.reload();
+  const after=await read();
+  for(const key of ['windowTypes','windowAllocations','openingKitV1','importedSillsV1'])
+   expect(after.orders[0][key]).toEqual(original.orders[0][key]);
+  expect(after.journal).toEqual(original.journal);
+ });
+});

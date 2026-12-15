@@ -271,19 +271,20 @@ function profileBar(host,dims,change,title='Форма проёма'){
  collapse();sync();
  return {bar,extra,collapse,sync,show(v){bar.hidden=!v;if(!v)collapse();}};
 }
-function dimensionsEntry(fields,inputs,size,quantity){
+function dimensionsEntry(fields,inputs,size,quantity,previous=new Map()){
  const parts=size?.parts||[];
  let profile=size?.geometry||'rectangle';
  const options=div(fields.parentElement,'ok-dimension-options ok-kit');
  fields.after(options);
- const toggle=tick(options,'Разные глубины',!!parts.length&&!size.depth);
+ const splitBefore=!!parts.length&&(!size.depth||[...previous.values()].some(p=>p.depth>0&&p.depth!==size.depth));
+ const toggle=tick(options,'Разные глубины',splitBefore);
  const bySide=div(fields,'ok-depths');
  const splitKeys=['left','right','top','topRight','lowDepth'];
  const keys=['height','width','second','bottom','depth',...splitKeys];
  for(const k of ['second','bottom'])inputs[k]=number(fields,'');
  for(const k of splitKeys)inputs[k]=number(bySide,'');
  const sides=()=>root.OtMeasurementModel.windowParts(profile).map(p=>p.side);
- const cache=new Map(parts.map(p=>[p.side,{length:p.length,depth:p.depth}]));
+ const cache=new Map([...previous,...parts.map(p=>[p.side,p])]);
  const pitched=()=>profile==='triangle'||profile==='house';
  const arc=()=>profile==='arch'||profile==='halfarch';
  const roles=()=>sides().map((side,i)=>({
@@ -291,13 +292,24 @@ function dimensionsEntry(fields,inputs,size,quantity){
   dep:i===3&&!pitched()?'lowDepth':splitKeys[i]
  }));
  function saveFields(){
-  for(const {side,len,dep} of roles())cache.set(side,{length:inputs[len].value,depth:toggle.checked||separatedBefore?inputs[dep].value:undefined});
+  for(const {side,len,dep} of roles())cache.set(side,{...cache.get(side),side,length:inputs[len].value,
+   depth:toggle.checked||separatedBefore?inputs[dep].value:undefined});
+ }
+ // Only the active profile belongs in the order. The other sides live in this editor.
+ function otherSides(){
+  const active=new Set(sides()),drafts=new Map();
+  for(const [side,p] of cache){
+   if(active.has(side))continue;
+   const depth=toggle.checked?(p.depth??inputs.depth.value):inputs.depth.value;
+   drafts.set(side,{...p,side,length:+p.length,depth:+depth});
+  }
+  return drafts;
  }
  function loadFields(){
   for(const {side,len,dep} of roles()){
    const old=cache.get(side);
-   inputs[len].value=old?.length??'';
-   inputs[dep].value=old?.depth??inputs.depth.value;
+   inputs[len].value=old?.length||'';
+   inputs[dep].value=(old?.depth??inputs.depth.value)||'';
   }
  }
  if(parts.length)loadFields();
@@ -334,7 +346,7 @@ function dimensionsEntry(fields,inputs,size,quantity){
   if(quantity)quantity.parentElement.classList.toggle('ok-single',!wall||split);
  }
  function apply(row){
-  const split=toggle.checked,source=new Map(row.parts.map(p=>[p.side,p]));
+  const split=toggle.checked,source=new Map([...previous,...row.parts.map(p=>[p.side,p])]);
   const list=roles().map(({side,len,dep})=>({...source.get(side),side,length:+inputs[len].value,depth:+inputs[split?dep:'depth'].value}));
   const result={...row,geometry:profile,parts:list};
   const common=list.every(p=>p.depth===list[0].depth);
@@ -346,7 +358,7 @@ function dimensionsEntry(fields,inputs,size,quantity){
   else delete result.depth;
   return result;
  }
- return {toggle,options,sync,apply,keys,current:()=>profile,active:()=>active().map(k=>inputs[k]),
+ return {toggle,options,sync,apply,otherSides,keys,current:()=>profile,active:()=>active().map(k=>inputs[k]),
   select(v){saveFields();profile=v;loadFields();},
   reset(){cache.clear();profile='rectangle';toggle.checked=false;separatedBefore=false;},
   hasDepth:()=>keys.some(k=>!!inputs[k].value)||[...cache.values()].some(p=>!!(p.length||p.depth))};
@@ -517,7 +529,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  mode(enabled);
  return {
   hasWall,hasSill,focus:()=>frame.box.hidden?focus():plan.focus({preventScroll:true}),switcher,
-  geometry:dimensions.apply,collapse:()=>profiles?.collapse(),
+  geometry:dimensions.apply,otherSides:dimensions.otherSides,collapse:()=>profiles?.collapse(),
   ready:()=>wallInputs().every(i=>!!i.value),
   firstMissing:()=>[...(hasWall()?wallInputs():[]),...(hasSill()?[length,sillDepth]:[])].find(i=>!(+i.value>0)),
   changed:()=>choices()!==originalChoices||dimensions.current()!=='rectangle',
@@ -712,7 +724,7 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
   back.setAttribute('aria-label','К списку проёмов');
   hint.textContent=editable?'Сохранение — в списке проёмов':'';
   const initial=one?.choice||model.inherited(work,id);
-  let size=dimensions(row),staged,frame,addSill,drawingView,dims,geometry;
+  let size=dimensions(row),staged,frame,addSill,drawingView,dims,geometry,previous=new Map();
   const source=one?model.editableType(work,id,row):null;
   const inputs={};
   if(one){
@@ -725,15 +737,17 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
     const base=staged||source;
     if(!base||base.mode==='custom'||!['rectangle','triangle','house','arch','halfarch','square'].includes(base.geometry))return;
     const template=root.OtMeasurementModel.windowParts(base.geometry);
-    if(template.length!==base.parts.length||base.parts.some((p,i)=>p.side!==template[i].side||
-       p.enabled===false||p.pieces?.length||p.geometry&&p.geometry!==(p.side==='Арка'?'arch':p.side==='Полуарка'?'halfarch':'straight'))||
+    const needsDetails=p=>p.enabled===false||p.pieces?.length||kindOf(p)!==kindOf({side:p.side});
+    if(template.length!==base.parts.length||base.parts.some((p,i)=>p.side!==template[i].side||needsDetails(p))||
        base.parts[0].length!==base.parts[1].length)return;
     for(const [key,t] of [['height','Высота, мм'],['width','Ширина, мм'],['depth','Глубина откоса, мм']])
      inputs[key]=number(fields,t,size[key]);
-    dims=dimensionsEntry(fields,inputs,size);
+    dims=dimensionsEntry(fields,inputs,size,null,previous);
     dims.sync(true);
     const refresh=()=>{dims.sync(true);drawingView?.refresh();};
     dims.toggle.onchange=refresh;
+    // Keep an alternate shape with joints in the full editor, where they are visible.
+    if([...previous.values()].some(needsDetails))return;
     profiles=profileBar(frame,dims,refresh);
     frame.before(profiles.bar,profiles.extra);
    }
@@ -750,10 +764,12 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
       try{
        const seed=geometry();
        if(seed.mode==='simple')seed.mode='advanced';
-       const before=JSON.stringify(seed);
-       editGeometry(seed,one.no,edited=>{
+       const drafts=dims?.otherSides()??previous;
+       const before=JSON.stringify([seed,...drafts]);
+       editGeometry(seed,one.no,(edited,otherSides)=>{
         if(!edited.parts.some(p=>p.enabled!==false))throw Error('Добавьте хотя бы одну деталь откоса');
-        if(JSON.stringify(edited)===before)return;
+        if(JSON.stringify([edited,...otherSides])===before)return;
+        previous=otherSides;
         staged=structuredClone(edited);size=dimensions(staged);
         drawingView.detach();drawingView=null;
         profiles?.bar.remove();profiles?.extra.remove();profiles=null;
@@ -763,11 +779,12 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,fi
         }
         dims=null;createDimensions();showMeasures();draw();status.textContent='';
         measures.querySelector('button').focus({preventScroll:true});
-       });
+       },drafts);
       }catch(e){status.textContent=e.message;}
      },'ok-geometry');
      edit.setAttribute('aria-label','Вид детали и стыки');
      const label=el(edit,'span','Вид детали и стыки');
+     if(inputs.width&&!profiles)el(label,'small','Здесь можно вернуться к сложной форме');
      if(!inputs.width){
       el(label,'small',sizeCaption(size));
       if(depthCaption(size))el(label,'small',depthCaption(size));

@@ -263,6 +263,12 @@ function resize(db,id,draft,item,size){
  const row=baseRows(db,id).find(w=>String(w.id)===item.rowId);
  return reshape(db,id,draft,item,resizedRow(editableType(db,id,row),size));
 }
+// Switching a part kind can restore its fields in a different insertion order.
+// Side, node and segment order still matters for the drawing and cutting list.
+function geometryKey(value){
+ return JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+  ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+}
 function checkedGeometry(source,edited){
  if(!edited||edited.id!==source.id||edited.count!==1)throw Error('Проверьте тип и количество окон');
  const m=root.OtMeasurementModel||require('./measure-model.js');
@@ -277,7 +283,7 @@ function checkedGeometry(source,edited){
  if(!m.specification({...geometry,id,count},geo.expand).length)throw Error('Добавьте хотя бы одну деталь откоса');
  // Opening the advanced controls alone must not create another type.
  const sameMode=source.mode!=='custom'&&geometry.mode!=='custom';
- if(keys.every(k=>(k==='mode'&&sameMode)||JSON.stringify(geometry[k])===JSON.stringify(source[k])))return null;
+ if(keys.every(k=>(k==='mode'&&sameMode)||geometryKey(geometry[k])===geometryKey(source[k])))return null;
  // Legacy scalar dimensions are only valid when all corresponding sides agree.
  for(const k of ['width','height','depth'])delete geometry[k];
  if(geometry.mode!=='custom'&&geometry.geometry==='rectangle'){

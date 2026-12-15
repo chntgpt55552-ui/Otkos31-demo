@@ -3474,7 +3474,7 @@ function otQuickWindowEditor(order,initialKind,initialShape){
      let next=addMeasuredWindowType(database,active.id,row);
      if(needed||active.openingKitV1)next=window.OtOpeningKit.add(next,active.id,row.id,row.count,size,choice,defaults);
      commitMeasurement(next);
-    },{mountOpeningDetails:kit.mountAdvanced,hasOpeningDraft:()=>hasInput()||kit.changed()});
+    },{mountOpeningDetails:kit.mountAdvanced,hasOpeningDraft:()=>hasInput()||kit.changed(),sideDrafts:kit.otherSides()});
     if(!advanced?.open)throw Error('Не удалось открыть редактор формы.');
     dialog.close();
    }else{
@@ -3755,7 +3755,7 @@ function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='openingKit'){
   const order=currentOrder(),base=database;if(!order)return;
   return window.OtKitUI.board({db:base,order,protectDraft:otProtectMeasurementDraft,finishMeasurement:otFinishMeasurement,
-   editGeometry:(row,openingNumber,apply)=>otOpenProductionEditor('windows',[row],apply,{openingNumber}),
+   editGeometry:(row,openingNumber,apply,sideDrafts)=>otOpenProductionEditor('windows',[row],apply,{openingNumber,sideDrafts}),
    addWindow:()=>otQuickWindowEditor(order),editSills:()=>otOpenSillEditor(),
    commit:next=>{
     if(database!==base||currentOrder()!==order)throw Error('Заказ изменился. Откройте комплектацию заново.');
@@ -3853,6 +3853,7 @@ if(route==='windows'){
  const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3});
  const labels=new Map(),partsOpen=new Set(),extraOpen=new Set(),undoNodes=new Map();
  const rememberedParts=new Map(),kindDrafts=new WeakMap();
+ if(newOpening&&options.sideDrafts)rememberedParts.set(rows[0].id,structuredClone(options.sideDrafts));
  function sizeText(w){
   if(w.measurementKind==='parts')return 'Отдельные детали';
   if(w.mode==='custom')return 'Произвольный контур';
@@ -4073,14 +4074,33 @@ if(route==='windows'){
     slot.style.height=(panel.offsetHeight+8)+'px';panel.before(slot);
     const done=add('button','Готово',panel);
     done.className='wm-side-done';
+    const details=panel.querySelector(':scope > details'),bend=panel.querySelector('.wm-bend');
+    const more=details&&bend?add('button','',panel):null;
+    const describe=()=>{more.textContent=bend.hidden?'Стыки':'Подъём и стыки';};
+    const viewport=window.visualViewport;
     const place=()=>{
+     if(!panel.classList.contains('wm-on-sketch'))return;
      const r=sketch.getBoundingClientRect();
      panel.style.top=(r.top+r.height/2-sec.getBoundingClientRect().top-sec.clientTop)+'px';
+     // On Android the keyboard may shrink only the visual viewport.
+     const focus=document.activeElement;
+     if(!panel.contains(focus))return;
+     const bounds=orderFold.getBoundingClientRect(),box=panel.getBoundingClientRect();
+     const top=Math.max(viewport?.offsetTop||0,getComputedStyle(foldTitle).position==='sticky'
+      ?foldTitle.getBoundingClientRect().bottom:bounds.top);
+     const bottom=Math.min(bounds.bottom,viewport?viewport.offsetTop+viewport.height:innerHeight);
+     const area=box.height<=bottom-top?box:focus.getBoundingClientRect();
+     if(bottom>top&&(area.top<top||area.bottom>bottom))
+      orderFold.scrollTop+=(area.top+area.bottom-top-bottom)/2;
     };
     const resize=new ResizeObserver(place);
     const close=()=>{
      panel.removeEventListener('focusout',leave);panel.onkeydown=null;
-     resize.disconnect();slot.remove();done.remove();
+     panel.removeEventListener('change',describe);
+     d.removeEventListener('close',close);
+     viewport?.removeEventListener('resize',place);
+     panel.removeEventListener('focusin',place);
+     resize.disconnect();slot.remove();done.remove();more?.remove();
      panel.classList.remove('wm-on-sketch');panel.style.removeProperty('top');
     };
     const finish=()=>{
@@ -4091,13 +4111,26 @@ if(route==='windows'){
     const leave=e=>{if(!panel.contains(e.relatedTarget))close();};
     panel.addEventListener('focusout',leave);
     done.onpointerdown=e=>e.preventDefault();
+    if(more){
+     more.type='button';more.className='wm-side-more';
+     describe();panel.addEventListener('change',describe);
+     more.onpointerdown=e=>e.preventDefault();
+     more.onclick=()=>{
+      close();details.open=true;
+      const control=bend.hidden?details.querySelector('summary'):bend.querySelector('input');
+      reveal(control);control.select?.();
+     };
+    }
     panel.onkeydown=e=>{
      if(e.key!=='Enter'||e.isComposing||![length,depth].includes(e.target))return;
      e.preventDefault();e.stopPropagation();
      if(e.target===length){depth.focus();depth.select();}else finish();
     };
     done.type='button';done.onclick=finish;
-    panel.classList.add('wm-on-sketch');place();resize.observe(sketch);
+    panel.classList.add('wm-on-sketch');place();resize.observe(sketch);resize.observe(orderFold);
+    viewport?.addEventListener('resize',place);
+    d.addEventListener('close',close,{once:true});
+    panel.addEventListener('focusin',place);
     sketch.scrollIntoView({block:'center',inline:'nearest'});
     target.focus({preventScroll:true});target.select();
     return true;
@@ -4212,11 +4245,12 @@ if(route==='windows'){
       if(next===prev)return;
       // A width is not the measured length of an arc. Restore previous inputs on a round trip.
       const saved=kindDrafts.get(p)||new Map();
-      const keys=['geometry','rise','direction','length'];
+      // Joints describe this measured length only. Depth belongs to the side.
+      const keys=['geometry','rise','direction','length','pieces'];
       saved.set(prev,Object.fromEntries(keys.filter(k=>Object.hasOwn(p,k)).map(k=>[k,p[k]])));
       kindDrafts.set(p,saved);
       const values=saved.get(next)||{geometry:next,length:0};
-      for(const k of keys)delete p[k];
+      for(const k of keys)if(!Object.hasOwn(values,k))delete p[k];
       Object.assign(p,values);
       length.value=p.length||'';rise.value=p.rise??'';dir.value=p.direction||'out';
       editor?.refresh();
@@ -4267,7 +4301,11 @@ if(route==='windows'){
  add('button',editingOpening?'Применить размеры':copying&&!newOpening?'Сохранить новый тип':'Сохранить замеры',footer).onclick=()=>{
   try{
    const saved=otSaveMeasurementRows(rows,catalog);
-   if(copying)saveCopy(saved[0]);
+   if(editingOpening){
+    const otherSides=new Map(rememberedParts.get(saved[0].id));
+    for(const p of saved[0].parts)otherSides.delete(p.side);
+    saveCopy(saved[0],otherSides);
+   }else if(copying)saveCopy(saved[0]);
    else{
     if(currentOrder()!==o)throw Error('Заказ изменился. Откройте замеры заново.');
     if(JSON.stringify(saved)!==JSON.stringify(o.windowTypes||[]))otSavePassport({windowTypes:saved});
@@ -7933,8 +7971,13 @@ dialog.ot-window-editor .wm-side .wm-bend[hidden]{display:none}
 dialog.ot-window-editor .wm-on-sketch>.wm-kind{margin:0 0 6px}
 dialog.ot-window-editor .wm-on-sketch>.wm-bend{display:none}
 dialog.ot-window-editor .wm-on-sketch>.wm-side-done{top:2px;right:6px;height:48px;margin:0!important;padding:0 8px!important;background:transparent}
+dialog.ot-window-editor .wm-on-sketch>.wm-side-more{width:100%;margin:5px 0 0!important;min-height:44px;font-size:14px!important;padding:5px!important;background:#263334;color:#f6cf90}
 dialog.ot-window-editor .wm-on-sketch>strong{margin-right:78px;min-height:40px}
 dialog.ot-window-editor .wm-side.wm-on-sketch{padding:5px 9px 10px;width:min(99%,340px)}
+@media(max-height:460px){
+ dialog.ot-window-editor .wm-side.wm-on-sketch{padding-block:1px 3px}
+ dialog.ot-window-editor .wm-on-sketch>.wm-side-more{margin-top:0!important}
+}
 dialog.ot-window-editor .wm-on-sketch>.wm-pair label{font-size:13px}
 dialog.ot-window-editor .wm-on-sketch>.wm-pair input{margin:0}
 dialog.ot-window-editor .wm-side .wm-bend select{margin:0}

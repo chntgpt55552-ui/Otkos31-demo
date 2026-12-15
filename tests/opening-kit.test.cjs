@@ -225,3 +225,22 @@ test('one remeasured sketch updates linked labour without rewriting the quoted p
  assert.deepEqual(next.journal,db.journal);
  assert.deepEqual(db,before);
 });
+
+test('reordered shape fields do not split an opening, but changed segment order does',()=>{
+ const db=kit.add(project(2),'child','a',2,sill,lg);
+ const g=db.orders[0].windowTypes[0].geometry;
+ g.mode='advanced';
+ g.parts[2].pieces=[{length:700,depth:220},{length:500,depth:250}];
+ const draft=kit.getDraft(db,'child'),{row,items}=draft.groups[0],seed=kit.editableType(db,'child',row);
+ const before=structuredClone(draft);
+ const old=seed.parts[2];
+ seed.parts[2]={pieces:old.pieces.map(({length,depth})=>({depth,length})),...Object.fromEntries(Object.entries(old).filter(([k])=>k!=='pieces').reverse())};
+ assert.equal(kit.reshape(db,'child',draft,items[1],seed),db);
+ assert.deepEqual(draft,before);
+ seed.parts[2].pieces.reverse();
+ const next=kit.save(kit.reshape(db,'child',draft,items[1],seed),'child',draft);
+ assert.deepEqual(next.orders[0].windowTypes.map(t=>t.planned),[1,1]);
+ assert.deepEqual(next.orders[0].windowTypes.map(t=>t.geometry.parts[2].pieces.map(p=>p.length)),[[700,500],[500,700]]);
+ assert.deepEqual(next.orders[1].importedSillsV1,db.orders[1].importedSillsV1);
+ assert.deepEqual(next.journal,db.journal);
+});
