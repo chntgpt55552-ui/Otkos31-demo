@@ -256,3 +256,19 @@ test('quick profiles expand to the measured sides exactly once per physical open
  }
  assert.throws(()=>model.windowParts('unknown'),/геометрия/);
 });
+
+test('derive common dimensions from sides without flattening an asymmetric, curved or jointed opening',()=>{
+ const row={...make(2600,'simple'),geometry:'rectangle',width:2500,height:1500};
+ assert.deepEqual(model.dimensions(row),{width:2600,height:1400,depth:250});
+ assert.equal(model.uniformRectangle(row),true);
+ assert.equal(row.width,2500);
+ row.parts[0].length=1420;row.parts[1].depth=255;
+ assert.equal(model.uniformRectangle(row),false);
+ model.syncDimensions(row);
+ assert.equal(row.width,2600);assert.equal(row.height,undefined);assert.equal(row.depth,undefined);
+ row.parts[2].geometry='arch';assert.equal(model.dimensions(row).width,undefined);
+ row.parts=make(2600,'simple').parts;
+ row.parts[2].pieces=[{length:1200,depth:250},{length:1400,depth:200}];
+ assert.equal(model.uniformRectangle(row),false);assert.equal(model.dimensions(row).depth,undefined);
+ assert.deepEqual(model.dimensions({...row,mode:'custom'}),{});
+});

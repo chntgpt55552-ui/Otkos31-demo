@@ -1,7 +1,7 @@
-/* One pointer edits one point. Scrolling the drawing and cancelled drags are read-only. */
+/* A gesture previews one change. The measurement itself changes only on a valid release. */
 (function(root){
 'use strict';
-function mount(host,nodes,onCommit){
+function mount(host,nodes,onCommit,{onError,onEdit,onPreview}={}){
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
  svg.setAttribute('viewBox','0 0 320 240');
  svg.setAttribute('aria-label','Контур проёма, размеры в миллиметрах');
@@ -17,17 +17,18 @@ function mount(host,nodes,onCommit){
   el('text',{x,y,fill:color,'font-size':15,'font-weight':600,'text-anchor':'middle',
    'dominant-baseline':'central','paint-order':'stroke',stroke:'#152022','stroke-width':4,'pointer-events':'none'}).textContent=value;
  }
- function draw(){
+ function draw(points=nodes){
   svg.replaceChildren();
-  if(!nodes.length){text(160,120,'Добавьте узлы контура','#ccd8d9');return;}
-  const edges=nodes.map((a,i)=>{
-   const b=nodes[(i+1)%nodes.length],c=Math.hypot(b.x-a.x,b.y-a.y),h=Math.abs(a.rise||0);
+  if(!points.length){text(160,120,'Добавьте узлы контура','#ccd8d9');return;}
+  const edges=points.map((a,i)=>{
+   const b=points[(i+1)%points.length],dx=b.x-a.x,dy=b.y-a.y,c=Math.hypot(dx,dy),h=Math.abs(a.rise||0);
    const r=h&&c?c*c/(8*h)+h/2:0;
    const d='M'+a.x+' '+a.y+(r?' A'+r+' '+r+' 0 '+(h>c/2?1:0)+' '+(a.rise>0?1:0)+' ':' L')+b.x+' '+b.y;
    const edge=el('path',{d,fill:'none','vector-effect':'non-scaling-stroke',
     stroke:a.enabled===false?'#8b9b9e':'#edc586','stroke-width':a.enabled===false?1.5:3});
    if(a.enabled===false)edge.setAttribute('stroke-dasharray','5 5');
-   return {edge,a,b,length:r?r*4*Math.atan2(2*h,c):c};
+   // The signed rise runs along the chord normal, including for sloping sides and major arcs.
+   return {i,edge,a,b,nx:dy/c,ny:-dx/c,length:r?r*4*Math.atan2(2*h,c):c};
   });
   // Fit actual arcs, not just their end points. Keep the transform steady during a drag.
   if(!active){
@@ -35,48 +36,99 @@ function mount(host,nodes,onCommit){
    scale=Math.min(226/Math.max(1,b.width),166/Math.max(1,b.height));
    tx=160-(b.x+b.width/2)*scale;ty=120-(b.y+b.height/2)*scale;
   }
-  const X=x=>x*scale+tx,Y=y=>y*scale+ty;
-  for(const {edge,a,b,length} of edges){
+  const X=x=>x*scale+tx,Y=y=>y*scale+ty,grips=[];
+  for(const {i,edge,a,b,nx,ny,length} of edges){
    edge.setAttribute('transform','translate('+tx+' '+ty+') scale('+scale+')');
    if(a.enabled===false||!length)continue;
-   const p=edge.getPointAtLength(edge.getTotalLength()/2);
+   const h=a.rise||0,x=X((a.x+b.x)/2+nx*h),y=Y((a.y+b.y)/2+ny*h);
    const side=Math.abs(b.y-a.y)>Math.abs(b.x-a.x);
-   const x=X(p.x),y=Y(p.y);
-   text(x+(side?(x<160?-28:28):0),y+(side?0:y<120?-15:15),Math.round(length),'#f9dfae');
+   text(x+(side?(x<160?-30:30):0),y+(side?0:y<120?-20:20),Math.round(length),'#f9dfae');
+   el('path',{d:'M'+x+' '+(y-10)+'l10 10 -10 10 -10 -10Z',fill:active?.i===i&&active.arc?'#fff':'#edc586',stroke:'#152022','stroke-width':2});
+   grips.push({i,x,y,arc:true,nx,ny});
   }
-  nodes.forEach((n,i)=>{
+  points.forEach((n,i)=>{
    const x=X(n.x),y=Y(n.y);
-   el('circle',{cx:x,cy:y,r:10,fill:active?.i===i?'#edc586':'#315d61',stroke:'#daf0e9','stroke-width':2});
+   el('circle',{cx:x,cy:y,r:10,fill:active?.i===i&&!active.arc?'#edc586':'#315d61',stroke:'#daf0e9','stroke-width':2});
    text(x+(x<160?-21:21),y+(y<120?-12:12),'Т'+(i+1),'#ddf0ec');
-   const target=el('circle',{cx:x,cy:y,r:29,fill:'transparent','data-node':i+1});
+   grips.push({i,x,y,arc:false});
+  });
+  for(const grip of grips){
+   const {i,x,y,arc}=grip;
+   const target=el('circle',{cx:x,cy:y,r:29,fill:'transparent',[arc?'data-arc':'data-node']:i+1,
+    tabindex:0,role:'button','aria-label':(arc?'Подъём дуги от Т':'Координаты Т')+(i+1)});
    target.style.cssText='touch-action:none;cursor:grab';
-   // Prevent the browser treating a completed node drag as a fling and swallowing the next tap.
+   target.onkeydown=e=>{
+    if(!active&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onEdit?.(i,arc?'rise':'x');}
+   };
    target.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
    target.onpointerdown=e=>{
-    if(active||e.button!==0)return;
+    if(active||e.button!==0||!e.isPrimary)return;
+    const ctm=svg.getScreenCTM();
+    if(!ctm||!(ctm.a>0))return;
     e.preventDefault();
-    active={i,x:n.x,y:n.y,cx:e.clientX,cy:e.clientY,id:e.pointerId,ratio:scale*svg.getScreenCTM().a};
+    // Where two finger targets overlap, use the closest visible marker.
+    const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(ctm.inverse());
+    const dist=g=>Math.hypot(p.x-g.x,p.y-g.y);
+    const nearest=grips.reduce((a,b)=>dist(b)<dist(a)?b:a,grip);
+    active={...nearest,cx:e.clientX,cy:e.clientY,id:e.pointerId,ratio:scale*ctm.a};
     svg.setPointerCapture(e.pointerId);
    };
-  });
+  }
+ }
+ function update(e){
+  const {i,cx,cy,ratio,nx,ny,arc}=active,dx=e.clientX-cx,dy=e.clientY-cy;
+  if(!active.moved&&Math.hypot(dx,dy)<5)return;
+  active.moved=true;
+  const n=nodes[i];
+  if(arc){
+   const rise=(n.rise||0)+(dx*nx+dy*ny)/ratio;
+   // Allow a curved side to be straightened without hitting a single pixel.
+   active.change={rise:Math.abs(rise*ratio)<3?0:Math.round(rise)};
+  }else{
+   active.change={x:n.x+Math.round(dx/ratio),y:n.y+Math.round(dy/ratio)};
+  }
+ }
+ function preview(){
+  const points=nodes.slice();
+  points[active.i]={...points[active.i],...active.change};
+  return points;
  }
  svg.onpointermove=e=>{
   if(!active||active.id!==e.pointerId)return;
-  const {i,x,y,cx,cy,ratio}=active,dx=e.clientX-cx,dy=e.clientY-cy;
-  if(!active.moved&&Math.hypot(dx,dy)<5)return;
-  active.moved=true;
-  nodes[i].x=Math.round(x+dx/ratio);nodes[i].y=Math.round(y+dy/ratio);draw();
+  update(e);
+  if(!active.moved)return;
+  draw(preview());
+  const {i,arc,change}=active;
+  onPreview?.((arc?'Дуга от Т'+(i+1)+' · подъём '+change.rise:'Т'+(i+1)+' · X '+change.x+' · Y '+change.y)+' мм');
  };
  function finish(e,cancel){
   if(!active||e.pointerId!==active.id)return;
-  const {i,x,y}=active;active=null;
-  if(cancel)Object.assign(nodes[i],{x,y});
-  draw();
-  if(x!==nodes[i].x||y!==nodes[i].y)onCommit?.({i,x,y});
+  if(!cancel)update(e);
+  const {i,arc,moved,change}=active;
+  const points=preview();
+  active=null;
+  onPreview?.('');
+  if(cancel){draw();return;}
+  if(!moved){onEdit?.(i,arc?'rise':'x');return;}
+  const n=nodes[i],before=arc?{i,rise:n.rise}:{i,x:n.x,y:n.y};
+  if(Object.keys(change).every(k=>(n[k]??0)===change[k])){draw();return;}
+  const r=svg.getBoundingClientRect();
+  try{
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)throw Error('Палец вышел за сетку');
+   if(points.length>=3)root.OtCustomContour.contour(points);
+  }catch(err){
+   draw();onError?.(err.message+'. Сдвиг отменён.');return;
+  }
+  Object.assign(n,change);
+  draw();onCommit?.(before);
  }
  svg.onpointerup=e=>finish(e,false);
  svg.onpointercancel=svg.onlostpointercapture=e=>finish(e,true);
- svg.refresh=draw;draw();
+ svg.refresh=()=>{
+  if(active){active=null;onPreview?.('');}
+  draw();
+ };
+ draw();
  return svg;
 }
 root.OtContourEditor={mount};

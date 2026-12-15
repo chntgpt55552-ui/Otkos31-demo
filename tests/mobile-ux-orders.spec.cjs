@@ -373,7 +373,7 @@ for(const width of [320,430,1024]){
   const card=page.locator('#ot-order-card');
   const before=await page.evaluate(()=>window.otDatabaseSnapshot());
   const quick=card.locator('#oc-add-window');
-  const construct=card.getByRole('button',{name:'Конструктор окон',exact:true});
+  const construct=card.getByRole('button',{name:'Замеры и эскизы',exact:true});
   await expect(card.getByRole('tab')).toHaveCount(3);
   await expect(quick).toBeInViewport({ratio:1});
   await expect(construct).toBeHidden();
@@ -386,13 +386,12 @@ for(const width of [320,430,1024]){
   await expect(construct).toBeInViewport({ratio:1});
   expect((await construct.boundingBox()).height).toBeGreaterThanOrEqual(48);
   await construct.click();
-  await expect(page).toHaveURL(/\/window-constructor$/);
+  await expect(page).toHaveURL(/\/measurements$/);
   await expect(page.locator('dialog[open]')).toHaveCount(1);
   await expect(card.locator('#ot-project-constructor')).toHaveCount(0);
   const editor=page.getByRole('dialog',{name:'Окна и размеры'});
-  const mode=editor.getByLabel('Режим замера');
-  await mode.selectOption('custom');
-  await expect(mode).toHaveValue('custom');
+  await editor.getByRole('button',{name:'Контур пальцем'}).click();
+  await expect(editor.locator('svg.wm-contour')).toBeVisible();
   expect(await editor.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   await page.goBack();await expect(construct).toBeFocused();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
@@ -415,10 +414,10 @@ test('UX empty measurements have one primary entry and passport expands inside t
  const before=await page.evaluate(()=>window.otDatabaseSnapshot());
  await expect(card.getByRole('button',{name:'Ввести замеры',exact:true})).toHaveCount(1);
  await calculationSection(page,'measure');
- await card.getByRole('button',{name:'Конструктор окон',exact:true}).click();
+ await card.getByRole('button',{name:'Замеры и эскизы',exact:true}).click();
  const editor=page.getByRole('dialog',{name:'Окна и размеры'});
- await expect(editor.getByRole('button',{name:'+ Добавить тип окна',exact:true})).toBeVisible();
- await expect(editor.getByLabel('Высота, мм',{exact:true})).toHaveCount(0);
+ await expect(editor.getByRole('button',{name:'Сохранить замеры',exact:true})).toBeVisible();
+ await expect(editor.getByLabel('Высота, мм',{exact:true})).toBeVisible();
  await page.goBack();
  await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await card.locator('#oc-management > summary').click();
@@ -735,7 +734,7 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
  const constructor=page.locator('#ot-project-constructor');
  const stages=constructor.getByRole('combobox',{name:'Этап конструктора'});
  const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
- const openMeasurements=()=>constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
+ const openMeasurements=()=>constructor.getByRole('button',{name:/Замеры и эскизы|Ввести замеры/}).click();
  const snapshot=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const before=await snapshot();
  await stages.selectOption('measure');
@@ -743,7 +742,7 @@ test('UX-08 mobile saved draft navigation '+width+'px',async({page})=>{
  for(const [name,mode] of [['Контрольный тип 2','advanced'],['Контрольный тип 3','custom']]){
   const row=editor.locator(`details:has(> summary:has-text("${name} · 1 шт."))`);
   await row.locator(':scope > summary').click();
-  await row.getByLabel('Режим замера').selectOption(mode);
+  await row.getByRole('button',{name:mode==='custom'?'Контур пальцем':'Вид детали и стыки',exact:true}).click();
  }
  await editor.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
  await expect(editor).toHaveCount(0);
@@ -1368,7 +1367,7 @@ test('first window previews measured length, preserves draft on advanced entry a
  await start.click();
  await editor.getByLabel('Высота, мм',{exact:true}).fill('1500');
  await editor.getByRole('button',{name:'Другая форма или разные глубины'}).click();
- await expect(editor.getByLabel('Режим замера')).toHaveValue('advanced');
+ await expect(editor.locator('.wm-type[open]').last()).toHaveAttribute('data-geometry-mode','advanced');
  await expect(editor.getByLabel('Длина детали, мм',{exact:true}).first()).toHaveValue('1500');
  await page.goBack();
  await expect(start).toBeFocused();

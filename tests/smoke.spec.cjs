@@ -1306,7 +1306,7 @@ test('constructor measurement editor fills viewport and returns to same construc
  await page.locator('[data-oc-route="constructor"]').click();
  const constructor=page.locator('#ot-project-constructor');
  await constructor.getByRole('button',{name:/^Далее ·/}).click();
- await constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
+ await constructor.getByRole('button',{name:/Замеры и эскизы|Ввести замеры/}).click();
  const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
  await expect(editor).toBeVisible();
  const bounds=await editor.boundingBox();
@@ -1339,7 +1339,7 @@ test('constructor preserves measurement modes and confirmed saves across steps a
  const constructor=page.locator('#ot-project-constructor');
  const stages=constructor.getByRole('combobox',{name:'Этап конструктора'});
  const editor=page.locator('dialog.ot-constructor-fullscreen[open]');
- const openMeasurements=()=>constructor.getByRole('button',{name:/Замеры и геометрия/}).click();
+ const openMeasurements=()=>constructor.getByRole('button',{name:/Замеры и эскизы|Ввести замеры/}).click();
  const snapshot=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const before=await snapshot();
  await stages.selectOption('measure');
@@ -1347,7 +1347,7 @@ test('constructor preserves measurement modes and confirmed saves across steps a
  for(const [name,mode] of [['Контрольный тип 2','advanced'],['Контрольный тип 3','custom']]){
   const row=editor.locator(`details:has(> summary:has-text("${name} · 1 шт."))`);
   await row.locator(':scope > summary').click();
-  await row.getByLabel('Режим замера').selectOption(mode);
+  await row.getByRole('button',{name:mode==='custom'?'Контур пальцем':'Вид детали и стыки',exact:true}).click();
  }
  await editor.getByRole('button',{name:'Сохранить замеры',exact:true}).click();
  await expect(editor).toHaveCount(0);

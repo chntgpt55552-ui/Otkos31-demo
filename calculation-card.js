@@ -155,7 +155,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   metric(measure.body,w.name||'Окно').textContent=otCalculationCard.describeWindow(w)+' · '+w.count+' шт.';
  }
  for(const s of sills||[])metric(measure.body,s.label||'Подоконник').textContent=s.length+' × '+s.depth+' мм · '+s.count+' шт.';
- route(measure.body,'Размеры окон','windows');route(measure.body,'Размеры подоконников','sills');route(measure.body,'Открыть раскрой','cut');
+ route(measure.body,'Замеры и эскизы','windows');route(measure.body,'Размеры подоконников','sills');route(measure.body,'Открыть раскрой','cut');
  const fields=[],lineSums=[];
  const totals=[costTotal,earn,margin];
  function position(parent,row,kind,index,canWrite,locked){
@@ -376,9 +376,11 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
 };
 
 // For irregular groups the table cannot infer a single height, width and depth.
-window.otCalculationCard.describeWindow=function(w){
+window.otCalculationCard.describeWindow=window.otDescribeWindow=function(w){
  const hasSize=n=>Number.isFinite(n)&&n>0;
- if(hasSize(w?.width)&&hasSize(w?.height)&&(!w.parts?.length||w.mode==='simple'&&!w.parts.some(p=>p.segments?.length)))return 'Ш '+w.width+' × В '+w.height+' мм';
+ const model=window.OtMeasurementModel;
+ const size=model?.dimensions(w)??w;
+ if(hasSize(size?.width)&&hasSize(size?.height)&&(!w.parts?.length||model?.uniformRectangle(w)))return 'Ш '+size.width+' × В '+size.height+(hasSize(size.depth)?' × Г '+size.depth:'')+' мм';
  const parts=Array.isArray(w?.parts)?w.parts:[];
  return parts.filter(p=>p&&p.enabled!==false).map(p=>{
   const length=hasSize(p.length)?p.length:'—',depth=hasSize(p.depth)?p.depth:'—';

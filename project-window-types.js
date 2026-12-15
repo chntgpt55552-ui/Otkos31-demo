@@ -398,15 +398,7 @@ function normalizeMeasuredWindowCopy(row){
  const m=globalThis.OtMeasurementModel||require('./measure-model.js');
  const geo=globalThis.OtMeasureGeometry||require('./measure-geometry.js');
  if(!m.specification(copy,geo.expand).length)throw Error('Добавьте хотя бы одну деталь откоса');
- for(const k of ['width','height','depth'])delete copy[k];
- if(copy.mode!=='custom'&&copy.geometry==='rectangle'){
-  const parts=copy.parts.filter(p=>p.enabled!==false);
-  const top=parts.find(p=>p.side==='Верхняя'),left=parts.find(p=>p.side==='Левая'),right=parts.find(p=>p.side==='Правая');
-  if(top)copy.width=top.length;
-  if(left&&left.length===right?.length)copy.height=left.length;
-  if(parts.every(p=>p.depth===parts[0].depth&&!p.pieces?.some(x=>x.depth!=null&&x.depth!==p.depth)))copy.depth=parts[0].depth;
- }
- return copy;
+ return m.syncDimensions(copy);
 }
 function copyMeasuredWindowType(database,projectId,sourceId,change){
  const c=projectWindowCatalog(database,projectId);

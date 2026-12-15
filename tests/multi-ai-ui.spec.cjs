@@ -107,7 +107,7 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await expect(overview).toContainText('3 лист. · 21 дет.');
  await overview.getByText('Сверить все группы окон',{exact:true}).click();
  await expect(overview.getByRole('row')).toHaveCount(3);
- await expect(overview.getByRole('table')).toContainText(/1\s550 × 1\s800 × 280/);
+ await expect(overview.getByRole('table')).toContainText(/1\s800 × 1\s550 × 280/);
  expect(find(await read())).toEqual(imported);
  await openPricing(card);
  await active.getByText('Объём для сравнения цены',{exact:true}).click();

@@ -142,8 +142,8 @@ test('advanced constructor opens the sill-only form without adding a window type
  const card=page.locator('#ot-order-card');
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await card.locator('[data-calc-section=measure] > summary').click();
- await card.getByRole('button',{name:'Конструктор окон',exact:true}).click();
- await button('＋ Подоконник без откосов').click();
+ await card.getByRole('button',{name:'Замеры и эскизы',exact:true}).click();
+ await button('Только подоконник').click();
  await expect(d).toHaveAttribute('aria-label','Замер подоконника');
  await expect(button('Только подоконник')).toHaveAttribute('aria-pressed','true');
  await expect(d.getByLabel('Высота, мм',{exact:true})).toBeHidden();
@@ -171,7 +171,7 @@ test('three independent slope depths and the sill survive the transition and sav
  await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();
  await choose('Подоконник','Витраж VPL');await choose('Декор · Витраж VPL','Орех матовый');
  await button('Вид детали').click();
- await expect(d.getByLabel('Режим замера',{exact:true})).toHaveValue('advanced');
+ await expect(d.locator('.wm-type[open]')).toHaveAttribute('data-geometry-mode','advanced');
  await expect(d.getByLabel('Длина подоконника, мм',{exact:true})).toHaveValue('1650');
  await expect(d.getByLabel('Глубина подоконника, мм',{exact:true})).toHaveValue('300');
  await expect(d.getByRole('combobox',{name:'Декор · Витраж VPL',exact:true})).toHaveValue('Орех матовый');
@@ -294,13 +294,13 @@ test.describe('UX-04 mobile measurement draft',()=>{
   await fill('Высота, мм',1500);await fill('Ширина, мм',900);await fill('Глубина откоса, мм',300);
   await fill('Длина подоконника, мм',2000);await fill('Глубина подоконника, мм',800);
   await button('Вид детали').tap();
-  return {...k,before,mode:d.getByLabel('Режим замера',{exact:true}),node:d.getByRole('region',{name:'Узел 2',exact:true})};
+  return {...k,before,mode:button('Контур пальцем'),node:d.getByRole('region',{name:'Узел 2',exact:true})};
  }
  for(const [width,height] of [[320,640],[360,694],[390,844],[430,820]]){
   test('diagram, depth shortcuts, sill and footer fit '+width+'px',async({page})=>{
    const {d,button,mode,fit,before,read,closed}=await series(page,width,height);
    for(const selector of ['.wm-type > svg.wm-scheme','svg.wm-contour']){
-    if(selector.includes('contour'))await mode.selectOption('custom');
+    if(selector.includes('contour'))await mode.tap();
     await fit();
     const plot=d.locator(selector);
     await expect(plot).toBeInViewport({ratio:1});
@@ -332,7 +332,7 @@ test.describe('UX-04 mobile measurement draft',()=>{
   const {d,button,mode,node,before,read,closed}=await series(page);
   const depths=d.locator('.wm-type').getByLabel('Глубина, мм',{exact:true});
   for(const [i,v] of ['200','240','310'].entries())await depths.nth(i).fill(v);
-  await mode.selectOption('custom');
+  await mode.tap();
   const target=d.locator('svg.wm-contour [data-node="2"]');
   const x=node.getByLabel('X',{exact:true});
   await expect(x).toHaveValue('900');
@@ -352,8 +352,8 @@ test.describe('UX-04 mobile measurement draft',()=>{
   await depth.fill('290');
   await expect(depth).toBeFocused();
   await button('Отменить сдвиг').tap();await expect(x).toHaveValue('900');await expect(depth).toHaveValue('290');
-  page.once('dialog',dlg=>dlg.dismiss());await mode.selectOption('advanced');await expect(mode).toHaveValue('custom');
-  page.once('dialog',dlg=>dlg.accept());await mode.selectOption('advanced');await expect(mode).toHaveValue('advanced');
+  page.once('dialog',dlg=>dlg.dismiss());await button('К исходному замеру').tap();await expect(node).toBeVisible();
+  page.once('dialog',dlg=>dlg.accept());await button('К исходному замеру').tap();await expect(mode).toBeVisible();
   await expect(d.getByLabel('Глубина подоконника, мм',{exact:true})).toHaveValue('800');
   await button('Сохранить замеры').tap();await closed();
   const saved=await read(),o=saved.orders[0],w=o.windowTypes[0];
@@ -364,7 +364,7 @@ test.describe('UX-04 mobile measurement draft',()=>{
  });
  test('custom coordinates recalculate immediately and persist the actual contour without a fourth slope',async({page})=>{
   const {d,button,mode,node,read,before,closed,open}=await series(page);
-  await mode.selectOption('custom');
+  await mode.tap();
   const total=d.getByRole('status');
   await expect(total).toContainText('Деталей 3 · 3,9');
   const x=node.getByLabel('X',{exact:true});
@@ -441,8 +441,8 @@ test('UX-04 sketch shortcut opens slopes on the sketch and respects the explicit
  const before=await read();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await card.locator('[data-calc-section=measure] > summary').click();
- await card.getByRole('button',{name:'Конструктор окон',exact:true}).click();
- await button('＋ Замер на эскизе').click();
+ await card.getByRole('button',{name:'Замеры и эскизы',exact:true}).click();
+ await expect(button('Эскиз')).toBeVisible();
  await expect(button('Только откосы')).toHaveAttribute('aria-pressed','true');
  await expect(button('Эскиз')).toHaveAttribute('aria-pressed','true');
  await expect(d.locator('.ok-picture')).toBeVisible();
@@ -553,7 +553,7 @@ test.describe('reopen individual geometry on a touch screen',()=>{
   expect((await read()).orders[0].windowTypes).toEqual(original.orders[0].windowTypes);
   await open();await d.getByRole('button',{name:/Проём №3 ·/}).tap();
   await button('Вид детали и стыки').tap();
-  await d.getByLabel('Режим замера',{exact:true}).selectOption('custom');await fit();
+  await d.getByRole('button',{name:'Контур пальцем'}).click();await fit();
   const node=d.getByRole('region',{name:'Узел 2',exact:true});
   await node.getByLabel('X',{exact:true}).fill('1550');
   await button('Применить размеры').tap();await fit();
@@ -753,15 +753,15 @@ test.describe('UX-04 shape picker on the sketch',()=>{
   const card=page.locator('#ot-order-card'),before=await read();
   await card.getByRole('tab',{name:'Расчёт',exact:true}).tap();
   await card.locator('[data-calc-section=measure] > summary').tap();
-  const enter=()=>card.getByRole('button',{name:'Конструктор окон',exact:true}).tap();
+  const enter=()=>card.getByRole('button',{name:'Замеры и эскизы',exact:true}).tap();
   await enter();await button('Ещё формы').tap();
   await expect(button('Треугольник')).toBeVisible();await page.goBack();
   await expect(button('Ещё формы')).toHaveAttribute('aria-expanded','false');
-  await button('Домик').tap();await button('＋ Замер на эскизе').tap();
+  await button('Домик').tap();
   await expect(button('Домик')).toHaveAttribute('aria-pressed','true');
   await expect(d.getByLabel('Длина правого ската, мм')).toBeVisible();
   await button('Прямое').tap();await page.goBack();await expect(d).toHaveCount(0);
-  await enter();await button('Домик').tap();await button('+ Добавить тип окна').tap();await fit();
+  await enter();await button('Домик').tap();await button('Вид детали').tap();await fit();
   await expect(d.getByLabel('Геометрия',{exact:true})).toHaveValue('house');
   await button('Верхняя левая').tap();
   const part=d.getByRole('region',{name:'Верхняя левая',exact:true});

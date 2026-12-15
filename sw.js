@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.41.0-f596363dea3aa56b';
+const CACHE='otkos31-demo-v127-preview31.42.0-38b2cd3be9062e66';
 const ASSETS=[
  [
   "./",
-  "sha256-+F3Tp4dRM5hpdsLmE2/jrOwy84+qMC9uLACFMQWyQtM="
+  "sha256-2g9FhWQCR93EDiSfjuIWZTYFzPbpTgAgcTF2mJjM4sI="
  ],
  [
   "icon-512.png",
@@ -34,7 +34,7 @@ const ASSETS=[
  ],
  [
   "measure-model.js",
-  "sha256-CKuCRakm50qiRMtMvcTU9osDqqjGODpbqHncwSP8Y4Y="
+  "sha256-coizjWbj0Y3C4dNxVuv6hrxvynv5nA5r820O+YWhfvo="
  ],
  [
   "cutting-material-cost.js",
@@ -106,7 +106,7 @@ const ASSETS=[
  ],
  [
   "measure-contour-editor.js",
-  "sha256-eIBCdTb9mIBwL7CcvPIgUqJHlqIkq88UbhoGRu0qAtg="
+  "sha256-Ck5/CMPCanptDqXClIb5D+RHb/fMOIPJIQ+galHoJgk="
  ],
  [
   "measure-segment-editor.js",
@@ -114,7 +114,7 @@ const ASSETS=[
  ],
  [
   "project-window-types.js",
-  "sha256-U1jIdVMUFwCcYQL+cxO5R4/GAMHBSsLgeH4npHdRlmg="
+  "sha256-cuPwtyNKzS1f76iPU181aNH1nasZDpP6JFrATylXC5o="
  ],
  [
   "project-window-types-ui.js",
@@ -166,7 +166,7 @@ const ASSETS=[
  ],
  [
   "calculation-card.js",
-  "sha256-irM7X66L5Cn2RlyJjZmkIu4NFaN18/M2ADGik0PwAUY="
+  "sha256-M6xfgEeoI3w809yU1UyUtHpfiA53jyd8d6fSE9OENcA="
  ],
  [
   "order-photos.js",
