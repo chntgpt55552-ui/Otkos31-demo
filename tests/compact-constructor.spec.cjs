@@ -165,3 +165,23 @@ test('UX-04 full-screen editor titles and planning actions stay inside a 320px v
  expect(await snapshot(page)).toEqual(before);
  expect(errors).toEqual([]);
 });
+
+test('UX-04: measurement step opens sketch, assignment and existing sizes without losing the stage',async({page})=>{
+ await page.setViewportSize({width:320,height:640});
+ const {panel,stage,before,errors}=await openConstructor(page);
+ await stage.selectOption('measure');await fits(panel);
+ const row=route=>panel.locator('[data-constructor-route="'+route+'"]');
+ for(const [route,kind] of [['addWindow','ot-first-window'],['openingKit','ok-board'],['windows','ot-window-editor']]){
+  const control=row(route);
+  await expect(control).toHaveCount(1);
+  expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  await control.click();
+  const dialog=page.locator('dialog.'+kind+'[open]');
+  await expect(dialog).toHaveCount(1);await expect(panel).toBeHidden();
+  expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.goBack();
+  await expect(stage).toHaveValue('measure');
+  await expect(control).toBeFocused();
+ }
+ expect(await snapshot(page)).toEqual(before);expect(errors).toEqual([]);
+});

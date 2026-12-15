@@ -549,7 +549,60 @@ dialog .ok-kit .ok-kind-choices button{padding:5px 3px;white-space:normal;font-s
 dialog .ok-kit .ok-sill-shortcut{width:100%;margin-bottom:7px;color:#f5ce92;border-color:#805f36;background:#372d20}
 .ok-kit.ok-advanced-opening{padding:9px 10px;margin:8px 0;border:1px solid #414a4a;border-radius:10px}
 </style>
-</head><body><div id="ot-release-label"><span></span><button id="ot-test-build" type="button" hidden></button><button id="ot-update-button" type="button" aria-label="Обновить приложение">↻</button></div><div class="az-on" id="orders-screen"><div class="az-body"><div class="ot-original-header">
+<style id="ot-measurement-style">
+/* Shared order, measurement and kit typography including WebView font fallbacks. */
+#ot-order-card,dialog:is(.ok-kit,.ot-first-window,.ot-window-editor,.ot-constructor-fullscreen){
+ --ot-ui-font:Roboto,system-ui,Arial,sans-serif;--ot-ui-card:#202425;--ot-ui-gold:#e5b970;
+ font-family:var(--ot-ui-font);font-variant-numeric:tabular-nums
+}
+#ot-order-card :is(#oc-sheet,#ot-project-constructor) :is(button,input,select,label,small,h3,strong,summary),
+#ot-order-card #oc-sheet,dialog:is(.ok-kit,.ot-first-window,.ot-window-editor,.ot-constructor-fullscreen) :is(.ok-kit,button,label,input,select,h3,small,summary){
+ font-family:var(--ot-ui-font)!important
+}
+dialog.ok-board.ok-kit[open]{background:#111314}
+dialog.ok-board.ok-kit>header{min-height:56px;padding:4px 8px;background:#151819}
+dialog.ok-board.ok-kit>header small{font-size:12px;line-height:1.25;margin:0}
+dialog.ok-board.ok-kit>header button{min-width:48px}
+dialog.ok-board.ok-kit>header.kg-no-export [data-window-sketch-export]{display:none}
+dialog.ok-board.ok-kit>main{padding:0 10px 12px}
+dialog.ok-board.ok-kit .kg-tabs{background:none;border-bottom:1px solid #353a3b;border-radius:0;gap:0}
+dialog.ok-board.ok-kit .kg-tabs button{border:0;border-radius:0;font-weight:550}
+dialog.ok-board.ok-kit .kg-tabs button[aria-pressed=true]{color:var(--ot-ui-gold);background:none;box-shadow:inset 0 -3px var(--ot-ui-gold)}
+dialog.ok-board.ok-kit .kg-summary{padding:0 3px;min-height:38px}
+dialog.ok-board.ok-kit .kg-summary strong{font-family:var(--ot-ui-font);font-weight:500;line-height:1.35}
+dialog.ok-board.ok-kit .kg-summary .kg-units{font-size:12px;margin:0}
+dialog.ok-board.ok-kit .ok-select{background:#1b1f20;border-radius:10px;margin-bottom:9px;gap:0}
+dialog.ok-board.ok-kit .ok-select>*{flex:1;justify-content:center;white-space:nowrap;font-size:clamp(12px,3.8vw,14px);padding:0 3px}
+dialog.ok-board.ok-kit .ok-select .ok-link[aria-pressed=true]{color:#ffdc9e;background:#42351f}
+dialog.ok-board.ok-kit .ok-select>*+*{border-left:1px solid #34393a;border-radius:0}
+dialog.ok-board.ok-kit .ok-select .ok-link:active{background:#42351f}
+dialog.ok-board.ok-kit .kg-filters{margin-bottom:7px}
+dialog.ok-board.ok-kit .kg-chevron{flex:none;width:8px;height:8px;border:solid #b8c2c1;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 4px 4px}
+dialog.ok-board.ok-kit [aria-expanded=true] .kg-chevron{transform:rotate(225deg);margin-top:8px}
+dialog.ok-board.ok-kit .kg-project .kg-root{margin-bottom:4px}
+#ot-order-card #oc-sheet .cc-head>.cc-basis[hidden]~.cc-note{margin:0;border:0;padding:0}
+#ot-order-card #oc-sheet .cc-head .vc-stats{margin-top:6px}
+#ot-order-card #oc-sheet :is(.cc-head,.vc-hub){background:var(--ot-ui-card);border-radius:12px}
+dialog.ok-board.ok-kit .ok-type{background:var(--ot-ui-card);border-radius:12px;margin-bottom:8px;padding:3px 9px}
+dialog.ok-board.ok-kit .ok-type-name>div strong{color:#f0f0f0}
+dialog.ok-board.ok-kit .ok-type-name .ok-thumb{border-radius:7px;background:#151b1c}
+dialog.ok-board.ok-kit .ok-type-name>span{font-size:18px}
+dialog.ok-board.ok-kit .kg-edit{background:none;display:grid;place-items:center;min-width:48px;padding:0;color:var(--ot-ui-gold)}
+dialog.ok-board.ok-kit .kg-edit svg{width:20px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+dialog.ok-board.ok-kit .kg-edit:active{background:#393128}
+dialog.ok-board.ok-kit .kg-finish{font-size:12px;color:#e5bf86}
+dialog.ok-board.ok-kit .kg-add{margin-top:12px}
+dialog.ok-board.ok-kit .kg-add button:only-child{grid-column:1/-1}
+dialog.ok-board.ok-kit .kg-add .ok-link{background:#262a2b;color:#e9edeb}
+dialog.ok-board.ok-kit .kg-mini :is(.ok-check,.ok-item){min-height:48px}
+dialog.ok-board.ok-kit .kg-grid{gap:7px}
+dialog.ot-first-window .ok-notebook p{display:flex;justify-content:space-between;align-items:baseline;gap:8px;text-align:right}
+dialog.ot-first-window .ok-notebook strong{flex:none;color:#edc783}
+dialog.ot-first-window .ok-fold{margin:0;border:0;border-bottom:1px solid #34393a}
+dialog.ot-first-window .ok-fold>summary{display:flex;align-items:center;gap:8px;justify-content:space-between;color:#efefef;padding:0 4px;list-style:none}
+dialog.ot-first-window .ok-fold>summary::after{content:'';flex:none;border:solid #dcb477;border-width:0 1.5px 1.5px 0;width:7px;height:7px;transform:rotate(45deg);margin:0 5px 4px}
+dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);margin-top:8px}
+</style></head><body><div id="ot-release-label"><span></span><button id="ot-test-build" type="button" hidden></button><button id="ot-update-button" type="button" aria-label="Обновить приложение">↻</button></div><div class="az-on" id="orders-screen"><div class="az-body"><div class="ot-original-header">
   <div class="ot-list-heading">
    <h1 class="ot-original-title">Заказы</h1>
    <span id="ot-orders-counter" class="ot-original-counter" role="status"></span>
@@ -1932,7 +1985,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
    const tr=add('tr','',tbody);
    add('th',w.name||('Группа '+(i+1)),tr).scope='row';
    const regular=w.geometry==='rectangle'&&w.mode==='simple'&&!w.parts?.some(p=>p.segments?.length);
-   add('td',regular&&w.height>0&&w.width>0?numbers(w.height)+' × '+numbers(w.width)+' × '+(w.depth>0?numbers(w.depth):'—'):'См. замер',tr);
+   add('td',regular&&w.height>0&&w.width>0?numbers(w.height)+' × '+numbers(w.width)+' × '+(w.depth>0?numbers(w.depth):'—'):(window.otCalculationCard.describeWindow?.(w)||'См. замер'),tr);
    add('td',numbers(Number(w.count)),tr);
   }
   if(!integrated)link('Открыть редактор замеров','windows',fold);
@@ -2207,7 +2260,7 @@ function showOrderCard({id}, captureScroll = true){
  const volume=$('oc-volume');volume.textContent=measureSummary?'Замеры · '+measureSummary:'';volume.hidden=!measureSummary;
  const kitLink=$('oc-opening-kit'),sills=o.importedSillsV1||[];
  kitLink.hidden=!!o.archived||!(openings||sills.length||o.openingKitV1||database.orders.some(p=>String(p.parent)===String(o.id)&&!p.archived));
- kitLink.textContent='Комплектация · Эскизы';
+ kitLink.textContent='Эскизы и комплектация';
  if(sills.length){
   const qty=sills.reduce((n,s)=>n+Number(s.count),0);
   if(Number.isSafeInteger(qty)&&qty>0)kitLink.textContent+=qty===1?
@@ -2378,7 +2431,7 @@ function showOrderCard({id}, captureScroll = true){
  try{
   let sills=null;
   try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);}catch(_){}
-  window.otCalculationCard(sheet,{order:o,spec:measureSpec,offer,sills,packet:otPacketContext(o,{...summary,actualProfit}),
+  window.otCalculationCard(sheet,{order:o,spec:measureSpec,offer,sills,integratedMeasurements:true,packet:otPacketContext(o,{...summary,actualProfit}),
    favoriteCosts:event=>otToggleCardFavorite(event,o.id,'cost'),
    onSummary:renderPlan,
    onDirty:dirty=>{
@@ -3023,7 +3076,7 @@ function otOpeningCounts(rows){
 }
 const otConstructorSteps=[
  {id:'object',label:'Объект',routes:otConstructorGroups.flatMap(([,items])=>items).filter(route=>route!=='review')},
- {id:'measure',label:'Замеры',routes:['windows','sills','measurementImport']},
+ {id:'measure',label:'Замеры',routes:['addWindow','windows','openingKit','sills','measurementImport']},
  {id:'works',label:'Виды работ',routes:['windows','installation']},
  {id:'cut',label:'Материалы и раскрой',routes:['plan','cut']},
  {id:'cost',label:'Себестоимость',routes:['plan','estimateCalc']},
@@ -3062,7 +3115,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
 
  const body=add('div','');body.className='oc-body constructor-body';
  const style=add('style','',panel);style.textContent=`
-  #ot-project-constructor{background:#111314;--accent:#e5b970;color:#f0f0f0}
+  #ot-project-constructor{background:#111314;--accent:var(--ot-ui-gold);color:#f0f0f0}
   #ot-project-constructor .oc-top{padding:4px 8px;gap:6px;background:#151819;min-width:0}
   #ot-project-constructor .oc-top>div{min-width:0;flex:1}
   #ot-project-constructor .oc-top strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 17px/1.35 system-ui}
@@ -3070,9 +3123,12 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
   #ot-project-constructor .constructor-body{padding:10px 10px 20px;overflow-wrap:anywhere;box-sizing:border-box;font-variant-numeric:tabular-nums}
   #ot-project-constructor button{min-height:48px;min-width:48px}
   #ot-project-constructor :is(button,summary,select):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-  .constructor-stage{display:flex;align-items:center;gap:10px;font-size:13px;color:#c1cbc8}
-  .constructor-stage select{flex:1;min-width:0;min-height:48px;box-sizing:border-box;background:#242725;border:1px solid #735f40;border-radius:10px;padding:8px;color:var(--accent);font:600 15px system-ui}
-  .constructor-group{background:#1d2122;border-radius:12px;padding:0 12px;margin:9px 0}
+  .constructor-stage{display:flex;align-items:center;gap:10px;font-size:13px;color:#c1cbc8;padding-top:8px}
+  .constructor-progress{display:flex;gap:4px;padding-top:9px}
+  .constructor-progress i{height:3px;flex:1;border-radius:3px;background:#363d3e}
+  .constructor-progress i.done{background:var(--accent)}
+  #ot-project-constructor .constructor-stage select{flex:1;min-width:0;height:48px;min-height:48px;box-sizing:border-box;background:#202425;border:1px solid #414748;border-radius:10px;padding:0 10px;margin:0;color:var(--accent);font:600 15px/1.35 var(--ot-ui-font)}
+  .constructor-group{background:var(--ot-ui-card);border-radius:12px;padding:0 12px;margin:9px 0}
   .constructor-materials{padding-block:12px}
   #ot-project-constructor .constructor-actions{display:flex;gap:8px;margin:12px 0 0}
   #ot-project-constructor .constructor-actions button{min-width:0;font:550 14px/1.25 system-ui;color:#eee;background:#262a2b;border:0;border-radius:10px;padding:8px 12px}
@@ -3156,6 +3212,8 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
  const stages=add('select','',stageField);stages.setAttribute('aria-label','Этап конструктора');
  for(const item of otConstructorSteps)stages.add(new Option(item.label,item.id));
  stages.value=step;
+ const progress=add('div','',body);progress.className='constructor-progress';progress.setAttribute('aria-hidden','true');
+ otConstructorSteps.forEach((_,n)=>{add('i','',progress).classList.toggle('done',n<=index);});
  const changeStep=next=>{
   if(!next||next.id===step)return;
   go(next);
@@ -3240,6 +3298,8 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
  const routes={
   'passport:object':['M3 9 12 2l9 7v12H3z M9 21v-8h6v8','Структура проекта',children?'Подпроектов · '+children:''],
   'passport:contacts':['M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21q0-6 8-6t8 6','Заказчик и контакты',effective.counterparty||''],
+  addWindow:['M4 12h16 M12 4v16','Новый замер'],
+  openingKit:['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','Эскизы и комплектация'],
   windows:['M3 3h18v18H3z M12 3v18 M3 9h9',step==='works'?(count?'Изменить вид откосов':'Ввести замеры окон'):
    step==='object'?(mixed?'Замеры':count?'Окна':'Ввести замеры'):'Замеры и геометрия',measureOK&&!count?'':volume],
   sills:['M3 16h18v4H3z M5 16V4h14v12','Подоконники',sillSummary.startsWith('0 шт.')?'':sillSummary],
@@ -3260,6 +3320,8 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
  for(const [name,items] of groups){
   const group=add('div','',body);group.className='constructor-group';group.setAttribute('role','group');group.setAttribute('aria-label',name);
   for(const route of items){
+   // Without existing measurements the standard route already opens the quick form.
+   if(route==='addWindow'&&!count)continue;
    const showCosts=route==='estimateCalc'&&useCardCosts;
    const [path,label,summary]=routes[route];
    const button=add('button','',group);button.type='button';button.className='constructor-row';
@@ -3826,7 +3888,7 @@ function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='kp')return otOpenOrderPlanning('quote');
  if(route==='measurementImport')return otOpenOrderPlanning('import');
  if(route==='addWindow'){const order=currentOrder();if(order&&!order.archived)return otQuickWindowEditor(order);return;}
- if(route==='windowConstructor')return otOpenProductionEditor('windows',[]);
+ if(route==='windowConstructor')return otOpenProductionEditor('windows',[],undefined,{createFirst:true});
  if(route==='cut'&&currentOrder()?.fullReviewV1&&!options.sourceAuto)return otOpenSourceCutPreview(currentOrder());
  if(route==='plan'||route==='docs'||route==='pricing')return otOpenOrderPlanning(route);
 if(route==='cut'){const o=currentOrder();if(!o)return;const d=document.createElement('dialog');d.className='oc-picker';d.setAttribute('aria-label','Раскрой заказа');d.dataset.orderCut='';const add=(tag,t,p=d)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};add('h3','Раскрой заказа');if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Совместный раскрой подпроектов').onclick=()=>otJointCutPreview(o.id);if(database.orders.some(x=>String(x.parent)===String(o.id)&&!x.archived))add('button','Единое КП подпроектов').onclick=()=>{d.close();otJointQuoteOpen(o.id);};if(database.orders.some(x=>String(x.parent)===String(o.id)))add('button','Сводная аналитика проекта').onclick=()=>{d.close();otJointAnalyticsOpen(o.id);};add('button','Сравнение форматов и себестоимости').onclick=()=>{d.close();otOpenOrderPlanning('plan')};const savedCuts=JSON.parse(window.otStorage.getItem('otRemnantsV1')||'{"items":[]}').cuts||[];const history=savedCuts.filter(c=>String(c.orderId)===String(o.id));if(history.length){for(const c of history){const sec=add('details','');sec.open=true;add('summary','Подтверждённый раскрой · '+new Date(c.date).toLocaleDateString('ru-RU'),sec);add('p','Склад: '+(c.location||'Не указан'),sec);add('p','Себестоимость: '+c.movements.reduce((n,m)=>n+m.amount,0).toFixed(2)+' ₽',sec);window.OtCuttingMap.mount(add('div','',sec),c.result,{orderName:o.name,confirmed:true});}add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}add('p',options.sourceAuto?'Новый предварительный вариант · не исходная карта · без списания со склада':'Предварительный расчёт · без списания со склада');
@@ -4348,6 +4410,7 @@ if(route==='windows'){
  if(!copying){
   const tools=add('div','',orderFold);tools.className='wm-create';
   tools.classList.add('wm-shapes');
+  if(options.createFirst)body.before(tools);
   const picker=add('div','',tools);picker.className='ok-kit';
   add('small','Форма нового окна',picker);
   newTypeBar=window.OtKitUI.profileBar(picker,{current:()=>newShape,select:value=>{newShape=value;}},()=>{},'Форма нового окна');
@@ -7998,7 +8061,7 @@ dialog.ot-window-editor .wm-shapes>button{width:100%;margin:0!important}
 dialog.ot-window-editor .wm-shapes :is(.ok-shape-bar,.ok-more-shapes)>button,
 dialog.ot-first-window .ok-kit :is(.ok-shape-bar,.ok-more-shapes)>button,dialog.ok-kit :is(.ok-shape-bar,.ok-more-shapes)>button{
  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:100%;min-width:0;min-height:53px!important;margin:0!important;
- color:#ced9d7;background:#212829;border:1px solid #354142;border-radius:10px;font:550 clamp(11px,3.54vw,14px)/1.17 system-ui!important;
+ color:#ced9d7;background:#212829;border:1px solid #354142;border-radius:10px;font:550 clamp(11px,3.54vw,14px)/1.17 var(--ot-ui-font,system-ui,Arial,sans-serif)!important;
  overflow-wrap:normal;padding:5px 0!important;letter-spacing:-.12px;touch-action:manipulation}
 dialog.ot-window-editor .wm-shapes :is(.ok-shape-bar,.ok-more-shapes) :is(button[aria-pressed=true],button.ok-more-selected,button[aria-expanded=true]),
 dialog.ot-first-window .ok-kit :is(.ok-shape-bar,.ok-more-shapes) :is(button[aria-pressed=true],button.ok-more-selected,button[aria-expanded=true]),

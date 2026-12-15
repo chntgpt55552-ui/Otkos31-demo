@@ -989,11 +989,31 @@ test('UX-04: 23 openings, physical assignment, sheet and project totals survive 
   localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,journal:[],orders:[
     {id:'sample-kit',name:'Учебный объект',parent:null,status:'Просчёт',windowTypes,windowAllocations}]}));
  },key);
- const {d,button,choose,read,open,closed,fit}=await start(page,360,'Просчёт',true);
+ const {d,button,choose,read,open,quick,closed,fit}=await start(page,360,'Просчёт',true);
  const before=await read();
+ await page.setViewportSize({width:320,height:760});
+ await quick();
+ const book=d.locator('.ok-notebook');
+ await book.locator('summary').click();
+ await expect(book.locator('summary')).toHaveCount(1);
+ await expect(book.locator('p')).toHaveCount(4);
+ await expect(book.locator('p strong')).toHaveText(['№1–13','№14','№15','№16–23']);
+ await expect(book.locator('p span').first()).toHaveText('1200 × 1420 × 210');
+ await button('Закрыть замеры').click();await closed();
  await open();await fit();
  await expect(d.locator('.kg-summary')).toContainText('95,06');
  await expect(d.locator('.ok-type-name')).toHaveCount(4);
+ await button('Список').click();await fit();
+ await expect(button('По типам')).toHaveAttribute('aria-pressed','true');
+ await expect(d.locator('.ok-type-name')).toHaveCount(4);
+ await expect(d.locator('.ok-entry')).toHaveCount(0);
+ await button('Выбрать').click();await expect(d.locator('.ok-entry')).toHaveCount(23);
+ await button('Снять выбор').click();await button('Эскизы').click();
+ await button('Изменить тип 1 · 13 шт.').click();
+ await expect(d.getByRole('heading',{name:'Выбрано · 13'})).toBeVisible();
+ await expect(d.locator('[data-window-sketch-export]')).toBeHidden();
+ await button('К списку проёмов').click();
+ expect(await read()).toEqual(before);
  await button('Лист замера').click();
  const paper=page.locator('#ot-sketch-sheet');
  await expect(paper).toBeVisible();
@@ -1024,6 +1044,7 @@ test('UX-04: 23 openings, physical assignment, sheet and project totals survive 
  try{
   await page.reload();await open();await button('Подпроекты').click();
   await expect(d.locator('.kg-mini')).toHaveCount(23);
+  await expect(button('Лист замера')).toContainText('В листе · 10');
   await d.locator('.kg-project-title').filter({hasText:'Этаж 1'}).click();await button('Окна').click();
   await button('Белые · 13').click();await expect(d.locator('.kg-mini')).toHaveCount(13);
   await button('Лист замера').click();await expect(paper).toContainText('13 окон');
@@ -1074,4 +1095,59 @@ test('UX-04: individual cutting on a phone keeps physical numbers on all sides a
  await button('Печать / PDF').click();
  expect(numbers(await page.evaluate(()=>window.printedMarks))).toEqual([7,7,7,13,13,13,23,23,23]);
  expect(await read()).toEqual(before);
+});
+
+test('UX-04: sill brand changes preserve drafts and validate only the active finish',async({page})=>{
+ const {d,button,choose,quick,sill,read,closed}=await start(page,320);
+ const before=await read(),brand=value=>choose('Подоконник',value);
+ await quick();await button('Только подоконник').click();await sill();
+ await d.locator('.ok-fold>summary').filter({hasText:/^Комплектация/}).click();
+ const film=d.getByRole('textbox',{name:'Название плёнки',exact:true});
+ const sku=d.getByRole('textbox',{name:'Артикул LG Hausys',exact:true});
+ await brand('LG Hausys');await choose('Плёнка подоконника','custom');
+ await film.fill('Каштан');
+ await brand('Danke');await choose('Декор · Danke','102 · Белый сатин');
+ await brand('LG Hausys');await expect(film).toHaveValue('Каштан');
+ await button('Сохранить замеры').click();
+ await expect(d.getByRole('status')).toContainText('Укажите название и артикул плёнки');
+ expect(await read()).toEqual(before);
+ await sku.fill('LC103');await brand('Danke');
+ await expect(d.getByRole('combobox',{name:'Декор · Danke'})).toHaveValue('102 · Белый сатин');
+ await choose('Декор · Danke','custom'); // An unfinished alternate decor must not block LG.
+ await brand('LG Hausys');await expect(sku).toHaveValue('LC103');
+ await button('Сохранить замеры').click();await closed();
+ const order=(await read()).orders[0];
+ expect(order.openingKitV1.items[0].choice).toMatchObject({brand:'LG Hausys',sillFilm:'Каштан · LC103',decor:''});
+ expect(order.importedSillsV1[0].material).toBe('LG Hausys · Каштан · LC103');
+});
+
+test('UX-04: filter and select only visible openings and preserve exceptions in the notebook',async({page})=>{
+ const {d,button,choose,quick,open,read,slopes,fill,closed,fit}=await start(page,320);
+ await quick();await slopes();await fill('Одинаковых окон, шт.',4);
+ await button('Сохранить замеры').click();await closed();await open();
+ await button('Окна').click();await d.locator('.ok-item').nth(1).click();
+ await choose('Откосы','white');
+ await d.getByLabel('Добавить подоконник',{exact:true}).check();
+ await fill('Длина подоконника, мм',1700);await fill('Глубина подоконника, мм',330);
+ await button('Применить').click();await button('Сохранить').click();await closed();
+ const before=await read();
+ await quick();
+ const notebook=d.locator('.ok-notebook');await notebook.locator('summary').click();
+ await expect(notebook.locator('p strong')).toHaveText(['№1','№2','№3–4']);
+ await expect(notebook.locator('p').nth(1)).toContainText('1700 × 330');
+ await button('Закрыть замеры').click();await closed();
+ await open();await button('Окна').click();await button('Не задано · 3').click();
+ await button('Выбрать').click();await fit();
+ await expect(d.locator('.kg-summary')).toContainText('Не задано · 3 из 4');
+ await d.getByLabel('Все · 3',{exact:true}).check();
+ await button('Список').click();
+ await expect(button('Окна')).toHaveAttribute('aria-pressed','true');
+ await expect(d.locator('.ok-entry')).toHaveCount(3);
+ await button('Изменить · 3').click();await choose('Откосы','white');
+ await button('Применить').click();expect(await read()).toEqual(before);
+ await button('Сохранить').click();await closed();
+ const after=await read();
+ expect(after.journal).toEqual(before.journal);
+ expect(after.orders[0].openingKitV1.items.every(i=>i.choice.wall==='white')).toBe(true);
+ expect(after.orders[0].openingKitV1.items[1]).toEqual(before.orders[0].openingKitV1.items[1]);
 });

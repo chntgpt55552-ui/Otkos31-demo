@@ -68,15 +68,23 @@ function picker(p,initial={},batch=false,onChange=()=>{}){
   };
  }
  const readWall=finish(filmBox,'Плёнка откосов',films,initial.film,true);
+ // Keep unfinished custom fields local to this picker. Only the active
+ // brand belongs in the form and participates in validation or saving.
+ const decorDrafts=new Map();
  let readSill;
  const updateDecor=()=>{
   const b=brand.value,lg=b==='LG Hausys';
+  const saved=decorDrafts.get(b);
+  if(saved){
+   decorBox.replaceChildren(...saved.fields);readSill=saved.read;return;
+  }
   decorBox.replaceChildren();readSill=null;
   if(b&&b!=='keep'){
    readSill=finish(decorBox,lg?'Плёнка подоконника':'Декор · '+b,lg?films:decor[b],
     b===initial.brand?(lg?initial.sillFilm:initial.decor):'',lg);
    if(lg)el(decorBox,'small','Основа производства включена в цену готового изделия.');
    if(b==='Эконом'&&!initial.decor)el(decorBox,'small','Укажите декор через «Другой вариант» или оставьте выбор на потом.');
+   decorDrafts.set(b,{fields:[...decorBox.children],read:readSill});
   }
  };
  el(filmBox,'small','Передаём свои заготовки. Тариф ламинации проверяется отдельно.');
@@ -112,7 +120,7 @@ function brief(c,slopes,sill){
  if(sill)parts.push(c.brand?model.material(c):'Подоконник · не выбрано');
  return parts.join(' / ');
 }
-function dimensions(row){
+function openingDimensions(row){
  const part=side=>row?.parts?.find(p=>p.side===side&&p.enabled!==false);
  const parts=row?.parts?.filter(p=>p.enabled!==false)||[];
  const depths=parts.map(p=>p.depth);
@@ -214,7 +222,13 @@ function sketch(host,size,slopes,sill,c={},large=false){
  const outline='M'+x+' '+base+edgeOf(named('Левая'),x,base,x,left)+roof+edgeOf(named('Правая'),right,left,right,base);
  const lower=named('Нижняя'),closed=outline+edgeOf(lower,right,base,x,base)+' Z';
  draw('path',{d:closed,fill:'#30474e',stroke:'#9baeb0','stroke-width':3,opacity:slopes?1:.4,'data-shape':g});
- path('M'+(x+w*.15)+' '+(y+h*.61)+'l'+w*.29+' '+(-h*.33)+' M'+(x+w*.26)+' '+(y+h*.62)+'l'+w*.18+' '+(-h*.2),'#526e77',1.8);
+ // Inset glass illustrates the reveal. Never invent a sash count or redraw custom geometry.
+ if(slopes&&!crown&&!size.parts?.some(p=>kindOf(p)!=='straight')){
+  const inset=Math.min(9,w*.1,h*.1);
+  draw('rect',{x:x+inset,y:y+inset,width:w-2*inset,height:h-2*inset,fill:'#446774',stroke:'#b4ced5','stroke-width':1.5});
+  path('M'+x+' '+y+'l'+inset+' '+inset+' M'+right+' '+y+'l-'+inset+' '+inset,'#b4ced5',1.5);
+ }
+ path('M'+(x+w*.15)+' '+(y+h*.61)+'l'+w*.29+' '+(-h*.33)+' M'+(x+w*.26)+' '+(y+h*.62)+'l'+w*.18+' '+(-h*.2),'#7ba5b5',2.4);
  if(slopes)path(g==='square'||lower?closed:outline,edge,6);
  if(sill)draw('rect',{x:x-10,y:base-1,width:w+20,height:8,rx:1,fill:sillColor});
  if(large&&slopes&&!crown&&!size.parts?.some(p=>kindOf(p)!=='straight')){
@@ -467,12 +481,21 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
    if(!count)return;
    saved.hidden=false;
    el(saved,'summary','В заказе · '+count+' шт.');
+   // Combine consecutive numbers within one type only. Keep sill exceptions and gaps visible.
    for(const g of groups){
-    const size=dimensions(g.row);
-    for(const i of g.items){
-     const a=g.row?[sizeCaption(size),depthCaption(size)].filter(Boolean).join(' · '):'';
-     const b=i.sill?'Под. '+i.sill.length+' × '+i.sill.depth:'';
-     el(saved,'p','№'+i.no+'   '+[a,b].filter(Boolean).join(' / '));
+    const size=openingDimensions(g.row);
+    const slopes=g.row?[sizeCaption(size),depthCaption(size)].filter(Boolean).join(' · '):'';
+    const runs=[];
+    for(const i of [...g.items].sort((a,b)=>a.no-b.no)){
+     const sill=i.sill?'Под. '+i.sill.length+' × '+i.sill.depth:'';
+     const last=runs.at(-1);
+     if(last&&last.to+1===i.no&&last.sill===sill)last.to=i.no;
+     else runs.push({from:i.no,to:i.no,sill});
+    }
+    for(const {from,to,sill} of runs){
+     const line=el(saved,'p');
+     el(line,'strong','№'+from+(from===to?'':'–'+to));
+     el(line,'span',[slopes,sill].filter(Boolean).join(' / '));
     }
    }
   }catch(error){saved.hidden=false;el(saved,'summary',error.message);}
@@ -556,10 +579,9 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
    for(const i of Object.values(inputs))i.value='';
    dimensions.reset();profiles?.collapse();quantity.value='1';
    if(persist.checked)initial={...initial,...options.read(false)};
-   if(!persist.checked){
-    info.querySelector('.ok-options').remove();options=picker(info,initial,false,sync);
-    info.append(persist.parentElement);
-   }
+   // New measurement, new cache. Only explicitly retained choices should carry over.
+   info.querySelector('.ok-options').remove();options=picker(info,initial,false,sync);
+   info.append(persist.parentElement);
    originalChoices=choices();info.open=false;sync();focus();
   }
  };
@@ -684,18 +706,31 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    if(folded)groups.forEach(g=>closed.add(g.items[0].id));
    autoFold=false;
   }
-  paper.hidden=!groups.some(g=>g.row);
+  const paperCount=groups.reduce((n,g)=>n+(g.row?g.items.length:0),0);
+  paper.hidden=!paperCount;
+  paper.setAttribute('aria-label','Лист замера');
+  paper.textContent='Лист замера';
+  if(projects.length&&paperCount)el(paper,'small','В листе · '+paperCount);
+  paper.disabled=pending;
+  paper.title=pending?'Сначала сохраните изменения':'Лист текущего проекта';
+  header.classList.toggle('kg-no-export',pending||!paperCount);
   const controls=div(main,'ok-pair ok-tabs kg-tabs');
   for(const [name,value] of [['По типам','types'],['Окна','windows'],['Подпроекты','projects']]){
-   const b=button(controls,name,()=>{mode=value;listMode=false;filter='all';scroll=0;gallery();});
-   b.setAttribute('aria-pressed',String(mode===value&&!listMode));
+   const b=button(controls,name,()=>{
+    if(choosing&&value===mode&&!listMode)return;
+    mode=value;listMode=false;filter='all';scroll=0;gallery();
+   });
+   b.setAttribute('aria-pressed',String(mode===value));
   }
   const summary=div(main,'kg-summary');
-  el(summary,'strong',metrics(groups));
-  if(!projectMode)button(summary,listMode?'Эскизы':'Список',()=>{listMode=!listMode;scroll=0;gallery();},'ok-link');
+  const filtered=windows&&filter!=='all';
+  const filterNames=[['white','Белые'],['laminated','Ламинация'],['','Не задано']];
+  const shownText=filtered?filterNames.find(([key])=>key===filter)[1]+' · '+shown.length+' из '+all.length:metrics(groups);
+  el(summary,'strong',shownText);
+  if(mode==='types'&&groups.some(g=>g.row))el(summary,'small','Ш × В × Г, мм','kg-units');
   if(windows&&all.length&&!choosing){
    const filters=div(main,'kg-filters');
-   for(const [key,name] of [['white','Белые'],['laminated','Ламинация'],['','Не задано']]){
+   for(const [key,name] of filterNames){
     const n=groups.reduce((s,g)=>s+g.items.filter(i=>wallKey(g.row,i)===key).length,0);
     const f=button(filters,name+' · '+n,()=>{filter=filter===key?'all':key;scroll=0;gallery();});
     f.setAttribute('aria-pressed',String(filter===key));f.disabled=!n;
@@ -709,7 +744,8 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    choosing=!choosing;if(!choosing)selection.clear();scroll=main.scrollTop;gallery();
   },'ok-link'):null;
   select?.setAttribute('aria-pressed',String(choosing));
-  toolbar.hidden=!all.length||(!editable&&(listMode||windows||projectMode));
+  toolbar.hidden=!all.length||(!editable&&projectMode);
+  if(!projectMode)button(toolbar,listMode?'Эскизы':'Список',()=>{listMode=!listMode;scroll=0;gallery();},'ok-link');
   const checks=[];
   function mark(p,items,t){
    if(!choosing)return;
@@ -728,7 +764,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   }
   function thumb(p,row,item,group=false){
    const holder=div(p,'ok-thumb');
-   sketch(holder,{...dimensions(row),length:item.sill?.length,sillDepth:item.sill?.depth},!!row,!!item.sill,group?{}:{...item.choice,wall:finishOf(row,item)});
+   sketch(holder,{...openingDimensions(row),length:item.sill?.length,sillDepth:item.sill?.depth},!!row,!!item.sill,group?{}:{...item.choice,wall:finishOf(row,item)});
   }
   function entry(parent,row,item,mini=false,remote=null){
    const line=div(parent,'ok-entry'+(mini?' kg-mini':''));
@@ -739,7 +775,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
     else open([item],row);
    },'ok-item');
    if(!choosing)el(b,'strong','№'+item.no,'ok-number');
-   const c=item.choice,s=item.sill,size=dimensions(row);
+   const c=item.choice,s=item.sill,size=openingDimensions(row);
    if(!listMode&&(mini||!choosing))thumb(b,row,item);
    const caption=div(b,'ok-caption');
    const dims=row?sizeCaption(size):'';
@@ -774,13 +810,13 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
      if(here){mode='types';scroll=0;gallery();return;}
      switchTo(project,source);gallery();
     },'kg-project-title');
-    const h=div(link,'');el(h,'strong',label);el(h,'small',metrics(source.groups));
+    const h=div(link,'');el(h,'strong',label);if(projects.length&&!choosing)el(h,'small',metrics(source.groups));
     el(link,'span',here?'Открыто':'Открыть');
     if(project.parent==null&&projects.length)el(card,'small','Без подпроекта','kg-root');
     const tiles=div(card,'kg-grid');
     for(const g of source.groups)for(const item of g.items)entry(tiles,g.row,item,true,here?null:{project,draft:source});
    }
-   if(!choosing)summary.firstChild.textContent=incomplete?'Проверьте замеры проектов':'Всего · '+metrics(aggregate);
+   if(!choosing&&projects.length)summary.firstChild.textContent=incomplete?'Проверьте замеры проектов':'Всего · '+metrics(aggregate);
    if(!projects.length&&editable)el(main,'p','Откройте проём или выберите несколько. В поле «Подпроект» можно создать новый.','ok-note');
   }
   function drawWindows(){
@@ -803,13 +839,31 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    const label=div(fold,'');
    const type=row?'Тип '+(draft.numbers[row.id]??index+1):'Подоконники';
    el(label,'strong',type+' · '+items.length+' шт.');
-   const size=dimensions(row);
+   const size=openingDimensions(row);
    el(label,'small',row?sizeCaption(size):first.sill.length+' × '+first.sill.depth);
    if(row&&depthCaption(size))el(label,'small',depthCaption(size));
-   if(row&&name!==type)el(label,'small',name,'kg-desc');
-   if(!listMode){fold.setAttribute('aria-expanded',String(!collapsed));el(fold,'span',collapsed?'＋':'−');}
+   if(row&&name!==type&&name!=='Окно '+(draft.numbers[row.id]??index+1))el(label,'small',name,'kg-desc');
+   if(row&&(collapsed||listMode)&&!choosing){
+    const walls=new Set(items.map(item=>wallKey(row,item)==='laminated'?item.choice.film||'Ламинация':wallKey(row,item)==='white'?'Белые':''));
+    const detail=walls.size>1?'Разная отделка':walls.values().next().value;
+    if(detail)el(label,'small',detail,'kg-finish');
+   }
+   if(!listMode&&!choosing){
+    fold.setAttribute('aria-expanded',String(!collapsed));
+    el(fold,'span','','kg-chevron').setAttribute('aria-hidden','true');
+   }
    watchHold(fold,items);
    mark(bar,items,'Тип');
+   if(listMode&&!choosing){
+    el(fold,'span','›').setAttribute('aria-hidden','true');
+    return;
+   }
+   if(collapsed&&editable&&!choosing){
+    const change=button(bar,'',()=>open(items,row),'kg-edit');
+    change.setAttribute('aria-label','Изменить '+type.toLowerCase()+' · '+items.length+' шт.');
+    change.title='Откосы, подоконник и подпроект';
+    icon(change,'M6 23l5.5-1.3L26 7.2a2 2 0 0 0 0-3l-1.4-1.4a2 2 0 0 0-3 0L7.1 17.3 6 23zM19 5.5l4.4 4.4');
+   }
    if(!collapsed){
     if(!listMode&&items.length>1&&editable&&!choosing)button(section,'Изменить весь тип',()=>open(items,row),'ok-link kg-type-action');
     const mini=items.length>4&&!listMode;
@@ -823,8 +877,10 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    other.forEach(s=>el(legacy,'p',s.label+' · '+s.material+' · '+s.length+' × '+s.depth+' · '+s.count+' шт.'));
    button(legacy,'Открыть подоконники',()=>openOther(editSills));
   }
-  if(editable)button(main,'Для новых окон…',()=>open([],null),'ok-link');
-  if(!order.archived&&String(id)===String(order.id))button(main,'＋ Новый замер',()=>openOther(addWindow),'ok-link');
+  const newActions=div(main,'ok-pair kg-add');
+  if(!order.archived&&String(id)===String(order.id))button(newActions,'＋ Новый замер',()=>openOther(addWindow),'ok-primary');
+  if(editable)button(newActions,'Для новых окон…',()=>open([],null),'ok-link');
+  newActions.hidden=choosing||!newActions.childElementCount;
   const apply=button(actions,'',()=>{
    const selected=all.filter(i=>selection.has(i.id));
    open(selected,selected.length===1?groups.find(g=>g.items.includes(selected[0])).row:null);
@@ -849,14 +905,14 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   main.scrollTop=scroll;
  }
  function edit(draft,items,row){
-  closeShapes=null;paper.hidden=true;
+  closeShapes=null;paper.hidden=true;header.classList.add('kg-no-export');
   const one=items.length===1?items[0]:null,defaults=!items.length;
   const slopes=defaults||items.some(i=>i.rowId!==undefined),sills=defaults||items.some(i=>i.sill);
   editing=true;reset(one?'Проём №'+one.no:defaults?'Для новых окон':'Выбрано · '+items.length);
   back.setAttribute('aria-label','К списку проёмов');
   hint.textContent=editable?'Сохранение — в списке проёмов':'';
   const initial=one?.choice||model.inherited(work,id);
-  let size=dimensions(row),staged,frame,addSill,drawingView,dims,geometry,previous=new Map();
+  let size=openingDimensions(row),staged,frame,addSill,drawingView,dims,geometry,previous=new Map();
   const source=one?model.editableType(work,id,row):null;
   const inputs={};
   if(one){
@@ -902,7 +958,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
         if(!edited.parts.some(p=>p.enabled!==false))throw Error('Добавьте хотя бы одну деталь откоса');
         if(JSON.stringify([edited,...otherSides])===before)return;
         previous=otherSides;
-        staged=structuredClone(edited);size=dimensions(staged);
+        staged=structuredClone(edited);size=openingDimensions(staged);
         drawingView.detach();drawingView=null;
         profiles?.bar.remove();profiles?.extra.remove();profiles=null;
         dims?.options.remove();fields.querySelector('.ok-depths')?.remove();

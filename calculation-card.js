@@ -1,5 +1,5 @@
 // The card edits a private working copy. Only an explicit save reaches the app.
-window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variantFor,save,reset,packet,onDirty,onSummary,favoriteCosts}){
+window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills,sourceFor,variantFor,save,reset,packet,onDirty,onSummary,favoriteCosts,integratedMeasurements=false}){
  const model=window.OtOrderPlanning;
  const el=(parent,tag,text,cls)=>{
   const node=document.createElement(tag);
@@ -149,10 +149,10 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   const known=spec.rows.filter(row=>row.measurementKind!=='parts').reduce((n,row)=>n+row.count,0);
   measure.value.textContent='Проёмов с количеством — '+num(known)+' · остальные позиции — детали · '+num(metres.metres)+' п.м.';
  }
- for(const w of spec?.rows||[]){
-  const dimensions=Number.isFinite(w.width)&&Number.isFinite(w.height)?w.width+' × '+w.height+' мм':
-   w.parts?.filter(p=>p.enabled!==false).map(p=>p.side+' '+p.length+' × '+p.depth+' мм').join(' · ')||'Индивидуальный контур';
-  metric(measure.body,w.name||'Окно').textContent=dimensions+' · '+w.count+' шт.';
+ // The integrated card lists these groups in its expandable measurement table.
+ // Sill rows and actions are separate from that table.
+ if(!integratedMeasurements)for(const w of spec?.rows||[]){
+  metric(measure.body,w.name||'Окно').textContent=otCalculationCard.describeWindow(w)+' · '+w.count+' шт.';
  }
  for(const s of sills||[])metric(measure.body,s.label||'Подоконник').textContent=s.length+' × '+s.depth+' мм · '+s.count+' шт.';
  route(measure.body,'Размеры окон','windows');route(measure.body,'Размеры подоконников','sills');route(measure.body,'Открыть раскрой','cut');
@@ -294,6 +294,7 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   }
   for(const n of [amount,...totals,...rates,...indicators,...Object.values(panels).map(p=>p.value)])n.textContent='—';
   bar.hidden=true;
+  stats.hidden=perUnit.hidden=basis.hidden=false;
   for(const n of [earn,margin])n.className='';
   costBasis.textContent='С комиссиями';
   costTotal.parentElement.hidden=false;
@@ -318,6 +319,9 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
    }
    if(error)throw Error(error);
    const q=hasDraft?model.draftQuote(work):offer;
+   // No quote means no profit or sale rates. Keep cost, source warnings and actions.
+   stats.hidden=perUnit.hidden=!q;
+   basis.hidden=!q&&!changed.length&&!incompleteCost;
    const current=imported||changed.some(f=>f.key)?sourceFor(work):source;
    const rows=displayGroups(current);
    const by=id=>rows[id].length?rows[id].reduce((sum,r)=>sum+r.amount,0)/100:null;
@@ -369,4 +373,15 @@ window.otCalculationCard=function(host,{order,offer,spec,sills,sourceFor,variant
   try{save(changes);}catch(error){note.textContent=error.message;}
  };
  refresh();
+};
+
+// For irregular groups the table cannot infer a single height, width and depth.
+window.otCalculationCard.describeWindow=function(w){
+ const hasSize=n=>Number.isFinite(n)&&n>0;
+ if(hasSize(w?.width)&&hasSize(w?.height)&&(!w.parts?.length||w.mode==='simple'&&!w.parts.some(p=>p.segments?.length)))return 'Ш '+w.width+' × В '+w.height+' мм';
+ const parts=Array.isArray(w?.parts)?w.parts:[];
+ return parts.filter(p=>p&&p.enabled!==false).map(p=>{
+  const length=hasSize(p.length)?p.length:'—',depth=hasSize(p.depth)?p.depth:'—';
+  return (p.side||'Деталь')+' '+length+' × '+depth+' мм';
+ }).join(' · ')||'См. замер';
 };
