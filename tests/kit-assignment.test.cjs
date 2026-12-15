@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 require('../order-planning.js');
 const kit=require('../opening-kit.js'),types=require('../project-window-types.js'),m=require('../measure-model.js');
+const {pack}=require('../cutting-engine.js'),{expand}=require('../measure-geometry.js');
 const order=(id,parent,name=id)=>({id,parent,name,status:'Замеры'});
 const row=(id,height,width,depth,count)=>({id,name:'Окно '+id,mode:'simple',geometry:'rectangle',
  width,height,depth,count,parts:m.simpleParts(width,height,depth)});
@@ -112,4 +113,58 @@ test('UX-04: browser scripts resolve native catalog helpers without CommonJS',()
  assert.deepEqual(numbers(JSON.parse(JSON.stringify(next)),'a'),Array.from({length:13},(_,i)=>i+1));
  assert.equal(itemList(next,'root').length,10);
  assert.equal(itemList(db,'root').length,23);
+});
+test('DEV-006: cut marks follow the numbered openings after transfers, reordered finishes and JSON reload',()=>{
+ let db=sample();
+ const selected=[2,4,13,14,15,20,22];
+ const ids=itemList(db,'root').filter(i=>selected.includes(i.no)).map(i=>i.id);
+ db=kit.assignProject(db,'root','hall',ids);
+ const draft=kit.getDraft(db,'hall');
+ kit.apply(draft.kit.items.find(i=>i.no===4),{wall:'laminated',film:'Дуб'});
+ kit.apply(draft.kit.items.find(i=>i.no===13),{wall:'white'});
+ db=JSON.parse(JSON.stringify(kit.save(db,'hall',draft)));
+ function check(project){
+  const source=db.orders.find(o=>o.id===project).openingKitV1;
+  const spec=types.projectWindowSpecification(types.projectMeasurementRows(db,project),m,expand);
+  const before=structuredClone({source,spec});
+  const parts=kit.withOpeningNumbers(spec,source);
+  if(project==='hall'){
+   assert.deepEqual(parts[0].copyNos,[1,3]);
+   assert.deepEqual(parts[0].openingNos,[2,13]);
+  }
+  const result=pack(JSON.parse(JSON.stringify(parts)));
+  assert.deepEqual({source,spec},before);
+  assert.deepEqual(result.unplaced,[]);
+  const actual=result.sheets.flatMap(s=>s.parts);
+  assert.equal(actual.length,source.items.length*3);
+  for(const item of source.items){
+   const group=actual.filter(p=>p.openingNo===item.no);
+   assert.deepEqual(group.map(p=>p.side).sort(),['Верхняя','Левая','Правая']);
+   assert.ok(group.every(p=>p.copy===item.copy&&p.finish===item.choice.wall&&
+     p.windowId==='Окно '+item.rowId&&!('openingNos' in p)));
+  }
+ }
+ check('hall');
+ db=kit.assignProject(db,'hall','root',ids);
+ check('root');
+});
+test('DEV-006: disabled sides, segments and unlinked copies preserve the stock slot and legacy data',()=>{
+ const w=row('old',1400,1200,200,3);
+ w.parts[0].enabled=false;
+ w.parts[1].pieces=[{length:800},{length:600}];
+ const spec=types.projectWindowSpecification([w],m,expand);
+ const link={rowId:'old',copy:2,no:1201};
+ assert.equal(kit.withOpeningNumbers(spec),spec.parts);
+ assert.equal(kit.withOpeningNumbers(spec,{items:[{no:9,sill:{}}]}),spec.parts);
+ assert.equal(kit.withOpeningNumbers(spec,{items:[{...link,rowId:'other'}]}),spec.parts);
+ const numbered=kit.withOpeningNumbers(spec,{items:[link]});
+ assert.equal(numbered.length,3);
+ for(const p of numbered)assert.deepEqual(p.openingNos,[null,1201,null]);
+ const skipped=pack(numbered,{width:500,height:100}).unplaced;
+ assert.equal(skipped.length,9);
+ assert.ok(skipped.every(p=>p.copy===2?p.openingNo===1201:!('openingNo' in p)));
+ assert.throws(()=>kit.withOpeningNumbers({...spec,parts:spec.parts.slice(1)},{items:[link]}),/сопоставить/);
+ assert.throws(()=>kit.withOpeningNumbers(spec,{items:[link,{...link,no:9}]}),/номера/);
+ for(const invalid of [[1,2],[-1,null,3],[2,null,2],[null,'7',null],false])
+  assert.throws(()=>pack([{...numbered[0],openingNos:invalid}]),/номера проёмов/);
 });

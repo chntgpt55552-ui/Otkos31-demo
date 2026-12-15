@@ -573,6 +573,9 @@ function stockLifecycle(order,link,ledger,journal,history=stockHistory(journal))
   !journal.some(t=>t.kind==='salaryPlan'&&t.done===true&&t.stageId===install.stageId&&
    t.orderId===install.orderId&&t.workId===install.workId&&t.brigadeId===install.brigadeId)))throw Error('Проверьте связь детали с этапом монтажа');
  if(piece.status!==(install?'used':'reserved'))throw Error('Состояние складской детали не соответствует журналу');
+ // After installation the warehouse may assign this number to a new remnant.
+ if(!install&&ledger.items.some(p=>p!==piece&&p.number===piece.number&&['available','reserved'].includes(p.status)))
+  throw Error('Повтор номера активной складской детали №'+piece.number);
  return {piece,issue,install,attempt,status:install?'installed':issue?'issued':'reserved',area,location:loc};
 }
 function issueStockDetail({order,link,ledger,journal,material,unit,date}){
@@ -600,13 +603,48 @@ function returnStockDetail({order,link,ledger,journal,date}){
  delete entry.favorite;
  return {entry,ledger:{...ledger,items:ledger.items.map(p=>p===piece?{...p,location:issue.location}:p)}};
 }
+// A confirmed sheet and a numbered stock reservation must cover disjoint
+// copies of the same source group. Equal sheet areas cannot prove this.
+function validateStockCut(order,cuts,plan,{targets,slots}){
+ const fail=()=>{throw Error('Карта раскроя не совпадает с привязкой складской детали. Проверьте номер проёма, сторону и сегмент.');};
+ const id=String(order.id);
+ const own=cuts.filter(c=>{
+  if(!c||c.participantIds!==undefined&&!Array.isArray(c.participantIds))fail();
+  // A joint cut can be filed under a parent which is not a participant.
+  const participants=c.participantIds??c.movements?.map(m=>m.orderId)??[c.orderId];
+  return participants.some(v=>String(v)===id);
+ });
+ if(!own.length)return;
+ if(own.length!==1||slots.size!==plan.required)fail();
+ const [cut]=own;
+ if(String(cut.orderId)!==id||cut.participantIds?.length>1||!Array.isArray(cut.result?.sheets))fail();
+ // windowId in an older production map is a display name. Imported part
+ // IDs are scoped to a source group, even after renaming or reordering it.
+ const groups=new Map(),remaining=new Set();
+ for(const t of targets.values()){
+  if(groups.has(t.partId)&&groups.get(t.partId)!==t.typeId)fail();
+  groups.set(t.partId,t.typeId);
+  if(!slots.has(t.id))remaining.add(t.id);
+ }
+ for(const sheet of cut.result.sheets){
+  if(!Array.isArray(sheet?.parts))fail();
+  for(const p of sheet.parts){
+   if(!groups.has(p?.partId))continue;
+   const key=slotKey(groups.get(p.partId),p.partId,p.copy,p.segment);
+   if(!remaining.delete(key)||p.side!==targets.get(key).side||p.orderId!=null&&String(p.orderId)!==id)fail();
+  }
+ }
+ if(remaining.size)fail();
+}
 function validateStockReservationLedger(orders,ledger,journal=[]){
  validateStockLinks(orders);
- if(!record(ledger)||!Array.isArray(ledger.items)||ledger.items.some(p=>!record(p)))throw Error('Некорректный реестр складских деталей');
+ if(!record(ledger)||!Array.isArray(ledger.items)||ledger.items.some(p=>!record(p))||
+    ledger.cuts!==undefined&&!Array.isArray(ledger.cuts))throw Error('Некорректный реестр складских деталей');
  const history=stockHistory(journal),reservations=new Map();
  for(const order of orders){
   if(!order.reviewStockLinksV1?.length)continue;
-  const {links,targets}=readStockLinks(order);
+  const plan=stockTargets(order),checked=readStockLinks(order,plan),{links,targets}=checked;
+  validateStockCut(order,ledger.cuts??[],plan,checked);
   for(const link of links){
    let state;
    try{state=stockLifecycle(order,link,ledger,journal,history);}
@@ -693,7 +731,8 @@ function newCutParts(order,spec,ledger,journal=[]){
    return remaining?[{...part,count:remaining,copyNos,area:part.length*part.depth*remaining/1e6,linear:part.length*remaining/1000}]:[];
   });
  });
- if(offset!==spec.parts.length||actual.size!==slots.size)throw Error('Нельзя однозначно исключить привязанные стороны из раскроя');
+ if(offset!==spec.parts.length||actual.size!==slots.size||plan.targets.some(t=>!seen.has(t.id)))
+  throw Error('Нельзя однозначно исключить привязанные стороны из раскроя');
  return parts;
 }
 function nativeState(order){

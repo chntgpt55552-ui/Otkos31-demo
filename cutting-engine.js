@@ -3,11 +3,19 @@
 function run(parts,{width=3000,height=1500,remnants=[]}={},strategy=0,preferRotated=false){
  if(![width,height].every(n=>Number.isFinite(n)&&n>0))throw Error('Размер листа');
  const items=[],unplaced=[],sheets=remnants.filter(r=>r.status==='available'&&r.width>0&&r.height>0).map(r=>({material:r.material,width:r.width,height:r.height,remnantKey:r.key,remnantNumber:r.number,free:(r.cells||[{x:0,y:0,w:r.width,h:r.height}]).map(c=>({...c})),parts:[]}));
- for(const {copyNos,...p} of parts){
+ for(const {copyNos,openingNos,...p} of parts){
   if(![p.length,p.depth].every(n=>Number.isFinite(n)&&n>0)||!Number.isInteger(p.count)||p.count<1||p.count>1000)throw Error('Размер или количество детали');
   if(copyNos!==undefined&&(!Array.isArray(copyNos)||copyNos.length!==p.count||new Set(copyNos).size!==p.count||
     Array.from(copyNos).some(n=>!Number.isInteger(n)||n<1||n>1000)))throw Error('Некорректные номера экземпляров детали');
-  for(let i=0;i<p.count;i++)items.push({...p,copy:copyNos?.[i]??i+1,material:p.material||'white',fixed:['arch','halfarch'].includes(p.geometry)||p.fixed===true});
+  if(openingNos!==undefined){
+   if(!Array.isArray(openingNos)||openingNos.length!==p.count)throw Error('Некорректные номера проёмов детали');
+   const linked=openingNos.filter(n=>n!=null);
+   if(linked.some(n=>!Number.isSafeInteger(n)||n<1)||new Set(linked).size!==linked.length)
+    throw Error('Некорректные номера проёмов детали');
+  }
+  for(let i=0;i<p.count;i++)items.push({...p,copy:copyNos?.[i]??i+1,
+   ...(openingNos?.[i]!=null?{openingNo:openingNos[i]}:{}),
+   material:p.material||'white',fixed:['arch','halfarch'].includes(p.geometry)||p.fixed===true});
  }
  const scores=[p=>p.length*p.depth,p=>Math.max(p.length,p.depth),p=>p.length,p=>p.depth,p=>Math.min(p.length,p.depth),p=>2*(p.length+p.depth)];items.sort((a,b)=>scores[strategy](b)-scores[strategy](a)||b.length*b.depth-a.length*a.depth);
  for(const p of items){

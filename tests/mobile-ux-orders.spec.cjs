@@ -2956,6 +2956,10 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
    for(const [damage,reason] of [
     [ledger=>{delete ledger.cuts},'Карты раскроя'],
     [ledger=>{ledger.items.find(p=>p.key===fixture.stock.key).number=null},'номер привязанной'],
+    [ledger=>{
+     const side=ledger.cuts[0].result.sheets.flatMap(s=>s.parts).find(p=>p.partId.startsWith('review-supp-pooled-sides:'));
+     side.partId=fixture.target.partId;side.side=fixture.target.side;
+    },'Карта раскроя не совпадает'],
    ]){
     const damaged=structuredClone(payload);
     damage(damaged.cuttingLedger);

@@ -67,6 +67,22 @@ function partKey(part) {
   part.length,part.depth,part.geometry,part.material,part.finish === 'laminated',part.filmLG]);
 }
 
+// Physical numbers survive transfers. A local copy index is only a fallback for older maps.
+const hasOpening = p => Number.isSafeInteger(p.openingNo) && p.openingNo>0;
+const openingLabel = p => hasOpening(p) ? 'Проём №'+p.openingNo : '';
+function openingList(numbers) {
+ const sorted = [...numbers].sort((a,b)=>a-b);
+ if (!sorted.length) return '';
+ if (sorted.length===1) return 'Проём №'+sorted[0];
+ const ranges = [];
+ for (let i=0;i<sorted.length;i++) {
+  const first = sorted[i];
+  while (sorted[i+1]===sorted[i]+1) i++;
+  ranges.push(first===sorted[i] ? first : first+'–'+sorted[i]);
+ }
+ return 'Проёмы №'+ranges.join(', ');
+}
+
 function collectParts(result) {
  const groups = new Map();
  const counts = {white:0,laminated:0};
@@ -75,10 +91,11 @@ function collectParts(result) {
   const key = partKey(part);
   let group = groups.get(key);
   if (!group) {
-   group = {key,part,finish,total:0,unplaced:0};
+   group = {key,part,finish,total:0,unplaced:0,openings:new Set()};
    groups.set(key,group);
   }
   group.total++;
+  if (hasOpening(part)) group.openings.add(part.openingNo);
   if (unplaced) group.unplaced++;
   counts[finish]++;
  };
@@ -114,7 +131,7 @@ function mountPartsList(host,{counts,ordered}) {
  }
 
  const body = table.createTBody();
- for (const {part,finish,total,unplaced,number} of ordered) {
+ for (const {part,finish,total,unplaced,number,openings} of ordered) {
   const row = body.insertRow();
   row.style.cssText = 'vertical-align:top;border-top:1px solid #444';
   const marker = row.insertCell();
@@ -128,6 +145,12 @@ function mountPartsList(host,{counts,ordered}) {
   label.textContent = [part.side,part.segment ? 'Сегмент '+part.segment : '',
    finish === 'laminated' ? 'Ламинированная' : 'Белая',part.filmLG].filter(Boolean).join(' · ');
   entry.append(label);
+  if (openings.size) {
+   const ids = document.createElement('small');
+   ids.style.display = 'block';
+   ids.textContent = openingList(openings);
+   entry.append(ids);
+  }
   if (unplaced) {
    const status = document.createElement('small');
    status.style.display = 'block';
@@ -323,25 +346,28 @@ function mount(host,result,context = {}) {
    const number = parts.groups.get(partKey(p)).number;
    const mark = p.sourceMark || '№'+number;
    const size = dimensions.format(p.length)+' × '+dimensions.format(p.depth);
-   const label = [mark,p.windowId,p.side,size].filter(Boolean).join(' · ');
+   const opening = openingLabel(p);
+   const copy = !opening && p.copy ? 'экз. '+p.copy : '';
+   const label = [mark,opening,p.windowId,p.side,size].filter(Boolean).join(' · ');
    const rect = draw('rect',{x:p.x,y:p.y,width:p.w,height:p.h,
     fill:p.finish==='laminated'?'#e6c49d':'#dce8f3',stroke:'#333','stroke-width':2});
    const title = document.createElementNS(ns,'title');
    title.textContent = [label,p.finish==='laminated'?'Ламинация':'Белая',
-    p.segment ? 'Сегмент '+p.segment : '',p.copy ? 'экз. '+p.copy : ''].filter(Boolean).join(' · ');
+    p.segment ? 'Сегмент '+p.segment : '',copy].filter(Boolean).join(' · ');
    rect.append(title);
    const along = Math.max(p.w,p.h), across = Math.min(p.w,p.h);
    const maxFont = Math.min(s.width/26,across*.7);
    const labelFont = Math.min(maxFont,along/(label.length*.7+1));
    const showLabel = labelFont >= s.width/55;
    const x = p.x+p.w/2, y = p.y+p.h/2;
-   const t = draw('text',{x,y,'font-size':showLabel ? labelFont : Math.min(maxFont,along/(mark.length*.7+1)),
+   const shortLabel = opening ? mark+' · '+opening : mark;
+   const t = draw('text',{x,y,'font-size':showLabel ? labelFont : Math.min(maxFont,along/(shortLabel.length*.7+1)),
     fill:'#222','text-anchor':'middle','dominant-baseline':'central','font-weight':600,'data-cutting-mark':p.sourceMark||number});
    if (p.h>p.w) t.setAttribute('transform','rotate(-90 '+x+' '+y+')');
-   t.textContent = showLabel ? label : mark;
+   t.textContent = showLabel ? label : shortLabel;
    const imported = p.sourceMark && p.windowId===p.sourceMark;
    const finish = p.finish==='laminated'?'Ламинация':'Белая';
-   const description = [!imported && p.windowId,p.copy ? 'экз. '+p.copy : '',
+   const description = [!imported && p.windowId,opening || copy,
     imported && p.side ? 'Цвет · '+p.side : p.side,p.segment ? 'Сегмент '+p.segment : '',
     imported && p.side ? '' : finish].filter(Boolean).join(' · ');
    entries.push({rect,text:t,mark,size,description});
@@ -371,4 +397,5 @@ function mount(host,result,context = {}) {
  host.append(content);
 }
 root.OtCuttingMap={mount};
+if (typeof module!=='undefined' && module.exports) module.exports={collectParts,openingLabel,openingList};
 })(globalThis);

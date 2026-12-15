@@ -4,6 +4,30 @@ const {pack} = require('../cutting-engine.js');
 const {classify} = require('../cutting-remnants.js');
 const {largestRectangle, fits} = require('../cutting-remnant-shape.js');
 const {prepare} = require('../cutting-confirmation.js');
+const {collectParts,openingLabel,openingList} = require('../cutting-map.js');
+
+test('cut map groups identical parts across sheets and labels physical openings independently of copy numbers', () => {
+ const part = {windowId:'Тип 1',partId:'left',side:'Левая',length:1420,depth:210};
+ const copies = [13,2,4,14,15].map((openingNo,i)=>({...part,copy:i+1,openingNo}));
+ const result = {sheets:[{parts:copies.slice(0,2)},{parts:copies.slice(2,4)}],unplaced:copies.slice(4)};
+ const before = structuredClone(result);
+ const {ordered} = collectParts(result);
+ assert.equal(ordered.length,1);
+ assert.equal(ordered[0].total,5);
+ assert.equal(ordered[0].unplaced,1);
+ assert.equal(openingList(ordered[0].openings),'Проёмы №2, 4, 13–15');
+ assert.equal(openingLabel(copies[0]),'Проём №13');
+ assert.equal(openingList([13]),openingLabel(copies[0]));
+ assert.deepEqual(result,before);
+});
+
+test('a local copy number never supplies a missing or invalid physical number on archived maps', () => {
+ const parts = [undefined,null,0,-1,'13',1.5].map((openingNo,i)=>({copy:i+1,openingNo}));
+ const {ordered} = collectParts({sheets:[{parts}],unplaced:[]});
+ assert.equal(ordered.length,1);
+ assert.equal(openingList(ordered[0].openings),'');
+ for (const part of parts) assert.equal(openingLabel(part),'');
+});
 
 function checkLayout(result, parts, ledger = {items:[]}) {
  assert.deepEqual(result.unplaced, []);

@@ -287,6 +287,43 @@ function project(rows,kit){
   });
  });
 }
+// Decorate the full specification only for the cutting engine. The local copy
+// is still the stock slot. Its physical opening number can survive a transfer
+// even when the new allocation starts at copy 1 or is split across finishes.
+function withOpeningNumbers(spec,kit){
+ const {parts,rows}=spec;
+ if(!kit?.items?.length)return parts;
+ const numbers=new Map(),used=new Set();
+ for(const item of kit.items){
+  if(item.rowId===undefined)continue;
+  const key=rowKey(item.rowId,item.copy);
+  if(numbers.has(key)||used.has(item.no)||!Number.isSafeInteger(item.no)||item.no<1)
+   throw Error('Проверьте номера проёмов в комплектации');
+  numbers.set(key,item.no);used.add(item.no);
+ }
+ if(!numbers.size)return parts;
+ // Match the exact order of measurement.specification, including every
+ // segment. Type names and part IDs alone can repeat across variants.
+ let offset=0,result=parts;
+ const mismatch=()=>{throw Error('Не удалось сопоставить детали с проёмами. Пересчитайте раскрой.');};
+ for(const row of rows){
+  for(const [index,side] of row.parts.entries()){
+   if(side.enabled===false)continue;
+   const length=side.pieces?.length||1;
+   for(let segment=1;segment<=length;segment++){
+    const p=parts[offset++];
+    if(!p||p.partId!==(side.id??String(row.id)+':'+index)||p.segment!==segment||p.count!==row.count)mismatch();
+    if(row.measurementKind==='parts')continue;
+    const openingNos=Array.from({length:p.count},(_,i)=>numbers.get(rowKey(row.id,p.copyNos?.[i]??i+1))??null);
+    if(!openingNos.some(n=>n!==null))continue;
+    if(result===parts)result=parts.slice();
+    result[offset-1]={...p,openingNos};
+   }
+  }
+ }
+ if(offset!==parts.length)mismatch();
+ return result;
+}
 function rectangle(w){
  if(!w||w.mode!=='simple'||w.geometry!=='rectangle'||w.parts?.length!==3||
   w.parts.some(p=>p.enabled===false||p.pieces?.length||p.geometry&&p.geometry!=='straight'))return false;
@@ -373,6 +410,6 @@ function reshape(db,id,draft,item,edited){
  item.rowId=newId;item.copy=1;
  return next;
 }
-const api={projectChoices,assignProject,transfer,editableType,isSimple:rectangle,withDimensions,reshape,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,inherited,linkedSill};
+const api={projectChoices,assignProject,transfer,editableType,isSimple:rectangle,withDimensions,reshape,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,withOpeningNumbers,inherited,linkedSill};
 if(typeof module!=='undefined')module.exports=api;else root.OtOpeningKit=api;
 })(globalThis);

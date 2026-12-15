@@ -1031,3 +1031,38 @@ test('UX-04: 23 openings, physical assignment, sheet and project totals survive 
   expect(await read()).toEqual(saved);
  }finally{await context.setOffline(false);}
 });
+
+test('UX-04: individual cutting on a phone keeps physical numbers on all sides and in print',async({page})=>{
+ await page.addInitScript(key=>{
+  if(localStorage.getItem(key))return;
+  const geometry={mode:'simple',geometry:'rectangle',width:1200,height:1420,depth:210,
+   parts:[{side:'Левая',length:1420,depth:210},{side:'Правая',length:1420,depth:210},{side:'Верхняя',length:1200,depth:210}]};
+  const items=[7,23].map((no,i)=>({id:'phys-'+no,no,copy:i+1,rowId:'t',choice:{}}));
+  localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,journal:[],orders:[{
+   id:'sample-kit',name:'Учебный объект',parent:null,status:'Просчёт',openingKitV1:{items},
+   windowTypes:[{id:'t',number:1,name:'Окно',planned:2,revision:1,geometry}],
+   windowAllocations:[{projectId:'sample-kit',typeId:'t',quantity:2}]}]}));
+ },key);
+ const {d,button,read}=await start(page,320,'Просчёт',true);
+ const before=await read(),card=page.locator('#ot-order-card');
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ const panel=card.locator('[data-calc-section=measure]');
+ if(!await panel.evaluate(e=>e.open))await panel.locator(':scope > summary').click();
+ await panel.locator('[data-oc-route=cut]').click();
+ const numbers=marks=>marks.map(s=>Number(s.match(/Проём №(\d+)/)?.[1])).sort((a,b)=>a-b);
+ const marks=d.locator('text[data-cutting-mark]');
+ await expect(marks).toHaveCount(6);
+ expect(numbers(await marks.allTextContents())).toEqual([7,7,7,23,23,23]);
+ await d.locator('text[data-cutting-mark]:visible').first().click();
+ await expect(d.locator('[data-sheet-parts]:visible summary')).toContainText(/Проём №(7|23)\b/);
+ await d.locator('[data-cutting-parts] summary').click();
+ await expect(d.locator('[data-cutting-parts] tbody')).toContainText('Проёмы №7, 23');
+ expect(await d.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
+ await page.evaluate(()=>{window.print=()=>{
+  window.printedMarks=Array.from(document.querySelectorAll('[data-cutting-print-document] text[data-cutting-mark]'),n=>n.textContent);
+  window.dispatchEvent(new Event('afterprint'));
+ };});
+ await button('Печать / PDF').click();
+ expect(numbers(await page.evaluate(()=>window.printedMarks))).toEqual([7,7,7,23,23,23]);
+ expect(await read()).toEqual(before);
+});
