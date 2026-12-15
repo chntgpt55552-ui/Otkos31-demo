@@ -212,7 +212,8 @@ function validateBackupStages(entries){
  const wages=entries.filter(t=>isStageWage(t)&&t.done===true);
  const movements=entries.filter(t=>t?.kind==='stockOut'&&t.done===true&&t.stageId!=null&&t.stageId!=='');
  if(!wages.length&&!movements.length)return;
- const works=new Map(),stages=new Map();
+ const works=new Map(),stages=new Map(),issuedOn=new Map();
+ for(const t of entries)if(t?.reviewStockPhase==='issue')issuedOn.set(t.id,t.date);
  for(const [work,item] of workProgress(entries))works.set(workKey(work.orderId,work.id),{id:work.id,item});
  for(const wage of wages){
   const stage=workKey(wage.orderId,wage.stageId),key=workKey(wage.orderId,wage.workId);
@@ -220,16 +221,24 @@ function validateBackupStages(entries){
   if(!validStageId(wage.stageId)||!(quantity(wage.qty)>0))
    throw Error('Некорректный этап или объём работ: '+wage.id);
   if(stages.has(stage))throw Error('Повтор начисления за этап: '+wage.stageId);
-  stages.set(stage,key);
+  stages.set(stage,{key,date:wage.date});
  }
  for(const movement of movements){
+  const stage=stages.get(workKey(movement.orderId,movement.stageId));
   if(!validStageId(movement.stageId)||!validStageId(movement.workId)||
-     stages.get(workKey(movement.orderId,movement.stageId))!==workKey(movement.orderId,movement.workId))
+     stage?.key!==workKey(movement.orderId,movement.workId))
    throw Error('Нарушена связь списания с этапом: '+movement.id);
+  // A numbered piece can be returned and issued again. Check the actual
+  // issue for this installation, not the earliest date for that number.
+  if(movement.reviewStockPhase==='install'){
+   const date=issuedOn.get(movement.reviewStockIssueId);
+   if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(stage.date)||stage.date<date)
+    throw Error('Проверьте дату этапа. Монтаж не может быть раньше выдачи детали.');
+  }
  }
  // Use the effective plan, including adjustments and any manual remainder.
  // Performed alone is capped at the plan and would hide excess postings.
- for(const key of new Set(stages.values())){
+ for(const key of new Set([...stages.values()].map(s=>s.key))){
   const {id,item}=works.get(key);
   if(!item.valid||item.staged+item.manual>item.planned+1e-8)
    throw Error('Проверьте объём этапов по работе: '+id);

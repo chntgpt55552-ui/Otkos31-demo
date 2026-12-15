@@ -94,3 +94,23 @@ test('a reversal retains wage and stock history and frees only the reversed volu
  assert.doesNotThrow(()=>validate([...manual,again]));
  assert.throws(()=>validate([...manual,{...again,qty:5}]),/объём этапов/);
 });
+
+test('numbered stage is dated against its actual issue, including a return and reissue',()=>{
+ const api=require('../full-review-import.js'),fixture=require('./fixtures/review-stock-issue.cjs')();
+ const {db,ledger,stock}=fixture,order=db.orders[0],link=order.reviewStockLinksV1[0];
+ const args={order,link,ledger,journal:db.journal,material:{id:stock.materialId,unit:'лист',name:'Панель'},
+  unit:{name:'м²',factor:6},date:'2026-01-03'};
+ const first=api.issueStockDetail(args);
+ const returned=api.returnStockDetail({...args,ledger:first.ledger,journal:[...args.journal,first.entry],date:'2026-01-04'});
+ const journal=[...args.journal,first.entry,returned.entry];
+ const last=api.issueStockDetail({...args,ledger:returned.ledger,journal,date:'2026-01-06'});
+ assert.notEqual(first.entry.id,last.entry.id);
+ const wage={...stage,orderId:order.id,workId:fixture.work.id,qty:1,amount:200,date:last.entry.date};
+ const install={...issued,orderId:order.id,workId:fixture.work.id,reviewStockPhase:'install',
+  reviewStockIssueId:last.entry.id,reviewStockKey:link.key,date:'2026-01-07'};
+ const check=date=>validate([...journal,last.entry,{...wage,date},install]);
+ assert.doesNotThrow(()=>check('2026-01-07'));
+ assert.doesNotThrow(()=>check('2026-01-06'));
+ for(const date of ['2026-01-05','2026-01-02',null,''])
+  assert.throws(()=>check(date),/раньше выдачи/);
+});
