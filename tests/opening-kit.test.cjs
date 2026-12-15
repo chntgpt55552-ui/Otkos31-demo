@@ -244,3 +244,30 @@ test('reordered shape fields do not split an opening, but changed segment order 
  assert.deepEqual(next.orders[1].importedSillsV1,db.orders[1].importedSillsV1);
  assert.deepEqual(next.journal,db.journal);
 });
+
+test('one bottom per opening, switching to the fourth slope removes only its own sill and preserves the film',()=>{
+ const raw=project(1),order=raw.orders[1],legacy={label:'Отдельный',material:'Без привязки',length:720,depth:300,count:2};
+ order.importedSillsV1=[legacy];
+ const db=kit.add(raw,'child','a',1,sill,lg),before=structuredClone(db);
+ const draft=kit.getDraft(db,'child'),{row,items:[one]}=draft.groups[0];
+ const seed=kit.editableType(db,'child',row);
+ seed.mode='advanced';seed.geometry='square';seed.parts=m.simpleParts(1200,1440,200,true);
+ assert.throws(()=>kit.reshape(db,'child',draft,one,seed),/нижний откос/);
+ kit.removeSill(one);
+ const next=kit.save(kit.reshape(db,'child',draft,one,seed),'child',draft);
+ assert.deepEqual(next.orders[1].importedSillsV1,[legacy]);
+ const copy=next.orders[1].openingKitV1.items[0];
+ assert.equal(copy.id,before.orders[1].openingKitV1.items[0].id);
+ assert.deepEqual(copy.choice,{wall:lg.wall,film:lg.film});
+ assert.equal(spec(next).parts.length,4);
+ assert.throws(()=>kit.add(next,'child',copy.rowId,1,sill,lg),/нижний откос/);
+ assert.deepEqual(db,before);
+ const only=kit.add(project(0),'child',null,1,sill,lg);
+ assert.throws(()=>kit.removeSill(only.orders[1].openingKitV1.items[0]),/единственное/);
+});
+test('a contour only counts the enabled horizontal lower edge',()=>{
+ const nodes=[{x:0,y:0},{x:1200,y:0},{x:1200,y:1400,enabled:false},{x:0,y:1400}];
+ assert.equal(kit.hasLowerSlope({mode:'custom',nodes}),false);
+ nodes[2].enabled=true;
+ assert.equal(kit.hasLowerSlope({mode:'custom',nodes}),true);
+});

@@ -5,6 +5,7 @@ const fixture={
  schemaVersion:1,devProjectsV1:true,
  orders:[{
   id:'compact',name:'Участок '+'Сверхдлинноеназвание'.repeat(6),parent:null,status:'В работе',
+  importedSillsV1:[{label:'Самостоятельный замер',material:'Белый',length:1150,depth:200,count:1}],
   importedCostsV1:[['Материал','шт.',2,400]],
   quoteDraftsV1:{mode:'simple',simple:[['Работы','м',2,1000]],extended:[],fee:10,vat:0},
   windowTypes:[{

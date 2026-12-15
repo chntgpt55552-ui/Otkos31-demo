@@ -36,14 +36,17 @@ function option(p,label,entries,v,batch=false){
  s.value=batch?'keep':v||'';
  return s;
 }
-function picker(p,initial={},batch=false,onChange=()=>{}){
+// The quick form and the individual editor expose the same choices as batch
+// editing. Move the controls, never copy or synchronise two sets of inputs.
+function picker(p,initial={},batch=false,onChange=()=>{},pair){
  const box=div(p,'ok-options');
- const w=div(box,''),s=div(box,'');
- const wall=option(w,'Откосы',[['','Не выбрано'],['white','Белые'],['laminated','Ламинация LG Hausys']],initial.wall,batch);
- const filmBox=div(w,'');
- const brand=option(s,'Подоконник',[['','Не выбрано'],...Object.keys(decor).map(v=>[v,v]),['LG Hausys','Ламинация LG Hausys']],initial.brand,batch);
+ const w=div(box,''),filmBox=div(box,''),s=div(box,'');
+ const wall=option(w,'Откосы',[['',pair?'По типу':'Не выбрано'],['white','Белые'],['laminated',pair?'Ламинация':'Ламинация LG Hausys']],initial.wall,batch);
+ const brand=option(s,pair?'Марка подоконника':'Подоконник',[['','Не выбрано'],...Object.keys(decor).map(v=>[v,v]),['LG Hausys','Ламинация LG Hausys']],initial.brand,batch);
  const decorBox=div(s,'');
- const trims=el(box,'details');el(trims,'summary','Шов и примыкание');
+ const quick=!!pair&&p.tagName==='DETAILS';
+ const trims=el(box,quick?'div':'details');
+ if(!quick)el(trims,'summary','Шов и примыкание');
  const seam=option(trims,'Оформление шва',[['','По настройкам типа'],['profile','F-профиль'],['plaster','Под штукатурку']],initial.seam,batch);
  const joint=option(trims,'Примыкание',[['','Не выбрано'],['plastic','Жидкий пластик'],['start','Стартовый профиль']],initial.joint,batch);
  function finish(container,label,list,value,isFilm){
@@ -87,12 +90,20 @@ function picker(p,initial={},batch=false,onChange=()=>{}){
    decorDrafts.set(b,{fields:[...decorBox.children],read:readSill});
   }
  };
- el(filmBox,'small','Передаём свои заготовки. Тариф ламинации проверяется отдельно.');
- const updateWall=()=>filmBox.hidden=wall.value!=='laminated';
+ if(!pair)el(filmBox,'small','Передаём свои заготовки. Тариф ламинации проверяется отдельно.');
+ const updateWall=()=>filmBox.hidden=w.hidden||wall.value!=='laminated';
  updateWall();updateDecor();wall.onchange=updateWall;brand.onchange=updateDecor;
- box.addEventListener('change',onChange);
+ if(pair){
+  pair.append(w);pair.after(filmBox);
+  if(quick)p.before(s);
+ }
+ const blocks=[w,filmBox,s,trims];
+ for(const block of blocks)block.addEventListener('change',onChange);
  return {
-  show(slopes,sill){w.hidden=trims.hidden=!slopes;s.hidden=!sill;},
+  show(slopes,sill){w.hidden=trims.hidden=!slopes;s.hidden=!sill;updateWall();},
+  attach(container){container.append(w,filmBox,s);},
+  dispose(){for(const node of [w,filmBox,s,box])node.remove();},
+  values(){return blocks.flatMap(block=>Array.from(block.querySelectorAll('input,select'),e=>e.value));},
   read(strict=true){
    const out={};
    if(!w.hidden){
@@ -251,7 +262,7 @@ function icon(control,d){
  svg.setAttribute('viewBox','0 0 32 27');svg.setAttribute('aria-hidden','true');
  path.setAttribute('d',d);svg.append(path);control.prepend(svg);
 }
-function profileBar(host,dims,change,title='Форма проёма'){
+function profileBar(host,dims,change,title='Форма проёма',separateBottom=false){
  const bar=div(host,'ok-shape-bar');
  bar.setAttribute('role','group');bar.setAttribute('aria-label',title);
  const extra=div(host,'ok-more-shapes');
@@ -262,9 +273,12 @@ function profileBar(host,dims,change,title='Форма проёма'){
   if(wasOpen)more.focus({preventScroll:true});
   return wasOpen;
  }
+ if(separateBottom)extra.style.gridTemplateColumns='1fr 1fr';
+ const current=()=>separateBottom&&dims.current()==='square'?'rectangle':dims.current();
  for(const [i,[key,label,path]] of profiles.entries()){
+  if(separateBottom&&key==='square')continue;
   const b=button(i<3?bar:extra,label,()=>{
-   if(key!==dims.current()){dims.select(key);change();}
+   if(key!==current()){dims.select(key);change();}
    collapse();sync();
   });
   icon(b,path);buttons.set(key,b);
@@ -274,7 +288,7 @@ function profileBar(host,dims,change,title='Форма проёма'){
   else{extra.hidden=false;more.setAttribute('aria-expanded','true');}
  });
  function sync(){
-  const active=dims.current();
+  const active=current();
   for(const [key,b] of buttons)b.setAttribute('aria-pressed',String(key===active));
   const other=profiles.slice(3).find(([key])=>key===active);
   more.textContent=other?({halfarch:'½ арки',triangle:'Треуг.',square:'С низом'})[active]:'Ещё';
@@ -379,7 +393,7 @@ function dimensionsEntry(fields,inputs,size,quantity,previous=new Map()){
 }
 function drawing(p,inputs,read,dimensions,size={},quantity){
  const box=div(p,'ok-drawing'),picture=div(box,'ok-picture'),events=new AbortController();
- const labels={length:'Подоконник',sillDepth:'Гл. подок.'};
+ const labels={length:'Длина подок.',sillDepth:'Гл. подок.'};
  const places=[];
  for(const key of [...(dimensions?.keys||[]),'length','sillDepth']){
   const input=inputs[key];if(!input)continue;
@@ -420,8 +434,8 @@ function drawing(p,inputs,read,dimensions,size={},quantity){
   const {slopes,sill,choice}=read();
   for(const {key,label} of places){
    if(key==='length'||key==='sillDepth')label.hidden=!sill;
-   if(!box.hidden&&key==='length')label.firstChild.nodeValue=slopes?'Подоконник':'Длина';
-   if(!box.hidden&&key==='sillDepth')label.firstChild.nodeValue=slopes?'Гл. подок.':'Глубина';
+   if(!box.hidden&&key==='length')label.firstChild.nodeValue=slopes?labels.length:'Длина';
+   if(!box.hidden&&key==='sillDepth')label.firstChild.nodeValue=slopes?labels.sillDepth:'Глубина';
   }
   const visible=sequence();
   visible.forEach((f,i)=>f.enterKeyHint=i+1<visible.length?'next':'done');
@@ -439,6 +453,23 @@ function drawing(p,inputs,read,dimensions,size={},quantity){
  }
  return {box,refresh,display,detach(){events.abort();display(false);for(const {slot} of places)slot.remove();}};
 }
+// The 'square' profile is the existing four-sided measurement. A sill has
+// separate dimensions and is never projected as another slope.
+function bottomPicker(pair,initial,standalone,apply){
+ const entries=[['slopes','Без отделки'],['both','Подоконник'],['square','Нижний откос']];
+ if(standalone)entries.push(['sill','Только подоконник']);
+ if(initial==='conflict')entries.unshift(['conflict','Выберите низ']);
+ const field=option(pair,'Низ окна',entries,initial);
+ const lower=[...field.options].find(o=>o.value==='square');
+ if(initial==='conflict')field.options[0].disabled=true;
+ field.onchange=()=>apply(field.value);
+ return {field,show(value,canSwitch,lowerActive){
+  field.value=value;
+  lower.disabled=!canSwitch&&!lowerActive;
+  for(const opt of field.options)if(['both','slopes'].includes(opt.value))opt.disabled=!canSwitch&&lowerActive;
+  field.parentElement.style.gridColumn=value==='sill'?'1 / -1':'';
+ }};
+}
 function quick({db,order,form,fields,width,height,depth,quantity,refresh,initialKind,initialShape}){
  const enabled=model.canEdit(db,order);
  const controls=div(form,'ok-kit');form.insertBefore(controls,fields);
@@ -446,17 +477,17 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  kindSection.hidden=!enabled;
  const units=el(form.previousElementSibling,'small','мм','ok-units');
  form.previousElementSibling.querySelector('h3').after(units);
- const kinds=div(kindSection,'ok-tabs ok-kind-choices');
- kinds.setAttribute('role','group');kinds.setAttribute('aria-label','Что замеряем');
- const kindButtons=new Map([
-  ['slopes',button(kinds,'Только откосы',()=>chooseKind('slopes'))],
-  ['sill',button(kinds,'Только подоконник',()=>chooseKind('sill'))],
-  ['both',button(kinds,'Вместе',()=>chooseKind('both'))],
- ]);
- let kind=enabled&&kindButtons.has(initialKind)?initialKind:'slopes';
- const hasWall=()=>kind!=='sill',hasSill=()=>kind!=='slopes';
+ const kinds=div(kindSection,'ok-pair');
+ kinds.setAttribute('role','group');kinds.setAttribute('aria-label','Отделка окна');
+ let kind=enabled&&['both','sill'].includes(initialKind)?initialKind:'slopes';
+ let advancedBottom=false;
+ const hasWall=()=>kind!=='sill',hasSill=()=>!advancedBottom&&(kind==='sill'||kind==='both');
  const focus=()=>(hasWall()?height:length).focus();
- const chooseKind=value=>{kind=value;sync();};
+ const bottom=bottomPicker(kinds,kind,true,value=>{
+  if(value==='square'||dimensions.current()==='square')dimensions.select(value==='square'?'square':'rectangle');
+  kind=value==='square'?'slopes':value;
+  sync();
+ });
  const countLabel=quantity.parentElement.firstChild;
  if(!enabled)el(controls,'small','Подоконники можно ввести в черновике без утверждённого КП и операций.');
  const views=div(controls,'ok-view-switch');
@@ -469,7 +500,6 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  const extras=div(form,'ok-kit');fields.after(extras);
  const sillFields=div(extras,'ok-pair ok-sill');
  const length=number(sillFields,'Длина подоконника, мм'),sillDepth=number(sillFields,'Глубина подоконника, мм');
- const sillShortcut=button(extras,'Оставить только подоконник',()=>{chooseKind('sill');focus();},'ok-sill-shortcut');
  const info=el(extras,'details','','ok-fold');
  const saved=el(extras,'details','','ok-fold ok-notebook');
  function lines(source){
@@ -501,18 +531,18 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   }catch(error){saved.hidden=false;el(saved,'summary',error.message);}
  }
  lines(db);
- const label=el(info,'summary','Комплектация');
+ const label=el(info,'summary','Шов и настройки');
  let initial=model.inherited(db,order.id);
  let inAdvanced=false;
- let options=picker(info,initial,false,()=>sync());
+ let options=picker(info,initial,false,sync,kinds);
  const persist=tick(info,'Для следующих замеров заказа');
- const choices=()=>JSON.stringify([...info.querySelectorAll('input,select')].map(e=>e.type==='checkbox'?e.checked:e.value));
+ const choices=()=>JSON.stringify([persist.checked,...options.values()]);
  let originalChoices=choices();
  const state=()=>({slopes:hasWall(),sill:hasSill(),choice:options.read(false)});
  const inputs={width,height,depth,length,sillDepth};
  const dimensions=dimensionsEntry(fields,inputs,null,quantity);
  if(enabled&&initialShape)dimensions.select(initialShape);
- const profiles=enabled?profileBar(controls,dimensions,sync):null;
+ const profiles=enabled?profileBar(controls,dimensions,sync,undefined,true):null;
  const switcher=profiles?.bar||div(controls,'ok-pair ok-tabs');
  const frame=drawing(controls,inputs,state,dimensions,{},quantity);
  dimensions.toggle.onchange=sync;
@@ -528,13 +558,11 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   countBox.hidden=!show;
   frame.display(show);sync();
  }
- function updateShortcut(){
-  sillShortcut.hidden=kind!=='both'||(!length.value&&!sillDepth.value)||wallInputs().every(i=>+i.value>0);
- }
  const wallInputs=dimensions.active;
  function sync(){
   const wall=hasWall(),pane=hasSill();
-  for(const [key,control] of kindButtons)control.setAttribute('aria-pressed',String(kind===key));
+  const profile=dimensions.current();
+  bottom.show(profile==='square'?'square':kind,['rectangle','square'].includes(profile),profile==='square');
   dimensions.sync(wall);profiles?.show(wall);profiles?.sync();
   for(const i of [length,sillDepth]){i.required=pane;i.disabled=!pane;}
   if(countLabel?.nodeType===Node.TEXT_NODE)countLabel.nodeValue=wall?'Одинаковых окон, шт.':'Одинаковых подоконников, шт.';
@@ -543,15 +571,13 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   sillFields.hidden=!pane||!frame.box.hidden;info.hidden=!enabled;
   countBox.classList.toggle('ok-count-only',!wall);
   options.show(wall,pane);
-  label.textContent='Комплектация';
-  const c=state().choice;
-  if(c.wall||c.brand)label.textContent+=' · '+brief(c,wall,pane);
-  if(!inAdvanced){updateShortcut();frame.refresh();refresh();}
+  label.textContent=wall?'Шов и настройки':'Настройки';
+  if(!inAdvanced){frame.refresh();refresh();}
  }
- for(const i of Object.values(inputs))i.addEventListener('input',updateShortcut);
  mode(enabled);
  return {
-  hasWall,hasSill,focus:()=>frame.box.hidden?focus():plan.focus({preventScroll:true}),switcher,
+  hasWall,hasSill,sillMetres:()=>hasSill()?Number(length.value)*Number(quantity.value)/1000:0,
+  focus:()=>frame.box.hidden?focus():plan.focus({preventScroll:true}),switcher,
   geometry:dimensions.apply,otherSides:dimensions.otherSides,collapse:()=>profiles?.collapse(),
   ready:()=>wallInputs().every(i=>!!i.value),
   firstMissing:()=>[...(hasWall()?wallInputs():[]),...(hasSill()?[length,sillDepth]:[])].find(i=>!(+i.value>0)),
@@ -562,12 +588,25 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
    inAdvanced=true;frame.detach();sillFields.hidden=!hasSill();
    const panel=el(host,'section','','ok-kit ok-advanced-opening');
    panel.setAttribute('aria-label','Комплектация нового проёма');
-   if(hasSill()){
-    el(panel,'strong','Подоконник');
-    panel.append(sillFields);
+   const select=option(panel,'Низ окна',[['slopes','Без отделки'],['both','Подоконник'],['square','Нижний откос']],kind);
+   const fourth=select.options[2];
+   panel.append(sillFields);options.attach(panel);panel.append(info);
+   function update(){
+    select.value=advancedBottom?'square':kind;
+    select.disabled=advancedBottom;fourth.hidden=!advancedBottom;
+    const visible=hasSill();
+    sillFields.hidden=!visible;
+    for(const input of [length,sillDepth]){
+     input.disabled=input.parentElement.hidden=!visible;input.required=visible;
+    }
+    options.show(true,visible);
+    if(view.jump)view.jump.hidden=!visible;
    }
-   panel.append(info);
-   return {panel,first:hasSill()?length:null,missing:()=>hasSill()&&[length,sillDepth].find(i=>!(+i.value>0))};
+   select.onchange=()=>{kind=select.value;update();};
+   const view={panel,first:length,missing:()=>hasSill()&&[length,sillDepth].find(i=>!(+i.value>0)),
+    sync(row){advancedBottom=model.hasLowerSlope(row);update();}
+   };
+   return view;
   },
   data(){
    const choice=options.read(),size=hasSill()?{length:+length.value,depth:+sillDepth.value}:null;
@@ -580,7 +619,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
    dimensions.reset();profiles?.collapse();quantity.value='1';
    if(persist.checked)initial={...initial,...options.read(false)};
    // New measurement, new cache. Only explicitly retained choices should carry over.
-   info.querySelector('.ok-options').remove();options=picker(info,initial,false,sync);
+   options.dispose();options=picker(info,initial,false,sync,kinds);
    info.append(persist.parentElement);
    originalChoices=choices();info.open=false;sync();focus();
   }
@@ -690,6 +729,76 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   b.addEventListener('click',e=>{if(held){e.stopImmediatePropagation();e.preventDefault();}},true);
   b.oncontextmenu=e=>e.preventDefault();
  }
+ function finishByProject(){
+  let plan;
+  try{
+   plan=root.projectWindowFinishPlan(work,id);
+   if(!plan.projects.length)throw Error('Сначала добавьте проёмы.');
+  }catch(e){footer.hidden=false;status.textContent=e.message;return;}
+  scroll=main.scrollTop;closeShapes=null;editing=true;
+  paper.hidden=true;header.classList.add('kg-no-export');
+  reset('Ламинация и декор');back.setAttribute('aria-label','К списку проёмов');
+  const projectLabel=key=>projectName(findOrder(key));
+  const scopes=plan.projects.map(({id:key},i)=>['p'+i,projectLabel(key)]);
+  const local=plan.projects.findIndex(p=>p.id===String(id));
+  const filters=div(main,'ok-options');
+  const owner=option(filters,'Подпроект',[['','Все проекты с общими типами'],...scopes],
+   local<0?'':scopes[local][0]);
+  owner.parentElement.hidden=scopes.length===1;
+  const ownerId=()=>owner.value?plan.projects[owner.selectedIndex-1].id:null;
+  if(scopes.length===1){
+   owner.value=scopes[0][0];
+   if(local<0)el(main,'strong',scopes[0][1]);
+  }
+  const type=option(filters,'Тип окна',[],'');
+  const coverage=el(main,'details','','ok-fold');
+  const overview=el(coverage,'summary');
+  const where=div(coverage,'ok-note');
+  const picks=picker(main,{},true,()=>{status.textContent='';});
+  editDirty=()=>!!Object.keys(picks.read(false)).length;
+  button(actions,'Отмена',gallery);
+  const selected=()=>plan.preview(ownerId(),type.value||null);
+  const apply=button(actions,'Применить',()=>{
+   try{
+    const patch=picks.read();
+    if(!Object.keys(patch).length)throw Error('Выберите отделку для изменения');
+    const next=selected().apply(patch);
+    if(next===work)throw Error('Эта отделка уже выбрана');
+    work=next;currentDraft=null;pending=true;remember();
+    if(ownerId()!==String(id))mode='projects';
+    gallery();
+   }catch(e){status.textContent=e.message;}
+  },'ok-primary');
+  function showScope(){
+   const {slopes,sills,targets}=selected();
+   const locked=targets.filter(t=>t.locked);
+   overview.textContent=[slopes?'Откосы · '+slopes:'',sills?'Подоконники · '+sills:''].filter(Boolean).join(' / ');
+   coverage.hidden=!targets.length;
+   where.replaceChildren();
+   for(const target of targets){
+    el(where,'small',projectLabel(target.id)+' · № '+target.numbers.join(', ')+(target.locked?' · только просмотр':''));
+   }
+   picks.show(!!slopes,!!sills);
+   status.textContent='';
+   hint.textContent=!targets.length?'В подпроекте нет этого типа. Выберите другой.':
+    locked.length?'Есть проекты только для просмотра · '+locked.length:'Размеры сохранятся. Выбор заменит прежнюю отделку.';
+   apply.disabled=!!locked.length||!targets.length;
+   apply.textContent='Применить · '+targets.reduce((n,t)=>n+t.numbers.length,0);
+  }
+  function showTypes(){
+   const types=plan.options(ownerId()),old=type.value;
+   type.replaceChildren(new Option('Все типы',''),...types.map(([key,name])=>new Option(name,key)));
+   if(old){
+    if(!types.some(([key])=>key===old)){
+     const missing=new Option('Выберите тип окна','missing');
+     missing.disabled=true;type.add(missing);type.value=missing.value;
+    }else type.value=old;
+   }
+   type.parentElement.hidden=types.length<2&&type.value!=='missing';
+   showScope();
+  }
+  owner.onchange=showTypes;type.onchange=showScope;showTypes();
+ }
  function gallery(){
   editing=false;editDirty=null;reset('Комплектация');back.setAttribute('aria-label','Назад к заказу');
   hint.textContent=pending?'Изменения ещё не записаны в заказ':'';
@@ -744,8 +853,10 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    choosing=!choosing;if(!choosing)selection.clear();scroll=main.scrollTop;gallery();
   },'ok-link'):null;
   select?.setAttribute('aria-pressed',String(choosing));
-  toolbar.hidden=!all.length||(!editable&&projectMode);
-  if(!projectMode)button(toolbar,listMode?'Эскизы':'Список',()=>{listMode=!listMode;scroll=0;gallery();},'ok-link');
+  if(editable&&!choosing&&!filtered&&(all.length||projects.length))
+   button(toolbar,'Отделка',finishByProject,'ok-link').title='Ламинация и декор по типу и подпроекту';
+  if(all.length&&!projectMode)button(toolbar,listMode?'Эскизы':'Список',()=>{listMode=!listMode;scroll=0;gallery();},'ok-link');
+  toolbar.hidden=!toolbar.childElementCount;
   const checks=[];
   function mark(p,items,t){
    if(!choosing)return;
@@ -755,7 +866,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   }
   if(all.length){
    mark(toolbar,shown,'Все · '+shown.length);
-   if(!choosing&&!listMode&&!windows&&!projectMode)button(toolbar,folded?'Развернуть':'Свернуть',()=>{
+   if(!choosing&&!listMode&&!windows&&!projectMode&&groups.some(g=>g.items.length>1))button(toolbar,folded?'Развернуть':'Свернуть',()=>{
     folded=!folded;closed.clear();if(folded)groups.forEach(g=>closed.add(g.items[0].id));gallery();
    },'ok-link');
   }
@@ -766,7 +877,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    const holder=div(p,'ok-thumb');
    sketch(holder,{...openingDimensions(row),length:item.sill?.length,sillDepth:item.sill?.depth},!!row,!!item.sill,group?{}:{...item.choice,wall:finishOf(row,item)});
   }
-  function entry(parent,row,item,mini=false,remote=null){
+  function entry(parent,row,item,mini=false,remote=null,typeLabel=''){
    const line=div(parent,'ok-entry'+(mini?' kg-mini':''));
    if(!remote)mark(line,[item],'№'+item.no);
    const b=button(line,'',()=>{
@@ -778,6 +889,10 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    const c=item.choice,s=item.sill,size=openingDimensions(row);
    if(!listMode&&(mini||!choosing))thumb(b,row,item);
    const caption=div(b,'ok-caption');
+   if(typeLabel){
+    b.classList.add('ok-type-name');
+    if(row)el(caption,'small',typeLabel);
+   }
    const dims=row?sizeCaption(size):'';
    if(dims)el(caption,'strong',dims);
    if(depthCaption(size))el(caption,'small',depthCaption(size));
@@ -826,23 +941,27 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   }
   if(projectMode)drawProjects();else if(windows)drawWindows();else groups.forEach(({row,items},index)=>{
    const section=el(main,'section','','ok-type');
-   const bar=div(section,'ok-line');
    const first=items[0],key=first.id,collapsed=!listMode&&closed.has(key);
    const name=row?.name||'Подоконники';
+   const type=row?'Тип '+(draft.numbers[row.id]??index+1):'Подоконники';
+   const custom=row&&name!==type&&name!=='Окно '+(draft.numbers[row.id]??index+1);
+   if(items.length===1&&!listMode&&!choosing){
+    entry(section,row,first,false,null,custom?type+' · '+name:type);return;
+   }
+   const bar=div(section,'ok-line');
    const fold=button(bar,'',()=>{
     if(choosing){bar.querySelector('input').click();return;}
     if(listMode){open(items,row);return;}
     collapsed?closed.delete(key):closed.add(key);folded=closed.size>0;
     scroll=main.scrollTop;gallery();
    },'ok-type-name');
-   if(!listMode)thumb(fold,row,first,true);
+   if(!listMode)thumb(fold,row,first,items.some(i=>wallKey(row,i)!==wallKey(row,first)||i.choice.film!==first.choice.film));
    const label=div(fold,'');
-   const type=row?'Тип '+(draft.numbers[row.id]??index+1):'Подоконники';
    el(label,'strong',type+' · '+items.length+' шт.');
    const size=openingDimensions(row);
    el(label,'small',row?sizeCaption(size):first.sill.length+' × '+first.sill.depth);
    if(row&&depthCaption(size))el(label,'small',depthCaption(size));
-   if(row&&name!==type&&name!=='Окно '+(draft.numbers[row.id]??index+1))el(label,'small',name,'kg-desc');
+   if(custom)el(label,'small',name,'kg-desc');
    if(row&&(collapsed||listMode)&&!choosing){
     const walls=new Set(items.map(item=>wallKey(row,item)==='laminated'?item.choice.film||'Ламинация':wallKey(row,item)==='white'?'Белые':''));
     const detail=walls.size>1?'Разная отделка':walls.values().next().value;
@@ -912,11 +1031,35 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   back.setAttribute('aria-label','К списку проёмов');
   hint.textContent=editable?'Сохранение — в списке проёмов':'';
   const initial=one?.choice||model.inherited(work,id);
-  let size=openingDimensions(row),staged,frame,addSill,drawingView,dims,geometry,previous=new Map();
+  let size=openingDimensions(row),staged,frame,drawingView,dims,geometry,previous=new Map();
+  let bottom,pair,picks,sillSelected=sills;
   const source=one?model.editableType(work,id,row):null;
   const inputs={};
+  function showBottom(){
+   const base=staged||source||row,shape=dims?.current();
+   const low=shape?shape==='square':model.hasLowerSlope(base);
+   const canSwitch=shape==='rectangle'||shape==='square';
+   bottom?.show(low&&sillSelected?'conflict':low?'square':sillSelected?'both':'slopes',canSwitch,low);
+   for(const input of [inputs.length,inputs.sillDepth].filter(Boolean)){
+    input.disabled=input.parentElement.hidden=!sillSelected;
+   }
+   picks?.show(slopes,sillSelected);
+   drawingView?.refresh();
+  }
   if(one){
    el(main,'p',(row?.name||'Только подоконник')+' · мм','ok-note');
+   if(slopes&&editable){
+    pair=div(main,'ok-pair');
+    const low=model.hasLowerSlope(row);
+    bottom=bottomPicker(pair,low&&sills?'conflict':low?'square':sills?'both':'slopes',false,value=>{
+     const shape=dims?.current();
+     if(dims&&(value==='square'||shape==='square')){
+      dims.select(value==='square'?'square':'rectangle');dims.sync(true);
+     }
+     sillSelected=value==='both';
+     showBottom();
+    });
+   }
    frame=div(main,'');
    const measures=div(main,'ok-measures'),fields=div(main,'ok-pair');fields.hidden=true;
    let profiles;
@@ -932,11 +1075,11 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
      inputs[key]=number(fields,t,size[key]);
     dims=dimensionsEntry(fields,inputs,size,null,previous);
     dims.sync(true);
-    const refresh=()=>{dims.sync(true);drawingView?.refresh();};
+    const refresh=()=>{dims.sync(true);showBottom();};
     dims.toggle.onchange=refresh;
     // Keep an alternate shape with joints in the full editor, where they are visible.
     if([...previous.values()].some(needsDetails))return;
-    profiles=profileBar(frame,dims,refresh);
+    profiles=profileBar(frame,dims,refresh,undefined,true);
     frame.before(profiles.bar,profiles.extra);
    }
    createDimensions();
@@ -956,6 +1099,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
        const before=JSON.stringify([seed,...drafts]);
        editGeometry(seed,one.no,(edited,otherSides)=>{
         if(!edited.parts.some(p=>p.enabled!==false))throw Error('Добавьте хотя бы одну деталь откоса');
+        if(sillSelected&&model.hasLowerSlope(edited))throw Error('Сначала замените подоконник в поле «Низ окна».');
         if(JSON.stringify([edited,...otherSides])===before)return;
         previous=otherSides;
         staged=structuredClone(edited);size=openingDimensions(staged);
@@ -986,21 +1130,13 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
     }
    }
    showMeasures();
-   if(!one.sill&&editable){
-    addSill=tick(main,'Добавить подоконник');
-    addSill.onchange=()=>{
-     inputs.length.parentElement.hidden=inputs.sillDepth.parentElement.hidden=!addSill.checked;
-     picks.show(slopes,addSill.checked);drawingView.refresh();
-    };
-   }
-   if(one.sill||addSill){
+   if(one.sill||bottom){
     inputs.length=number(fields,'Длина подоконника, мм',one.sill?.length);
     inputs.sillDepth=number(fields,'Глубина подоконника, мм',one.sill?.depth);
-    if(addSill)inputs.length.parentElement.hidden=inputs.sillDepth.parentElement.hidden=true;
    }
   }else if(!defaults)el(main,'p','Изменятся только выбранные свойства существующих изделий. Размеры сохранятся.','ok-note');
   else el(main,'p','Выбор подставится в следующие замеры. Сохранённые окна останутся прежними.','ok-note');
-  const picks=picker(main,initial,items.length>1,()=>drawingView?.refresh());
+  picks=picker(main,initial,items.length>1,()=>drawingView?.refresh(),pair);
   picks.show(slopes,sills);
 
   const targetable=editable&&!defaults&&items.every(i=>i.rowId!==undefined);
@@ -1032,7 +1168,8 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   function draw(){
    if(!frame)return;
    drawingView?.detach();frame.replaceChildren();
-   drawingView=drawing(frame,inputs,()=>({slopes,sill:sills||!!addSill?.checked,choice:picks.read(false)}),dims,size);
+   showBottom();
+   drawingView=drawing(frame,inputs,()=>({slopes,sill:sillSelected,choice:picks.read(false)}),dims,size);
    drawingView.display(true);dims?.sync(true);
   }
   draw();
@@ -1052,7 +1189,9 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
     let next=work;
     for(const item of copy.kit.items.filter(i=>chosen.has(i.id))){
      if(one){
-      if(one.sill||addSill?.checked)item.sill=model.linkedSill(item,+inputs.length.value,+inputs.sillDepth.value);
+      if(bottom?.field.value==='conflict')throw Error('Выберите один вариант в поле «Низ окна».');
+      if(sillSelected)item.sill=model.linkedSill(item,+inputs.length.value,+inputs.sillDepth.value);
+      else if(item.sill)model.removeSill(item);
       if(staged||inputs.width){
        const edited=geometry();
        const invalid=Object.values(inputs).find(i=>!i.parentElement.hidden&&!i.disabled&&!(+i.value>0));

@@ -1421,7 +1421,10 @@ function open(ctx,initial){
   button('Добавить объём работ',()=>{
    const rows=ctx.works();
    if(!rows.length)throw Error('Сначала добавьте оконные замеры');
-   addRows(rows,'work');render();
+   const norm=u=>String(u).trim().toLowerCase().replace(/[.\s/]/g,'').replace(/^(?:пм|мп)$/,'м');
+   const fresh=rows.filter(([name,u])=>!lines.some(r=>r[0]===name&&norm(r[1])===norm(u)));
+   if(!fresh.length)throw Error('Работы из замера уже есть в КП. Проверьте объём в существующих строках.');
+   addRows(fresh,'work');render();
   },list);
   button('Добавить материалы из выбранного раскроя',()=>{
    const {plan,variant}=measuredPlan();
@@ -1542,6 +1545,7 @@ function open(ctx,initial){
   const offerForApproval=()=>{
    const o=current(), versions=o.quoteVersionsV1||[];
    const snapshot={...model.quote(lines,{project:o.name,version:(versions.at(-1)?.version??0)+1,mode:draft.mode,vat:draft.vat,...model.customerConditions(draft)}),fee:draft.fee??cfg.fee};
+   if(categories.length===lines.length&&categories.some(v=>v!=='other'))snapshot.categoriesV1=categories.slice();
    if(draft.mode==='extended'&&draft.customerFormV1){
     model.customerQuoteForms(snapshot,draft.customerFormV1);
     snapshot.customerFormV1=structuredClone(draft.customerFormV1);

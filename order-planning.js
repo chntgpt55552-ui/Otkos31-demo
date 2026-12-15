@@ -350,6 +350,7 @@ function quoteDraftFromVersion(offer){
  const draft={simple:[],extended:[],mode:offer.mode,[offer.mode]:structuredClone(offer.rows),
   fee:offer.fee,vat:offer.vat,...customerConditions(offer)};
  if(offer.customerFormV1)draft.customerFormV1=structuredClone(offer.customerFormV1);
+ if(offer.categoriesV1)draft.categories={[offer.mode]:structuredClone(offer.categoriesV1)};
  if(offer.pricingVolumeV1)draft.pricingVolumeV1={[offer.mode]:structuredClone(offer.pricingVolumeV1)};
  return draft;
 }

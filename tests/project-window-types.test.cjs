@@ -436,3 +436,63 @@ test('DEV-006 P0: changed custom contour copy derives arc and segment dimensions
  assert.deepEqual(source,snapshot);
  assert.throws(()=>api.copyMeasuredWindowType(db,'r','arc',{id:'p',count:1,parts:row.parts}),/узлы контура/);
 });
+
+test('finish selection follows one shared type and its variants, scoped by project, without repricing a sibling or creating transactions',()=>{
+ const api=require('../project-window-types.js'),model=require('../measure-model.js'),{expand}=require('../measure-geometry.js');
+ const fresh={orders:orders.map(o=>({...o,status:'Просчёт',name:'Учебный '+o.id})),journal:[]};
+ const db=move(variant(addMeasured(fresh,'f',measured),'f','t',noProfile),'f','r','t',3,null);
+ const mixed=addMeasured(db,'f',{...measured,id:'second',count:1});
+ const prior=structuredClone(mixed);
+ const selection=api.projectWindowFinishPlan(mixed,'h');
+ const options=selection.options();
+ assert.equal(options.length,2);
+ const key=options[0][0];
+ const all=selection.preview(null,key);
+ assert.equal(all.slopes,20);
+ assert.equal(all.sills,0);
+ assert.equal(selection.preview('f',key).slopes,17);
+ assert.equal(selection.preview('f').slopes,18);
+ assert.throws(()=>selection.preview('c',key).apply({wall:'white'}),/Нет подходящих/);
+ assert.throws(()=>all.apply({wall:'laminated',film:''}),/артикул/);
+ assert.deepEqual(mixed,prior);
+ const patch={wall:'laminated',film:'Тёмный дуб · UQ901-U4'};
+ const next=all.apply(patch);
+ assert.deepEqual(mixed,prior);
+ assert.equal(next.journal,mixed.journal);
+ assert.equal(next.orders[0],mixed.orders[0]);
+ assert.deepEqual(measurements(next,'f').map(r=>[r.count,r.filmLG]),[[12,patch.film],[5,patch.film],[1,undefined]]);
+ const spec=api.projectWindowSpecification(measurements(next,'r'),model,expand);
+ assert.equal(spec.parts.length,3);
+ assert.ok(spec.parts.every(p=>p.finish==='laminated'&&p.filmLG===patch.film&&p.count===3));
+ const again=api.projectWindowFinishPlan(next,'h');
+ assert.equal(again.preview(null,key).apply(patch),next);
+ const local=again.preview('r').apply({wall:'white'});
+ assert.equal(measurements(local,'r')[0].cuttingMaterial,'white');
+ assert.equal(measurements(local,'r')[0].filmLG,undefined);
+ assert.equal(measurements(local,'f')[1].filmLG,patch.film);
+ assert.equal(local.orders.find(o=>o.id==='f'),next.orders.find(o=>o.id==='f'));
+ api.validateWindowVariants(local);
+});
+
+test('bulk finishes protect locked branches and parent facts, skip archived and independent catalogs, never group local rows by matching labels or IDs',()=>{
+ const api=require('../project-window-types.js');
+ const db={orders:orders.map(o=>({...o,status:'Новый замер',name:'Учебный '+o.id,
+  ...(['f','r','l'].includes(o.id)?{windowTypes:[{...measured,id:'local',count:2}]}:{}),
+  ...(o.id==='f'?{quoteVersionsV1:[agreedQuote]}:{}),
+ })),journal:[]};
+ db.orders.push({id:'arch',parent:'h',status:'Просчёт',archived:true,windowTypes:[{...measured,count:8}]});
+ const other=addMeasured(db,'c',{...measured,count:1});
+ other.orders.find(o=>o.id==='c').parent='h';
+ const plan=api.projectWindowFinishPlan(other,'h');
+ assert.equal(plan.options().length,3);
+ assert.equal(plan.preview().slopes,6);
+ const before=structuredClone(other);
+ assert.throws(()=>plan.preview().apply({wall:'white'}),/КП/);
+ assert.deepEqual(other,before);
+ const next=plan.preview(null,plan.options('r')[0][0]).apply({wall:'white'});
+ assert.equal(measurements(next,'f')[0].cuttingMaterial,undefined);
+ assert.equal(measurements(next,'l')[0].cuttingMaterial,undefined);
+ assert.equal(measurements(next,'r')[0].cuttingMaterial,'white');
+ const issued={...other,journal:[{kind:'stockOut',orderId:'h',done:true}]};
+ assert.throws(()=>api.projectWindowFinishPlan(issued,'r').preview('r').apply({wall:'white'}),/операций/);
+});

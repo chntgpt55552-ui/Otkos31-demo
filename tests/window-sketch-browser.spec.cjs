@@ -80,7 +80,7 @@ test('UX-04: montage PDF strokes the actual editor arcs and prints per-side dept
  expect(results[2].expected).toContain('A615 615 0 1 1');
  expect(results[0].height).toBeCloseTo(1550,3);
 });
-test('UX-04: SVG download stays available after gallery rerenders and does not change order',async({page})=>{
+for(const count of [1,2])test('UX-04: SVG download stays available after gallery rerenders and does not change order · '+count,async({page})=>{
  const key='otkos31_orders_alzex_one_journal_v1';
  await page.setViewportSize({width:360,height:820});
  await page.addInitScript(key=>localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,
@@ -95,19 +95,21 @@ test('UX-04: SVG download stays available after gallery rerenders and does not c
  await d.getByLabel('Высота, мм',{exact:true}).fill('1400');
  await d.getByLabel('Ширина, мм',{exact:true}).fill('1500');
  await d.getByLabel('Глубина откоса, мм',{exact:true}).fill('200');
+ await d.getByLabel('Одинаковых окон, шт.',{exact:true}).fill(String(count));
  await button('Сохранить замеры').click();
  await expect(d).toHaveCount(0);
  const before=await page.evaluate(()=>window.otDatabaseSnapshot());
  await page.locator('#oc-opening-kit').click();
  const exportButton=d.locator('[data-window-sketch-export]');
  await expect(exportButton).toBeVisible();
- for(const name of ['Список','По типам','Свернуть','Развернуть']){
+ for(const name of ['Список','По типам',...(count>1?['Свернуть','Развернуть']:[])]){
   await button(name).click();await expect(exportButton).toBeVisible();
  }
+ if(count===1)await expect(button('Свернуть')).toHaveCount(0);
  const pending=page.waitForEvent('download');await exportButton.click();const downloaded=await pending;
  expect(downloaded.suggestedFilename()).toMatch(/\.svg$/);
  const svg=require('node:fs').readFileSync(await downloaded.path(),'utf8');
- expect(svg).toContain('Эскиз замера — 1 окно');
+ expect(svg).toContain('Эскиз замера — '+(count===1?'1 окно':'2 окна'));
  expect(svg).toContain('Г = 200 мм');
  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
 });

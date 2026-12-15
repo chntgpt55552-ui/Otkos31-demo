@@ -175,6 +175,86 @@ function projectMeasurementRows(database,projectId){
  if(!kit)return rows;
  return (globalThis.OtOpeningKit||require('./opening-kit.js')).project(rows,kit);
 }
+// A finish belongs to a physical opening. The shared type is only a selection
+// key: changing its geometry or its inherited defaults would affect future copies.
+function projectWindowFinishPlan(database,projectId){
+ const model=globalThis.OtOpeningKit||require('./opening-kit.js');
+ const byId=new Map(database.orders.map(o=>[String(o.id),o]));
+ const current=String(projectId),catalog=projectWindowCatalog(database,current);
+ const members=[current,...model.projectChoices(database,current).map(p=>p.id)];
+ const types=new Map(catalog.types.map((t,i)=>[String(t.id),{name:t.name,number:t.number??i+1}]));
+ const drafts=new Map(),projects=[],groups=[];
+ function locked(id){
+  if(!model.canEdit(database,byId.get(id)))return true;
+  const path=new Set();
+  for(let o=byId.get(id);o;o=o.parent==null?null:byId.get(String(o.parent))){
+   if(path.has(String(o.id)))throw Error('Цикл проектов');
+   path.add(String(o.id));
+   if(o.archived||o.jointQuoteVersionsV1?.length||o.jointEstimateV1?.status==='confirmed'||
+     o.jointEstimateV1?.postedAt||o.jointEstimateV1?.consumablesPostedAt||
+     ['Исполнено','Выполнено','Закрыто'].includes(o.status))return true;
+  }
+  return database.journal.some(t=>t.done&&(path.has(String(t.preparedOrderId))||
+   path.has(String(t.orderId))&&(t.cutMovement||t.kind==='stockOut'||t.kind==='accrual'||t.kind==='salaryPlan'&&t.stageId)));
+ }
+ for(const owner of members){
+  const bindings=new Map(),rows=new Map();
+  projectBaseMeasurementRows(database,owner,bindings);
+  for(const [key,row] of bindings)rows.set(String(row.id),JSON.parse(key)[0]);
+  const draft=model.getDraft(database,owner);
+  if(!draft.groups.length)continue;
+  drafts.set(owner,draft);
+  const project={id:owner,locked:locked(owner)};
+  projects.push(project);
+  for(const [i,{row,items}] of draft.groups.entries()){
+   // Local rows with identical names or IDs are unrelated across projects.
+   // The base and all variants of a catalog type share one explicit binding.
+   const type=row&&rows.get(String(row.id)),shared=types.get(type);
+   const key=!row?'sill':shared?JSON.stringify([type]):JSON.stringify([owner,String(row.id)]);
+   const name=!row?'Отдельные подоконники':shared?
+    [...new Set(['Тип '+shared.number,shared.name].filter(Boolean))].join(' · '):
+    (row.name||'Тип '+(i+1))+' · '+byId.get(owner).name;
+   groups.push({project,key,name,items});
+  }
+ }
+ function preview(owner=null,key=null){
+  const selected=new Map();
+  let slopes=0,sills=0;
+  for(const group of groups){
+   if(owner!=null&&group.project.id!==String(owner)||key!=null&&group.key!==key)continue;
+   if(!selected.has(group.project))selected.set(group.project,[]);
+   for(const item of group.items){
+    selected.get(group.project).push(item);
+    if(item.rowId!==undefined)slopes++;
+    if(item.sill)sills++;
+   }
+  }
+  const targets=Array.from(selected,([project,items])=>({...project,numbers:items.map(i=>i.no).sort((a,b)=>a-b)}));
+  function apply(patch){
+   if(!targets.length)throw Error('Нет подходящих проёмов');
+   if(targets.some(t=>t.locked))throw Error('Выберите доступный подпроект без утверждённого КП и операций');
+   let next=database;
+   for(const [project,items] of selected){
+    const copy=structuredClone(drafts.get(project.id));
+    const ids=new Set(items.map(item=>item.id));
+    let changed=false;
+    for(const item of copy.kit.items){
+     if(!ids.has(item.id))continue;
+     const before=JSON.stringify(item.choice);
+     model.apply(item,patch);
+     if(before!==JSON.stringify(item.choice))changed=true;
+    }
+    if(changed)next=model.save(next,project.id,copy);
+   }
+   return next;
+  }
+  return {targets,slopes,sills,apply};
+ }
+ function options(owner=null){
+  return Array.from(new Map(groups.filter(g=>owner==null||g.project.id===String(owner)).map(g=>[g.key,g.name])));
+ }
+ return {projects,options,preview};
+}
 function projectBaseMeasurementRows(database,projectId,bindings){
  const id=String(projectId);
  const catalog=projectWindowCatalog(database,id);
@@ -416,4 +496,4 @@ function copyMeasuredWindowType(database,projectId,sourceId,change){
  }
  return addMeasuredWindowType(database,projectId,normalizeMeasuredWindowCopy({...geometry,id:change.id,name:change.name,count:change.count}));
 }
-if(typeof module!=='undefined')module.exports={projectBaseMeasurementRows,summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,normalizeMeasuredWindowCopy,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft,projectWindowDefaults,updateProjectWindowDefaults,hasInheritedWindowConfiguration,projectWindowSpecification,windowAllocationVariants};
+if(typeof module!=='undefined')module.exports={projectWindowFinishPlan,projectBaseMeasurementRows,summarizeWindowTypes,setWindowAllocation,snapshotWindowType,isCatalogWindowType,projectWindowCatalog,projectMeasurementRows,updateProjectWindowAllocation,addProjectWindowType,addMeasuredWindowType,measuredWindowMatches,mergeMeasuredWindowType,transferProjectWindowAllocation,copyMeasuredWindowType,normalizeMeasuredWindowCopy,inheritedWindowCutPlanning,updateProjectWindowVariant,hasWindowVariants,validateWindowVariants,measuredWindowCopyDraft,projectWindowDefaults,updateProjectWindowDefaults,hasInheritedWindowConfiguration,projectWindowSpecification,windowAllocationVariants};

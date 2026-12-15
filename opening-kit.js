@@ -106,12 +106,34 @@ function apply(item,patch){
  }
  checkChoice(c);
 }
+// Only a measured lower edge competes with the sill. A disabled contour
+// edge closes the sketch but contributes no material and no running length.
+function hasLowerSlope(row){
+ if(row?.mode!=='custom')return !!row?.parts?.some(p=>p.enabled!==false&&p.side==='Нижняя');
+ if(!row.nodes?.length)return false;
+ const bottom=Math.max(...row.nodes.map(n=>n.y));
+ return row.nodes.some((n,k)=>n.enabled!==false&&n.y===bottom&&row.nodes[(k+1)%row.nodes.length].y===bottom);
+}
+function removeSill(item){
+ if(item.rowId===undefined)throw Error('Нельзя удалить единственное изделие проёма');
+ delete item.sill;
+ for(const k of ['brand','decor','sillFilm'])delete item.choice[k];
+}
 function save(db,id,draft){
  const o=orderFor(db,id);
  if(!canEdit(db,o))throw Error('Изменения доступны в черновике без утверждённого КП и операций');
  const linked=draft.kit.items.filter(i=>i.sill).map(i=>i.sill);
  const patch={openingKitV1:structuredClone(draft.kit)};
- if(linked.length){
+ // Keep legacy orders readable, but never create a second bottom finish.
+ const rows=new Map(baseRows(db,id).map(row=>[String(row.id),row]));
+ const old=new Map((o.openingKitV1?.items||[]).map(item=>[item.id,item]));
+ for(const item of draft.kit.items){
+  if(!item.sill||item.rowId===undefined||!hasLowerSlope(rows.get(item.rowId)))continue;
+  const before=old.get(item.id);
+  if(before?.rowId!==item.rowId||!before.sill||!sameSill(before.sill,item.sill))
+   throw Error('Проём №'+item.no+' · выберите либо нижний откос, либо подоконник.');
+ }
+ if(linked.length||o.openingKitV1?.items.some(i=>i.sill)){
   const all=[...draft.other,...linked];
   if(all.length>300)throw Error('Больше 300 строк подоконников. Уменьшите количество в замере.');
   root.OtOrderPlanning.validateSills(all.map(s=>[s.label,s.material,s.length,s.depth,s.count]));
@@ -398,6 +420,7 @@ function reshape(db,id,draft,item,edited){
   original&&(original.id!==item.id||original.no!==item.no||original.rowId!==item.rowId||original.copy!==item.copy))throw Error('Проверьте привязку проёма и доступность замера');
  const geometry=checkedGeometry(source,edited);
  if(!geometry)return db;
+ if(item.sill&&hasLowerSlope(geometry))throw Error('Выберите либо нижний откос, либо подоконник.');
  const c=catalog.projectWindowCatalog(db,id),t=c.types.find(w=>String(w.id)===item.rowId);
  const solo=t.planned===1&&c.rootId===String(id);
  const changed=solo?{...t,geometry,revision:(t.revision||1)+1}:{...t,planned:t.planned-1};
@@ -410,6 +433,6 @@ function reshape(db,id,draft,item,edited){
  item.rowId=newId;item.copy=1;
  return next;
 }
-const api={projectChoices,assignProject,transfer,editableType,isSimple:rectangle,withDimensions,reshape,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,withOpeningNumbers,inherited,linkedSill};
+const api={hasLowerSlope,removeSill,projectChoices,assignProject,transfer,editableType,isSimple:rectangle,withDimensions,reshape,canResize,resize,canEdit,validate,getDraft,save,add,apply,material,project,withOpeningNumbers,inherited,linkedSill};
 if(typeof module!=='undefined')module.exports=api;else root.OtOpeningKit=api;
 })(globalThis);
