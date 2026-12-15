@@ -837,7 +837,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.44.1';
+window.otVersion = '127-preview31.44.2';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -4093,7 +4093,15 @@ function otReviewStockStageItems(order,ledger){
  const model=window.OtFullReviewImport,{links,targets}=model.readStockLinks(order);
  return links.map(link=>({target:targets.get(link.targetId),link,...model.stockLifecycle(order,link,ledger,database.journal)}));
 }
-function otReviewInstallTargets({targetIds,work,event,stageEntries,brigade,materials}){
+// A cutting target's copyNo is local to its type, whereas the period
+// report uses the physical ID and the order-wide opening number.
+function otReviewOpeningKey(order,target){
+ if(!target.opening)return null;
+ const kit=order.openingKitV1;
+ if(kit)return kit.items.find(i=>String(i.rowId)===String(target.typeId)&&i.copy===target.copyNo)?.id??null;
+ return JSON.stringify([String(order.id),String(target.typeId),target.copyNo]);
+}
+function otReviewInstallTargets({targetIds,work,event,stageEntries,brigade,materials,selection}){
  if(!Array.isArray(targetIds)||new Set(targetIds).size!==targetIds.length)throw Error('Деталь выбрана повторно');
  if(!targetIds.length)return {entries:[],cuttingLedger:null};
  const order=database.orders.find(o=>String(o.id)===String(work.orderId));
@@ -4103,6 +4111,8 @@ function otReviewInstallTargets({targetIds,work,event,stageEntries,brigade,mater
  for(const targetId of targetIds){
   const item=items.find(i=>i.target.id===targetId);
   if(item?.status!=='issued')throw Error('Деталь не выдана или уже смонтирована');
+  if(selection&&item.target.opening&&!selection.openingIdsV1.includes(otReviewOpeningKey(order,item.target)))
+   throw Error('Деталь №'+item.piece.number+' относится к другому проёму.');
   if(item.issue.date>event.date)throw Error('Монтаж не может быть раньше выдачи');
   const material=stock.catalog.find(m=>m.id===item.piece.materialId);
   if(!material||!window.OtCutStock.remnantIsCovered(item.piece,ledger,stock.items,stock.report))throw Error('Складской остаток не подтверждён журналом');
@@ -4232,7 +4242,7 @@ function otMountReviewStockLinks(dialog,getOrder,add){
  refresh();return panel;
 }
 function otOpenSourceCutPreview(order){
- const archive=order.fullReviewV1;
+ const archive=order.fullReviewV1,openedWith=database;
  const dialog=document.createElement('dialog');dialog.className='oc-picker';dialog.setAttribute('aria-label','Раскрой заказа');dialog.dataset.sourceCut='';dialog.dataset.orderCut='';
  const add=(tag,text,parent=dialog)=>{const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;};
  add('h3','Раскрой · исходные карты');
@@ -4304,7 +4314,18 @@ function otOpenSourceCutPreview(order){
   dialog.close();otOpenProductionEditor('cut',undefined,undefined,{sourceAuto:true});
  };
  const close=add('button','Закрыть');close.type='button';close.onclick=()=>dialog.close();
- dialog.onclose=()=>dialog.remove();document.body.append(dialog);render();dialog.showModal();return dialog;
+ dialog.onclose=()=>{
+  dialog.remove();
+  // A stock change replaces the persisted journal entries, including the
+  // sales that the progress panel captured. Rebind before the next stage.
+  const card=$('ot-order-card');
+  if(database!==openedWith&&card.classList.contains('open')&&String(currentOrder()?.id)===String(order.id)&&otAllowCardTransition()){
+   const top=card.scrollTop;
+   showOrderCard({id:order.id},false);
+   card.scrollTop=top;
+  }
+ };
+ document.body.append(dialog);render();dialog.showModal();return dialog;
 }
 function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='openingKit'){
@@ -6585,7 +6606,9 @@ const reversedStage=database.journal.some(t=>t.kind==='executionReversal'&&t.don
 const oldPlan=legacy?legacy.person+' · '+money(budget.amount)+' будут перенесены из долга в план. Начисление только за этот этап.':'';
 if(oldPlan)add('small',oldPlan).dataset.stageNote='';
 if(reversedStage)add('small','После сторно прежняя зарплата сохранена. Проверьте тариф перед новым начислением.').dataset.stageNote='';
+let syncDetails;
 const refresh=()=>{
+ syncDetails?.();
  const n=Number(qty.value),p=Number(rate.value);
  const valid=qty.value&&rate.value&&n>0&&n<=remaining+1e-8&&p>=0&&Number.isFinite(n*p);
  preview.textContent=valid?'Начисление: '+money(Math.round(n*p*100)/100)+' · '+
@@ -6624,9 +6647,23 @@ if(selectable.length){
  for(const row of selectable){
   const label=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.checked=input.disabled=selectedTarget!=null;
-  const caption='№'+row.piece.number+' · '+otReviewStockTargetLabel(row.target);
+  const openingKey=model?otReviewOpeningKey(detailOrder,row.target):null;
+  const opening=openingKey&&model.items.find(i=>i.id===openingKey);
+  const caption='№'+row.piece.number+' · '+otReviewStockTargetLabel(opening?{...row.target,copyNo:opening.no}:row.target);
   label.append(input,' '+caption+' · '+row.area+' м²');group.append(label);
-  identified.push({id:row.target.id,input,caption});
+  identified.push({id:row.target.id,input,caption,openingKey});
+ }
+ if(model&&selectedTarget==null){
+  syncDetails=()=>{
+   const ids=new Set(pick());
+   for(const {input,openingKey} of identified){
+    input.disabled=openingKey!=null&&!ids.has(openingKey);
+    if(input.disabled)input.checked=false;
+    input.parentElement.hidden=input.disabled;
+   }
+   group.hidden=identified.every(x=>x.input.disabled);
+  };
+  syncDetails();
  }
 }
 const orderRows=database.journal.filter(t=>String(t.orderId)===String(work.orderId));
@@ -7457,7 +7494,7 @@ const result=window.OtBrigadeStage.prepare({journal,materials,reporter:window.ot
 const wage=result.entries[0];
 if(selection)Object.assign(wage,selection);
 if(fromDate!=null)wage.stageFromV1=fromDate;
-const matching=otReviewInstallTargets({targetIds:reviewTargetIds,work:source,event,stageEntries:result.entries,brigade,materials});
+const matching=otReviewInstallTargets({targetIds:reviewTargetIds,work:source,event,stageEntries:result.entries,brigade,materials,selection});
 result.entries.push(...matching.entries);
 if(payment!=null){
  const pay=otBuildStagePay(wage,[...journal,...result.entries],{...payment,date:event.date,id:'stage:'+event.id+':pay'});

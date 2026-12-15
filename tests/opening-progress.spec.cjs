@@ -281,3 +281,129 @@ test('The same opening can have a sill and slopes, each with its own quantity an
  await byButton(form,'Закрыть').tap();
  expect(await read(page)).toEqual(after);
 });
+
+async function disclose(panel){
+ if(!await panel.evaluate(el=>el.open))await panel.locator(':scope > summary').click();
+ await expect(panel).toHaveJSProperty('open',true);
+}
+
+async function calculationSection(page,key){
+ const card=page.locator('#ot-order-card');
+ const tab=card.getByRole('tab',{name:'Расчёт',exact:true});
+ if(await tab.getAttribute('aria-selected')!=='true')await tab.click();
+ const section=card.locator('[data-calc-section="'+key+'"]');
+ await disclose(section);
+ return section;
+}
+
+async function openProduction(page,route){
+ const measure=await calculationSection(page,'measure');
+ await measure.locator('[data-oc-route="'+route+'"]').click();
+}
+
+
+test('mixed review: issued piece, grouped report, paid wage, reversal and photo archive',async({page,browser})=>{
+ page.on('dialog',d=>d.accept());
+ const f=require('./fixtures/review-stock-issue.cjs')(),oid=f.orderId;
+ const w=f.db.journal.find(t=>t.kind==='accrual');
+ Object.assign(w,{name:'Ламинированные откосы',amount:2600,qty:2.6,wageRateOverride:300});
+ f.db.journal.push({...w,id:'white',name:'Белые откосы',qty:6.8,amount:6800});
+ await page.addInitScript(f=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(f.db));localStorage.setItem('otRemnantsV1',JSON.stringify(f.ledger));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify(f.directory));
+ },f);
+ const sum=p=>p.evaluate(id=>window.otFinancialSummary(id),oid);
+ const readLedger=p=>p.evaluate(()=>JSON.parse(window.otStorage.getItem('otRemnantsV1')));
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+oid+'"]').tap();
+ await openProduction(page,'cut');
+ const stocks=page.locator('[data-review-stock-links]');await stocks.locator('summary').click();
+ await byButton(stocks,'Выдать в заказ').tap();
+ await page.keyboard.press('Escape');
+ await page.getByRole('tab',{name:'Обзор',exact:true}).tap();
+ const panel=page.locator('#oc-progress');
+ await disclose(panel);
+ const row=panel.locator('[data-work-id="review-mount-work"]');
+ await byButton(row,'Отметить проёмы').tap();
+ const form=formFor(page);
+ await form.locator('.stage-openings summary').tap();
+ await number(form,3).tap();
+ await expect(form.getByLabel(/№11/)).toBeDisabled();
+ const issued=await read(page);
+ const reject=page.evaluate(({oid,w})=>{
+  const work=window.otStockJournal().find(t=>t.id===w.id),crew='review-demo-crew';
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:crew,qty:1.4}],brigadeIds:[crew]});
+  const wrong=window.OtOpeningProgress.read(window.otDatabaseSnapshot(),work).items.find(i=>i.no===3);
+  return window.otCommitBrigadeStage({plan,work,rate:300,openingIds:[wrong.id],
+   event:{id:'wrong-opening',workId:work.id,brigadeId:crew,qty:1.4,date:new Date().toLocaleDateString('sv-SE')},
+   reviewTargetIds:[window.otDatabaseSnapshot().orders.find(o=>o.id===oid).reviewStockLinksV1[0].targetId]});
+ },{oid,w});
+ await expect(reject).rejects.toThrow(/другому проёму/);
+ expect(await read(page)).toEqual(issued);
+ await number(form,3).tap();
+ await number(form,4).tap();
+ await expect(form.getByLabel(/№11/)).toBeEnabled();
+ await expect(form).toContainText('проём 4 · Правая');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('1.2');
+ await form.getByLabel(/№11/).check();
+ await form.getByLabel('Зарплата выплачена').check();
+ await form.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ await byButton(form,'Подтвердить и начислить').tap();
+ await expect(form).toHaveCount(0);
+ const posted=await read(page);
+ expect(posted.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
+ expect(posted.journal.filter(t=>t.kind==='salaryPlan')).toMatchObject([{amount:360,openingNumbersV1:[4]}]);
+ expect(await sum(page)).toMatchObject({performed:1200,salaryAccrued:360,salaryPaid:360,salaryOwed:0});
+ expect((await readLedger(page)).items[0].status).toBe('used');
+ await row.locator('details summary').first().tap();
+ await byButton(panel,'Сторнировать этап').tap();
+ const undo=page.getByRole('dialog',{name:'Сторно этапа'});
+ await expect(undo).toContainText('Проёмы № 4');
+ await undo.getByLabel('Причина').fill('Сверка');
+ await byButton(undo,'Предпросмотр').tap();
+ await byButton(undo,'Подтвердить сторно').tap();
+ await expect(undo).toHaveCount(0);
+ const reversed=await read(page);
+ expect(reversed.journal.slice(0,-1)).toEqual(posted.journal);
+ expect(await sum(page)).toMatchObject({performed:0,salaryAccrued:360,salaryPaid:360,salaryOwed:0});
+ expect(await integrity(page)).toEqual([]);
+ await page.evaluate(async oid=>{
+  const canvas=document.createElement('canvas');canvas.width=80;canvas.height=40;
+  const g=canvas.getContext('2d');g.fillStyle='#809fc0';g.fillRect(0,0,80,40);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
+  const api=window.otOrderPhotos;
+  const item=await api.compress(blob,{target:{orderId:oid,typeId:'review-supp-pooled-sides'},stage:'measurement',caption:'Синтетическое вложение',takenOn:'2026-12-14'});
+  const store=new api.PhotoStore();await store.add([item]);await store.close();
+ },oid);
+ await page.locator('#oc-back').tap();
+ await page.locator('#ot-backup-button').tap();
+ const [download]=await Promise.all([page.waitForEvent('download'),byButton(page,'Скачать копию с фото').tap()]);
+ const exported=JSON.parse(require('fs').readFileSync(await download.path(),'utf8'));
+ expect(exported.version).toBe(4);
+ expect(exported.photos.items).toMatchObject([{target:{orderId:oid,typeId:'review-supp-pooled-sides'},caption:'Синтетическое вложение'}]);
+ expect(exported.database.journal).toEqual(reversed.journal);
+ const c2=await browser.newContext({viewport:{width:320,height:740},hasTouch:true,isMobile:true});
+ const next=await c2.newPage();
+ next.on('dialog',d=>d.accept());
+ await next.goto('http://127.0.0.1:8080/');
+ await next.locator('#ot-backup-button').click();
+ const file=()=>next.locator('#ot-import-file').setInputFiles({name:'combined.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(exported))});
+ const load=next.waitForEvent('load');
+ await file();await load;
+ expect(await read(next)).toEqual(reversed);
+ expect(await readLedger(next)).toEqual(await readLedger(page));
+ expect(await integrity(next)).toEqual([]);
+ expect(await sum(next)).toMatchObject({performed:0,salaryAccrued:360,salaryPaid:360,salaryOwed:0});
+ const stored=await next.evaluate(async()=>{
+  const store=new window.otOrderPhotos.PhotoStore(),photos=(await store.archive()).items;await store.close();
+  return photos;
+ });
+ expect(stored).toEqual(exported.photos.items);
+ await next.locator('#ot-backup-button').click();await file();
+ await expect(next.locator('#ot-backup-message')).toContainText('уже восстановлена');
+ expect(await read(next)).toEqual(reversed);
+ expect(await readLedger(next)).toEqual(await readLedger(page));
+ await c2.close();
+});
