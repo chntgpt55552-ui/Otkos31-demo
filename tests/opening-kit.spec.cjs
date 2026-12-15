@@ -1202,3 +1202,61 @@ test('bottom finish belongs to the opening, film stays with its ID when switchin
  expect(third.importedSillsV1).toHaveLength(1);
  expect(third.openingKitV1.items[0].id).toBe(opening.id);
 });
+
+test('read-only gallery rebinds each action, preserves physical IDs and never submits the draft UUID',async({page})=>{
+ const geometry={mode:'simple',geometry:'rectangle',width:2500,height:1500,depth:350,
+  parts:['Левая','Правая','Верхняя'].map((side,i)=>({side,length:i===2?2500:1500,depth:350}))};
+ const order={id:'sample-kit',name:'Объект',parent:null,status:'В работе',
+  windowTypes:[{id:'type',name:'Окно 1',number:1,revision:1,planned:3,geometry}],
+  windowAllocations:[{projectId:'sample-kit',typeId:'type',quantity:3}],
+  openingKitV1:{items:[{id:'a',no:2,rowId:'type',copy:1,choice:{wall:'white'}},
+   {id:'b',no:8,rowId:'type',copy:2,choice:{wall:'laminated',film:'Дуб · TEST'}}]}};
+ await page.addInitScript(({key,order})=>localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,orders:[order],journal:[]})),{key,order});
+ const {open,d,fit,read,button}=await start(page,320,'В работе',true);
+ await page.evaluate(()=>{
+  window.views=[];
+  window.otOpeningWorkActions=({host,goBack,...id})=>{
+   window.views.push(id);window.firstReturn??=goBack;
+   const control=document.createElement('button');control.textContent=id.number===2?'Этап выполнен':'Отметить проём '+id.number;
+   control.onclick=()=>goBack(()=>{window.closedKit=document.querySelector('dialog.ok-board[open]')===null;});
+   host.append(control);
+  };
+ });
+ const before=await read();
+ await open();
+ await expect(d.locator('.ok-item').first()).toHaveAccessibleName(/№2 · 2500 × 1500 × 350/);
+ await d.locator('.ok-item').first().click();await fit();
+ await expect(d.locator('header h3')).toHaveText('Проём №2');
+ await expect(d.locator('main')).not.toContainText('Окно 1');
+ await expect(d.locator('.kg-focus')).toContainText('2500 × 1500 × 350 мм');
+ await expect(d.locator('select,input')).toHaveCount(0);
+ await expect(d.locator('.kg-spec details')).not.toHaveAttribute('open','');
+ await d.locator('.kg-spec summary').click();await expect(d.locator('.kg-part')).toHaveCount(3);
+ await expect(button('Этап выполнен')).toBeEnabled();
+ await button('Следующий ›').click();await expect(button('Этап выполнен')).toHaveCount(0);
+ await expect(button('Отметить проём 8')).toBeEnabled();
+ await expect(d.locator('.kg-spec')).toContainText('Дуб · TEST');
+ expect(await page.evaluate(()=>window.firstReturn())).toBe(false);
+ await button('Следующий ›').click();
+ expect(await page.evaluate(()=>window.views)).toEqual([
+  {orderId:'sample-kit',openingId:'a',number:2,rowId:'type',copy:1},
+  {orderId:'sample-kit',openingId:'b',number:8,rowId:'type',copy:2},
+  {orderId:'sample-kit',openingId:null,number:9,rowId:'type',copy:3}
+ ]);
+ await button('‹ Предыдущий').click();await button('Отметить проём 8').click();
+ await expect.poll(()=>page.evaluate(()=>window.closedKit)).toBe(true);
+ await expect(page.locator('#ot-order-card')).toBeVisible();
+ expect(await read()).toEqual(before);
+ await open();await d.locator('.ok-item').first().click();
+ await expect(button('Этап выполнен')).toBeEnabled();
+ await page.evaluate(key=>{
+  const saved=JSON.parse(localStorage.getItem(key));
+  saved.orders[0].name='Изменено в другой вкладке';
+  localStorage.setItem(key,JSON.stringify(saved));
+  dispatchEvent(new StorageEvent('storage',{key}));
+ },key);
+ await expect(d.locator('.kg-work')).toContainText('Заказ изменился');
+ await button('Следующий ›').click();
+ await expect(d.locator('.kg-work')).toContainText('Заказ изменился');
+ await expect(button('Отметить проём 8')).toHaveCount(0);
+});

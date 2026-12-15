@@ -628,6 +628,30 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
 function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,protectDraft,finishMeasurement}){
  const dialog=el(document.body,'dialog','','ok-board ok-kit');
  dialog.setAttribute('aria-label','Комплектация');
+ el(dialog,'style',`
+ dialog.ok-board[open]:has(.kg-focus){height:fit-content;max-height:min(100dvh,940px);border-radius:16px}
+ dialog.ok-board[open]:has(.kg-focus)::backdrop{background:#090c0de8}
+ dialog.ok-board .kg-focus{display:flex;align-items:baseline;gap:8px;justify-content:space-between;margin:9px 2px 6px}
+ dialog.ok-board .kg-focus strong{font-size:clamp(15px,4.6vw,18px);font-weight:600;line-height:1.3}
+ dialog.ok-board .kg-focus small{white-space:nowrap;font-size:12px}
+ dialog.ok-board .kg-preview{margin:5px 0;padding:2px 0;background:#142022;border:1px solid #3c5050;border-radius:12px}
+ dialog.ok-board .kg-preview svg{height:clamp(124px,24dvh,192px)}
+ dialog.ok-board .kg-work:empty{display:none}
+ dialog.ok-board .kg-work:not(:empty){margin:8px 0;display:grid;gap:5px}
+ dialog.ok-board .kg-work>button{width:100%}
+ dialog.ok-board .kg-spec{background:#1d2223;border-radius:10px;padding:0 10px;margin-top:8px}
+ dialog.ok-board .kg-spec .ok-line{min-height:36px;border-top:1px solid #333a3c;cursor:auto}
+ dialog.ok-board .kg-spec .ok-line span:last-child{text-align:right}
+ dialog.ok-board .kg-spec summary{min-height:44px}
+ dialog.ok-board .kg-spec .kg-part{display:flex;justify-content:space-between;align-items:baseline;gap:7px;line-height:1.5;margin:0;padding:4px 0}
+ dialog.ok-board .kg-spec .kg-part:last-child{padding-bottom:10px}
+ dialog.ok-board .kg-spec .kg-part span:last-child{white-space:nowrap}
+ dialog.ok-board .ok-caption .kg-shared{display:none}
+ dialog.ok-board .kg-read:after{content:'›';color:var(--ochre);font-size:18px}
+ dialog.ok-board .kg-static{color:#c1cac9;margin:0 3px 5px}
+ dialog.ok-board .kg-steps{margin:0}
+ dialog.ok-board .kg-steps button{color:var(--ochre);background:#262a2b}
+ `);
  const header=el(dialog,'header'),back=button(header,'‹',()=>dialog.close());
  back.setAttribute('aria-label','Назад к заказу');
  const title=div(header,'');el(title,'small',order.name);
@@ -638,7 +662,8 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
  const actions=div(footer,'ok-pair');
  let id=order.id,editable=model.canEdit(db,order);
  let work=db,selection=new Set(),pending=false,listMode=false,folded=false,editing=false,scroll=0;
- let currentDraft,editDirty;
+ let currentDraft,editDirty,stopWatching;
+ const defaultName=name=>!name||/^(?:Окно|Тип|Проём)\s*№?\s*\d+$/i.test(String(name).trim());
  const closed=new Set();
  function finish(){
   pending=false;
@@ -666,7 +691,8 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   if(checkDraft(go))go();
  }
  function reset(t){
-  footer.hidden=false;actions.classList.remove('ok-single-action');
+  stopWatching?.();stopWatching=null;
+  footer.hidden=false;actions.classList.remove('ok-single-action','kg-steps');
   main.replaceChildren();actions.replaceChildren();status.textContent='';heading.textContent=t;main.scrollTop=0;
  }
 
@@ -846,7 +872,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    }
   }
 
-  if(!editable)el(main,'p','Только просмотр. Изменения доступны в черновике без утверждённого КП, операций и складских привязок.','ok-note');
+  if(!editable)el(main,'small','Замеры доступны для просмотра.','kg-static');
   if(!all.length&&!projectMode)el(main,'p','Добавьте замер или задайте комплектацию для следующих окон.','ok-note');
   const toolbar=div(main,'ok-line ok-select');
   const select=editable&&all.length?button(toolbar,choosing?'Снять выбор':'Выбрать',()=>{
@@ -894,13 +920,17 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
     if(row)el(caption,'small',typeLabel);
    }
    const dims=row?sizeCaption(size):'';
-   if(dims)el(caption,'strong',dims);
-   if(depthCaption(size))el(caption,'small',depthCaption(size));
+   // The type header already carries the shared dimensions. Keep them in
+   // each accessible name, without repeating a line per physical window.
+   const shared=!editable&&mode==='types'&&!typeLabel&&row?'kg-shared':'';
+   if(!editable&&!mini)b.classList.add('kg-read');
+   if(dims)el(caption,'strong',dims,shared);
+   if(depthCaption(size))el(caption,'small',depthCaption(size),shared);
    if(s)el(caption,'strong','Под. '+s.length+' × '+s.depth);
    const inherited=!c.wall&&(row?.cuttingMaterial||row?.finish);
    const wallLabel=inherited==='laminated'?'Ламинация по типу':inherited==='white'?'Белые по типу':'';
    const finish=brief(c,!!row,!!s).replace('Откосы · не выбрано',wallLabel||'Откосы · не выбрано');
-   el(caption,'small',!wallLabel&&!c.wall&&!c.brand?'Комплектация не выбрана':finish);
+   if(wallLabel||c.wall||c.brand)el(caption,'small',finish);
    if(!remote){if(choosing)checks.at(-1).button=b;else watchHold(b,[item]);}
    if(mini)line.dataset.wall=wallKey(row,item)||'unset';
    b.setAttribute('aria-label','Проём №'+item.no+' · '+[...caption.children].map(c=>c.textContent).join(' · '));
@@ -944,14 +974,14 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    const first=items[0],key=first.id,collapsed=!listMode&&closed.has(key);
    const name=row?.name||'Подоконники';
    const type=row?'Тип '+(draft.numbers[row.id]??index+1):'Подоконники';
-   const custom=row&&name!==type&&name!=='Окно '+(draft.numbers[row.id]??index+1);
-   if(items.length===1&&!listMode&&!choosing){
+   const custom=row&&!defaultName(name);
+   if(items.length===1&&(!listMode||!editable)&&!choosing){
     entry(section,row,first,false,null,custom?type+' · '+name:type);return;
    }
    const bar=div(section,'ok-line');
    const fold=button(bar,'',()=>{
     if(choosing){bar.querySelector('input').click();return;}
-    if(listMode){open(items,row);return;}
+    if(listMode){if(editable)open(items,row);return;}
     collapsed?closed.delete(key):closed.add(key);folded=closed.size>0;
     scroll=main.scrollTop;gallery();
    },'ok-type-name');
@@ -973,7 +1003,8 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    }
    watchHold(fold,items);
    mark(bar,items,'Тип');
-   if(listMode&&!choosing){
+   if(listMode&&!editable)fold.disabled=true;
+   if(listMode&&!choosing&&editable){
     el(fold,'span','›').setAttribute('aria-hidden','true');
     return;
    }
@@ -1020,8 +1051,91 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    footer.hidden=editable&&!pending&&!choosing;
   }
   sync();
-  if(!editable&&!pending){actions.replaceChildren();button(actions,'Закрыть',close,'ok-primary');}
+  if(!editable&&!pending){actions.replaceChildren();actions.classList.add('ok-single-action');button(actions,'Закрыть',close,'ok-primary');}
   main.scrollTop=scroll;
+ }
+ // The list can include synthetic IDs for old measurements. Only a physical
+ // ID that also exists in the stored order is eligible for a direct handoff.
+ function workPanel(one){
+  if(typeof root.otOpeningWorkActions!=='function')return;
+  const host=div(main,'kg-work'),owner=findOrder(),orderId=owner.id;
+  const stored=owner.openingKitV1?.items.find(i=>i.id===one.id&&i.no===one.no&&i.rowId===one.rowId&&i.copy===one.copy);
+  const number=one.no,openingId=stored?.id??null,rowId=one.rowId,copy=one.copy;
+  let leaving=false;
+  function usable(){
+   if(!host.isConnected||!dialog.open||dialog.inert||leaving)return false;
+   if(pending||work!==db||editDirty?.()){
+    host.textContent='Сохраните изменения в списке проёмов.';
+    return false;
+   }
+   if(isCurrent&&!isCurrent()){
+    host.textContent='Заказ изменился. Откройте его заново.';
+    return false;
+   }
+   return true;
+  }
+  function goBack(after){
+   if(!usable())return false;
+   leaving=true;
+   if(typeof after==='function')dialog.addEventListener('close',()=>after(),{once:true});
+   finish();
+   return true;
+  }
+  if(!usable())return;
+  root.addEventListener('storage',usable);
+  root.addEventListener('focus',usable);
+  stopWatching=()=>{
+   root.removeEventListener('storage',usable);
+   root.removeEventListener('focus',usable);
+  };
+  try{root.otOpeningWorkActions({host,orderId,number,openingId,rowId,copy,goBack});}
+  catch(error){host.textContent=error.message;}
+ }
+ function openingView(draft,one,row){
+  editDirty=null;
+  const area=openingDimensions(row),sill=one.sill;
+  const c={...one.choice,wall:finishOf(row,one)};
+  const dimensions=row?sizeCaption(area):sill.length+' × '+sill.depth;
+  const measured=dimensions.includes(' × ');
+  const cap=div(main,'kg-focus');
+  el(cap,'strong',dimensions+(measured?' мм':''));
+  if(measured)el(cap,'small',row?area.depth?'Ш × В × Г':'Ш × В':'Подоконник');
+  const picture=div(main,'ok-picture kg-preview');
+  sketch(picture,{...area,length:sill?.length,sillDepth:sill?.depth},!!row,!!sill,c,true);
+  workPanel(one);
+  const specs=div(main,'kg-spec');
+  if(row){
+   const details=el(specs,'details');
+   el(details,'summary','Размеры деталей · '+area.parts.length);
+   for(const p of area.parts){
+    const part=el(details,'small','','kg-part');
+    el(part,'span',p.side);el(part,'span',Number(Number(p.length).toFixed(2))+' × '+p.depth+' мм');
+   }
+  }
+  function info(label,value){
+   if(!value)return;
+   const line=div(specs,'ok-line');
+   el(line,'span',label);el(line,'span',value);
+  }
+  if(row){
+   info('Откосы',c.wall==='laminated'?c.film||'Ламинация':c.wall==='white'?'Белые':'');
+   info('Шов',({profile:'F-профиль',plaster:'Под штукатурку'})[c.seam]);
+   info('Примыкание',({plastic:'Жидкий пластик',start:'Стартовый профиль'})[c.joint]);
+   if(sill)info('Подоконник',sill.length+' × '+sill.depth+' мм');
+  }
+  if(sill&&c.brand)info('Материал',model.material(c));
+  // Step through the same project and filter. Never reuse an earlier work
+  // status or an action bound to a different opening.
+  const peers=draft.groups.flatMap(g=>g.items.filter(i=>mode!=='windows'||filter==='all'||filter===wallKey(g.row,i))
+   .map(item=>({item,row:g.row}))).sort((a,b)=>a.item.no-b.item.no);
+  const position=peers.findIndex(p=>p.item.id===one.id);
+  if(position<0||peers.length<2){footer.hidden=true;return;}
+  actions.classList.add('kg-steps');
+  for(const dir of [-1,1]){
+   const target=peers[position+dir];
+   const move=button(actions,dir<0?'‹ Предыдущий':'Следующий ›',()=>edit(draft,[target.item],target.row));
+   move.disabled=!target;
+  }
  }
  function edit(draft,items,row){
   closeShapes=null;paper.hidden=true;header.classList.add('kg-no-export');
@@ -1030,6 +1144,11 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   editing=true;reset(one?'Проём №'+one.no:defaults?'Для новых окон':'Выбрано · '+items.length);
   back.setAttribute('aria-label','К списку проёмов');
   hint.textContent=editable?'Сохранение — в списке проёмов':'';
+  if(one){
+   if(row&&!defaultName(row.name))el(main,'small',row.name,'ok-note');
+   if(!editable){openingView(draft,one,row);return;}
+   el(heading,'span',' · мм');
+  }
   const initial=one?.choice||model.inherited(work,id);
   let size=openingDimensions(row),staged,frame,drawingView,dims,geometry,previous=new Map();
   let bottom,pair,picks,sillSelected=sills;
@@ -1047,7 +1166,6 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    drawingView?.refresh();
   }
   if(one){
-   el(main,'p',(row?.name||'Только подоконник')+' · мм','ok-note');
    if(slopes&&editable){
     pair=div(main,'ok-pair');
     const low=model.hasLowerSlope(row);
@@ -1126,7 +1244,6 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
      const details=el(measures,'details');
      el(details,'summary','Размеры деталей · '+size.parts.length);
      for(const p of size.parts)el(details,'small',p.side+' · '+Number(Number(p.length).toFixed(2))+' × '+p.depth+' мм');
-     if(!source)details.open=true;
     }
    }
    showMeasures();
@@ -1213,7 +1330,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    }catch(e){status.textContent=e.message;}
   },'ok-primary');
  }
- dialog.onclose=()=>dialog.remove();
+ dialog.onclose=()=>{stopWatching?.();dialog.remove();};
  try{gallery();}catch(e){reset('Комплектация');status.textContent=e.message;}
  dialog.showModal();return dialog;
 }

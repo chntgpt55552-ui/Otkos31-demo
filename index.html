@@ -771,6 +771,9 @@ dialog.ot-stage .stage-stock label{display:grid;align-items:center;grid-template
 dialog.ot-stage .stage-stock input{min-width:0;width:100%;box-sizing:border-box;margin:0}
 dialog.ot-stage .stage-pay{display:flex;align-items:center;gap:9px;min-height:44px}
 dialog.ot-stage .stage-pay input{flex:0 0 22px;width:22px;height:22px;accent-color:#e5b970;margin:0}
+dialog.ok-board .kg-work .op-done{color:#83d9b2}
+dialog.ok-board .kg-work button.op-start{background:#e5b970;color:#191914;font-weight:600;min-height:46px;border-radius:10px}
+dialog.ok-board .kg-work .op-start:disabled{opacity:.55}
 dialog.ot-stage [data-stage-save]:disabled{opacity:.55}
 dialog.oc-picker.ot-stage{padding:12px 14px;max-width:430px;line-height:1.28}
 dialog.oc-picker.ot-stage h3{margin:0 0 6px;font-size:17px}
@@ -834,7 +837,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.44.0';
+window.otVersion = '127-preview31.44.1';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1482,6 +1485,29 @@ dialog.ot-order-operation label > :is(input,textarea,select) { min-height:48px!i
 .ot-order-operation .ot-operation-actions button { min-height:48px!important; margin:0!important; }
 .ot-order-operation .ot-operation-actions button[type=submit],.ot-order-operation .ot-operation-post { grid-column:1/-1; background:#40321f; color:#f4d6a5; }
 #ot-order-card [data-oc-route="order-operation"] { min-height:48px; }
+</style>
+<style id="ot-stage-reversal-style">
+dialog.ot-stage-reversal { width:min(390px,calc(100% - 24px)); border:1px solid #44494a; font-variant-numeric:tabular-nums }
+dialog.ot-stage-reversal [hidden] { display:none!important }
+dialog.ot-stage-reversal .ot-operation-body { padding:14px 14px 4px }
+dialog.ot-stage-reversal h3 { margin:0 0 8px; font-size:17px }
+dialog.ot-stage-reversal .ot-operation-source { background:transparent; padding:0; margin:0; text-wrap:balance }
+dialog.ot-stage-reversal strong { font-size:clamp(14px,4vw,15px); color:#f0d7af }
+dialog.ot-stage-reversal strong span { display:inline-block; max-width:100% }
+dialog.ot-stage-reversal small { display:block; font-size:clamp(12px,3.55vw,13px); margin-top:3px; color:#bfc7c5 }
+dialog.ot-stage-reversal .ot-reversal-note { margin:10px 0; padding:8px 10px; background:#28251f; color:#f0d3a9; border-radius:8px; font-size:13px }
+dialog.ot-stage-reversal .ot-operation-body>label { margin:6px 0; font-size:13px }
+dialog.ot-stage-reversal label:has(>input[type=date]) { display:flex; gap:10px; align-items:center }
+dialog.ot-stage-reversal label>input[type=date] { flex:1; margin:0; min-height:44px!important }
+dialog.ot-stage-reversal label>textarea { margin-bottom:0; min-height:54px!important }
+dialog.ot-stage-reversal .ot-operation-result { margin:8px 0 4px; font-size:13px }
+dialog.ot-stage-reversal .ot-operation-result dl { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); gap:5px 8px; align-items:baseline }
+dialog.ot-stage-reversal .ot-operation-result dd { text-align:right; margin:0 }
+dialog.ot-stage-reversal .ot-operation-result summary { color:#bfc7c5; padding:9px 0 2px; font-size:13px }
+dialog.ot-stage-reversal .ot-operation-actions { grid-template-columns:1fr 2fr; border:none; padding:6px 14px 14px; align-items:stretch }
+dialog.ot-stage-reversal .ot-operation-actions button { min-height:44px!important; border:0; border-radius:9px; grid-column:auto; min-width:0 }
+dialog.ot-stage-reversal .ot-operation-actions button[type=submit] { grid-column:auto; order:1; background:#e5b970; color:#1b1913; font-weight:600 }
+dialog.ot-stage-reversal .ot-operation-actions .ot-operation-post { background:#853b30; color:white; font-weight:600 }
 </style>
 <style>
 dialog.ot-window-variant{width:min(calc(100vw - 24px),420px);overflow-wrap:anywhere}
@@ -2316,6 +2342,70 @@ function otCardJournalFacts(o){
 }
 // One scoped journal projection for the overview and the installation editor.
 // A work entry can cover several openings. Never infer their identities from quantity.
+window.otOpeningWorkActions=({host,orderId,number,openingId,rowId,copy,goBack})=>{
+ const model=window.OtOpeningProgress,base=database,card=currentOrder();
+ const owner=base.orders.find(o=>String(o.id)===String(orderId));
+ if(!owner||!card)return;
+ // Number alone is a display label. Match a saved kit ID or the exact
+ // allocation slot used by the period report for an older measurement.
+ const key=openingId??JSON.stringify([String(orderId),String(rowId),copy]);
+ const choices=[];
+ let byVolume=false,matched=false;
+ const locked=[card,owner].some(o=>o.archived||['Закрыто','Исполнено','Выполнено','Отказ'].includes(o.status))||
+  otClosedOrderInPath(orderId,new Map(base.orders.map(o=>[String(o.id),o])));
+ const add=(tag,text,cls='')=>{
+  const e=document.createElement(tag);e.className=cls;e.textContent=text;host.append(e);return e;
+ };
+ const journal=base.journal.filter(t=>String(t.orderId)===String(orderId));
+ for(const [work,item] of window.OtOrderFinanceBreakdown.workProgress(journal)){
+  if(!item.valid||item.performed==null||!(item.planned>0))continue;
+  const state=model.read(base,work);
+  if(!state||state.blocked){
+   if(!item.complete&&/откос|подоконник/i.test(work.name))byVolume=true;
+   continue;
+  }
+  const found=state.items.find(i=>i.id===key&&i.no===number);
+  if(!found)continue;
+  matched=true;
+  if(found.done){add('small','✓ '+work.name+' · Выполнено','op-done');continue;}
+  if(locked||item.complete||item.planned-item.performed+1e-8<found.qty)continue;
+  choices.push({work,item,label:work.name+' · '+found.qty.toLocaleString('ru-RU',{maximumFractionDigits:6})+' '+work.unit});
+ }
+ const show=()=>{
+  showOrderCard({id:card.id},false);otSelectCardTab('overview');
+  const progress=$('oc-progress');progress.open=true;progress.scrollIntoView({block:'nearest'});
+ };
+ const leave=next=>goBack(async()=>{
+  try{
+   if(otNavigation.active('constructor'))await otNavigation.back('constructor');
+   if(database!==base||currentOrder()!==card||window.otStorage.getItem(KEY)!==expectedPrimary)
+    throw Error('Заказ изменился. Откройте проём заново.');
+   next();
+  }catch(error){alert(error.message);}
+ });
+ if(!matched&&!locked&&byVolume){
+  add('small','Нет точной связи с планом. Отметьте объём в ходе работ.');
+  const jump=add('button','Перейти к ходу работ','ok-link');jump.type='button';
+  jump.onclick=()=>leave(show);
+ }
+ if(!choices.length)return;
+ let select;
+ if(choices.length>1){
+  select=add('select','');select.setAttribute('aria-label','Вид работы');
+  select.add(new Option('Выберите работу',''));
+  choices.forEach(({label,work},n)=>select.add(new Option(label+(choices.filter(x=>x.label===label).length>1?' · '+(work.comment||work.id):''),n)));
+ }else add('small',choices[0].label);
+ const start=add('button','Отметить выполнение','op-start');start.type='button';
+ if(select){start.disabled=true;select.onchange=()=>{start.disabled=select.value==='';};}
+ start.onclick=()=>{
+  if(start.disabled||!host.isConnected)return;
+  const choice=choices[select?select.value:0];
+  if(!choice)return;
+  const {work,item}=choice;
+  try{otStageWageSetup(base.journal,work);}catch(error){alert(error.message);return;}
+  leave(()=>otOpenBrigadeStage(work,item,{initialOpening:key,onCommitted:show,inline:true}));
+ };
+};
 function otRenderWorkRows(host,order,tx,refresh){
  const base=database,finance=window.OtOrderFinanceBreakdown;
  const byId=new Map(base.orders.map(o=>[String(o.id),o]));
@@ -4219,7 +4309,7 @@ function otOpenSourceCutPreview(order){
 function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='openingKit'){
   const order=currentOrder(),base=database;if(!order)return;
-  return window.OtKitUI.board({db:base,order,isCurrent:()=>database===base&&currentOrder()===order,protectDraft:otProtectMeasurementDraft,finishMeasurement:otFinishMeasurement,
+  return window.OtKitUI.board({db:base,order,isCurrent:()=>database===base&&currentOrder()===order&&window.otStorage.getItem(KEY)===expectedPrimary,protectDraft:otProtectMeasurementDraft,finishMeasurement:otFinishMeasurement,
    editGeometry:(row,openingNumber,apply,sideDrafts)=>otOpenProductionEditor('windows',[row],apply,{openingNumber,sideDrafts}),
    addWindow:()=>otQuickWindowEditor(order),editSills:()=>otOpenSillEditor(),
    commit:next=>{
@@ -6348,7 +6438,7 @@ function otStagePaymentFields(host,wage,refresh){
  };
 }
 // Enter a count to preview the next unfinished openings, or adjust the list.
-function otStagePicker({add,model,fields,qty,work,fmt,refresh}){
+function otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening}){
  const box=add('div');box.className='stage-openings';fields.before(box);
  const open=model.items.filter(i=>!i.done),picked=new Set();
  const line=add('div','',box);line.className='stage-fields';
@@ -6377,19 +6467,37 @@ function otStagePicker({add,model,fields,qty,work,fmt,refresh}){
   buttons.push([button,i]);
   button.onclick=()=>{
    if(!picked.delete(i.id))picked.add(i.id);
+   preferred=[...picked];
    number.value=picked.size||'';update();
   };
  }
+ // Keep a deliberate choice (especially a non-first opening from the
+ // sketch) when increasing the count. Clearing the input while typing
+ // must not accidentally substitute other openings.
+ let preferred=initialOpening!=null?[initialOpening]:[];
  const take=()=>{
+  if(picked.size)preferred=[...picked];
   picked.clear();
-  if(number.validity.valid)for(const i of open.slice(0,Number(number.value)))picked.add(i.id);
+  const want=Number(number.value);
+  if(number.validity.valid&&want>0){
+   for(const id of preferred.slice(0,want))picked.add(id);
+   for(const i of open){if(picked.size>=want)break;picked.add(i.id);}
+  }
   update();
  };
  number.oninput=take;
- all.onclick=()=>{number.value=picked.size===open.length?'':String(open.length);take();};
+ all.onclick=()=>{
+  if(picked.size===open.length){preferred=[];picked.clear();number.value='';update();}
+  else{number.value=String(open.length);take();}
+ };
  qty.readOnly=true;
- if(open.length===1)number.value='1';
- take();
+ if(initialOpening!=null){
+  if(!open.some(i=>i.id===initialOpening))throw Error('Проём уже выполнен или недоступен.');
+  picked.add(initialOpening);number.value='1';update();
+ }else{
+  if(open.length===1)number.value='1';
+  take();
+ }
  return ()=>chosen().map(i=>i.id);
 }
 function otStageRemaining(planned,performed){
@@ -6399,7 +6507,7 @@ function otStageRemaining(planned,performed){
  const noise=Math.min(1e-8,4*Number.EPSILON*Math.max(planned,performed));
  return decimal>0&&Math.abs(result-decimal)<=noise?decimal:result;
 }
-function otOpenBrigadeStage(source,progress,{selectedTarget=null,onCommitted=null,inline=false}={}){
+function otOpenBrigadeStage(source,progress,{selectedTarget=null,onCommitted=null,inline=false,initialOpening=null}={}){
 const work={...source,qty:progress.planned};
 const done=progress.performed,remaining=otStageRemaining(work.qty,done);
 let setup;
@@ -6411,6 +6519,7 @@ const mapped=window.OtOpeningProgress.read(database,source);
 // Once the first numbered stage is posted, the same work always needs its remaining IDs.
 const model=(inline&&selectedTarget==null||mapped?.completed||mapped?.blocked)?mapped:null;
 if(model?.blocked)throw Error(model.blocked);
+if(initialOpening!=null&&!model)throw Error('Нет точной связи проёма с планом работ.');
 const d=document.createElement('dialog');
 d.className='oc-picker ot-stage';d.setAttribute('aria-label','Подтверждение исполнения');
 const add=(tag,label='',parent=d)=>{
@@ -6499,7 +6608,7 @@ suggestRate();
 let pick;
 if(model){
  all.remove();part.remove();
- pick=otStagePicker({add,model,fields,qty,work,fmt,refresh});
+ pick=otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening});
 }
 const stockTitle=add('h4','Расход материалов');
 const stockPanel=add('div');stockPanel.className='stage-stock';
@@ -7518,6 +7627,7 @@ function otOpenOrderOperation(orderId,progressAction=null){
  if(!order||document.querySelector('.ot-order-operation[open]'))return;
  const dialog=document.createElement('dialog');
  dialog.className='oc-picker ot-order-operation';
+ if(progressAction)dialog.classList.add('ot-stage-reversal');
  dialog.setAttribute('aria-labelledby','ot-operation-title');
  const form=document.createElement('form');
  form.noValidate=true;
@@ -7536,14 +7646,14 @@ function otOpenOrderOperation(orderId,progressAction=null){
   return el;
  };
  const qty=(n,unit)=>n.toLocaleString('ru-RU',{maximumFractionDigits:8})+' '+(unit||'ед.');
- add('h3',progressAction?'Сторнировать этап':'Операция по заказу').id='ot-operation-title';
- add('p',order.name).className='ot-operation-context';
- const type=field('select','Тип операции');
- for(const [key,label] of Object.entries(otOrderOperations))option(type,key,label);
- const source=field('select','Исходная запись');
- if(progressAction){
-  type.value='executionReversal';type.disabled=true;type.parentElement.hidden=true;
- }
+ add('h3',progressAction?'Сторно этапа':'Операция по заказу').id='ot-operation-title';
+ if(!progressAction)add('p',order.name).className='ot-operation-context';
+ // A stage selected in the work card cannot be switched to another operation or source.
+ const type=progressAction?null:field('select','Тип операции');
+ if(type)for(const [key,label] of Object.entries(otOrderOperations))option(type,key,label);
+ const source=progressAction?null:field('select','Исходная запись');
+ const kind=()=>progressAction?'executionReversal':type.value;
+ const sourceId=()=>progressAction?String(progressAction.execution):source.value;
  const detail=add('div','');
  const date=field('input','Дата');
  date.type='date';date.required=true;date.value=new Date().toLocaleDateString('sv-SE');
@@ -7560,12 +7670,13 @@ function otOpenOrderOperation(orderId,progressAction=null){
  preview.type='submit';
  const cancel=add('button','Отмена',actions);
  cancel.type='button';cancel.onclick=()=>dialog.close();
- const post=add('button','Провести',actions);
+ const post=add('button',progressAction?'Подтвердить сторно':'Провести',actions);
  post.type='button';post.className='ot-operation-post';
  let review=null, options=[], fields={};
  const id=crypto.randomUUID();
  function invalidate(){
   review=null;post.disabled=true;result.hidden=true;result.replaceChildren();
+  if(progressAction){post.hidden=true;preview.hidden=false;}
   error.hidden=true;error.textContent='';
  }
  function showError(err){
@@ -7578,15 +7689,35 @@ function otOpenOrderOperation(orderId,progressAction=null){
  }
  function showSource(){
   invalidate();detail.replaceChildren();fields={};date.min='';
-  const item=options.find(o=>String(o.entry.id)===source.value);
+  const item=options.find(o=>String(o.entry.id)===sourceId());
   if(!item){
-   const closed=type.value==='customerRefund'&&otClosedOrderInPath(orderId,new Map(database.orders.map(o=>[String(o.id),o])));
+   const closed=kind()==='customerRefund'&&otClosedOrderInPath(orderId,new Map(database.orders.map(o=>[String(o.id),o])));
    add('p',closed?otReopenBeforeRefund:'Нет подходящих записей в журнале.',detail);return;
   }
   const entry=item.entry;
   const info=add('div','',detail);info.className='ot-operation-source';
-  add('p',sourceName(entry),info);
   date.min=otDateValid(entry.date)?entry.date:'';
+  if(progressAction){
+   const volume=qty(item.qty,item.work.unit);
+   const nums=entry.openingNumbersV1;
+   const when=date.min?otStageDates(entry):'';
+   const caption=add('strong',(item.work.name||entry.name||'Работа')+' · ',info);
+   add('span',volume,caption);
+   const person=String(entry.person||'').replace(/^Бригада: (?=Бригада )/i,'');
+   add('small',[order.name,when,person].filter(Boolean).join(' · '),info);
+   if(nums?.length){
+    const text='Проёмы № '+otStageNumbers(nums);
+    if(text.length>32){
+     const more=add('details','',info);
+     add('summary','Проёмы · '+nums.length,more);
+     add('small',text,more);
+    }else add('small',text,info);
+   }
+   const wage=entry.kind==='salaryPlan'?'Начисление '+money(otLineCents(entry)/100)+', расходы':'Расходы';
+   add('p','Объём вернётся в работу. '+wage+' и оплаты сохранятся.',detail).className='ot-reversal-note';
+   return;
+  }
+  add('p',sourceName(entry),info);
   if(type.value==='customerRefund'){
    add('p','Доступно к возврату '+money(item.available/100),info);
    fields.amount=amount('Сумма, ₽',detail);fields.amount.max=String(item.available/100);
@@ -7598,7 +7729,6 @@ function otOpenOrderOperation(orderId,progressAction=null){
   if(type.value==='executionReversal'){
    add('p','Объём сторнирования '+qty(item.qty,item.work.unit),info);
    add('p','Проведённые расходы и оплаты сохраняются в журнале.',info);
-   if(progressAction&&item.entry.kind==='salaryPlan')add('p','Начисленная зарплата '+money(item.entry.amount)+' также сохранится.',info);
    return;
   }
   const progress=item.item;
@@ -7623,9 +7753,13 @@ function otOpenOrderOperation(orderId,progressAction=null){
   fields.action.onchange=()=>{replacement.hidden=fields.action.value==='cancel';};
  }
  function refresh(keepSource=false){
-  const selected=source.value;
-  options=otOrderOperationOptions(orderId,type.value);
-  if(progressAction)options=options.filter(item=>String(item.entry.id)===String(progressAction.execution));
+  const selected=sourceId();
+  options=otOrderOperationOptions(orderId,kind());
+  if(progressAction){
+   options=options.filter(item=>String(item.entry.id)===selected);
+   preview.disabled=options.length!==1;
+   showSource();return;
+  }
   source.replaceChildren();
   for(const item of options){
    const {entry}=item;
@@ -7634,31 +7768,45 @@ function otOpenOrderOperation(orderId,progressAction=null){
    option(source,String(entry.id),sourceName(entry)+' · '+available);
   }
   if(keepSource&&options.some(o=>String(o.entry.id)===selected))source.value=selected;
-  preview.disabled=!options.length;source.disabled=!!progressAction||!options.length;
+  preview.disabled=source.disabled=!options.length;
   showSource();
  }
  function request(){
   const number=el=>el?.value.trim()?Number(el.value):NaN;
-  return {id,orderId,kind:type.value,sourceId:source.value,date:date.value,reason:reason.value,
+  return {id,orderId,kind:kind(),sourceId:sourceId(),date:date.value,reason:reason.value,
    amount:number(fields.amount),account:fields.account?.value,
    replacement:fields.action?.value==='replace'?{name:fields.name.value,unit:fields.unit.value,
     qty:number(fields.qty),amount:number(fields.price),financeCentre:fields.centre.value}:null};
  }
- type.onchange=()=>refresh();
- source.onchange=showSource;
+ if(type)type.onchange=()=>refresh();
+ if(source)source.onchange=showSource;
  form.addEventListener('input',e=>{if(e.target!==type&&e.target!==source)invalidate();});
  form.addEventListener('change',e=>{if(e.target!==type&&e.target!==source)invalidate();});
  form.onsubmit=e=>{
   e.preventDefault();
+  if(progressAction&&review)return;
   invalidate();
   if(preview.disabled)return;
   try{
    review=otPreviewOrderOperation(request());
    add('h4','До → После',result).id='ot-operation-preview-title';
    const list=add('dl','',result);
+   const unchanged=[];
    for(const [label,before,after] of review.metrics){
+    if(progressAction&&before===after){unchanged.push([label,before]);continue;}
     add('dt',label,list);
     add('dd',money(before)+' → '+money(after),list);
+   }
+   if(progressAction){
+    if(unchanged.length){
+     const more=add('details','',result);
+     add('summary','Без изменений · '+unchanged.length,more);
+     const stable=add('dl','',more);
+     for(const [name,value] of unchanged){
+      add('dt',name,stable);add('dd',money(value),stable);
+     }
+    }
+    preview.hidden=true;post.hidden=false;
    }
    result.hidden=false;post.disabled=false;
    result.focus({preventScroll:true});
@@ -7667,8 +7815,8 @@ function otOpenOrderOperation(orderId,progressAction=null){
    if(shift>0)dialog.scrollTop+=shift;
   }catch(err){showError(err);}
  };
- post.onclick=async()=>{
-  if(!review)return;
+ post.onclick=async event=>{
+  if(!review||form.inert||progressAction&&event.detail>1)return;
   const checked=review, params=request();
   invalidate();
   form.inert=true;
