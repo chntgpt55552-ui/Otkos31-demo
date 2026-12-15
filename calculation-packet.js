@@ -363,18 +363,36 @@ function pdf(doc){
    room(345);fill(60,y,1070,310,'#f1f5f4');
    text(mark+'   '+name,85,y+44,1000,26,true);
    const nodes=w.mode==='custom'&&Array.isArray(w.nodes)&&w.nodes.length>=3?w.nodes:null;
-   const valid=nodes&&nodes.every(n=>Number.isFinite(n.x)&&Number.isFinite(n.y));
-   const outline=valid?nodes.map(n=>[n.x,n.y]):[[0,0],[w.width,0],[w.width,w.height],[0,w.height]];
-   const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
-   const minX=Math.min(...xs),minY=Math.min(...ys),spanX=Math.max(...xs)-minX,spanY=Math.max(...ys)-minY;
-   if(spanX>0&&spanY>0&&Number.isFinite(spanX+spanY)){
-    const ratio=Math.min(410/spanX,175/spanY),width=spanX*ratio,height=spanY*ratio;
-    const left=330-width/2,top=y+175-height/2;
-    c.lineWidth=7;c.strokeStyle=green;c.beginPath();
-    outline.forEach(([px,py],i)=>{const a=left+(px-minX)*ratio,b=top+(py-minY)*ratio;i?c.lineTo(a,b):c.moveTo(a,b);});
-    c.closePath();c.stroke();
-    if(valid&&w.nodes.some(n=>n.rise||n.arc))text('Контур: проверьте дуги по исходным замерам',85,y+274,650,18);
-    text(fmt(spanX)+' мм',270,y+293,200,21,true);text(fmt(spanY)+' мм',565,y+175,160,21,true);
+   const valid=!!nodes&&nodes.every(n=>Number.isFinite(n.x)&&Number.isFinite(n.y)&&Number.isFinite(n.rise??0));
+   const outline=valid?nodes:[{x:0,y:0},{x:w.width,y:0},{x:w.width,y:w.height},{x:0,y:w.height}];
+   // Use the same SVG circular arc (sagitta/rise) as the contour editor.
+   // Path2D preserves curved edges in the PDF canvas instead of replacing them with chords.
+   if(outline.length>=3&&outline.every(n=>Number.isFinite(n.x)&&Number.isFinite(n.y))){
+    let path='M'+outline[0].x+' '+outline[0].y;
+    outline.forEach((n,i)=>{
+     const next=outline[(i+1)%outline.length],chord=Math.hypot(next.x-n.x,next.y-n.y);
+     const h=Math.abs(n.rise||0);
+     if(h&&chord>0){
+      const radius=chord*chord/(8*h)+h/2;
+      path+=' A'+radius+' '+radius+' 0 '+(h>chord/2?1:0)+' '+(n.rise>0?1:0)+' '+next.x+' '+next.y;
+     }else path+=' L'+next.x+' '+next.y;
+    });
+    path+=' Z';
+    const ns='http://www.w3.org/2000/svg';
+    const measure=document.createElementNS(ns,'svg'),edge=document.createElementNS(ns,'path');
+    measure.setAttribute('xmlns',ns);measure.setAttribute('width','1');measure.setAttribute('height','1');
+    measure.style.cssText='position:absolute;left:-10000px;top:-10000px;overflow:visible;pointer-events:none';
+    edge.setAttribute('d',path);measure.append(edge);document.body.append(measure);
+    let bounds;
+    try{bounds=edge.getBBox();}finally{measure.remove();}
+    if(bounds.width>0&&bounds.height>0&&Number.isFinite(bounds.width+bounds.height)){
+     const ratio=Math.min(410/bounds.width,175/bounds.height);
+     const left=330-bounds.width*ratio/2,top=y+175-bounds.height*ratio/2;
+     c.save();c.translate(left-bounds.x*ratio,top-bounds.y*ratio);c.scale(ratio,ratio);
+     c.strokeStyle=green;c.lineWidth=7/ratio;c.stroke(new Path2D(path));c.restore();
+     text(fmt(bounds.width)+' мм',270,y+293,200,21,true);
+     text(fmt(bounds.height)+' мм',565,y+175,160,21,true);
+    }
    }
    text('Габаритный эскиз',764,y+96,340,23,true);
    text('Количество   '+fmt(w.count),764,y+140,340);
