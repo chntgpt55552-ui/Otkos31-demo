@@ -7,9 +7,15 @@ test('UX-04: 23-window SVG renders in real browser without modifying orders',asy
   const api=window.OtWindowSketchDocument;
   const svg=api.renderWindowSketchSvg(data,'23 окна');
   const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
-  return {types:api.groupWindowTypes(data).length,svg:doc.documentElement.tagName,errors:doc.querySelectorAll('parsererror').length,untouched:JSON.stringify(data)===before,text:doc.documentElement.textContent};
+  const openings=[...doc.querySelectorAll('[data-type] [data-part="opening"]')];
+  const sizes=openings.map(n=>[Number(n.getAttribute('width')),Number(n.getAttribute('height'))]);
+  return {sizes,section:!!doc.querySelector('[data-view="section"]'),types:api.groupWindowTypes(data).length,svg:doc.documentElement.tagName,errors:doc.querySelectorAll('parsererror').length,untouched:JSON.stringify(data)===before,text:doc.documentElement.textContent};
  });
  expect(result.types).toBe(4);
+ expect(result.section).toBe(true);
+ expect(result.sizes).toHaveLength(4);
+ expect(result.sizes[1][0]/result.sizes[0][0]).toBeCloseTo(2200/1200,3);
+ expect(result.sizes[3][0]).toBeGreaterThan(result.sizes[0][0]);
  expect(result.svg).toBe('svg');
  expect(result.errors).toBe(0);
  expect(result.untouched).toBe(true);
@@ -101,7 +107,7 @@ test('UX-04: SVG download stays available after gallery rerenders and does not c
  const pending=page.waitForEvent('download');await exportButton.click();const downloaded=await pending;
  expect(downloaded.suggestedFilename()).toMatch(/\.svg$/);
  const svg=require('node:fs').readFileSync(await downloaded.path(),'utf8');
- expect(svg).toContain('Эскиз замера — 1 окна');
+ expect(svg).toContain('Эскиз замера — 1 окно');
  expect(svg).toContain('Г = 200 мм');
  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
 });
