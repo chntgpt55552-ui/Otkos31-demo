@@ -16,7 +16,7 @@ function entries(posting,{materials,bindings,orderId,date,location,prepareDetail
  });
 }
 // Validate the stored correspondence, without posting the cut again or repricing it.
-function validateBackupLedger(ledger,journal){
+function validateBackupLedger(ledger,journal,orders){
  const {cuts=[],confirmed=[],items,events=[]}=ledger;
  const fail=()=>{throw Error('Карты раскроя, подтверждения и складские проводки не совпадают. Нужна полная копия с реестром раскроя.');};
  if(!Array.isArray(cuts)||!Array.isArray(confirmed)||cuts.length!==confirmed.length||
@@ -74,6 +74,95 @@ function validateBackupLedger(ledger,journal){
      cut.participantIds.length!==participants.size||cut.participantIds.some(id=>!participants.delete(String(id)))))fail();
  }
  if(rows.size)fail();
+ if(orders)validateJointLedger(ledger,journal,orders);
 }
-root.OtCutJournal={entries,validateBackupLedger};
+// Rebuild the identifiers using the same expansion as the original cut. No
+// packing, live prices, mutable project names or new stock postings here.
+function jointParts(plan,snapshots,orders){
+ const kit=root.OtOpeningKit||require('./opening-kit.js'),model=root.OtOrderPlanning;
+ const parts=[],rows=[];
+ let count=0;
+ for(const snap of snapshots){
+  const order=orders.get(String(snap.id)),refs=snap.openingRefsV1??[];
+  const items=new Map((order.openingKitV1?.items??[]).map(i=>[i.id,i]));
+  const linked=refs.map(([id,rowId,copy,no])=>{
+   const item=items.get(id);
+   if(!items.delete(id)||item.rowId!==rowId||item.copy!==copy||item.no!==no)jointError();
+   return {id,rowId,copy,no};
+  });
+  const norms=model.terms(snap.terms||plan.terms).norms;
+  for(const p of snap.spec.parts){
+   if(!Number.isSafeInteger(p.count)||p.count<1||(count+=p.count)>10000)jointError();
+  }
+  rows.push(...snap.spec.rows);
+  for(const p of kit.withOpeningNumbers(snap.spec,{items:linked}))
+   parts.push({...p,orderId:snap.id,planningNorms:norms});
+ }
+ const spec=model.specification(rows,parts,model.terms(plan.terms).norms);
+ return new Map(spec.items.map(p=>[p.id,p]));
+}
+function jointError(){
+ throw Error('Маркировка совместного раскроя не совпадает с планом. Проверьте подпроект, номер проёма и деталь.');
+}
+function checkJointSheets(plan,cut,expected){
+ const fields=['orderId','label','finish','x','y','w','h','openingNo','copy','windowId','partId','side','segment','length','depth'];
+ if(plan.sheets.length!==cut.result.sheets.length)jointError();
+ for(const [i,sheet] of cut.result.sheets.entries()){
+  const saved=plan.sheets[i],byId=new Map(saved.parts.map(p=>[p.id,p]));
+  if(sheet.width!==plan.format.length||sheet.height!==plan.format.width||
+     saved.parts.length!==sheet.parts.length||byId.size!==sheet.parts.length)jointError();
+  for(const p of sheet.parts){
+   const original=expected.get(p.id),savedPart=byId.get(p.id);
+   if(!expected.delete(p.id)||!savedPart||fields.some(k=>savedPart[k]!==p[k])||
+      original.orderId!==p.orderId||original.finish!==p.finish||
+      original.opening?.openingNo!==p.openingNo||
+      !(p.w===original.w&&p.h===original.h||original.rotate&&p.w===original.h&&p.h===original.w))jointError();
+   if(original.opening){
+    const {windowId,...mark}=original.opening;
+    // The title prefixed to a type is the one at the time of posting.
+    if(!p.windowId.endsWith(' / '+windowId)||p.label!==p.windowId+original.label.slice(String(windowId).length)||
+       Object.keys(mark).some(k=>p[k]!==mark[k]))jointError();
+   }
+  }
+ }
+ if(expected.size)jointError();
+}
+function validateJointLedger(ledger,journal,orders,onlyCutId){
+ const byId=new Map(orders.map(o=>[String(o.id),o])),plans=new Map(),cuts=ledger.cuts??[];
+ const marked=sheets=>sheets?.some(s=>s.parts.some(p=>p.openingNo!=null));
+ const entries=new Map(journal.filter(t=>t.cutMovement).map(t=>[t.id,t]));
+ try{
+  for(const owner of orders){
+   const plan=owner.jointEstimateV1;
+   if(!plan||(!plan.postedAt&&!plan.cutId)||onlyCutId&&plan.cutId!==onlyCutId)continue;
+   // Historical plans had neither printed numbers nor the frozen references.
+   if(!marked(plan.sheets)&&!(typeof plan.snapshot==='string'?
+      plan.snapshot.includes('"openingRefsV1"'):Array.isArray(plan.snapshot)&&plan.snapshot.some(s=>s.openingRefsV1!==undefined)))continue;
+   const snapshots=typeof plan.snapshot==='string'?JSON.parse(plan.snapshot):plan.snapshot;
+   if(!plan.postedAt||plan.status!=='confirmed'||plan.cutId!=='joint:'+plan.id||
+      plans.has(plan.cutId)||snapshots.length!==plan.orderIds.length||
+      snapshots.some((s,i)=>s.id!==plan.orderIds[i]||!byId.has(String(s.id))))jointError();
+   plans.set(plan.cutId,{owner,plan,snapshots});
+  }
+  for(const cut of cuts){
+   if(onlyCutId&&cut.id!==onlyCutId)continue;
+   const saved=plans.get(cut.id);
+   if(!saved){
+    if((String(cut.id).startsWith('joint:')||cut.participantIds?.length>1)&&marked(cut.result.sheets))jointError();
+    continue;
+   }
+   const {owner,plan,snapshots}=saved,ids=new Set(plan.orderIds.map(String));
+   if(String(owner.id)!==String(cut.orderId)||ids.size!==plan.orderIds.length||
+      cut.participantIds.length!==ids.size||cut.participantIds.some(id=>!ids.delete(String(id))))jointError();
+   for(const m of cut.movements){
+    const row=entries.get('cut:'+encodeURIComponent(m.id))||entries.get('cut:'+m.id);
+    if(row?.jointEstimateId!==plan.id)jointError();
+   }
+   checkJointSheets(plan,cut,jointParts(plan,snapshots,byId));
+   plans.delete(cut.id);
+  }
+  if(plans.size)jointError();
+ }catch{jointError();}
+}
+root.OtCutJournal={entries,validateBackupLedger,validateJointLedger};
 })(globalThis);

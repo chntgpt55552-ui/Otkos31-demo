@@ -2918,6 +2918,7 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
  test.setTimeout(80000);
  page.setDefaultTimeout(8000);
  await page.setViewportSize({width:320,height:844});
+ const url='http://127.0.0.1:8080/';
  const key='otkos31_orders_alzex_one_journal_v1',dirKey='otkos31_tx_directories_v1',date='2026-01-02';
  const ledgerKey='otRemnantsV1',main='Основной склад',materialId='material:сэндвич-панель';
  const root={id:'review-tree-root',name:'Учебный проект',status:'В работе',parent:null,
@@ -2928,6 +2929,13 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
  root.windowAllocations=kids.map((o,i)=>({projectId:o.id,typeId:'common',quantity:2-i}));
  kids[1].windowTypes=[{id:'individual',name:'Отдельный замер',mode:'advanced',geometry:'rectangle',
   count:1,parts:[{side:'Верхняя',length:750,depth:245}]}];
+ const marks=[[7,23],[13,42]];
+ kids.forEach((kid,i)=>{
+  kid.openingKitV1={items:marks[i].map((no,j)=>({
+   id:'physical-'+no,no,rowId:i===1&&j===1?'individual':'common',copy:i===0?j+1:1,choice:{},
+  }))};
+ });
+ const marksOf=sheets=>kids.map(kid=>sheets.flatMap(s=>s.parts).filter(p=>p.orderId===kid.id).map(p=>p.openingNo).sort((a,b)=>a-b));
  const crews=['А','Б'].map((name,i)=>({id:'review-tree-crew-'+i,name:'Учебная бригада '+name,members:['Учебный монтажник '+name]}));
  const work=kids.map((o,i)=>({id:'review-tree-work-'+i,orderId:o.id,kind:'accrual',name:'Монтаж откосов',financeCentre:'slopes',
   amount:i===0?1000:1600,price:i===0?250:800,qty:i===0?4:2,unit:'п/м',done:false,date}));
@@ -2945,7 +2953,7 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
    issues:window.otJournalIntegrity(db),stockIssues:stock.issues};
  },{id:root.id,ledgerKey});
  const open=async order=>{
-  await page.goto('http://127.0.0.1:8080/');
+  await page.goto(url);
   const chip=page.locator('#ot-status-chips button[data-value="all"]');
   if(!await chip.isVisible())await page.locator('#ot-status-summary').click();
   await chip.click();
@@ -3036,6 +3044,7 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
  const draft=(await read()).db.orders[0].jointEstimateV1;
  expect(draft.orderIds).toEqual(kids.map(o=>o.id));
  expect(draft.sheets).toHaveLength(1);
+ expect(marksOf(draft.sheets)).toEqual(marks);
  const parts=draft.sheets.flatMap(s=>s.parts);
  expect(parts.map(p=>p.orderId).sort()).toEqual(kids.flatMap(o=>[o.id,o.id]).sort());
  expect(new Set(parts.map(p=>p.id)).size).toBe(4);
@@ -3074,6 +3083,7 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
  expect(start.ledger.cuts[0]).toMatchObject({id:plan.cutId,orderId:root.id});
  expect([...start.ledger.cuts[0].participantIds].sort()).toEqual(kids.map(o=>o.id));
  expect(start.ledger.cuts[0].result.sheets.flatMap(s=>s.parts)).toHaveLength(4);
+ expect(marksOf(start.ledger.cuts[0].result.sheets)).toEqual(marks);
  const cuts=start.db.journal.filter(t=>t.jointEstimateId===plan.id);
  expect(cuts.filter(t=>t.cutMovement==='detail').map(t=>t.orderId).sort()).toEqual(kids.map(o=>o.id));
  expect(cuts.every(t=>t.done&&t.kind==='stockOut'&&t.materialId===materialId&&t.location===main)).toBe(true);
@@ -3101,6 +3111,68 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
  });
  expect(withCustody.cash).toEqual(start.cash);
  await complete(0,2,100);
+ // Export from a second tab so the original crew's card stays open for the next stage.
+ await test.step('DEV-006 P0 partial joint cut, numbered openings and linked photo survive v4 restore once',async()=>{
+  const partial=await read();
+  expect(partial.summary).toMatchObject({performed:500,salaryAccrued:200,received:500});
+  const source=await page.context().newPage();
+  const restored=await browser.newPage({viewport:{width:320,height:844},isMobile:true,hasTouch:true});
+  restored.setDefaultTimeout(8000);
+  try {
+   await source.goto(url);
+   await source.evaluate(async orderId=>{
+    const canvas=document.createElement('canvas');canvas.width=80;canvas.height=40;
+    const g=canvas.getContext('2d');g.fillStyle='#809fc0';g.fillRect(0,0,80,40);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
+    const api=window.otOrderPhotos,store=new api.PhotoStore();
+    const item=await api.compress(blob,{target:{orderId,typeId:'common'},stage:'measurement',caption:'Учебный замер',takenOn:'2026-12-14'});
+    try {await store.add([item]);} finally {await store.close();}
+   },root.id);
+   await source.locator('#ot-backup-button').click();
+   const [download]=await Promise.all([source.waitForEvent('download'),source.locator('#ot-export-full').click()]);
+   const file=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
+   expect(file.version).toBe(4);
+   expect(file.database).toEqual(partial.db);
+   expect(file.cuttingLedger).toEqual(partial.ledger);
+   expect(file.photos.items).toMatchObject([{target:{orderId:root.id,typeId:'common'},caption:'Учебный замер'}]);
+
+   await restored.goto(url);
+   const inspect=()=>restored.evaluate(async keys=>{
+    const store=new window.otOrderPhotos.PhotoStore(),db=window.otDatabaseSnapshot();
+    const stock=window.otStockReport(db.journal,window.otMaterialCore.read().items);
+    try {return {raw:keys.map(k=>window.otStorage.getItem(k)),stock:stock.rows,photos:(await store.archive()).items};}
+    finally {await store.close();}
+   },[key,ledgerKey,dirKey]);
+   const upload=data=>restored.locator('#ot-import-file').setInputFiles({name:'training-v4.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+   const message=restored.locator('#ot-backup-message');
+   await restored.locator('#ot-backup-button').click();
+   const initial=await inspect(),bad=structuredClone(file);
+   bad.cuttingLedger.cuts[0].result.sheets[0].parts[0].openingNo=99;
+   await upload(bad);
+   await expect(message).toContainText('совместного раскроя');
+   expect(await inspect()).toEqual(initial);
+
+   const duplicate=structuredClone(file);
+   const wage=duplicate.database.journal.find(t=>t.kind==='salaryPlan'&&t.stageId);
+   expect(wage.amount).toBe(200);
+   duplicate.database.journal.push({...wage,id:'retry-'+wage.id});
+   await upload(duplicate);
+   await expect(message).toContainText('Повтор начисления за этап');
+   expect(await inspect()).toEqual(initial);
+
+   restored.once('dialog',d=>d.accept());
+   await Promise.all([restored.waitForEvent('load'),upload(file)]);
+   expect(await read(restored)).toEqual(partial);
+   const after=await inspect();
+   expect(after.photos).toEqual(file.photos.items);
+   await restored.locator('#ot-backup-button').click();
+   restored.once('dialog',d=>d.accept());
+   await upload(file);
+   await expect(message).toContainText('Эта копия уже восстановлена');
+   expect(await inspect()).toEqual(after);
+   expect(await read(restored)).toEqual(partial);
+  } finally {await restored.close();await source.close();}
+ });
  for(const i of [0,1]){
   const before=await read();
   await page.evaluate(({i,orderId,materialId,unit,location})=>{
@@ -3158,7 +3230,6 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
  await open(root);await expect(status).toHaveText('Закрыто');
  expect(await read()).toEqual(closed);
 
- const url='http://127.0.0.1:8080/';
  await page.goto(url);
  await page.locator('#ot-backup-button').click();
  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#ot-export').click()]);

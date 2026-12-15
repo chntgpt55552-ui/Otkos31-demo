@@ -204,6 +204,37 @@ function plannedCents(line,item,lineCents){
 function validStageId(id){
  return (typeof id==='string' && id.trim()!=='') || Number.isFinite(id);
 }
+// Restore only. Existing journals must remain readable for reconciliation.
+// One posted crew wage records the stage. Its members and material rows do
+// not add any volume. Reversals keep the original wage and material history.
+function validateBackupStages(entries){
+ if(!Array.isArray(entries))throw Error('Некорректный журнал');
+ const wages=entries.filter(t=>isStageWage(t)&&t.done===true);
+ const movements=entries.filter(t=>t?.kind==='stockOut'&&t.done===true&&t.stageId!=null&&t.stageId!=='');
+ if(!wages.length&&!movements.length)return;
+ const works=new Map(),stages=new Map();
+ for(const [work,item] of workProgress(entries))works.set(workKey(work.orderId,work.id),{id:work.id,item});
+ for(const wage of wages){
+  const stage=workKey(wage.orderId,wage.stageId),key=workKey(wage.orderId,wage.workId);
+  if(!validStageId(wage.workId)||!works.has(key))throw Error('Не найдена работа для этапа: '+wage.id);
+  if(!validStageId(wage.stageId)||!(quantity(wage.qty)>0))
+   throw Error('Некорректный этап или объём работ: '+wage.id);
+  if(stages.has(stage))throw Error('Повтор начисления за этап: '+wage.stageId);
+  stages.set(stage,key);
+ }
+ for(const movement of movements){
+  if(!validStageId(movement.stageId)||!validStageId(movement.workId)||
+     stages.get(workKey(movement.orderId,movement.stageId))!==workKey(movement.orderId,movement.workId))
+   throw Error('Нарушена связь списания с этапом: '+movement.id);
+ }
+ // Use the effective plan, including adjustments and any manual remainder.
+ // Performed alone is capped at the plan and would hide excess postings.
+ for(const key of new Set(stages.values())){
+  const {id,item}=works.get(key);
+  if(!item.valid||item.staged+item.manual>item.planned+1e-8)
+   throw Error('Проверьте объём этапов по работе: '+id);
+ }
+}
 function ledgerMetres(entries,performedOnly=false){
  const result={slopes:0,sills:0};
  const progress=workProgress(entries);
@@ -285,5 +316,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,plannedCents,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
 })(globalThis);

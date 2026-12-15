@@ -6398,7 +6398,7 @@ window.otCommitJointCutting=(posting,entries,expected,orderIds)=>{
  const linked=entries.map(t=>({...t,jointEstimateId:plan.id}));
  return window.otCommitCutting(posting,linked,expected,{rootId:root.id,planId:plan.id,cutId:cut.id});
 };
-window.otCommitCutting=(posting,entries,expected,joint=null)=>{if(!posting?.ledger||!Array.isArray(entries)||!entries.length||entries.some(t=>!t.done||!(t.kind==='stockOut'&&['detail','cutWaste'].includes(t.cutMovement)||t.kind==='stockMove'&&t.cutMovement==='detail'&&t.preparedOrderId&&t.toLocation===window.OtPreparedStock.location(t.preparedOrderId)&&t.location!==t.toLocation&&t.orderId==null&&t.amount===0&&t.price===0))||new Set(entries.map(t=>t.id)).size!==entries.length||entries.some(t=>database.journal.some(x=>x.id===t.id)))throw Error('Некорректное проведение раскроя');const next={...database,journal:[...database.journal,...entries]};if(joint)next.orders=database.orders.map(o=>String(o.id)===String(joint.rootId)&&o.jointEstimateV1?.id===joint.planId?{...o,jointEstimateV1:{...o.jointEstimateV1,postedAt:new Date().toISOString(),cutId:joint.cutId}}:o);commitDatabase(next,{cuttingLedger:{expected,next:posting.ledger}});database=next;return next.journal.filter(t=>entries.some(e=>e.id===t.id));};window.otOpenWarehouseOrderEntry=id=>{const t=database.journal.find(x=>String(x.id)===String(id));if(!t||t.orderId==null||!knownOrderRoute({id:t.orderId}))throw Error('Заказ недоступен');loadOrder(t.orderId,'tree');if(!state.tx.some(x=>String(x.id)===String(id)))state.tx.push(t);editor={id:t.id};openTransaction();};window.otEditWarehouseEntry=(id,patch,confirm=false)=>{
+window.otCommitCutting=(posting,entries,expected,joint=null)=>{if(!posting?.ledger||!Array.isArray(entries)||!entries.length||entries.some(t=>!t.done||!(t.kind==='stockOut'&&['detail','cutWaste'].includes(t.cutMovement)||t.kind==='stockMove'&&t.cutMovement==='detail'&&t.preparedOrderId&&t.toLocation===window.OtPreparedStock.location(t.preparedOrderId)&&t.location!==t.toLocation&&t.orderId==null&&t.amount===0&&t.price===0))||new Set(entries.map(t=>t.id)).size!==entries.length||entries.some(t=>database.journal.some(x=>x.id===t.id)))throw Error('Некорректное проведение раскроя');const next={...database,journal:[...database.journal,...entries]};if(joint)next.orders=database.orders.map(o=>String(o.id)===String(joint.rootId)&&o.jointEstimateV1?.id===joint.planId?{...o,jointEstimateV1:{...o.jointEstimateV1,postedAt:new Date().toISOString(),cutId:joint.cutId}}:o);if(joint)window.OtCutJournal.validateJointLedger(posting.ledger,next.journal,next.orders,joint.cutId);commitDatabase(next,{cuttingLedger:{expected,next:posting.ledger}});database=next;return next.journal.filter(t=>entries.some(e=>e.id===t.id));};window.otOpenWarehouseOrderEntry=id=>{const t=database.journal.find(x=>String(x.id)===String(id));if(!t||t.orderId==null||!knownOrderRoute({id:t.orderId}))throw Error('Заказ недоступен');loadOrder(t.orderId,'tree');if(!state.tx.some(x=>String(x.id)===String(id)))state.tx.push(t);editor={id:t.id};openTransaction();};window.otEditWarehouseEntry=(id,patch,confirm=false)=>{
  const t=database.journal.find(x=>String(x.id)===String(id));
  if(!t||t.orderId!=null||!['purchase','stockMove'].includes(t.kind))throw Error('Операция недоступна');
  const purchase=t.kind==='purchase', paid=otSettled(t), received=purchase&&otPurchaseReceived(t);
@@ -7008,7 +7008,7 @@ function otBackupLedger() {
 }
 function otValidateBackupLedger(db,ledger) {
  window.OtFullReviewImport.validateStockReservationLedger(db.orders,ledger,db.journal);
- window.OtCutJournal.validateBackupLedger(ledger,db.journal);
+ window.OtCutJournal.validateBackupLedger(ledger,db.journal,db.orders);
 }
 function otBackupSummary({database,cuttingLedger}) {
  const counts=['Заказов — '+database.orders.length,'операций — '+database.journal.length];
@@ -7038,8 +7038,9 @@ function otPrepareBackup(payload) {
   const current=otBackupLedger();
   if(current.items.some(p=>p.reviewStockReservationV1))
    throw Error('В текущей базе есть складские привязки. Для восстановления нужна копия с реестром складских деталей.');
-  window.OtCutJournal.validateBackupLedger(current,db.journal);
+  window.OtCutJournal.validateBackupLedger(current,db.journal,db.orders);
  }
+ window.OtOrderFinanceBreakdown.validateBackupStages(db.journal);
  const issues = window.otJournalIntegrity(db);
  const materials = window.otMaterialCore.fromDirectories(directories);
  const stock = otStockReport(db.journal, materials);
