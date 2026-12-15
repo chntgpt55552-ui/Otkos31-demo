@@ -126,7 +126,7 @@ test('An order without a draft keeps its preliminary estimate editor and Back ca
 for(const width of [320,390,430]){
  test('Finance folds back into the order without a third tab, duplicate estimate action or database change at '+width,async({page})=>{
   const {card,tab,before}=await start(page,width,false);
-  const disclosure=card.getByRole('button',{name:'Финансы и журнал',exact:true});
+  const disclosure=card.getByRole('button',{name:'Транзакции',exact:true});
   await expect(card.getByRole('tab')).toHaveText(['Обзор','Расчёт']);
   await expect(disclosure).toHaveAttribute('aria-expanded','false');
   await expect(card.getByRole('button',{name:'Открыть расчёт',exact:true})).toHaveCount(0);

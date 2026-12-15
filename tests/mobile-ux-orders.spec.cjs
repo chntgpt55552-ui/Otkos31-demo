@@ -1,6 +1,6 @@
 const {test,expect}=require('@playwright/test');
 async function openCardFinance(page){
- const button=page.getByRole('button',{name:'Финансы и журнал',exact:true});
+ const button=page.getByRole('button',{name:'Транзакции',exact:true});
  if(await button.getAttribute('aria-expanded')!=='true')await button.click();
  await expect(button).toHaveAttribute('aria-expanded','true');
 }
