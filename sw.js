@@ -1,4 +1,4 @@
-const CACHE='otkos31-demo-v127-preview31.40.0-89e671959159195c';
+const CACHE='otkos31-demo-v127-preview31.40.0-0ebbcb70880c31df';
 const ASSETS=[
  [
   "./",
@@ -150,7 +150,7 @@ const ASSETS=[
  ],
  [
   "calculation-packet.js",
-  "sha256-3ugS5v5PDdZm+Z8lMD6WnJo5eq6NlEpckVsVRwSzbyM="
+  "sha256-v6dhUxtqnhmhNnzlifgmzVVKXLVqzAcdKdSDreX//GA="
  ],
  [
   "window-sketch-document.js",
