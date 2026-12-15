@@ -2877,10 +2877,8 @@ const otOrderEditorController={
    else queueMicrotask(leave);
    return;
   }
+  entry.leave=leave;
   function watch(dialog){
-   // A saved kit must keep its modal until popstate restores the parent route.
-   // hide() will close the dialog after the address and history state agree.
-   if(dialog.classList.contains('ok-board'))dialog.otReturnToOrder=leave;
    if(wizard)dialog.classList.add('ot-constructor-fullscreen');
    dialog.addEventListener('close',()=>{
     if(otOrderEditor!==entry||!otNavigation.active(screen))return;
@@ -3258,6 +3256,16 @@ $('ot-order-card').addEventListener('click',e=>{
 });
 // Back may arrive as a native dialog cancel or as a history transition.
 // Both keep the same live controls and draft until the user explicitly exits.
+// The final measurement dialog shields the card until popstate restores its
+// route. A nested editor or a standalone picker closes only its own dialog.
+function otFinishMeasurement(dialog){
+ const entry=otOrderEditor;
+ const stack=entry?.dialogs();
+ if(stack?.length!==1||stack[0]!==dialog||!entry.leave){dialog.close();return;}
+ dialog.otCanLeave=()=>true;
+ dialog.inert=true;
+ entry.leave();
+}
 function otProtectMeasurementDraft(dialog,dirty,settings={}){
  let prompt;
  dialog.otCanLeave=(onDiscard=settings.discard)=>{
@@ -3283,11 +3291,11 @@ function otProtectMeasurementDraft(dialog,dirty,settings={}){
    if(dialog.contains(focused))focused.focus({preventScroll:true});
   }};
   stay.onclick=prompt.resume;
-  discard.onclick=()=>{prompt.resume();if(onDiscard)onDiscard();else dialog.close();};
+  discard.onclick=()=>{prompt.resume();if(onDiscard)onDiscard();else finish();};
   stay.focus({preventScroll:true});
   return false;
  };
- const finish=settings.close||(()=>dialog.close());
+ const finish=settings.close||(()=>otFinishMeasurement(dialog));
  const close=()=>{if(dialog.otCanLeave())finish();};
  dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
  return close;
@@ -3399,7 +3407,7 @@ function otQuickWindowEditor(order,initialKind){
    if(needed||current.openingKitV1&&window.OtOpeningKit.canEdit(database,current))next=window.OtOpeningKit.add(next,current.id,merge?match.id:row?.id,+quantity.value,size,choice,defaults);
    commitMeasurement(next);
    const rows=next.orders.find(o=>String(o.id)===String(current.id)).windowTypes||[];
-   if(event.submitter!==more){dialog.close();return;}
+   if(event.submitter!==more){otFinishMeasurement(dialog);return;}
    savedRows=structuredClone(rows);id=crypto.randomUUID();
    windowTitle=nextName();kit.clear(database);
   }catch(error){preview.textContent=error.message;}
@@ -3701,7 +3709,7 @@ function otOpenSourceCutPreview(order){
 function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='openingKit'){
   const order=currentOrder(),base=database;if(!order)return;
-  return window.OtKitUI.board({db:base,order,protectDraft:otProtectMeasurementDraft,
+  return window.OtKitUI.board({db:base,order,protectDraft:otProtectMeasurementDraft,finishMeasurement:otFinishMeasurement,
    editGeometry:(row,openingNumber,apply)=>otOpenProductionEditor('windows',[row],apply,{openingNumber}),
    addWindow:()=>otQuickWindowEditor(order),editSills:()=>otOpenSillEditor(),
    commit:next=>{
@@ -4157,7 +4165,8 @@ if(route==='windows'){
     if(currentOrder()!==o)throw Error('Заказ изменился. Откройте замеры заново.');
     if(JSON.stringify(saved)!==JSON.stringify(o.windowTypes||[]))otSavePassport({windowTypes:saved});
    }
-   d.close();
+   if(editingOpening||copying&&!newOpening)d.close();
+   else otFinishMeasurement(d);
   }catch(e){
    msg.textContent=e.message;
    const missing=opening?.missing();

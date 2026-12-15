@@ -342,7 +342,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   }
  };
 }
-function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft}){
+function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft,finishMeasurement}){
  const dialog=el(document.body,'dialog','','ok-board ok-kit');
  dialog.setAttribute('aria-label','Комплектация');
  const header=el(dialog,'header'),back=button(header,'‹',()=>dialog.close());
@@ -359,9 +359,7 @@ function board({db,order,commit,addWindow,editSills,editGeometry,protectDraft}){
  const closed=new Set();
  function finish(){
   pending=false;
-  if(!dialog.otReturnToOrder){dialog.close();return;}
-  dialog.inert=true;
-  dialog.otReturnToOrder();
+  finishMeasurement(dialog);
  }
  const close=protectDraft(dialog,()=>editing?!!editDirty?.():pending,{
   close:finish,

@@ -569,11 +569,8 @@ test.describe('reopen individual geometry on a touch screen',()=>{
  });
 });
 
-test('saving the kit leaves the dialog on screen until the order route is restored',async({page})=>{
- const {button,quick,open,d,slopes,fill,closed,read}=await start(page,320);
- await quick();await slopes();await button('Сохранить замеры').click();await closed();
- await open();await d.locator('.ok-item').click();await fill('Ширина, мм',1525);
- await button('Применить').click();
+async function observeClose(page,d){
+ await page.evaluate(()=>{delete window.kitClosedAt;});
  // Capture the exact route when the modal stops shielding its parent, before any reload.
  await d.evaluate(dialog=>{
   const observer=new MutationObserver(()=>{
@@ -581,8 +578,34 @@ test('saving the kit leaves the dialog on screen until the order route is restor
   });
   observer.observe(dialog,{attributes:true,attributeFilter:['open']});
  });
+}
+test('saving the kit leaves the dialog on screen until the order route is restored',async({page})=>{
+ const {button,quick,open,d,slopes,fill,closed,read}=await start(page,320);
+ await quick();await slopes();await button('Сохранить замеры').click();await closed();
+ await open();await d.locator('.ok-item').click();await fill('Ширина, мм',1525);
+ await button('Применить').click();
+ await observeClose(page,d);
  await button('Сохранить').click();await closed();
  expect(await page.evaluate(()=>window.kitClosedAt)).toBe('#order-sample-kit');
  await page.reload();await expect(page.locator('#oc-opening-kit')).toBeVisible();
  expect((await read()).orders[0].windowTypes[0].geometry.width).toBe(1525);
+});
+
+test('quick sill and advanced measurements restore the order before a reload can replace the editor',async({page})=>{
+ const {button,quick,open,d,slopes,sill,closed,read}=await start(page,320);
+ for(const mode of ['sill','advanced']){
+  await quick();
+  if(mode==='sill'){await button('Только подоконник').click();await sill();}
+  else{await slopes();await button('Другая форма или разные глубины').click();}
+  await observeClose(page,d);
+  await button('Сохранить замеры').click();await closed();
+  expect(await page.evaluate(()=>window.kitClosedAt)).toBe('#order-sample-kit');
+  await page.reload();await open();
+  await expect(d.locator('.ok-item')).toHaveCount(mode==='sill'?1:2);
+  await button('Назад к заказу').click();await closed();
+ }
+ const saved=await read();
+ expect(saved.orders[0].importedSillsV1).toHaveLength(1);
+ expect(saved.orders[0].windowTypes).toHaveLength(1);
+ expect(saved.journal).toEqual([]);
 });
