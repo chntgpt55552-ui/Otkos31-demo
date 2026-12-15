@@ -802,3 +802,146 @@ test('Pending orders include a finished job until the last crew payment',async({
  expect(journal.filter(t=>t.kind==='salaryPlan')).toHaveLength(1);
  expect(journal.filter(t=>t.kind==='salaryPay')).toHaveLength(2);
 });
+
+const crewName='Бригада: Бригада А';
+const oldPlan={id:'old-plan',kind:'salaryPlan',name:work.name,person:crewName,orderId:work.orderId,
+ qty:work.qty,price:200,unit:work.unit,amount:500,done:false,paid:false,date,origin:'Просчёт'};
+const budget={...oldPlan,workId:work.id,origin:'Автоматически по продаже работ'};
+const firstStage={...budget,id:'first-wage',stageId:'first',origin:'Ход работ',brigadeId:'crew',
+ qty:1,amount:200,done:true};
+const advance={id:'advance',kind:'salaryPay',orderId:work.orderId,person:crewName,date,amount:75.25,
+ account:'Наличные',paid:true,done:true,brigadeAllocation:{unallocated:0,advance:7525,members:[]}};
+async function attemptStage(page,{payment,confirmedLegacy,stageId='new-event'}={}){
+ return page.evaluate(({payment,confirmedLegacy,stageId})=>{
+  const work=window.otStockJournal().find(t=>t.id==='w');
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:'crew',qty:work.qty}],brigadeIds:['crew']});
+  try{
+   window.otCommitBrigadeStage({plan,work,rate:200,confirmedLegacy,
+    event:{id:stageId,workId:work.id,brigadeId:'crew',qty:1,date:'2026-03-16'},
+    payment:payment==null?null:{amount:payment,account:window.otAccountRegistry.options()[0].id}});
+   return 'posted';
+  }catch(error){return error.message;}
+ },{payment,confirmedLegacy,stageId});
+}
+test('P0 stage commit checks old wages and does not bypass the legacy confirmation',async({page})=>{
+ await open(page,[{...work,origin:'Просчёт'},oldPlan]);
+ const before=await read(page);
+ expect(await attemptStage(page)).toMatch(/начислен|зарплат/);
+ expect(await read(page)).toEqual(before);
+ expect(await attemptStage(page,{confirmedLegacy:{...oldPlan,amount:100}})).toMatch(/изменился/);
+ expect(await attemptStage(page,{confirmedLegacy:oldPlan})).toBe('posted');
+ expect((await read(page)).journal.filter(t=>t.stageId)).toHaveLength(1);
+});
+
+test('P0 a common advance caps the first payment after the wage becomes a budget',async({page})=>{
+ await open(page,[work,budget,advance]);
+ const before=await read(page);
+ expect(await attemptStage(page,{payment:124.76})).toMatch(/остаток/);
+ expect(await read(page)).toEqual(before);
+ expect(await attemptStage(page,{payment:124.75})).toBe('posted');
+ const after=await read(page);
+ expect(after.journal[1].stageWageBudgetV1).toBe(true);
+ expect(after.journal[2]).toEqual(advance);
+ expect(after.journal.at(-1)).toMatchObject({amount:124.75,stageWageIdV1:after.journal.at(-2).id});
+ expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:200,salaryPaid:200,salaryOwed:0});
+ await page.reload();expect(await read(page)).toEqual(after);
+});
+
+test('P0 old stage identity cannot be reused under a different transaction ID',async({page})=>{
+ const other={...work,id:'other',name:'Другая работа'};
+ await open(page,[work,other,{...firstStage,workId:other.id}]);
+ const before=await read(page);
+ expect(await attemptStage(page,{stageId:firstStage.stageId})).toMatch(/уже проведён|Повтор/);
+ expect(await read(page)).toEqual(before);
+ expect(await attemptStage(page)).toBe('posted');
+});
+
+test('P0 a posted stage missing its work link is never silently repeated after a rename',async({page})=>{
+ const orphan={...firstStage,workId:undefined,name:'Прежнее название'};
+ const panel=await open(page,[work,orphan]);
+ const before=await read(page);
+ await panel.locator(':scope > summary').click();
+ await panel.getByRole('button',{name:'Отметить этап'}).click();
+ await expect(panel).toContainText('этап без связи',{timeout:1500});
+ await expect(page.locator('dialog[open]')).toHaveCount(0);
+ expect(await attemptStage(page)).toMatch(/этап без связи/);
+ expect(await read(page)).toEqual(before);
+});
+
+async function crewCard(page){
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('#ot-module-nav [data-ux-more]').click();
+ await page.locator('#ot-ux-more-menu [data-ux-target=directories]').click();
+ const panel=page.locator('#ot-module-page');
+ await panel.getByRole('button',{name:'Бригады ›',exact:true}).click();
+ await panel.getByRole('button',{name:'Бригада А',exact:true}).click();
+ await panel.locator('select').selectOption('all');
+ return panel;
+}
+test('P0 crew card excludes stage budgets and keeps an advance on its own order',async({page})=>{
+ await open(page,[work,{...budget,stageWageBudgetV1:true},{...firstStage,stageWageBudgetId:budget.id},
+  {...advance,orderId:order.id}]);
+ const before=await read(page);
+ expect(await page.evaluate(()=>window.otFinancialSummary())).toMatchObject({salaryAccrued:200,salaryPaid:75.25,salaryOwed:200});
+ const card=await crewCard(page);
+ await expect(card).toContainText('Начислено · 200 ₽',{timeout:1500});
+ await expect(card).toContainText('Выплачено · 75,25 ₽');
+ await expect(card).toContainText('Я должен (весь период) · 200 ₽');
+ await expect(card).toContainText('Зарплата · 2');
+ expect(await read(page)).toEqual(before);
+});
+
+test('P0 crew card follows the exact stage payment after a crew rename',async({page})=>{
+ const wage={...firstStage,person:'Бригада: Прежняя'};
+ const paid={...advance,person:wage.person,stageWageIdV1:wage.id,
+  brigadeAllocation:{unallocated:7525,advance:0,members:[]}};
+ await open(page,[work,wage,paid]);
+ const before=await read(page);
+ const card=await crewCard(page);
+ await expect(card).toContainText('Выплачено · 75,25 ₽',{timeout:1500});
+ await expect(card).toContainText('Я должен (весь период) · 124,75 ₽');
+ expect(await read(page)).toEqual(before);
+});
+
+test('P0 stage payment respects the remaining kopecks, not another crew advance',async({page})=>{
+ const foreign={...advance,id:'outside',person:'Бригада: Бригада Б'};
+ const otherOrder={...firstStage,id:'unlinked',orderId:order.id,workId:undefined};
+ const panel=await open(page,[work,budget,advance,foreign,otherOrder]);
+ const before=await read(page);
+ await panel.locator(':scope > summary').click();
+ const form=await stage(page,panel,1);
+ await form.getByLabel('Тариф этапа').fill('200');
+ await form.getByLabel('Зарплата выплачена').check();
+ await form.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ const messages=[];
+ const handle=async d=>{messages.push(d.message());await d.accept();};
+ page.on('dialog',handle);
+ await form.locator('[data-stage-save]').click();
+ page.off('dialog',handle);
+ expect(messages.at(-1)).toMatch(/остаток.*124,75/i);
+ expect(await read(page)).toEqual(before);
+ await form.getByLabel('Зарплата выплачена').uncheck();
+ await post(page,form);
+ const row=panel.locator('[data-work-id=w]');
+ await row.locator('details > summary').first().click();
+ await row.getByRole('button',{name:'Отметить выплату'}).click();
+ await expect(row.getByLabel('Сумма выплаты')).toHaveValue('124.75');
+ await row.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ page.once('dialog',d=>d.accept());
+ await row.getByRole('button',{name:'Записать выплату'}).click();
+ await expect(row).toContainText('Выплата · Исполнено');
+ const after=await read(page);
+ expect(after.journal.slice(2,5)).toEqual(before.journal.slice(2));
+ expect(after.journal.slice(5).map(t=>[t.kind,t.amount])).toEqual([['salaryPlan',200],['salaryPay',124.75]]);
+ await page.reload();expect(await read(page)).toEqual(after);
+});
+
+test('P0 an old name reused by another crew cannot claim the first crew’s wage or payment',async({page})=>{
+ const previous={...firstStage,brigadeId:'old-crew'};
+ const paid={...advance,stageWageIdV1:previous.id,brigadeAllocation:{unallocated:7525,advance:0,members:[]}};
+ await open(page,[work,previous,paid]);
+ const card=await crewCard(page);
+ await expect(card).toContainText('Начислено · 0 ₽');
+ await expect(card).toContainText('Выплачено · 0 ₽');
+ await expect(card).toContainText('Я должен (весь период) · 0 ₽');
+});

@@ -127,3 +127,19 @@ test('new crew wages round decimal products once without rewriting an older stag
  assert.doesNotThrow(()=>validate([work,prior]));
  assert.equal(prior.amount,1109.71);
 });
+
+test('posting and restoring use the same stage key across works and historical ID formats',()=>{
+ const prepare=journal=>globalThis.OtBrigadeStage.prepare({
+  journal,events:[],work,brigade,plan,event:{...event,id:'42'},rate:200
+ });
+ const old={...stage,id:'old-wage',workId:'another',stageId:42};
+ const reversal={kind:'executionReversal',id:'reversal',orderId:work.orderId,
+  workId:old.workId,executionId:old.id,done:true};
+ for(const journal of [[work,old],[work,old,reversal]]){
+  const before=structuredClone(journal);
+  assert.throws(()=>prepare(journal),/уже проведён/);
+  assert.deepEqual(journal,before);
+ }
+ assert.doesNotThrow(()=>prepare([work,{...old,orderId:'elsewhere'}]));
+ assert.doesNotThrow(()=>prepare([work,{...issued,stageId:42,workId:'another',orderId:'elsewhere'}]));
+});
