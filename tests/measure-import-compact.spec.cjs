@@ -30,7 +30,11 @@ async function fits(dialog){
 for(const width of [320,360,390,430]){
  test('measurements import shows one primary action and keeps long previews usable at '+width,async({page})=>{
   const {dialog,raw,file,check,apply,close,before}=await start(page,width);
-  await expect(dialog.getByRole('button')).toHaveText(['Закрыть','Проверить замеры']);
+  // Some Playwright versions also expose the native file chooser as a button.
+  const actions=dialog.getByRole('button').and(page.locator(':not(input[type="file"])'));
+  await expect(dialog.locator('input[type="file"]')).toHaveCount(1);
+  await expect(file).toHaveAttribute('type','file');
+  await expect(actions).toHaveText(['Закрыть','Проверить замеры']);
   for(const node of [close,file,check]){
    await expect(node).toBeInViewport({ratio:1});
    expect((await node.boundingBox()).height).toBeGreaterThanOrEqual(48);
@@ -39,7 +43,7 @@ for(const width of [320,360,390,430]){
   await raw.fill('1500×1000×200×2\n'.repeat(30));
   await check.click();
   await expect(dialog).toContainText('60 окон · 240.00 п.м.');
-  await expect(dialog.getByRole('button')).toHaveText(['Закрыть','Добавить замеры в заказ']);
+  await expect(actions).toHaveText(['Закрыть','Добавить замеры в заказ']);
   await expect(dialog.locator('article strong')).toBeInViewport({ratio:1});
   await dialog.getByText(/^Тип 30 ·/).scrollIntoViewIfNeeded();
   await expect(apply).toBeInViewport({ratio:1});
