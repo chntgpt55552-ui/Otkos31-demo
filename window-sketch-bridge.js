@@ -33,7 +33,8 @@ root.OtKitUI.board=function(args){
    download(rows,'Эскиз замеров');
   }catch(e){alert(e.message)}
  };
- dialog.querySelector('main')?.prepend(button);
+ // The gallery replaces <main> on every render; keep export outside that transient subtree.
+ dialog.querySelector('header')?.append(button);
  return dialog;
 };
 const originalMount=root.OtCalcPacket.mount;
