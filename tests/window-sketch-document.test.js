@@ -1,0 +1,10 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {groupWindowTypes,renderWindowSketchSvg}=require('../window-sketch-document.js');
+const example=[{height:1420,width:1200,depth:210,quantity:13},{height:1420,width:2200,depth:210},{height:1450,width:2200,depth:450},{height:1420,width:1210,depth:450,quantity:8}];
+test('UX-04 sketch: 23 windows, four types',()=>{const t=groupWindowTypes(example);assert.equal(t.length,4);assert.equal(t.reduce((n,w)=>n+w.quantity,0),23)});
+test('UX-04 sketch: merge identical geometry',()=>assert.equal(groupWindowTypes([{height:1,width:2,depth:3},{height:1,width:2,depth:3}])[0].quantity,2));
+test('UX-04 sketch: depth differentiates types',()=>assert.equal(groupWindowTypes([{height:1,width:2,depth:3},{height:1,width:2,depth:4}]).length,2));
+test('UX-04 sketch: reject zero and invalid count',()=>{assert.throws(()=>groupWindowTypes([{height:0,width:2,depth:3}]));assert.throws(()=>groupWindowTypes([{height:1,width:2,depth:3,quantity:1.5}]))});
+test('UX-04 sketch: title escaped in SVG',()=>assert.match(renderWindowSketchSvg(example,'A < B & C'),/A &lt; B &amp; C/));
+test('UX-04 sketch: all types visible',()=>{const s=renderWindowSketchSvg(example);assert.match(s,/23 окна/);assert.match(s,/Тип 4 — 8 шт/);assert.match(s,/Г = 450 мм/)});
