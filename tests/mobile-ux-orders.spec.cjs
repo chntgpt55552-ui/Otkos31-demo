@@ -1,4 +1,9 @@
 const {test,expect}=require('@playwright/test');
+async function openCardFinance(page){
+ const button=page.getByRole('button',{name:'Финансы и журнал',exact:true});
+ if(await button.getAttribute('aria-expanded')!=='true')await button.click();
+ await expect(button).toHaveAttribute('aria-expanded','true');
+}
 const syntheticFullReview=require('./fixtures/full-review-synthetic.cjs');
 const {readFileSync}=require('node:fs');
 
@@ -374,8 +379,10 @@ for(const width of [320,430,1024]){
   const before=await page.evaluate(()=>window.otDatabaseSnapshot());
   const quick=card.locator('#oc-add-window');
   const construct=card.getByRole('button',{name:'Замеры и эскизы',exact:true});
-  await expect(card.getByRole('tab')).toHaveCount(3);
+  await expect(card.getByRole('tab')).toHaveText(['Обзор','Расчёт']);
   await expect(quick).toBeInViewport({ratio:1});
+  await expect(card.getByRole('button',{name:'Открыть расчёт',exact:true})).toHaveCount(0);
+  await expect(card.locator('.oc-measure-line #oc-add-window')).toHaveAccessibleName('Добавить окно');
   await expect(construct).toBeHidden();
   expect((await quick.boundingBox()).height).toBeGreaterThanOrEqual(48);
   await quick.click();
@@ -463,11 +470,11 @@ for(const width of [320,375,390,430,1024]){
   await page.locator('[data-orders-open]').first().click();
   const card=page.locator('#ot-order-card');
   const tabs=card.getByRole('tab');
-  await expect(tabs).toHaveCount(3);
+  await expect(tabs).toHaveText(['Обзор','Расчёт']);
   await expect(tabs.first()).toHaveAttribute('aria-selected','true');
   await expect(card.locator('#oc-management')).toBeVisible();
   for(const [tab,section] of [['Расчёт','#oc-sheet .cc-head'],['Финансы','#oc-full'],['Обзор','#oc-management']]){
-   const button=card.getByRole('tab',{name:tab,exact:true});
+   const button=tab==='Финансы'?card.locator('#oc-tab-finance'):card.getByRole('tab',{name:tab,exact:true});
    await button.click();
    await expect(card.locator(section)).toBeVisible();
    expect(await button.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(48);
@@ -476,8 +483,16 @@ for(const width of [320,375,390,430,1024]){
   }
   await tabs.first().press('ArrowRight');
   await expect(tabs.nth(1)).toBeFocused();
-  await tabs.nth(1).press('End');
-  await expect(tabs.nth(2)).toHaveAttribute('aria-selected','true');
+  await tabs.nth(1).press('ArrowRight');
+  await expect(tabs.first()).toBeFocused();
+  await tabs.first().press('ArrowLeft');
+  await expect(tabs.nth(1)).toBeFocused();
+  await tabs.nth(1).press('Home');
+  await expect(tabs.first()).toBeFocused();
+  await tabs.first().press('End');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected','true');
+  await openCardFinance(page);
+  await expect(tabs.first()).toHaveAttribute('aria-selected','true');
   const inline=card.locator('#az-app.az-inline');
   await expect(inline).toBeVisible();
   await expect(inline.locator('#az-back')).toBeHidden();
@@ -491,7 +506,7 @@ for(const width of [320,375,390,430,1024]){
   await page.goBack();
   await expect(card).toBeVisible();
   await expect(inline).toBeVisible();
-  await expect(tabs.nth(2)).toHaveAttribute('aria-selected','true');
+  await expect(card.locator('#oc-tab-finance')).toHaveAttribute('aria-expanded','true');
   await expect(journal).toBeFocused();
   expect(await card.evaluate(el=>el.scrollTop)).toBe(position);
   expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
@@ -538,7 +553,7 @@ for(const width of [320,360,375,390,412,430,1024]){
    expect(await page.evaluate(()=>innerWidth)).toBe(width);
    await page.locator('[data-orders-open="ux06"]').click();
    const card=page.locator('#ot-order-card');
-   await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+   await openCardFinance(page);
    const menu=card.locator('#oc-operation-menu');
    await expect(menu).toHaveJSProperty('open',false);
    await disclose(menu);
@@ -623,7 +638,7 @@ for(const width of [320,360,375,390,412,430,1024]){
    const saved=await getJournal();
    expect(saved.slice(0,-1)).toEqual(fixture.journal);
    expect(saved.at(-1)).toMatchObject({kind:'customerRefund',paymentId:'payment-06',amount:25});
-   await expect(card.getByRole('tab',{name:'Финансы',exact:true})).toHaveAttribute('aria-selected','true');
+   await expect(page.locator('#oc-tab-finance')).toHaveAttribute('aria-expanded','true');
    await expect(card.locator('#oc-summary').getByRole('button',{name:/Получено/})).toContainText('525 ₽');
   });
  });
@@ -1050,9 +1065,10 @@ for(const width of [320,360,375,390,412,430,1024]){
   expect(totals).toMatch(/Начислено|Цена по КП/);
   for(const label of ['Получено','Мне должны','Я должен'])expect(totals).toContain(label);
   for(const name of ['Расчёт','Финансы','Обзор']){
-   const tab=card.getByRole('tab',{name,exact:true});
+   const finance=name==='Финансы';
+   const tab=finance?card.locator('#oc-tab-finance'):card.getByRole('tab',{name,exact:true});
    await tab.click();
-   await expect(tab).toHaveAttribute('aria-selected','true');
+   await expect(tab).toHaveAttribute(finance?'aria-expanded':'aria-selected','true');
    expect(await card.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
    expect(await summary.textContent()).toBe(totals);
@@ -1314,7 +1330,7 @@ for(const width of [320,390,1024]){
   await page.goBack();
   await expect(wizard).toBeFocused();
   await expect(tab('Обзор')).toHaveAttribute('aria-selected','true');
-  await tab('Финансы').click();
+  await openCardFinance(page);
   const details=card.locator('#oc-full .oc-finance-details');
   await expect(details.getByText(/Зарплата начислена/)).toBeHidden();
   await details.locator('summary').click();
@@ -2366,7 +2382,7 @@ test('mounted numbered detail is excluded from ordinary stock return; stage reve
 
  const modal=page.getByRole('dialog',{name:'Операция по заказу'});
  const launch=async()=>{
-  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await openCardFinance(page);
   await disclose(card.locator('#oc-operation-menu'));
   await card.locator('[data-oc-route="order-operation"]').click();
   await modal.getByLabel('Тип операции').selectOption('executionReversal');
@@ -2565,7 +2581,7 @@ for(const first of ['individual','group'])test(`numbered stages overlap safely w
   await expect(selected).toBeChecked();await expect(selected).toBeDisabled();
  };
  const batch=async number=>{
-  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await openCardFinance(page);
   await expect(card.locator('#az-app.az-inline')).toBeVisible();
   await page.locator('#az-app [data-mode=list]').click();
   await page.locator('#az-content .az-grow[data-edit="'+workId+'"]').click();
@@ -2659,7 +2675,7 @@ test('decimal remaining metres after numbered installation finish without a seco
  expect(partial.metres).toBe(.1);expect(partial.finance).toMatchObject({performed:100,salaryAccrued:50});
  expect(partial.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
  await open();
- await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expect(card.locator('#az-app.az-inline')).toBeVisible();
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+fixture.work.id+'"]').click();
@@ -2723,7 +2739,7 @@ for(const action of ['cancel','replace'])test(`plan ${action} after numbered ins
  const mounted=await read();
  expect(mounted).toMatchObject({planned:4,actual:1,issues:[],stockIssues:[],summary:{accrued:4000,performed:1000,received:500,salaryAccrued:200}});
  expect(mounted.db.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
- await open();await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await open();await openCardFinance(page);
  const menu=card.locator('#oc-operation-menu');
  const launch=menu.locator('[data-oc-route="order-operation"]');
  await disclose(menu);
@@ -2805,7 +2821,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
  const earlyAdvance=settle==='firstAdvance'||settle==='closeAdvance';
  const draftPayment=async sum=>{
   if(await page.locator('#az-app.az-on').isVisible())await az.locator('#az-back').click();
-  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await openCardFinance(page);
   await disclose(card.locator('#oc-operation-menu'));
   await card.locator('[data-oc-route="quick:payment"]').click();
   await modal.locator('#az-kind').selectOption('salaryPay');
@@ -2898,7 +2914,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   await open('Исполнено');await closeCheck();
   await expect(statusMenu).not.toContainText('Не оплачены обязательства');
   await statusMenu.getByRole('button',{name:'Закрыть',exact:true}).click();
-  await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+  await openCardFinance(page);
   await disclose(card.locator('#oc-operation-menu'));
   await card.locator('[data-oc-route="quick:payment"]').click();
   await modal.locator('#az-kind').selectOption('payment');
@@ -3031,7 +3047,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   expect(paid.db.journal.slice(0,-1)).toEqual(first.db.journal);
   first=paid;
  }
- await open();await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await open();await openCardFinance(page);
  await disclose(card.locator('#oc-operation-menu'));
  await card.locator('[data-oc-route="quick:payment"]').click();
  await modal.locator('#az-kind').selectOption('accrual');

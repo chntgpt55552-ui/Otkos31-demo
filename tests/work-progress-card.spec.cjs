@@ -318,3 +318,172 @@ test('Confirmed status reads the same plan and cancellation is read-only',async(
  expect(after.orders[0].statusHistory.at(-1)).toMatchObject({from:'Просчёт',to:'В работе'});
  expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
 });
+
+async function openReport(page,width=320){
+ await page.setViewportSize({width,height:780});
+ const project={...order,windowTypes:[{id:'type1',name:'Окно',mode:'simple',geometry:'rectangle',
+  width:2500,height:1500,depth:350,count:100,
+  parts:['Левая','Правая','Верхняя'].map((side,i)=>({id:String(i+1),side,enabled:true,geometry:'straight',length:i===2?2500:1500,depth:350}))}]};
+ const sale={...work,name:'Белые откосы',orderId:'root',qty:550,price:1000,amount:550000,wageRateOverride:300};
+ const materials=[{name:'Пена',id:'foam',unit:'бал.'},{name:'Лента',id:'tape',unit:'рул.'}];
+ const stock=materials.flatMap(m=>[
+  {kind:'purchase',date,orderId:null,id:'buy-'+m.id,name:m.name,materialId:m.id,unit:m.unit,qty:20,
+   price:100,amount:2000,done:false,paid:false,stockReceived:true,stockReceivedOn:date,location:'Основной склад'},
+  {kind:'materialPlan',date,orderId:'root',id:'need-'+m.id,name:m.name,materialId:m.id,unit:m.unit,qty:10,price:100,amount:1000,done:false}
+ ]);
+ await page.addInitScript(({project,sale,stock,materials})=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,orders:[project],journal:[sale,...stock]}));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({materialsV1:materials,brigadesV1:[{id:'crew',name:'А',members:['Монтажник']}]}));
+ },{project,sale,stock,materials});
+ await page.goto('http://127.0.0.1:8080/');
+ await enter(page);
+ const panel=page.locator('#oc-progress');
+ await panel.locator(':scope > summary').click();
+ await panel.getByRole('button',{name:'Отметить проёмы'}).click();
+ const form=page.locator('dialog.ot-stage');
+ await expect(form).toBeVisible();
+ return {form,panel};
+}
+
+test('Period, actual consumption, linked wage, later settlement and remaining openings use one journal',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const {form,panel}=await openReport(page);
+ const before=await read(page);
+ await form.getByText(/^Период/).click();
+ await form.getByLabel('Начало').fill('2026-03-10');
+ await form.getByLabel('Окончание').fill('2026-03-11');
+ await form.getByLabel('Количество проёмов').fill('30');
+ await expect(form).toContainText('№ 1–30');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('165');
+ await form.getByRole('button',{name:'Заполнить по спецификации'}).click();
+ const foam=form.getByLabel(/Основной склад: Пена/);
+ await expect(foam).toHaveValue('3');
+ await foam.fill('4');
+ await form.getByLabel(/Основной склад: Лента/).fill('2');
+ expect(await form.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ await post(page,form,false);
+ expect(await read(page)).toEqual(before);
+ await post(page,form);
+ const db=await read(page);
+ const entries=db.journal.slice(before.journal.length);
+ expect(entries.map(t=>t.kind)).toEqual(['salaryPlan','stockOut','stockOut']);
+ const [wage,first,second]=entries;
+ expect(wage).toMatchObject({stageFromV1:'2026-03-10',date:'2026-03-11',qty:165,amount:49500,paid:false,done:true});
+ expect(wage.openingIdsV1).toHaveLength(30);
+ expect(first).toMatchObject({materialId:'foam',qty:4,done:true,stockCost:400,stageId:wage.stageId});
+ expect(second).toMatchObject({materialId:'tape',qty:2,done:true,stockCost:200,stageId:wage.stageId});
+ expect(db.journal.filter(t=>t.kind==='purchase').every(t=>!t.paid)).toBe(true);
+ const totals=()=>page.evaluate(()=>window.otFinancialSummary('root'));
+ expect(await totals()).toMatchObject({salaryAccrued:49500,salaryOwed:49500,salaryPaid:0,performed:165000});
+ await expect(panel).toContainText('30 из 100');
+ await expect(panel).toContainText('осталось 70');
+ await page.locator('#oc-tab-finance').click();
+ await expect(page.locator('#az-content')).toContainText('Выплата · Не исполнено');
+ await expect(page.locator('#az-content')).toContainText('Исполнено · Списано');
+ await page.locator('#oc-tab-overview').click();
+ if(!await panel.evaluate(e=>e.open))await panel.locator(':scope > summary').click();
+ await panel.locator('article summary').click();
+ await panel.getByRole('button',{name:'Отметить выплату'}).click();
+ await panel.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ await panel.getByLabel('Дата выплаты').fill('2026-03-12');
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Записать выплату'}).click();
+ await expect(panel).toContainText('Выплата · Исполнено');
+ expect(await totals()).toMatchObject({salaryAccrued:49500,salaryOwed:0,salaryPaid:49500,performed:165000});
+ const paid=await read(page);
+ expect(paid.journal.at(-1)).toMatchObject({stageWageIdV1:wage.id,kind:'salaryPay',paid:true,amount:49500});
+ expect(await page.evaluate(()=>{
+  const db=window.otDatabaseSnapshot();
+  db.journal.push({...db.journal.at(-1),id:'copy'});
+  return window.otJournalIntegrity(db);
+ })).toContain('Неверная или повторная выплата за этап.');
+ await page.goto('http://127.0.0.1:8080/');await enter(page);
+ expect(await read(page)).toEqual(paid);
+ await panel.locator(':scope > summary').click();
+ await panel.getByRole('button',{name:'Отметить проёмы'}).click();
+ await form.getByRole('button',{name:'Все 70'}).click();
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('385');
+ await expect(form).toContainText('№ 31–100');
+ await form.getByLabel('Зарплата выплачена').check();
+ await form.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ await post(page,form);
+ await expect(panel).toContainText('100 из 100');
+ await expect(panel.getByRole('button',{name:'Отметить проёмы'})).toHaveCount(0);
+ expect(await totals()).toMatchObject({salaryAccrued:165000,salaryOwed:0,salaryPaid:165000,performed:550000});
+ const complete=await read(page);
+ expect(complete.journal.filter(t=>t.kind==='salaryPay')).toHaveLength(2);
+ expect(complete.journal.filter(t=>t.kind==='stockOut')).toHaveLength(2);
+ expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+ expect(errors).toEqual([]);
+});
+
+test('Individual selection, invalid period, shortage and overlap cannot silently post another stage',async({page})=>{
+ const {form,panel}=await openReport(page,430);
+ const before=await read(page);
+ await form.getByText('Выбрать по номерам').click();
+ for(const n of [3,7])await form.getByRole('button',{name:new RegExp('^Проём '+n+' ·')}).click();
+ await expect(form).toContainText('№ 3, 7');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('11');
+ await form.getByText(/^Период/).click();
+ await form.getByLabel('Начало').fill('2026-05-04');
+ await form.getByLabel('Окончание').fill('2026-05-03');
+ const invalid=async re=>{
+  const alert=page.waitForEvent('dialog');
+  const save=form.locator('[data-stage-save]').click();
+  const dialog=await alert;const message=dialog.message();await dialog.dismiss();await save;
+  expect(message).toMatch(re);expect(await read(page)).toEqual(before);
+ };
+ await invalid(/период/);
+ await form.getByLabel('Окончание').fill('2026-05-05');
+ await form.getByLabel(/Основной склад: Пена/).fill('21');
+ await invalid(/расход/);
+ await form.getByLabel(/Основной склад: Пена/).fill('1');
+ await post(page,form);
+ await expect(panel).toContainText('2 из 100');
+ const after=await read(page);
+ const rejection=await page.evaluate(()=>{
+  const db=window.otDatabaseSnapshot(),work=db.journal[0],wage=db.journal.find(t=>t.stageId);
+  const event={id:'repeat',workId:work.id,qty:11,brigadeId:'crew',date:'2026-05-06'};
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:'crew',qty:22}],brigadeIds:['crew']});
+  try{window.otCommitBrigadeStage({plan,event,work,rate:300,openingIds:wage.openingIdsV1});}catch(e){return e.message;}
+ });
+ expect(rejection).toMatch(/уже выполнен/);
+ expect(await read(page)).toEqual(after);
+});
+
+test('Invalid account rolls back the report and two partial settlements keep a single accrual',async({page})=>{
+ const {form,panel}=await openReport(page,390);
+ const before=await read(page);
+ const error=await page.evaluate(()=>{
+  const db=window.otDatabaseSnapshot(),work=db.journal[0],openingIds=window.OtOpeningProgress.read(db,work).items.slice(0,2).map(i=>i.id);
+  const event={id:'bad-report',workId:work.id,qty:11,brigadeId:'crew',date:'2026-03-05'};
+  const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:'crew',qty:11}],brigadeIds:['crew']});
+  try{window.otCommitBrigadeStage({plan,event,work,rate:300,openingIds,payment:{account:'missing',amount:3300},
+    usage:[{materialId:'foam',unit:'бал.',source:'main',qty:3}]});}catch(e){return e.message;}
+ });
+ expect(error).toMatch(/счёт/);
+ expect(await read(page)).toEqual(before);
+ await form.getByLabel('Количество проёмов').fill('2');
+ await form.getByText(/^Период/).click();
+ await form.getByLabel('Окончание').fill('2026-03-05');
+ await post(page,form);
+ for(const amount of [1000,2300]){
+  const log=panel.locator('article details');
+  if(!await log.evaluate(e=>e.open))await log.locator('summary').click();
+  await panel.getByRole('button',{name:'Отметить выплату'}).click();
+  await panel.getByLabel('Сумма выплаты').fill(String(amount));
+  await panel.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+  await panel.getByLabel('Дата выплаты').fill('2026-03-06');
+  page.once('dialog',d=>d.accept());
+  await panel.getByRole('button',{name:'Записать выплату'}).click();
+  const totals=await page.evaluate(()=>window.otFinancialSummary('root'));
+  expect(totals).toMatchObject({salaryAccrued:3300,salaryOwed:amount===1000?2300:0,performed:11000});
+  await expect(panel).toContainText(amount===1000?'Выплата · частично':'Выплата · Исполнено');
+ }
+ const final=await read(page);
+ expect(final.journal.filter(t=>t.kind==='salaryPlan')).toHaveLength(1);
+ expect(final.journal.filter(t=>t.kind==='salaryPay')).toHaveLength(2);
+ await expect(panel.getByRole('button',{name:'Отметить выплату'})).toHaveCount(0);
+});

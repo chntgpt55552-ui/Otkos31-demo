@@ -222,4 +222,149 @@ function forecast(entries,{planned,salaryAll,stockUsed,stockExpected,extraAll,ta
  return Number.isSafeInteger(value)?value:null;
 }
 root.OtConstructorJournal={build,progress,forecast};
+
+// An installation stage belongs to one sale line. Only its posted wage holds
+// the opening links. Neither planned wages, payouts nor stock rows add work.
+const openingFields=['openingScopeV1','openingIdsV1','openingVolumesV1','openingNumbersV1'];
+const linked=t=>openingFields.some(field=>Object.hasOwn(t,field));
+const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-8;
+const rounded=n=>Math.round(n*1e6)/1e6;
+const usableId=id=>typeof id==='string'?!!id.trim():Number.isSafeInteger(id);
+const mismatch='Проверьте привязку выполненных проёмов в журнале.';
+function checkLinks(t){
+ const {openingScopeV1:scope,openingIdsV1:ids,openingVolumesV1:volumes,openingNumbersV1:numbers}=t;
+ if(!root.OtOrderFinanceBreakdown.isStageWage(t)||t.done!==true||
+   ![t.id,t.workId,t.orderId,t.stageId].every(usableId)||
+   !['slopes','sills','white','laminated','arch'].includes(scope)||
+   !Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string'&&id.trim())||
+   new Set(ids).size!==ids.length||!Array.isArray(numbers)||numbers.length!==ids.length||
+   !numbers.every(n=>Number.isSafeInteger(n)&&n>0)||new Set(numbers).size!==numbers.length||
+   !Array.isArray(volumes)||volumes.length!==ids.length||!volumes.every(n=>Number.isFinite(n)&&n>0)||
+   !near(volumes.reduce((a,b)=>a+b,0),t.qty))throw Error(mismatch);
+}
+function workScope(w){
+ const name=key(w.name),c=centre(name)??w.financeCentre;
+ if(w.financeCentre&&c!==w.financeCentre||/демонтаж|подготовк|уборк|замер/.test(name))return;
+ if(c==='sills')return 'sills';
+ if(c!=='slopes')return;
+ const choices=[['white',/белы|белог/],['laminated',/ламинир|ламинац/],['arch',/арочн/]].filter(([,re])=>re.test(name));
+ if(choices.length<=1)return choices[0]?.[0]??'slopes';
+}
+function openingItems(db,order,scope,splitArch,counted){
+ const node=typeof module!=='undefined'&&module.exports;
+ const catalog=node?require('./project-window-types.js'):root;
+ const kit=node?require('./opening-kit.js'):root.OtOpeningKit;
+ kit.validate(db,order);
+ const saved=order.openingKitV1?.items;
+ if(scope==='sills'){
+  const items=saved?.filter(i=>i.sill);
+  if(!items?.length||items.length!==order.importedSillsV1?.length)return [];
+  return items.map(i=>({id:i.id,no:i.no,rowId:i.rowId,label:i.sill.label,
+   qty:counted?1:rounded(i.sill.length/1000),done:false}));
+ }
+ const measurement=node?require('./measure-model.js'):root.OtMeasurementModel;
+ const geometry=node?require('./measure-geometry.js'):root.OtMeasureGeometry;
+ const rows=catalog.projectBaseMeasurementRows(db,order.id);
+ const slot=(row,copy)=>JSON.stringify([String(order.id),String(row),copy]);
+ const bySlot=new Map(saved?.map(i=>[slot(i.rowId,i.copy),i]));
+ const items=[],seen=new Set();
+ let no=0;
+ for(const row of rows){
+  if(row.measurementKind==='parts'||!usableId(row.id)||seen.has(String(row.id)))return [];
+  seen.add(String(row.id));
+  // Use measured lengths including actual segments, never cutting allowances,
+  // prices, area or a uniform share of the commercial order total.
+  const parts=measurement.specification(row,geometry.expand);
+  const length=parts.reduce((n,p)=>n+p.length,0);
+  const arch=parts.some(p=>['arch','halfarch'].includes(p.geometry))||['arch','halfarch'].includes(row.geometry);
+  if(!length||row.cuttingMaterial&&!['white','laminated'].includes(row.cuttingMaterial))return [];
+  for(let copy=1;copy<=row.count;copy++){
+   const k=slot(row.id,copy),item=bySlot.get(k);
+   // Before per-opening kits, a row ID and its allocation slot are stable
+   // within a locked project. Never fabricate missing members of a saved kit.
+   if(saved&&!item)return [];
+   no++;
+   const finish=item?.choice.wall||row.cuttingMaterial||'white';
+   if(splitArch&&arch?scope!=='arch':scope!=='slopes'&&scope!==finish)continue;
+   items.push({id:item?.id??k,no:item?.no??no,rowId:String(row.id),label:row.name||'Окно',
+    qty:counted?1:rounded(length/1000),done:false});
+  }
+ }
+ return items;
+}
+function readOpenings(db,ref,validating=false){
+ const finance=root.OtOrderFinanceBreakdown;
+ const own=db.journal.filter(t=>same(t.orderId,ref.orderId));
+ const reversed=new Set(own.filter(t=>t.kind==='executionReversal'&&t.done===true)
+  .map(t=>finance.workKey(t.workId,t.executionId)));
+ const active=own.filter(t=>finance.isStageWage(t)&&t.done===true&&!reversed.has(finance.workKey(t.workId,t.id)));
+ const stages=active.filter(t=>same(t.workId,ref.id)),hasLinks=stages.some(linked);
+ const unavailable=(blocked=mismatch)=>hasLinks?{blocked,items:[],total:0,completed:0,qty:null,performed:null}:null;
+ try{
+  const orders=db.orders.filter(o=>same(o.id,ref.orderId));
+  const sales=own.filter(t=>t.kind==='accrual'),work=sales.find(t=>same(t.id,ref.id));
+  if(orders.length!==1||!work||!usableId(work.id)||!usableId(work.orderId)||
+     own.filter(t=>same(t.id,work.id)).length!==1||work.adjustmentId!=null)return unavailable();
+  const p=finance.workProgress(own).get(work);
+  if(!p?.valid||!(p.original>0)||!near(p.performed,p.staged)||p.manual||
+     stages.some(t=>!linked(t)))return unavailable();
+  // A rename must not change the recorded operation. The original work ID,
+  // scope, unit and full measured quantity all have to reconcile.
+  const recorded=new Map(active.filter(linked).map(t=>[String(t.workId),t.openingScopeV1]));
+  const getScope=w=>recorded.get(String(w.id))??workScope(w);
+  const scope=getScope(work),u=unit(work.unit),counted=['шт','окно','окон','проем','проемов'].includes(u);
+  if(!scope||!counted&&u!=='м'||work.financeCentre&&work.financeCentre!==(scope==='sills'?'sills':'slopes'))return unavailable();
+  const siblings=sales.filter(t=>t!==work&&t.adjustmentId==null).map(getScope);
+  if(siblings.includes(scope)||scope==='slopes'&&siblings.some(s=>['white','laminated'].includes(s))||
+    ['white','laminated'].includes(scope)&&siblings.includes('slopes'))return unavailable();
+  const items=openingItems(db,orders[0],scope,scope==='arch'||siblings.includes('arch'),counted);
+  if(!items.length||items.some(x=>!(x.qty>0))||!near(items.reduce((n,x)=>n+x.qty,0),p.original))return unavailable();
+  const byId=new Map(items.map(i=>[i.id,i]));
+  for(const t of stages){
+   checkLinks(t);
+   if(scope!==t.openingScopeV1||unit(t.unit)!==u)return unavailable();
+   for(const [index,id] of t.openingIdsV1.entries()){
+    const item=byId.get(id);
+    if(!item||item.done||item.no!==t.openingNumbersV1[index]||!near(item.qty,t.openingVolumesV1[index]))return unavailable();
+    item.done=true;
+   }
+  }
+  if(p.adjusted&&!validating)return unavailable('План изменён. Сверьте оставшиеся проёмы с корректировкой.');
+  items.sort((a,b)=>a.no-b.no);
+  return {scope,items,total:items.length,completed:items.filter(i=>i.done).length,qty:p.planned,performed:p.performed};
+ }catch(error){
+  if(validating)throw error;
+  return unavailable();
+ }
+}
+function selectOpenings(db,work,ids){
+ const state=readOpenings(db,work);
+ if(!state||state.blocked)throw Error(state?.blocked||'Не удалось сопоставить замеры и план работ.');
+ if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.includes(undefined))
+  throw Error('Выберите проёмы без повторов.');
+ const byId=new Map(state.items.map(i=>[i.id,i]));
+ const items=ids.map(id=>byId.get(id));
+ if(items.some(i=>!i||i.done))throw Error('Проём уже выполнен или недоступен.');
+ const qty=rounded(items.reduce((n,i)=>n+i.qty,0));
+ if(!(qty>0)||qty+state.performed>state.qty+1e-8)throw Error('Превышен объём работы по заказу.');
+ return {qty,openingScopeV1:state.scope,openingIdsV1:ids.slice(),openingNumbersV1:items.map(i=>i.no),
+  openingVolumesV1:items.map(i=>i.qty)};
+}
+function validateOpenings(db){
+ const {workKey}=root.OtOrderFinanceBreakdown;
+ const reversed=new Set(db.journal.filter(t=>t.kind==='executionReversal'&&t.done===true)
+  .map(t=>workKey(t.orderId,workKey(t.workId,t.executionId))));
+ const verified=new Set();
+ for(const t of db.journal){
+  if(!linked(t))continue;
+  checkLinks(t);
+  if(reversed.has(workKey(t.orderId,workKey(t.workId,t.id))))continue;
+  const k=workKey(t.orderId,t.workId);
+  if(verified.has(k))continue;
+  const state=readOpenings(db,{orderId:t.orderId,id:t.workId},true);
+  if(!state||state.blocked)throw Error(mismatch);
+  verified.add(k);
+ }
+}
+root.OtOpeningProgress={read:(db,work)=>readOpenings(db,work),select:selectOpenings,validate:validateOpenings};
 })(globalThis);

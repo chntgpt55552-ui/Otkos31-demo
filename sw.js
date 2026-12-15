@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.43.0-9dd904389c8c1d91';
+const CACHE='otkos31-demo-v127-preview31.44.0-b43cf2a188cecfd0';
 const ASSETS=[
  [
   "./",
-  "sha256-6rckQ2osN0tV6DopO54hL6scwocCYgruSVWvySgE+Ko="
+  "sha256-5ne2aJrmcmHSDXauSpq7mzI87r/H5+jSs1o+Q6+Wc2E="
  ],
  [
   "icon-512.png",
@@ -70,7 +70,7 @@ const ASSETS=[
  ],
  [
   "brigade-stage.js",
-  "sha256-uTRRr1QHuinzPQG617UcWXvkfptPWkG1RhTb3ppFW2g="
+  "sha256-TTO9BdWk+WBd9pvkI6BbGu/hyB7vseQlhYjs/Y1T6ew="
  ],
  [
   "material-usage-plan.js",
@@ -190,7 +190,7 @@ const ASSETS=[
  ],
  [
   "constructor-journal.js",
-  "sha256-50NgMacqd/0cj+40Tz2i9T9M/HrMO4TtJB8F0p+9iOA="
+  "sha256-HAnWNoHGKJAhvszG5frt5ZtP6M6GWmdbFfUohSOKIkw="
  ],
  [
   "ua-measurements.js",

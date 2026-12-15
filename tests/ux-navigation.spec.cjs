@@ -29,7 +29,7 @@ async function start(page,width,withDraft=true){
 for(const width of [320,430,1024]){
  test('Shared sill editor restores its own card or constructor origin at '+width+'px',async({page})=>{
   const {card,tab,openWizard,wizard,before}=await start(page,width);
-  await expect(card.getByRole('tab')).toHaveCount(3);
+  await expect(card.getByRole('tab')).toHaveText(['Обзор','Расчёт']);
   await tab('Расчёт').click();
   const measure=card.locator('[data-calc-section="measure"]');
   await measure.locator(':scope > summary').click();
@@ -122,3 +122,24 @@ test('An order without a draft keeps its preliminary estimate editor and Back ca
  await expect(editor).toHaveCount(0);
  expect(await snapshot(page)).toEqual(before);
 });
+
+for(const width of [320,390,430]){
+ test('Finance folds back into the order without a third tab, duplicate estimate action or database change at '+width,async({page})=>{
+  const {card,tab,before}=await start(page,width,false);
+  const disclosure=card.getByRole('button',{name:'Финансы и журнал',exact:true});
+  await expect(card.getByRole('tab')).toHaveText(['Обзор','Расчёт']);
+  await expect(disclosure).toHaveAttribute('aria-expanded','false');
+  await expect(card.getByRole('button',{name:'Открыть расчёт',exact:true})).toHaveCount(0);
+  await disclosure.click();
+  await expect(card.locator('#az-app.az-inline')).toBeVisible();
+  await expect(disclosure).toHaveAttribute('aria-expanded','true');
+  await page.reload();
+  await expect(disclosure).toHaveAttribute('aria-expanded','true');
+  await disclosure.click();
+  await expect(tab('Обзор')).toHaveAttribute('aria-selected','true');
+  await expect(card.locator('#oc-management')).toBeVisible();
+  await expect(page.locator('#az-app')).toBeHidden();
+  await expect(card.locator('#oc-add-window')).toBeInViewport();
+  expect(await snapshot(page)).toEqual(before);
+ });
+}

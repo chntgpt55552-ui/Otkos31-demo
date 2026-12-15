@@ -187,7 +187,7 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await expect(comparison).toContainText(/Исходное КП\s+32\s496,03 ₽/);
 
  expect(find(await read()).costCompareBaselineV1.costCents).toBe(2047250);
- await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await card.locator('#oc-tab-finance').click();
  await expect(card.locator('#oc-full')).toContainText(/Фактическая себестоимость\s+—/);
  await expect(card.locator('#oc-full')).toContainText(/Фактическая прибыль\s+—/);
  await expect(card.locator('#oc-full')).toContainText(/Прогноз прибыли\s+13\s127,5 ₽/);

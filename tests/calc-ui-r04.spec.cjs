@@ -465,7 +465,7 @@ test('Compact card: draft spans collapsed sections, cost lock, fee allocation, r
  await expect(card.locator('.cc-bar i')).toHaveCount(6);
  await expect(card.locator('.vc-legend')).toContainText('183,75');
  await expect(card.locator('.vc-nav')).toHaveCount(0);
- await expect(page.locator('#ot-order-card [role=tab]')).toHaveText(['Обзор','Расчёт','Финансы']);
+ await expect(page.locator('#ot-order-card [role=tab]')).toHaveText(['Обзор','Расчёт']);
  expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
  await openSection(card,'quote');
  await card.getByText('Восстановить КП',{exact:true}).click();
@@ -590,7 +590,7 @@ for(const width of [320,430]){
   await page.goBack();
   await expect(docs).toBeFocused();
 
-  await tabs('Финансы').click();
+  await card.locator('#oc-tab-finance').click();
   const journal=card.locator('#az-app.az-inline');
   await expect(journal).toBeVisible();
   await journal.locator('[data-mode=list]').click();

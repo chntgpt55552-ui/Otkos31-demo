@@ -1,4 +1,9 @@
 const {test,expect}=require('@playwright/test');
+async function openCardFinance(page){
+ const button=page.getByRole('button',{name:'Финансы и журнал',exact:true});
+ if(await button.getAttribute('aria-expanded')!=='true')await button.click();
+ await expect(button).toHaveAttribute('aria-expanded','true');
+}
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 
 async function expandCardSection(section){
@@ -103,7 +108,7 @@ test('transaction editor opens and browser back cancels',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await openCardOperation(page,'quick:payment');
  await expect(page.locator('#az-modal')).toHaveClass(/az-visible/);
  await expect(page.locator('#az-modal-content #az-name')).toBeVisible();
@@ -133,7 +138,7 @@ test('PWA service worker and offline reload',async({page,context})=>{
 test('flat ledger separates accruals and payments',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expectInlineLedger(page);
  await page.locator('#az-app [data-mode=list]').click();
  const headings=page.locator('#az-content .az-flat-heading');
@@ -185,7 +190,7 @@ test('work analytics uses actual execution and only directly linked costs',async
 test('flat ledger subtotals reconcile with individual rows',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expectInlineLedger(page);
  await page.locator('#az-app [data-mode=list]').click();
  const groups=page.locator('#az-content .az-flat-group');
@@ -202,7 +207,7 @@ test('flat ledger subtotals reconcile with individual rows',async({page})=>{
 test('pending payment can be created and edited',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await openCardOperation(page,'quick:payment');
  await page.locator('#az-name').selectOption({index:1});
  await page.locator('#az-amount').fill('1234.56');
@@ -233,14 +238,14 @@ test('pending payment can be created and edited',async({page})=>{
  await page.goBack();
  await expect(page.locator('#az-modal')).not.toHaveClass(/az-visible/);
  await expectInlineLedger(page);
- await expect(page.getByRole('tab',{name:'Финансы',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(page.locator('#oc-tab-finance')).toHaveAttribute('aria-expanded','true');
  expect(await snapshot()).toEqual(before);
 });
 
 test('pending payment persists after reload',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await openCardOperation(page,'quick:payment');
  const before=await page.locator('#oc-summary').innerText();
  const name=page.locator('#az-name');
@@ -270,7 +275,7 @@ test('pending payment persists after reload',async({page})=>{
 test('posted payment updates cash and debt exactly once',async({page})=>{
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open]').first().click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await openCardOperation(page,'quick:payment');
  const stat=async label=>Math.round(Number((await page.locator('#oc-summary .oc-stat').filter({hasText:label}).locator('b').innerText()).replace(/[^0-9,.]/g,'').replace(',','.'))*100);
  const received=await stat('Получено'), debt=await stat('Мне должны');
@@ -337,7 +342,7 @@ test('original transaction status opens partial execution dialog without posting
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  expect(work).toBeTruthy();
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expectInlineLedger(page);
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
@@ -357,7 +362,7 @@ test('partial execution posts wage and persists after reload',async({page})=>{
  await page.evaluate(()=>{const key='otkos31_tx_directories_v1';const d=JSON.parse(window.otStorage.getItem(key)||'{}');d.brigadesV1=[{id:'test-crew',name:'Тестовая бригада',leader:'Монтажник',members:['Монтажник'],date:'2026-11-27',archived:false}];window.otStorage.setItem(key,JSON.stringify(d));});
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expectInlineLedger(page);
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
@@ -383,7 +388,7 @@ test('control order: partial wage survives repeated reload without duplication',
  await page.evaluate(()=>{const key='otkos31_tx_directories_v1';const d=JSON.parse(window.otStorage.getItem(key)||'{}');d.brigadesV1=[{id:'test-crew',name:'Тестовая бригада',leader:'Монтажник',members:['Монтажник'],date:'2026-11-27',archived:false}];window.otStorage.setItem(key,JSON.stringify(d));});
  const work=await page.evaluate(()=>window.otStockJournal().find(t=>t.kind==='accrual'&&!t.done&&Number(t.qty)>0));
  await page.locator('[data-orders-open="'+work.orderId+'"]').click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expectInlineLedger(page);
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+work.id+'"]').click();
@@ -434,7 +439,7 @@ async function openCatalogueStage(page){
   return {materialId:material.id,unit:material.unit,qty:2};
  },stageCrew);
  await page.locator('[data-orders-open="'+stageWork.orderId+'"]').click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expectInlineLedger(page);
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-content .az-grow[data-edit="'+stageWork.id+'"]').click();
@@ -1457,7 +1462,7 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
  },{key,fixture});
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="'+id+'"]').click();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  const finance=page.locator('#oc-full');
  await expect(finance).toContainText('Прогноз прибыли 980 ₽');
  await expect(finance).toContainText('Прогноз по начислениям 920 ₽');
@@ -1476,7 +1481,7 @@ test('order card reconciles a partial stage and shows an unresolved duplicate af
   localStorage.setItem(key,JSON.stringify(db));
  },{key,duplicate});
  await page.reload();
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expect(panel).toContainText('Расчёт требует сверки');
  expect(await summary()).toMatchObject({accrued:1000,performed:null,actualCost:null,currentProfit:null,finalMargin:null,customerAdvances:null});
  await expect(page.locator('#oc-full')).toContainText('Доля исполненных работ —');
@@ -1526,7 +1531,7 @@ test('a descendant refund requires reopening the closed project first',async({pa
  await changeStatus('Исполнено','Повторно открыт для возврата');
  expect((await read()).journal).toEqual(original.journal);
  expect(await summary()).toMatchObject({accrued:1000,received:1000,receivable:0});
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await openCardOperation(page,'order-operation');
  await modal.getByLabel('Тип операции').selectOption('customerRefund');
  await expect(modal.getByLabel('Исходная запись')).toHaveValue('reopen-receipt');
@@ -1596,7 +1601,7 @@ test('closing a project respects parent payments and blocks reopened debt after 
  await page.locator('#ot-status-summary').click();
  await page.locator('#ot-status-chips button[data-value="Исполнено"]').click();
  await open(root.id);
- await page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await openCardOperation(page,'order-operation');
  const refund=page.getByRole('dialog',{name:'Операция по заказу'});
  await refund.getByLabel('Тип операции').selectOption('customerRefund');
@@ -1830,7 +1835,7 @@ test('orders use the same journal forecast as the card after cancelling unfinish
  await expect(forecast()).toHaveText('244,75 ₽');
  await page.locator('[data-orders-open="forecast-ledger"]').click();
  const card=page.locator('#ot-order-card');
- await card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ await openCardFinance(page);
  await expect(card.locator('#oc-full')).toContainText('Прогноз прибыли 244,75 ₽');
  await page.locator('#oc-back').click();
  await query.fill('Сверка · план');
@@ -1880,7 +1885,7 @@ test('a cash refund changes settlement but leaves the approved plan and partial 
   for(const [label,value] of [['Исходное КП',/2\s000 ₽/],['Текущее КП',/2\s000 ₽/],
    ['Текущая себестоимость','700 ₽'],['Текущая плановая прибыль','980 ₽'],['Изменение плановой прибыли','0 ₽']])
    await expect(metric(comparison,label)).toHaveText(value);
-  await tab('Финансы');
+  await openCardFinance(page);
   const finance=card.locator('#oc-full');
   for(const [label,value] of [['Фактическая себестоимость','120 ₽'],['Фактическая прибыль','280 ₽'],
    ['Прогноз прибыли','980 ₽'],['Прогноз по начислениям','880 ₽']])await expect(metric(finance,label)).toHaveText(value);
@@ -2521,7 +2526,7 @@ test('first WORK candidate: one order preserves the salary budget through stage 
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const project=()=>page.evaluate(id=>window.otJointAnalytics(id).summary,id);
  const card=()=>page.locator('[data-orders-open="'+id+'"]').click();
- const finance=()=>page.getByRole('tab',{name:'Финансы',exact:true}).click();
+ const finance=()=>openCardFinance(page);
  const menu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус ·'});
  const status=page.locator('#oc-status');
  const changeStatus=async to=>{
@@ -2975,7 +2980,7 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
   await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
   expect(await read()).toEqual(before);
  };
- const finance=()=>card.getByRole('tab',{name:'Финансы',exact:true}).click();
+ const finance=()=>openCardFinance(page);
  const complete=async(i,qty,rate)=>{
   await open(kids[i]);await finance();
   await expectInlineLedger(page);
