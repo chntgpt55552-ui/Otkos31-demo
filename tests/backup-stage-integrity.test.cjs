@@ -114,3 +114,16 @@ test('numbered stage is dated against its actual issue, including a return and r
  for(const date of ['2026-01-05','2026-01-02',null,''])
   assert.throws(()=>check(date),/раньше выдачи/);
 });
+
+test('new crew wages round decimal products once without rewriting an older stage',()=>{
+ for(const [qty,rate,expected] of [[4.43,250.50,1109.72],[5.5,250.01,1375.06],[3.013,305,918.97],[1.0049999,1,1],[1e-5,500,.01]]){
+  const args={plan,events:[],work,brigade,event:{...event,qty,rate},rate,journal:[work]};
+  const [wage]=globalThis.OtBrigadeStage.prepare(args).entries;
+  assert.equal(wage.amount,expected);
+  assert.equal(globalThis.OtBrigadeWork.prepareWage(args).wage.amount,expected);
+  assert.equal(globalThis.OtOrderFinanceBreakdown.workProgress([work,wage]).get(work).performed,qty);
+ }
+ const prior={...stage,qty:4.43,price:250.50,amount:1109.71};
+ assert.doesNotThrow(()=>validate([work,prior]));
+ assert.equal(prior.amount,1109.71);
+});

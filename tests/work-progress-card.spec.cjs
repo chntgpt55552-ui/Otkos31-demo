@@ -594,3 +594,70 @@ test('Recalculate only suggested stock after editing a batch and keep manual use
  await expect(panel).toContainText('20 из 100');
  await expect(panel).toContainText('осталось 80');
 });
+
+test('A partial stock return changes the next suggestion and stage history after reload',async({page})=>{
+ const {form,panel}=await openReport(page,320);
+ const count=form.getByLabel('Количество проёмов');
+ const fill=form.getByRole('button',{name:'Заполнить по спецификации'});
+ await count.fill('30');await fill.click();await post(page,form);
+ const db=await read(page),issue=db.journal.find(t=>t.kind==='stockOut'&&t.materialId==='foam');
+ expect(issue.qty).toBe(3);
+ await page.evaluate(t=>{window.otReturnStock(t.id,1,'Основной склад',t.date,'Остаток');},issue);
+ await page.goto('http://127.0.0.1:8080/');await enter(page);
+ await panel.locator(':scope > summary').click();
+ await panel.locator('article summary').click();
+ await expect(panel).toContainText('Пена 3 бал. · возврат 1 · расход 2 бал.');
+ await panel.getByRole('button',{name:'Отметить проёмы'}).click();
+ await count.fill('20');await fill.click();
+ await expect(form.getByLabel(/Основной склад: Пена/)).toHaveValue('3');
+ await expect(form.getByLabel(/Основной склад: Лента/)).toHaveValue('2');
+ await post(page,form);
+ await expect(panel).toContainText('50 из 100');
+ const after=await read(page);
+ expect(after.journal.filter(t=>t.kind==='stockReturn')).toHaveLength(1);
+ expect(after.journal.find(t=>t.id===issue.id)).toEqual(issue);
+ expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+});
+
+test('Stage preview, confirmation, wage, cash and balance agree to the kopeck',async({page})=>{
+ const {form,panel}=await openReport(page,360);
+ await form.getByLabel('Количество проёмов').fill('1');
+ await form.getByLabel('Тариф этапа').fill('250.01');
+ await expect(form.locator('[data-stage-money]')).toContainText(/1\s375,06/);
+ await form.getByLabel('Зарплата выплачена').check();
+ await form.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ let question='';
+ page.once('dialog',async d=>{question=d.message();await d.accept()});
+ await form.locator('[data-stage-save]').click();
+ expect(question).toMatch(/Начислить 1\s375,06/);
+ await expect(panel).toContainText('Выплата · Исполнено');
+ await page.reload();
+ const db=await read(page);
+ expect(db.journal.filter(t=>t.kind==='salaryPlan'||t.kind==='salaryPay').map(t=>t.amount)).toEqual([1375.06,1375.06]);
+ expect(await page.evaluate(()=>window.otFinancialSummary('root'))).toMatchObject({salaryAccrued:1375.06,salaryPaid:1375.06,salaryOwed:0});
+});
+
+test('Pending orders include a finished job until the last crew payment',async({page})=>{
+ const panel=await open(page,[{...work,orderId:'root'}],[order]);
+ if(!await panel.evaluate(e=>e.open))await panel.locator(':scope > summary').click();
+ await post(page,await stage(page,panel,2.5));
+ const pending=async()=>{
+  await page.goto('http://127.0.0.1:8080/');
+  await page.locator('#ot-orders-execution').evaluate(el=>{el.value='pending';el.dispatchEvent(new Event('change',{bubbles:true}))});
+  return page.locator('[data-orders-open="root"]');
+ };
+ for(const amount of [200,400]){
+  await expect(await pending()).toHaveCount(1);await enter(page);
+  if(!await panel.evaluate(e=>e.open))await panel.locator(':scope > summary').click();
+  await panel.locator('article summary').click();
+  await panel.getByRole('button',{name:'Отметить выплату'}).click();
+  await panel.getByLabel('Сумма выплаты').fill(String(amount));
+  await panel.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+  page.once('dialog',d=>d.accept());
+  await panel.getByRole('button',{name:'Записать выплату'}).click();
+ }
+ await expect(await pending()).toHaveCount(0);
+ const {journal}=await read(page);
+ expect(journal.filter(t=>t.kind==='salaryPlan')).toHaveLength(1);
+ expect(journal.filter(t=>t.kind==='salaryPay')).toHaveLength(2);
+});

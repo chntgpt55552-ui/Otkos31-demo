@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.44.3-ba8a8b7f6902833e';
+const CACHE='otkos31-demo-v127-preview31.44.4-14751488f30b8bfc';
 const ASSETS=[
  [
   "./",
-  "sha256-dXKPO3T8wKmWIvlp7e4178oMDdSj5b3sEo1zM4/hfsk="
+  "sha256-eK2xaz/0z7PKx3HaL9yc6JN61gKS9AAsO8BW2YLYeQw="
  ],
  [
   "icon-512.png",
@@ -65,16 +65,20 @@ const ASSETS=[
   "sha256-SFtsf5m6tf412h1ByeTy5k9L4Hc00m7Be8hpkZhR7eg="
  ],
  [
+  "decimal-money.js",
+  "sha256-xnqclkJs5ZBHRjaQDnVxkHCCzsSGtWRRzcGWBVqVq78="
+ ],
+ [
   "brigade-work.js",
-  "sha256-2TCzieeIbhIBVZ9hc6hSy3ivcztD6xYjH0bR+Y3k57M="
+  "sha256-KmuwmFo/s6f4Exs9YhaLI3RBe3kXdR34FTRK4gC4g4o="
  ],
  [
   "brigade-stage.js",
-  "sha256-TTO9BdWk+WBd9pvkI6BbGu/hyB7vseQlhYjs/Y1T6ew="
+  "sha256-R4xYfdcuT4n8AQcxLcooNkn61Zu9ZVXPd9exD/i+AoM="
  ],
  [
   "material-usage-plan.js",
-  "sha256-v9FJNBBtYbWl3nDPCrLGw+KeI1XkCf0cedxsJ8Y8IcA="
+  "sha256-McNqnU9F+V+NjMHhupQf8OXloXX/za7JINBKNCEjK2I="
  ],
  [
   "brigade-card.js",

@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const api = globalThis.OtOrderFinanceBreakdown;
+const decimalMoney = fs.readFileSync(path.join(__dirname, '../decimal-money.js'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 function section(start, end) {
  const from = html.indexOf(start), to = html.indexOf(end, from);
@@ -31,7 +32,7 @@ test('stage remainder corrects floating-point noise without rounding genuine fra
 });
 test('a frozen common crew advance offsets only unallocated wages of the same crew and order',()=>{
  const debt=vm.runInNewContext([
-  section('const otCashKinds =','function otSameData('),
+  decimalMoney, section('const otCashKinds =','function otSameData('),
   section('function txSettled(', '\n'),
   section('function brigadeCommonBalance(', 'function migrateLegacyBrigadePayments('),
   'wageDebtFor',
@@ -49,7 +50,7 @@ test('a frozen common crew advance offsets only unallocated wages of the same cr
 });
 test('a crew with no wage stage keeps a new advance without migrating unrelated legacy payments',()=>{
  const {freezeBrigadePayment,brigadeMemberBalances,brigadeCommonBalance,migrateLegacyBrigadePayments}=vm.runInNewContext([
-  section('const otCashKinds =','function otSameData('),
+  decimalMoney, section('const otCashKinds =','function otSameData('),
   section('function txSettled(', '\n'),
   section('function brigadeCommonBalance(', 'function orderProfitFor('),
   '({freezeBrigadePayment,brigadeMemberBalances,brigadeCommonBalance,migrateLegacyBrigadePayments})',
@@ -67,7 +68,7 @@ test('a crew with no wage stage keeps a new advance without migrating unrelated 
 });
 // Load the shipped settlement, kopeck arithmetic and profit functions together.
 const profitFor = vm.runInNewContext([
- section('const otCashKinds =', 'function otSameData('),
+ decimalMoney, section('const otCashKinds =', 'function otSameData('),
  section('function txSettled(', '\n'),
  section('function orderProfitFor(', 'window.otWorkAnalytics ='),
  'orderProfitFor'
@@ -212,7 +213,7 @@ test('reversing a stage from a completed line changes work fact and leaves actua
 
 test('the status write guard checks the whole project in the candidate journal', () => {
  const guard=vm.runInNewContext([
-  section('const otCashKinds =', 'function otSameData('),
+  decimalMoney, section('const otCashKinds =', 'function otSameData('),
   section('function txSettled(', '\n'),
   section('function otStatusIssues(', 'function otStatusIcon('),
   section('function otScopedEntries(', 'function otFilteredEntries('),
