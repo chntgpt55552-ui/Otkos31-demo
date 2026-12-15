@@ -2141,6 +2141,11 @@ test('mobile order operations independently revise, reverse and refund through t
  const open=()=>page.getByRole('button',{name:'Корректировка и возврат'}).click();
  const preview=()=>dialog.getByRole('button',{name:'Предпросмотр'}).click();
  const post=()=>dialog.getByRole('button',{name:'Провести'}).click();
+ const postAndWait=async()=>{
+  await post();
+  // Web Locks can still be waiting for the journal after the click returns.
+  await expect(dialog).toHaveCount(0);
+ };
  const reason=(value)=>dialog.getByLabel('Причина').fill(value);
  await open();
  await dialog.getByLabel('Вид работ',{exact:true}).fill('Подоконники');
@@ -2151,14 +2156,14 @@ test('mobile order operations independently revise, reverse and refund through t
  await preview();
  await expect(dialog).toContainText('1\u00a0000 ₽ → 1\u00a0300 ₽');
  expect(await summary()).toMatchObject({accrued:1000,performed:400,received:500,currentProfit:280});
- await post();
+ await postAndWait();
  expect(await summary()).toMatchObject({accrued:1300,performed:400,received:500,currentProfit:280,finalMargin:1180});
  await open();
  await dialog.getByLabel('Тип операции').selectOption('executionReversal');
  await reason('Ошибочно подтверждён этап');
  await preview();
  await expect(dialog).toContainText('400 ₽ → 0 ₽');
- await post();
+ await postAndWait();
  expect(await summary()).toMatchObject({accrued:1300,performed:0,received:500,currentProfit:-120,finalMargin:1180});
  await open();
  await dialog.getByLabel('Тип операции').selectOption('executionReversal');
@@ -2177,7 +2182,7 @@ test('mobile order operations independently revise, reverse and refund through t
  await dialog.getByLabel('Сумма, ₽').fill('125.25');
  await preview();
  await expect(dialog).toContainText('500 ₽ → 374,75 ₽');
- await post();
+ await postAndWait();
  expect(await summary()).toMatchObject({accrued:1300,performed:0,received:374.75,
   receivable:925.25,currentProfit:-120,finalMargin:1180,customerRefunds:125.25});
  await open();
@@ -2252,7 +2257,7 @@ test('mobile order operations independently revise, reverse and refund through t
  await reason('Согласована отмена остатка работ');
  await preview();
  await expect(dialog).toContainText('1\u00a0300 ₽ → 400 ₽');
- await post();
+ await postAndWait();
  expect(await summary()).toMatchObject({accrued:400,performed:0,received:0,
   receivable:400,currentProfit:-120,finalMargin:280,customerRefunds:500});
 
