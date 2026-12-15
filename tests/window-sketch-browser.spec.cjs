@@ -25,3 +25,16 @@ test('UX-04: measurement and document bridge available in running application',a
  }));
  expect(result).toEqual({board:'function',packet:'function',bridge:'function'});
 });
+test('UX-04: montage PDF renders custom contour and independent depths',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ const result=await page.evaluate(async()=>{
+  const doc={title:'Монтаж и раскрой',project:'Тестовый объект',tag:'Тест',blocks:[{sketch:{
+   mark:'Т1',name:'Проём',w:{mode:'custom',count:1,nodes:[{x:0,y:0},{x:1200,y:0},{x:1400,y:500},{x:1200,y:1420},{x:0,y:1420}],parts:[{side:'Левая',depth:210},{side:'Правая',depth:450}]}
+  },labels:[]}]};
+  const pdf=window.OtCalcPacket.pdf(doc);
+  const bytes=pdf instanceof Blob?new Uint8Array(await pdf.arrayBuffer()):new Uint8Array(pdf);
+  return {length:bytes.length,header:String.fromCharCode(...bytes.slice(0,5))};
+ });
+ expect(result.header).toBe('%PDF-');
+ expect(result.length).toBeGreaterThan(1000);
+});
