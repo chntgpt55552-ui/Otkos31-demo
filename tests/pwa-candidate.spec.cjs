@@ -733,11 +733,12 @@ test('staged wages preserve the legacy budget and prevent old PWA from editing s
  }
 });
 
-for(const [baselineSha,packageDigest,hasBadge,schema=7] of [
+for(const [baselineSha,packageDigest,hasBadge,schema=7,interrupt=false] of [
  ['15ec2a3d1c20c5a0acebb58408c0bd28ff5ff774','003555235c8433d1cf6cfde8fada1ee153e50a2965811bb8d032b7bda7550776',false],
  ['410530c3e2359be2934f78a94ec67f643ca85a29','531fc3861fec3364146defb908541319475231cce12026cb355dfde1b2fbd515',true],
  ['79424114f3d6797fe8185698a12756370d73f481','3a7132b76491499acadfec5b210f9d81f0c341db87ddb695b9ebb0936c181001',true,10],
  ['8b1882e951fb13b3d5729be73fcaa9f4ee6ac1e7','92dd82bf061ffda0786d1db15d767bf30d98b54acc6ce318618b70cfc4d95f02',true,10],
+ ['52ecb4c6bfbba42d7a5877d63bffb3363d4e1821','d66a73f405036e2ee4dad3321d19ccb1b0f030a7d4f263df2719579b661d2067',true,10,true],
 ])test(hasBadge?'TEST '+baselineSha.slice(0,7)+' keeps schema '+schema+' through update, offline and code rollback':'installed TEST identifies the exact active build after upgrade, offline reopening and rollback',async({browser})=>{
  test.setTimeout(50000);
  let initial=hasBadge?JSON.stringify({...fixture,schemaVersion:schema}):bytes, stock=null;
@@ -759,9 +760,10 @@ for(const [baselineSha,packageDigest,hasBadge,schema=7] of [
  const productionBaseline=buildTestPwa(baselineRead,{origin:'https://otkos31org.github.io',sha:baselineSha});
  expect(digest(JSON.stringify([...productionBaseline.keys()].sort().map(name=>[name,digest(productionBaseline.get(name))]))))
   .toBe(packageDigest);
- let served,buildFileRequests=0;
+ let served,buildFileRequests=0,broken=false,failures=0;
  const server=createServer((req,res)=>{
   const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
+  if(broken&&name==='index.html'){failures++;res.writeHead(503).end();return;}
   if(name==='BUILD.txt')buildFileRequests++;
   const contents=served?.get(name);
   if(!contents){res.writeHead(404).end();return;}
@@ -801,17 +803,37 @@ for(const [baselineSha,packageDigest,hasBadge,schema=7] of [
  expect(identity(candidate)).toEqual(identity(baseline));
  served=baseline;
  try{
-  await context.addInitScript(([k,initial,stock,expectedOrigin])=>{
+  let page=await context.newPage();
+  // Seed the first page only. A lost database must not be silently recreated on relaunch.
+  await page.addInitScript(([k,initial,stock,expectedOrigin])=>{
    if(location.origin!==expectedOrigin||localStorage.getItem(k)!==null)return;
    localStorage.setItem(k,initial);
    if(stock!==null)localStorage.setItem('otRemnantsV1',stock);
   },[key,initial,stock,origin]);
-  let page=await context.newPage();
   await page.goto(origin);
   await stable(page,baseline);
   await expectBaselineBadge(page);
   expect(await data(page)).toEqual([initial,stock]);
   served=candidate;
+  if(interrupt){
+   broken=true;
+   await page.evaluate(async()=>{
+    const reg=await navigator.serviceWorker.getRegistration();
+    const failed=new Promise(resolve=>navigator.serviceWorker.addEventListener('message',function onError(e){
+     if(e.data?.type==='OT_UPDATE_ERROR'){navigator.serviceWorker.removeEventListener('message',onError);resolve();}
+    }));
+    await reg.update();await failed;
+   });
+   expect(failures).toBe(2);
+   await expect.poll(()=>page.evaluate(async()=>!(await navigator.serviceWorker.getRegistration()).installing)).toBe(true);
+   await page.close();
+   await context.setOffline(true);
+   page=await context.newPage();await page.goto(origin);
+   await expectBaselineBadge(page);
+   expect(await data(page)).toEqual([initial,stock]);
+   expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+   broken=false;await context.setOffline(false);
+  }
   await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
   await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
   await expectBaselineBadge(page);

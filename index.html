@@ -784,6 +784,24 @@ dialog.oc-picker.ot-stage .stage-openings{margin:2px 0}
 dialog.oc-picker.ot-stage input:not([type=checkbox]),dialog.oc-picker.ot-stage select{
  font-size:16px;box-sizing:border-box;height:44px;min-height:44px;line-height:normal;padding:5px 8px;margin:2px 0 0;max-width:100%}
 dialog.oc-picker.ot-stage .stage-fields button{margin:0 0 4px}
+dialog.ot-stage .stage-materials{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+dialog.ot-stage .stage-materials h4,dialog.ot-stage .stage-materials button{margin:0;width:auto}
+dialog.ot-stage .stage-materials button{flex:none;padding:6px 10px;background:#38332a;color:#f0c986}
+dialog.ot-stage .stage-stock input[data-suggested]{border-color:#80dbac}
+dialog.ot-stage .stage-stock label{line-height:1.28}
+dialog.ot-stage .stage-stock :is(label,small)+small{margin-top:7px}
+dialog.ot-stage .stage-openings .stage-left{color:#80dbac;font-weight:600}
+dialog.ot-stage .stage-crew{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:end;gap:6px}
+dialog.ot-stage .stage-crew button{width:44px;margin:0 0 4px;color:#e5b970;background:#38332a;font-size:21px}
+dialog.ot-stage .stage-crew label{min-width:0}
+dialog.ot-stage .stage-crew select{width:100%;margin-bottom:0}
+dialog.ot-stage .stage-crew+section{padding:4px 0}
+dialog.ot-stage .stage-crew+section button{margin:4px 0}
+@media(max-width:360px){
+ dialog.oc-picker.ot-stage [data-stage-money]{font-size:13px}
+ dialog.oc-picker.ot-stage .stage-stock label{margin:2px 0}
+ dialog.oc-picker.ot-stage .stage-materials{margin-top:0}
+}
 dialog.oc-picker.ot-stage [data-stage-money]{padding:4px 0}
 dialog.oc-picker.ot-stage .stage-pay{margin:0}
 dialog.oc-picker.ot-stage footer{bottom:-12px}
@@ -837,7 +855,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.44.2';
+window.otVersion = '127-preview31.44.3';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -4111,6 +4129,8 @@ function otReviewInstallTargets({targetIds,work,event,stageEntries,brigade,mater
  for(const targetId of targetIds){
   const item=items.find(i=>i.target.id===targetId);
   if(item?.status!=='issued')throw Error('Деталь не выдана или уже смонтирована');
+  if(item.target.opening&&!selection&&window.OtOpeningProgress.read(database,work))
+   throw Error('Для этой детали выберите проём в отчёте.');
   if(selection&&item.target.opening&&!selection.openingIdsV1.includes(otReviewOpeningKey(order,item.target)))
    throw Error('Деталь №'+item.piece.number+' относится к другому проёму.');
   if(item.issue.date>event.date)throw Error('Монтаж не может быть раньше выдачи');
@@ -6396,7 +6416,7 @@ function otStageBalance(wage,journal){
  // assigned to an arbitrary opening when there are several unpaid stages.
  const available=Math.min(left,debt);
  return {available,paid,status:!available?'Выплата · Исполнено':
-  paid?'Выплата · частично, '+money(paid/100):'Выплата · Не исполнено'};
+  paid?'Выплата · частично, '+money(paid/100)+' · к выплате '+money(available/100):'Выплата · Не исполнено'};
 }
 function otBuildStagePay(wage,journal,{account,amount,date,id}){
  const cents=otExactCents(amount);
@@ -6474,8 +6494,9 @@ function otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening}){
  const update=()=>{
   const selected=chosen();
   const valid=selected.length>0&&Number(number.value)===selected.length;
-  title.textContent=valid?'№ '+otStageNumbers(selected.map(i=>i.no))+' · Изменить':
+  title.textContent=valid?'№ '+otStageNumbers(selected.map(i=>i.no)):
    number.value?'Укажите от 1 до '+open.length:'Выбрать по номерам';
+  if(valid)add('span',' · Останется '+(open.length-selected.length)+' из '+model.total,title).className='stage-left';
   all.textContent=picked.size===open.length?'Сбросить':'Все '+open.length;
   for(const [b,item] of buttons)b.setAttribute('aria-pressed',String(picked.has(item.id)));
   qty.value=valid?String(Math.round(selected.reduce((n,i)=>n+i.qty,0)*1e6)/1e6):'';
@@ -6536,10 +6557,21 @@ try{setup=otStageWageSetup(database.journal,source);}
 catch(error){if(inline)throw error;alert(error.message);return;}
 const {budget,legacy}=setup;
 const mapped=window.OtOpeningProgress.read(database,source);
-// Keep volume entry in the legacy transaction editor and the per-piece installation flow.
-// Once the first numbered stage is posted, the same work always needs its remaining IDs.
-const model=(inline&&selectedTarget==null||mapped?.completed||mapped?.blocked)?mapped:null;
+const owner=database.orders.find(o=>String(o.id)===String(work.orderId));
+const detailLedger=owner?.reviewStockLinksV1?.length?otReviewStockLedger():null;
+const detailItems=detailLedger?otReviewStockStageItems(owner,detailLedger).filter(x=>x.status==='issued'):[];
+const selectable=selectedTarget==null?detailItems:detailItems.filter(row=>row.target.id===selectedTarget);
+if(selectedTarget!=null&&selectable.length!==1)throw Error('Деталь не выдана или уже смонтирована');
+// A numbered part from the cut sheet must resolve to the same physical
+// opening even when it is the very first stage. Keep legacy volume entry.
+const target=selectedTarget!=null?selectable[0].target:null;
+const model=(inline||mapped?.completed||mapped?.blocked||target?.opening||
+ (selectedTarget==null&&detailItems.some(x=>x.target.opening)))?mapped:null;
 if(model?.blocked)throw Error(model.blocked);
+if(model&&target?.opening){
+ initialOpening=otReviewOpeningKey(owner,target);
+ if(!model.items.some(i=>i.id===initialOpening))throw Error('Деталь относится к другому виду работ. Проверьте выбранную работу.');
+}
 if(initialOpening!=null&&!model)throw Error('Нет точной связи проёма с планом работ.');
 const d=document.createElement('dialog');
 d.className='oc-picker ot-stage';d.setAttribute('aria-label','Подтверждение исполнения');
@@ -6547,7 +6579,6 @@ const add=(tag,label='',parent=d)=>{
  const e=document.createElement(tag);e.textContent=label;parent.append(e);return e;
 };
 const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:12});
-const owner=database.orders.find(o=>String(o.id)===String(work.orderId));
 add('h3',model?'Выполнение по проёмам':'Подтверждение исполнения');
 add('strong',work.name);
 add('small',[owner?.name,'Осталось '+fmt(remaining)+' из '+fmt(work.qty)+' '+work.unit].filter(Boolean).join(' · '));
@@ -6566,7 +6597,8 @@ rate.setAttribute('aria-label','Тариф этапа');rate.type='number';rate.
 const all=add('button','Полностью',fields),part=add('button','Частично',fields);
 all.onclick=()=>{qty.value=remaining;refresh();};
 part.onclick=()=>{qty.value='';qty.focus();refresh();};
-const crewLabel=add('label','Бригада');
+const crewRow=add('div');crewRow.className='stage-crew';
+const crewLabel=add('label','Бригада',crewRow);
 const crew=add('select','',crewLabel);
 crew.setAttribute('aria-label','Бригада');
 const crews=(otReadDirectories().brigadesV1||[]).filter(x=>!x.archived);
@@ -6577,12 +6609,19 @@ const inOrder=crews.filter(x=>owner?.brigadeIds?.includes(x.id));
 if(assigned.length===1)crew.value=assigned[0].id;
 else if(inOrder.length===1)crew.value=inOrder[0].id;
 else if(crews.length===1&&model)crew.value=crews[0].id;
-const create=add('details');
-add('summary','Добавить бригаду',create);
+const addCrew=add('button','＋',crewRow);
+addCrew.type='button';addCrew.title='Добавить бригаду';addCrew.setAttribute('aria-label',addCrew.title);
+const create=add('section');
 const brigadeName=add('input','',add('label','Название бригады',create));
 const saveBrigade=add('button','Сохранить бригаду',create);
 const crewError=add('small','',create);crewError.setAttribute('role','alert');
-if(!crews.length){create.open=true;crewLabel.hidden=true;}
+const toggleCrew=open=>{
+ crewRow.hidden=!crews.length;create.hidden=!open;
+ addCrew.setAttribute('aria-expanded',String(open));
+ addCrew.textContent=open?'−':'＋';
+};
+toggleCrew(!crews.length);
+addCrew.onclick=()=>{toggleCrew(create.hidden);if(!create.hidden)brigadeName.focus();};
 saveBrigade.onclick=()=>{
  try{
   const raw=window.otStorage.getItem(otDirectoryKey);
@@ -6596,7 +6635,7 @@ saveBrigade.onclick=()=>{
   window.otStorage.setItem(otDirectoryKey,JSON.stringify(dirs));
   const saved=otActiveStageBrigade(id);
   crews.push(saved);crew.add(new Option(saved.name,id));crew.value=id;
-  crewLabel.hidden=false;post.disabled=false;brigadeName.value='';crewError.textContent='';create.open=false;
+  toggleCrew(false);post.disabled=false;brigadeName.value='';crewError.textContent='';crew.focus();
   crew.dispatchEvent(new Event('change'));
  }catch(error){crewError.textContent=error.message;}
 };
@@ -6606,9 +6645,10 @@ const reversedStage=database.journal.some(t=>t.kind==='executionReversal'&&t.don
 const oldPlan=legacy?legacy.person+' · '+money(budget.amount)+' будут перенесены из долга в план. Начисление только за этот этап.':'';
 if(oldPlan)add('small',oldPlan).dataset.stageNote='';
 if(reversedStage)add('small','После сторно прежняя зарплата сохранена. Проверьте тариф перед новым начислением.').dataset.stageNote='';
-let syncDetails;
+let syncDetails,syncUsage;
 const refresh=()=>{
  syncDetails?.();
+ syncUsage?.();
  const n=Number(qty.value),p=Number(rate.value);
  const valid=qty.value&&rate.value&&n>0&&n<=remaining+1e-8&&p>=0&&Number.isFinite(n*p);
  preview.textContent=valid?'Начисление: '+money(Math.round(n*p*100)/100)+' · '+
@@ -6631,33 +6671,35 @@ suggestRate();
 let pick;
 if(model){
  all.remove();part.remove();
- pick=otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening});
+ if(target?.opening){
+  const selected=window.OtOpeningProgress.select(database,source,[initialOpening]);
+  pick=()=>[initialOpening];
+  qty.readOnly=true;qty.value=String(selected.qty);refresh();
+ }else pick=otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening});
 }
-const stockTitle=add('h4','Расход материалов');
+const stockTitle=add('div');stockTitle.className='stage-materials';
+add('h4','Расход материалов',stockTitle);
+const fill=add('button','По плану',stockTitle);
+fill.setAttribute('aria-label','Заполнить по спецификации');
 const stockPanel=add('div');stockPanel.className='stage-stock';
 const stockInputs=[];
 const identified=[];
-const detailOrder=database.orders.find(o=>String(o.id)===String(work.orderId));
-const detailLedger=detailOrder?.reviewStockLinksV1?.length?otReviewStockLedger():null;
-const detailItems=detailLedger?otReviewStockStageItems(detailOrder,detailLedger).filter(x=>x.status==='issued'):[];
-const selectable=selectedTarget==null?detailItems:detailItems.filter(row=>row.target.id===selectedTarget);
-if(selectedTarget!=null&&selectable.length!==1)throw Error('Деталь не выдана или уже смонтирована');
 if(selectable.length){
  const group=add('fieldset',''),legend=document.createElement('legend');legend.textContent=selectedTarget==null?'Выданные складские детали':'Выбранная номерная деталь';group.append(legend);
  for(const row of selectable){
   const label=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.checked=input.disabled=selectedTarget!=null;
-  const openingKey=model?otReviewOpeningKey(detailOrder,row.target):null;
+  const openingKey=model?otReviewOpeningKey(owner,row.target):null;
   const opening=openingKey&&model.items.find(i=>i.id===openingKey);
   const caption='№'+row.piece.number+' · '+otReviewStockTargetLabel(opening?{...row.target,copyNo:opening.no}:row.target);
   label.append(input,' '+caption+' · '+row.area+' м²');group.append(label);
-  identified.push({id:row.target.id,input,caption,openingKey});
+  identified.push({id:row.target.id,input,caption,openingKey,numbered:!!row.target.opening});
  }
  if(model&&selectedTarget==null){
   syncDetails=()=>{
    const ids=new Set(pick());
-   for(const {input,openingKey} of identified){
-    input.disabled=openingKey!=null&&!ids.has(openingKey);
+   for(const {input,openingKey,numbered} of identified){
+    input.disabled=numbered&&!ids.has(openingKey);
     if(input.disabled)input.checked=false;
     input.parentElement.hidden=input.disabled;
    }
@@ -6674,10 +6716,9 @@ if(orderRows.filter(t=>t.kind==='accrual').length===1){
    !specification.some(p=>p.materialId===t.materialId&&p.unit===t.unit))specification.push({...t,workId:work.id});
 }
 const estimateNotice=add('small');estimateNotice.setAttribute('role','status');
-const fill=add('button','Заполнить по спецификации');
 const stockHint=add('small','Пустые поля не списываются.');
 const showStock=()=>{
- const previous=new Map(stockInputs.map(x=>[x.key,x.input.value]));
+ const previous=new Map(stockInputs.map(x=>[x.key,x.input]));
  stockPanel.replaceChildren();stockInputs.length=0;
  const materials=window.otMaterialCore.read().items;
  const report=window.otStockReport(database.journal,materials);
@@ -6707,7 +6748,18 @@ const showStock=()=>{
   const input=add('input','',label);
   input.type='number';input.inputMode='decimal';input.min='0';input.max=String(s.qty);input.step='any';input.placeholder='0';
   const key=JSON.stringify([s.location,s.materialId,s.unit,s.prepared]);
-  input.value=previous.get(key)||'';
+  const old=previous.get(key);
+  if(old){
+   input.value=old.value;
+   if(old.hasAttribute('data-suggested'))input.dataset.suggested='';
+   if(old.hasAttribute('data-manual'))input.dataset.manual='';
+  }
+  input.oninput=()=>{
+   delete input.dataset.suggested;
+   input.dataset.manual='';
+   estimateNotice.textContent='Ручной расход сохраняется.';
+   stockHint.hidden=true;
+  };
   stockInputs.push({s,input,key,name:m.name});
  }
  for(const t of planRows)if(!t.materialId||!sources.some(s=>s.materialId===t.materialId))
@@ -6716,9 +6768,20 @@ const showStock=()=>{
  stockPanel.hidden=stockTitle.hidden=!stockInputs.length&&!planRows.length;
  stockHint.hidden=!stockInputs.length;fill.hidden=!stockInputs.length||!specification.length;
  estimateNotice.textContent='';
+ syncUsage?.(true);
 };
 crew.addEventListener('change',showStock);showStock();
-fill.onclick=()=>{
+// Recalculate only suggestions requested by the installer. Preserve actual
+// entries, including a deliberate zero or a field cleared by hand.
+let autoUsage=false,lastQuantity;
+syncUsage=(force=false)=>{
+ if(!autoUsage||!force&&lastQuantity===qty.value)return;
+ stockHint.hidden=true;
+ lastQuantity=qty.value;
+ for(const {input} of stockInputs)if(input.hasAttribute('data-suggested')){
+  input.value='';delete input.dataset.suggested;
+ }
+ if(!(Number(qty.value)>0)){estimateNotice.textContent='Укажите объём для расчёта расхода.';return;}
  try{
   const proposed=window.OtMaterialUsagePlan.propose({work,completed:done,quantity:Number(qty.value),specification,actual:database.journal});
   if(!proposed.length){estimateNotice.textContent='Нет расчётного расхода для этого этапа.';return;}
@@ -6726,13 +6789,21 @@ fill.onclick=()=>{
   for(const p of proposed){
    const matches=stockInputs.filter(({s})=>s.materialId===p.materialId&&s.unit===p.unit&&s.prepared===p.prepared);
    const name=window.otMaterialCore.read().items.find(m=>m.id===p.materialId)?.name||'Материал';
+   if(matches.length===1&&matches[0].input.hasAttribute('data-manual'))continue;
    if(matches.length===1&&p.qty<=matches[0].s.qty&&!matches[0].input.value){
     matches[0].input.value=String(Number(p.qty.toFixed(8)));
+    matches[0].input.dataset.suggested='';
     const details=matches[0].input.closest('details');if(details)details.open=true;
    }else missing.push(name+' · '+fmt(p.qty)+' '+p.unit);
   }
-  estimateNotice.textContent=missing.length?'Сверьте вручную: '+missing.join(', '):'Расчёт заполнен. Проверьте фактический расход.';
+  estimateNotice.textContent=missing.length?'Сверьте вручную: '+missing.join(', '):
+   stockInputs.some(x=>x.input.hasAttribute('data-manual'))?'План пересчитан. Ручной ввод сохранён.':'По плану. Проверьте расход.';
  }catch(err){estimateNotice.textContent=err.message;}
+};
+fill.onclick=()=>{
+ autoUsage=true;
+ for(const {input} of stockInputs)if(!input.value&&input.validity.valid)delete input.dataset.manual;
+ syncUsage(true);
 };
 const payLabel=add('label');payLabel.className='stage-pay';
 const paid=add('input','',payLabel);paid.type='checkbox';paid.setAttribute('role','switch');payLabel.append('Зарплата выплачена');

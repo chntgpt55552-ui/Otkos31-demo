@@ -517,6 +517,7 @@ test('Invalid account rolls back the report and two partial settlements keep a s
   const totals=await page.evaluate(()=>window.otFinancialSummary('root'));
   expect(totals).toMatchObject({salaryAccrued:3300,salaryOwed:amount===1000?2300:0,performed:11000});
   await expect(panel).toContainText(amount===1000?'Выплата · частично':'Выплата · Исполнено');
+  if(amount===1000)await expect(panel).toContainText(/к выплате 2\s300/);
  }
  const final=await read(page);
  expect(final.journal.filter(t=>t.kind==='salaryPlan')).toHaveLength(1);
@@ -556,4 +557,40 @@ test('Compact reversal identifies the exact period and openings while preserving
  await expect(panel).toContainText('0 из 100');
  expect(await page.evaluate(()=>window.otFinancialSummary('root'))).toMatchObject({salaryAccrued:49500,salaryOwed:0,salaryPaid:49500,performed:0});
  expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+});
+
+test('Recalculate only suggested stock after editing a batch and keep manual use',async({page})=>{
+ const {form,panel}=await openReport(page,360);
+ const count=form.getByLabel('Количество проёмов');
+ await count.fill('30');
+ const foam=form.getByLabel(/Основной склад: Пена/),tape=form.getByLabel(/Основной склад: Лента/);
+ await form.getByRole('button',{name:'Заполнить по спецификации'}).click();
+ await expect(foam).toHaveValue('3');
+ await tape.fill('0');
+ await count.fill('25');
+ await expect(foam).toHaveValue('2.5');
+ await expect(tape).toHaveValue('0');
+ await tape.clear();
+ await count.fill('15');
+ await expect(tape).toHaveValue('');
+ await tape.fill('4');
+ await count.fill('10');
+ await expect(foam).toHaveValue('1');
+ await expect(tape).toHaveValue('4');
+ await expect(form).toContainText('Останется 90');
+ await form.getByRole('button',{name:'Добавить бригаду'}).click();
+ await expect(form.getByLabel('Название бригады')).toBeVisible();
+ await form.getByRole('button',{name:'Добавить бригаду'}).click();
+ await expect(form.getByLabel('Название бригады')).toBeHidden();
+ await count.clear();
+ await expect(foam).toHaveValue('');
+ await expect(tape).toHaveValue('4');
+ await count.fill('20');
+ await expect(foam).toHaveValue('2');
+ await expect(tape).toHaveValue('4');
+ await post(page,form);
+ const db=await read(page);
+ expect(db.journal.filter(t=>t.kind==='stockOut')).toMatchObject([{qty:2,materialId:'foam'},{qty:4,materialId:'tape'}]);
+ await expect(panel).toContainText('20 из 100');
+ await expect(panel).toContainText('осталось 80');
 });

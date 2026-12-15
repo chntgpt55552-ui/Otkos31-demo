@@ -302,9 +302,14 @@ async function openProduction(page,route){
 }
 
 
-test('mixed review: issued piece, grouped report, paid wage, reversal and photo archive',async({page,browser})=>{
+test('mixed review: subprojects, advance, returned piece, grouped report, paid wage, reversal and photo archive',async({page,browser})=>{
  page.on('dialog',d=>d.accept());
  const f=require('./fixtures/review-stock-issue.cjs')(),oid=f.orderId;
+ for(const id of ['east','west']){
+  f.db.orders.push({id,parent:oid,name:'Секция '+id,status:'В работе',date});
+ }
+ f.db.journal.push({id:'parent-advance',kind:'payment',orderId:oid,name:'Аванс',purpose:'Аванс',
+  date,paid:true,done:true,account:'Наличные',amount:750});
  const w=f.db.journal.find(t=>t.kind==='accrual');
  Object.assign(w,{name:'Ламинированные откосы',amount:2600,qty:2.6,wageRateOverride:300});
  f.db.journal.push({...w,id:'white',name:'Белые откосы',qty:6.8,amount:6800});
@@ -320,6 +325,8 @@ test('mixed review: issued piece, grouped report, paid wage, reversal and photo 
  await page.locator('[data-orders-open="'+oid+'"]').tap();
  await openProduction(page,'cut');
  const stocks=page.locator('[data-review-stock-links]');await stocks.locator('summary').click();
+ await byButton(stocks,'Выдать в заказ').tap();
+ await byButton(stocks,'Вернуть в резерв').tap();
  await byButton(stocks,'Выдать в заказ').tap();
  await page.keyboard.press('Escape');
  await page.getByRole('tab',{name:'Обзор',exact:true}).tap();
@@ -353,6 +360,7 @@ test('mixed review: issued piece, grouped report, paid wage, reversal and photo 
  await byButton(form,'Подтвердить и начислить').tap();
  await expect(form).toHaveCount(0);
  const posted=await read(page);
+ expect(posted.journal.filter(t=>t.reviewStockPhase).map(t=>t.reviewStockPhase)).toEqual(['issue','return','issue','install']);
  expect(posted.journal.filter(t=>t.reviewStockPhase==='install')).toMatchObject([{qty:.06,stockCost:6}]);
  expect(posted.journal.filter(t=>t.kind==='salaryPlan')).toMatchObject([{amount:360,openingNumbersV1:[4]}]);
  expect(await sum(page)).toMatchObject({performed:1200,salaryAccrued:360,salaryPaid:360,salaryOwed:0});
@@ -393,6 +401,10 @@ test('mixed review: issued piece, grouped report, paid wage, reversal and photo 
  const load=next.waitForEvent('load');
  await file();await load;
  expect(await read(next)).toEqual(reversed);
+ expect(reversed.orders.filter(o=>o.parent===oid).map(o=>o.id)).toEqual(['east','west']);
+ expect(reversed.journal.filter(t=>t.kind==='payment')).toMatchObject([{orderId:oid,amount:750}]);
+ expect(await sum(next)).toMatchObject({received:750});
+ expect(await next.evaluate(()=>['east','west'].map(id=>window.otFinancialSummary(id).received))).toEqual([0,0]);
  expect(await readLedger(next)).toEqual(await readLedger(page));
  expect(await integrity(next)).toEqual([]);
  expect(await sum(next)).toMatchObject({performed:0,salaryAccrued:360,salaryPaid:360,salaryOwed:0});
@@ -406,4 +418,50 @@ test('mixed review: issued piece, grouped report, paid wage, reversal and photo 
  expect(await read(next)).toEqual(reversed);
  expect(await readLedger(next)).toEqual(await readLedger(page));
  await c2.close();
+});
+
+test('Mounting from cutting preserves its measured opening after return and reissue',async({page})=>{
+ const f=require('./fixtures/review-stock-issue.cjs')(),oid=f.orderId;
+ const w=f.db.journal.find(t=>t.kind==='accrual');
+ Object.assign(w,{name:'Ламинированные откосы',amount:2600,qty:2.6,wageRateOverride:300});
+ f.db.journal.push({...w,id:'white',name:'Белые откосы',qty:6.8,amount:6800});
+ await page.addInitScript(f=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(f.db));localStorage.setItem('otRemnantsV1',JSON.stringify(f.ledger));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify(f.directory));
+ },f);
+ page.on('dialog',d=>d.accept());
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+oid+'"]').tap();
+ await openProduction(page,'cut');
+ const stocks=page.locator('[data-review-stock-links]');await stocks.locator('summary').click();
+ await byButton(stocks,'Выдать в заказ').tap();
+ await byButton(stocks,'Вернуть в резерв').tap();
+ const returned=await read(page);
+ expect(returned.journal.filter(t=>t.reviewStockPhase).map(t=>t.reviewStockPhase)).toEqual(['issue','return']);
+ await byButton(stocks,'Выдать в заказ').tap();
+ const issued=await read(page);
+ const work=stocks.getByLabel('Работа для монтажа');
+ await work.selectOption('white');
+ await byButton(stocks,'Оформить монтаж').tap();
+ await expect(page.locator('dialog.ot-stage')).toHaveCount(0);
+ await expect(stocks.getByRole('status')).toContainText('другому виду работ');
+ expect(await read(page)).toEqual(issued);
+ await work.selectOption(w.id);
+ await byButton(stocks,'Оформить монтаж').tap();
+ const form=page.locator('dialog.ot-stage');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('1.2');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveJSProperty('readOnly',true);
+ await expect(form).toContainText('проём 4');
+ await byButton(form,'Подтвердить и начислить').tap();
+ await expect(form).toHaveCount(0);
+ const posted=await read(page);
+ const moves=posted.journal.filter(t=>t.reviewStockPhase);
+ expect(moves.map(t=>t.reviewStockPhase)).toEqual(['issue','return','issue','install']);
+ expect(moves[3].reviewStockIssueId).toBe(moves[2].id);
+ expect(posted.journal.filter(t=>t.kind==='salaryPlan')).toMatchObject([{amount:360,openingNumbersV1:[4]}]);
+ await page.reload();
+ expect(await read(page)).toEqual(posted);
+ expect(await integrity(page)).toEqual([]);
 });
