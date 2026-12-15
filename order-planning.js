@@ -71,6 +71,8 @@ function specification(rows,parts,norms){
    id:(i+1)+'-'+(n+1),label:p.windowId+' · '+p.side+(p.segment?' · '+p.segment:''),
    finish:p.finish,rotate:!['arch','halfarch'].includes(p.geometry)&&p.fixed!==true,
    w:panel.length,h:panel.depth,profileLength,orderId:p.orderId,
+   ...(p.openingNos?.[n]!=null?{opening:{openingNo:p.openingNos[n],copy:p.copyNos?.[n]??n+1,
+    windowId:p.windowId,partId:p.partId,side:p.side,segment:p.segment,length:panel.length,depth:panel.depth}}:{}),
   });
  }
  const {metres,openings}=measurementVolume({rows,parts});
@@ -127,7 +129,7 @@ function compare(input,saved,shared=root.OtOrderShared){
   const panel=row(panelKey,format.material,'лист',result.sheets.length,price,'Материалы',f.sale);
   const costs=[panel,...common];
   const source=new Map(spec.items.map(p=>[p.id,p]));
-  const sheets=result.sheets.map(sheet=>({...sheet,width:f.length,height:f.width,parts:sheet.parts.map(p=>{const original=source.get(p.id);if(!original)throw Error('Не найдена исходная деталь');return {...p,orderId:original.orderId,label:original.label,finish:original.finish};})}));
+  const sheets=result.sheets.map(sheet=>({...sheet,width:f.length,height:f.width,parts:sheet.parts.map(p=>{const original=source.get(p.id);if(!original)throw Error('Не найдена исходная деталь');return {...p,orderId:original.orderId,label:original.label,finish:original.finish,...original.opening};})}));
   return {index,format,title,sheets,modes:result.modes,largest,panel:panel.amount,costs,total:sumCents(costs)};
  });
  return {...spec,config,variants,bars};

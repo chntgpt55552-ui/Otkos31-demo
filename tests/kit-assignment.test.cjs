@@ -168,3 +168,61 @@ test('DEV-006: disabled sides, segments and unlinked copies preserve the stock s
  for(const invalid of [[1,2],[-1,null,3],[2,null,2],[null,'7',null],false])
   assert.throws(()=>pack([{...numbered[0],openingNos:invalid}]),/номера проёмов/);
 });
+
+test('joint plans preserve the 23 openings and project labels in both formats without changing placement or cost',()=>{
+ const db=sample(),selected=[2,4,13,14,15,20,22];
+ const ids=itemList(db,'root').filter(i=>selected.includes(i.no)).map(i=>i.id);
+ const next=kit.assignProject(db,'root','hall',ids),snapshot=structuredClone(next);
+ const shared=vm.runInNewContext(fs.readFileSync('order-planning-shared.js','utf8')+';OtOrderShared');
+ const rows=[],parts=[],plain=[],expected=new Map();
+ for(const orderId of ['root','hall']){
+  const spec=types.projectWindowSpecification(types.projectMeasurementRows(next,orderId),m,expand);
+  const items=itemList(next,orderId);
+  for(const item of items)expected.set(item.no,[orderId,item.copy]);
+  const include=p=>({...p,orderId,windowId:orderId+' / '+p.windowId});
+  rows.push(...spec.rows);plain.push(...spec.parts.map(include));
+  parts.push(...kit.withOpeningNumbers(spec,{items}).map(include));
+ }
+ const options=globalThis.OtOrderPlanning.terms();
+ const run=parts=>JSON.parse(JSON.stringify(globalThis.OtOrderPlanning.compare({rows,parts},options,shared)));
+ const original=run(plain),numbered=run(parts);
+ assert.equal(numbered.variants.length,2);
+ for(const [index,variant] of numbered.variants.entries()){
+  const base=original.variants[index];
+  assert.ok(variant.sheets?.length,variant.error);
+  assert.deepEqual(variant.costs,base.costs);assert.equal(variant.total,base.total);
+  const positions=v=>v.sheets.map(s=>s.parts.map(({id,x,y,w,h,orderId})=>[id,x,y,w,h,orderId]));
+  assert.deepEqual(positions(variant),positions(base));
+  const all=variant.sheets.flatMap(s=>s.parts);
+  assert.equal(all.length,69);
+  for(const [no,ref] of expected){
+   const three=all.filter(p=>p.openingNo===no);
+   assert.deepEqual(three.map(p=>p.side).sort(),['Верхняя','Левая','Правая']);
+   for(const p of three){
+    assert.deepEqual([p.orderId,p.copy],ref);assert.ok(p.windowId.startsWith(ref[0]+' / '));
+    assert.equal(p.w*p.h,p.length*p.depth);
+   }
+  }
+ }
+ assert.deepEqual(next,snapshot);
+});
+
+test('joint plans notice equal-size opening exchanges and keep legacy snapshots readable',()=>{
+ const html=fs.readFileSync('index.html','utf8'),database=sample();
+ const extract=html.slice(html.indexOf('function otJointOpeningRefs('),html.indexOf('function otJointCutPreview('));
+ const ctx=vm.createContext({database,otProjectSpec:id=>types.projectWindowSpecification(types.projectMeasurementRows(database,id),m,expand)});
+ vm.runInContext(extract,ctx);
+ const orders=database.orders.slice(0,1),saved=ctx.otJointSnapshot(orders);
+ const [p]=JSON.parse(saved);
+ assert.equal(p.openingRefsV1.length,23);
+ assert.equal(ctx.otJointMeasurementsMatch(p),true);
+ const {openingRefsV1,...plain}=p,old=JSON.stringify([plain]);
+ assert.equal(ctx.otJointSnapshot(orders,old),old);
+ const items=itemList(database,'root');
+ items.reverse();orders[0].name='Новое название объекта';
+ assert.equal(ctx.otJointSnapshot(orders,saved),saved);
+ [items[0].copy,items[1].copy]=[items[1].copy,items[0].copy];
+ assert.equal(ctx.otJointMeasurementsMatch(p),false);
+ assert.notEqual(ctx.otJointSnapshot(orders,saved),saved);
+ assert.equal(ctx.otJointMeasurementsMatch(plain),true);
+});

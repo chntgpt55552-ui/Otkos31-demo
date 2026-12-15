@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.41.0-1ee31dc6d9482ba1';
+const CACHE='otkos31-demo-v127-preview31.41.0-0c1901b67c5e61ff';
 const ASSETS=[
  [
   "./",
-  "sha256-BelYPKHj21FQ77fKUjl3ScMxZ9BicCm2RATPzIx0aG8="
+  "sha256-tfhJj5yu4whb5VRZxC+MoWu0+cptx/PNm7S7e7wD0Go="
  ],
  [
   "icon-512.png",
@@ -90,7 +90,7 @@ const ASSETS=[
  ],
  [
   "cutting-map.js",
-  "sha256-Gy/MOr3nNF9egVXzQrMvryYzy7Z3N6fSwMFqjDOMiY0="
+  "sha256-WHpdHnN5SLDZ+CGbPKDdmJh6OBKCeLILiCz9n1PM9Zk="
  ],
  [
   "cutting-remnant-shape.js",
@@ -142,7 +142,7 @@ const ASSETS=[
  ],
  [
   "order-planning.js",
-  "sha256-RFHnl/170ohG9fRPqR6GGRfIGG2cJaY1pbD3egXV8tw="
+  "sha256-qWYvEdspR2/srBPG/CYUpXnq6rx8iFYL1Zqx1MaPjNw="
  ],
  [
   "order-planning-ui.js",

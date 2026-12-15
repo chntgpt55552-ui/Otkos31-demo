@@ -1040,8 +1040,10 @@ test('UX-04: individual cutting on a phone keeps physical numbers on all sides a
   const items=[7,23].map((no,i)=>({id:'phys-'+no,no,copy:i+1,rowId:'t',choice:{}}));
   localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,journal:[],orders:[{
    id:'sample-kit',name:'Учебный объект',parent:null,status:'Просчёт',openingKitV1:{items},
-   windowTypes:[{id:'t',number:1,name:'Окно',planned:2,revision:1,geometry}],
-   windowAllocations:[{projectId:'sample-kit',typeId:'t',quantity:2}]}]}));
+   windowTypes:[{id:'t',number:1,name:'Окно',planned:3,revision:1,geometry}],
+   windowAllocations:[{projectId:'sample-kit',typeId:'t',quantity:2},{projectId:'hall-kit',typeId:'t',quantity:1}]
+  },{id:'hall-kit',name:'Зал',status:'Просчёт',parent:'sample-kit',
+   openingKitV1:{items:[{id:'phys-13',no:13,copy:1,rowId:'t',choice:{}}]}}]}));
  },key);
  const {d,button,read}=await start(page,320,'Просчёт',true);
  const before=await read(),card=page.locator('#ot-order-card');
@@ -1064,5 +1066,12 @@ test('UX-04: individual cutting on a phone keeps physical numbers on all sides a
  };});
  await button('Печать / PDF').click();
  expect(numbers(await page.evaluate(()=>window.printedMarks))).toEqual([7,7,7,23,23,23]);
+ await button('Совместный раскрой подпроектов').click();
+ await button('Рассчитать').click();
+ await expect(marks).toHaveCount(9);
+ expect(numbers(await marks.allTextContents())).toEqual([7,7,7,13,13,13,23,23,23]);
+ await expect(d.locator('[data-cutting-parts] tbody')).toContainText('Зал / Окно');
+ await button('Печать / PDF').click();
+ expect(numbers(await page.evaluate(()=>window.printedMarks))).toEqual([7,7,7,13,13,13,23,23,23]);
  expect(await read()).toEqual(before);
 });

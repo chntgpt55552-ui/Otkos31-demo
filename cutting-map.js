@@ -64,7 +64,7 @@ function freeCells(sheet) {
 
 function partKey(part) {
  return JSON.stringify([part.windowId,part.partId,part.side,part.segment,
-  part.length,part.depth,part.geometry,part.material,part.finish === 'laminated',part.filmLG]);
+  part.length,part.depth,part.geometry,part.material,part.finish === 'laminated',part.filmLG,hasOpening(part)?part.orderId:null]);
 }
 
 // Physical numbers survive transfers. A local copy index is only a fallback for older maps.
