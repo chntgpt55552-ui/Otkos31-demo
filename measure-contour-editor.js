@@ -7,7 +7,7 @@ function mount(host,nodes,onCommit,{onError,onEdit,onPreview}={}){
  svg.setAttribute('aria-label','Контур проёма, размеры в миллиметрах');
  svg.classList.add('wm-contour');
  host.append(svg);
- let active=null,scale=1,tx=0,ty=0;
+ let active=null,scale=1,tx=0,ty=0,laidOut=false;
  function el(tag,attrs){
   const e=document.createElementNS(ns,tag);
   for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);
@@ -33,6 +33,7 @@ function mount(host,nodes,onCommit,{onError,onEdit,onPreview}={}){
   // Fit actual arcs, not just their end points. Keep the transform steady during a drag.
   if(!active){
    const b=svg.getBBox();
+   laidOut=svg.getClientRects().length>0;
    scale=Math.min(226/Math.max(1,b.width),166/Math.max(1,b.height));
    tx=160-(b.x+b.width/2)*scale;ty=120-(b.y+b.height/2)*scale;
   }
@@ -125,6 +126,11 @@ function mount(host,nodes,onCommit,{onError,onEdit,onPreview}={}){
  }
  svg.onpointerup=e=>finish(e,false);
  svg.onpointercancel=svg.onlostpointercapture=e=>finish(e,true);
+ // Opening a details element and the first animation frame can both run
+ // after pointerdown. Only a drawing mounted while hidden needs a new fit.
+ svg.ensureLayout=()=>{
+  if(!laidOut&&!active&&svg.isConnected&&svg.getClientRects().length)draw();
+ };
  svg.refresh=()=>{
   if(active){active=null;onPreview?.('');}
   draw();

@@ -4247,8 +4247,8 @@ if(route==='windows'){
      onError:value=>{status.textContent=value;},
      onEdit:(i,key)=>{const input=fields[i][key];reveal(input);input.select();}
     });
-    sec.addEventListener('toggle',()=>{if(sec.open)svg.refresh();});
-    requestAnimationFrame(()=>{if(svg.isConnected&&sec.open)svg.refresh();});
+    sec.addEventListener('toggle',()=>{if(sec.open)svg.ensureLayout();});
+    requestAnimationFrame(()=>{if(sec.open)svg.ensureLayout();});
     undo.onclick=()=>{
      const point=undoNodes.get(w.id);if(!point)return;
      const {i,...before}=point;

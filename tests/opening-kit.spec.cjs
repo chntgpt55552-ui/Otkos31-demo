@@ -340,7 +340,8 @@ test.describe('UX-04 mobile measurement draft',()=>{
   const target=d.locator('svg.wm-contour [data-node="2"]');
   const x=node.getByLabel('X',{exact:true});
   await expect(x).toHaveValue('900');
-  const b=await target.boundingBox(),cx=b.x+b.width/2,cy=b.y+b.height/2;
+  await expect(target).toBeInViewport();
+  const [cx,cy]=await target.evaluate(el=>{const b=el.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2];});
   const cdp=await page.context().newCDPSession(page);
   const touch=async(type,dx=0)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchStart'||type==='touchMove'?[{x:cx+dx,y:cy}]:[]});
   await touch('touchStart');await touch('touchMove',30);await touch('touchCancel');

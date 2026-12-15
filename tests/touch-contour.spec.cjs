@@ -25,7 +25,8 @@ async function start(page){
  const rise=node(1,'Подъём дуги'),arc=svg.locator('[data-arc="1"]');
  const cdp=await page.context().newCDPSession(page);
  const center=async handle=>{
-  const b=await handle.boundingBox();return {x:b.x+b.width/2,y:b.y+b.height/2};
+  await expect(handle).toBeInViewport();
+  return handle.evaluate(el=>{const b=el.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2};});
  };
  async function drag(handle,dx,dy,cancel=false){
   const pt=await center(handle);
@@ -97,4 +98,21 @@ test('a tilted chord uses signed perpendicular displacement, not the vertical sc
  await drag(arc,18,0);
  expect(Number(await rise.inputValue())).toBeGreaterThan(0);
  await expect(node(2,'Y')).toHaveValue('300');
+});
+
+test('initial layout callbacks keep the same node and do not interrupt a first touch',async({page})=>{
+ const {svg,node,center}=await start(page);
+ const handle=svg.locator('[data-node="2"]'),pt=await center(handle);
+ const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[pt]});
+ const stable=await handle.evaluate(async el=>{
+  const drawing=el.ownerSVGElement;
+  el.closest('details').dispatchEvent(new Event('toggle'));
+  await new Promise(resolve=>requestAnimationFrame(()=>{drawing.ensureLayout();resolve();}));
+  return el.isConnected;
+ });
+ expect(stable).toBe(true);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...pt,x:pt.x+25}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await expect(node(2,'X')).not.toHaveValue('900');
 });
