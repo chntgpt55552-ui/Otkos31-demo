@@ -126,3 +126,62 @@ test('Cumulative readings only select new openings and cannot post the same tota
  }
  expect(await read(page)).toEqual(after);
 });
+
+test('Overview sends only the entered metres to confirmation, never the entire remainder',async({page})=>{
+ const {panel,other,form}=await open(page);
+ const before=await read(page);
+ await fact(other).fill('1');
+ await page.locator('#oc-tab-overview').tap();
+ await stage(other);
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('1');
+ await expect(form.getByRole('button',{name:'Копировать исполнение'})).toBeVisible();
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
+ expect(await read(page)).toEqual(before);
+ await expect(fact(other)).toBeVisible();
+ await fact(other).fill('4');
+ await stage(other);
+ await expect(form).toHaveCount(0);
+ await expect(fact(other)).toHaveAttribute('aria-invalid','true');
+ await fact(other).fill('1');
+ await stage(other);
+ await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+ page.once('dialog',d=>d.accept());
+ await form.getByRole('button',{name:'Подтвердить и начислить'}).tap();
+ await expect(form).toHaveCount(0);
+ const after=await read(page);
+ expect(after.journal).toHaveLength(before.journal.length+1);
+ expect(after.journal.at(-1)).toMatchObject({workId:'other',qty:1,amount:300,paid:false});
+ await expect(panel).toContainText('Осталось 2 п/м');
+});
+
+test('Both entry points share cumulative opening choices and reject a repeated total',async({page})=>{
+ const {white,form,panel}=await open(page);
+ const total=panel.getByRole('button',{name:'Накопительно'});
+ await page.locator('#oc-tab-overview').tap();
+ await expect(total).toBeVisible();
+ await total.tap();
+ const qty=fact(white).first();
+ await qty.fill('1');
+ await page.locator('#oc-console-progress').tap();
+ await expect(total).toHaveAttribute('aria-pressed','true');
+ await expect(qty).toHaveValue('1');
+ await stage(white);
+ await expect(form.getByLabel('Количество проёмов')).toHaveValue('1');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5.5');
+ await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+ page.once('dialog',d=>d.accept());
+ await form.getByRole('button',{name:'Подтвердить и начислить'}).tap();
+ await expect(form).toHaveCount(0);
+ const after=await read(page);
+ await qty.fill('1');
+ await page.locator('#oc-tab-overview').tap();
+ await stage(white);
+ await expect(form).toHaveCount(0);
+ await expect(qty).toHaveAttribute('aria-invalid','true');
+ await qty.fill('2');
+ await stage(white);
+ await expect(form.getByLabel('Количество проёмов')).toHaveValue('1');
+ await expect(form.locator('.stage-grid button[aria-pressed=true]')).toHaveAttribute('aria-label',/^Проём 2 ·/);
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
+ expect(await read(page)).toEqual(after);
+});

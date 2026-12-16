@@ -894,7 +894,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.49.0';
+window.otVersion = '127-preview31.49.1';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -993,11 +993,9 @@ const otNavigation = (() => {
  return {
   register: (screen, controller) => controllers.set(screen, controller),
   // Keep the journal as part of the order, never as an extra Back step.
-  rememberCardPane(tab,view) {
+  rememberCardPane({pane,consoleView:selection}) {
    const top=current.at(-1);
    if(pendingBack||top?.screen!=='card')return;
-   const pane=tab==='finance'?'finance':undefined;
-   const selection=view==='overview'||view==='calculation'||view==='transactions'?undefined:view;
    if(top.pane===pane&&top.consoleView===selection)return;
    const layer={...top};
    if(pane)layer.pane=pane;else delete layer.pane;
@@ -1904,6 +1902,10 @@ function otShowPlanAction(host,o,preview,constructor=false){
   }
   return;
  }
+ if(!constructor&&!plan.updating){
+  const guide=host.closest('#oc-progress')?.querySelector('.r04-progress-guide');
+  if(guide)guide.textContent=going?'Чтобы отмечать этапы, передайте заказ в работу.':'Чтобы отметить первый этап, подтвердите план. Оплата и списание материалов оформляются отдельно.';
+ }
  const action=el('button',plan.updating?'Обновить план работ':going?'Передать в работу':'Подтвердить план работ');
  action.type='button';action.className='oc-plan-start';
  action.onclick=async()=>{
@@ -2176,6 +2178,13 @@ function otRestoreCardFocus(button){
 // Keep the three stored pane keys readable. A console selection only filters
 // the existing pane, so the form, current order and journal never change owners.
 const otConsoleSections={measure:'measure',materials:'costs',costs:'costs',quote:'quote',analysis:'analysis',docs:'docs'};
+// The old pane key alone means the transaction tree, not the Finance summary.
+function otCardRoute(tab,view){
+ if(tab==='finance')return view==='finance'?{pane:'finance',consoleView:view}:{pane:'finance'};
+ if(view==='progress'||view==='calculation'||view==='supply'||Object.hasOwn(otConsoleSections,view))
+  return {consoleView:view};
+ return {};
+}
 function otSelectCardTab(tab,view){
  const card=$('ot-order-card');
  view??=card.dataset.cardTab===tab?card.dataset.consoleView:null;
@@ -2244,6 +2253,15 @@ function otSelectCardTab(tab,view){
  otR04Finance(view);
  otR04Docs(view);
 }
+// On a short screen the totals can push the whole section below the fold.
+// Keep the menu above the form and leave the initial overview at the top.
+function otRevealCardSection(card){
+ card.scrollTop=0;
+ if(card.dataset.consoleView==='overview')return;
+ const menu=$('oc-console').getBoundingClientRect();
+ const box=card.getBoundingClientRect();
+ if(box.bottom-menu.bottom<220)card.scrollTop=Math.max(0,menu.top-box.top);
+}
 const otCardTabs=$('ot-order-card');
 $('oc-console').addEventListener('click',event=>{
  const button=event.target.closest('button[data-view]');
@@ -2258,7 +2276,7 @@ $('oc-console').addEventListener('click',event=>{
  }
  if(view==='transactions'&&card.dataset.consoleView===view)otSelectCardTab('overview','overview');
  else otSelectCardTab(view==='transactions'||view==='finance'?'finance':view==='progress'?'overview':'calculation',view);
- card.scrollTop=0;
+ otRevealCardSection(card);
 });
 function otGoToCardSection(tab,section,detail){
  if(!otNavigation.active('card')||!otAllowCardTransition())return;
@@ -2284,7 +2302,7 @@ function otGoToCardSection(tab,section,detail){
 }
 otCardTabs.addEventListener('click',event=>{
  const tab=event.target.closest('[data-oc-tab]');
- if(tab&&otNavigation.active('card')&&otAllowCardTransition()){otSelectCardTab(tab.dataset.ocTab,tab.dataset.ocTab);$('ot-order-card').scrollTop=0;}
+ if(tab&&otNavigation.active('card')&&otAllowCardTransition()){otSelectCardTab(tab.dataset.ocTab,tab.dataset.ocTab);otRevealCardSection(otCardTabs);}
 });
 otCardTabs.addEventListener('keydown',event=>{
  const buttons=Array.from(otCardTabs.querySelectorAll('[data-oc-tab]'));
@@ -2684,7 +2702,6 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
  };
  section.oninput=update;
  return ()=>{
-  if(!section.closest('[data-console-view=progress]'))return null;
   try{return read();}
   catch(error){update();section.querySelector('[aria-invalid]')?.focus();return false;}
  };
@@ -2813,7 +2830,7 @@ function otRenderWorkRows(host,order,tx,refresh){
       input.dispatchEvent(new Event('input',{bubbles:true}));
      }
     };
-    otOpenBrigadeStage(work,item,{onCommitted,inline:true,draft});
+    otOpenBrigadeStage(work,item,{onCommitted,inline:true,draft,fromCardProgress:!!readEntry});
    }catch(error){
     row.querySelector('[data-work-note]')?.remove();note(error.message);
    }
@@ -3327,7 +3344,7 @@ function showOrderCard({id}, captureScroll = true){
  }
  const workRows=document.createElement('div');
  const guide=document.createElement('p');guide.className='r04-progress-guide';
- guide.textContent=!hasWork?'Исполнение не установлено':workLocked?'Только просмотр':'Факт за период. Расход и выплату укажите при подтверждении этапа.';
+ guide.textContent=!hasWork?'':workLocked?'Только просмотр':'Факт за период. Расход и выплату укажите при подтверждении этапа.';
  workProgress.replaceChildren(heading,guide,workRows);
  workProgress.ontoggle=()=>{
   if(!workProgress.open||workRows.childElementCount)return;
@@ -4088,7 +4105,8 @@ otNavigation.register('card', {
   const view=layer.consoleView;
   if(layer.pane==='finance')otSelectCardTab('finance',view==='finance'?'finance':'transactions');
   else if(view==='progress')otSelectCardTab('overview',view);
-  else if(view==='supply'||Object.hasOwn(otConsoleSections,view))otSelectCardTab('calculation',view);
+  else if(view==='calculation'||view==='supply'||Object.hasOwn(otConsoleSections,view))otSelectCardTab('calculation',view);
+  if(view||layer.pane==='finance')otRevealCardSection($('ot-order-card'));
  },
  hide(parent,layer){
   otDetachOrderLedger();
@@ -4576,9 +4594,9 @@ function otRestoreConstructor(parent,editor){
 }
 function openOrderCard(id) {
  if (!knownOrderRoute({id})) return;
- const {cardOrder,cardTab}=$('ot-order-card').dataset;
- const resumeLedger=cardOrder===String(id)&&cardTab==='finance';
- otNavigation.open('card',resumeLedger?{id,pane:'finance'}:{id});
+ const {cardOrder,cardTab,consoleView}=$('ot-order-card').dataset;
+ const route=cardOrder===String(id)?otCardRoute(cardTab,consoleView):{};
+ otNavigation.open('card',{id,...route});
 }
 $('oc-back').addEventListener('click', () => {if(otAllowCardTransition())otNavigation.back('card');});
 function otCardBranch(entries,key){
@@ -6084,7 +6102,7 @@ function otDetachOrderLedger(){
 }
 function otSyncOrderLedger(tab,view){
  const app=$('az-app'),card=$('ot-order-card');
- if(card.classList.contains('open'))otNavigation.rememberCardPane(tab,view);
+ if(card.classList.contains('open'))otNavigation.rememberCardPane(otCardRoute(tab,view));
  if(tab!=='finance'||view==='finance'){
   if($('oc-operation-menu'))$('oc-operation-menu').open=false;
   otDetachOrderLedger();return;
@@ -7359,7 +7377,7 @@ function otStageRemaining(planned,performed){
  const noise=Math.min(1e-8,4*Number.EPSILON*Math.max(planned,performed));
  return decimal>0&&Math.abs(result-decimal)<=noise?decimal:result;
 }
-function otOpenBrigadeStage(source,progress,{selectedTarget=null,onCommitted=null,inline=false,initialOpening=null,draft=null}={}){
+function otOpenBrigadeStage(source,progress,{selectedTarget=null,onCommitted=null,inline=false,initialOpening=null,draft=null,fromCardProgress=false}={}){
 const work={...source,qty:progress.planned};
 const done=progress.performed,remaining=otStageRemaining(work.qty,done);
 let setup;
@@ -7636,7 +7654,7 @@ const footer=add('footer');
 add('button','Закрыть',footer).onclick=()=>d.close();
 const post=add('button','Подтвердить и начислить',footer);
 post.dataset.stageSave='';post.disabled=crews.length===0;
-if(inline&&$('ot-order-card').dataset.consoleView==='progress'){
+if(fromCardProgress){
  d.classList.add('r04-stage');
  const copy=add('button','Копировать исполнение'),status=add('small','Черновик за период. Копирование не проводит этап.');
  copy.type='button';status.setAttribute('role','status');
@@ -10654,19 +10672,19 @@ dialog.oc-picker[data-planning-tab=pricing] :is(input,button):disabled{opacity:.
 
 <style id="ot-r04-progress">
 /* The compact card and the overview use the same progress panel and plan. */
-#oc-progress .r04-facts,#oc-progress .r04-progress-guide{display:none}
-#ot-order-card[data-console-view=progress] details#oc-progress{background:#1b1b1b;padding:0 10px 12px;border-radius:12px}
-#ot-order-card[data-console-view=progress] #oc-progress>summary{display:grid;grid-template-columns:1fr auto;gap:8px 3px;padding:12px 0 4px;color:#fafafa;font-size:19px;font-weight:600;line-height:1.25}
-#ot-order-card[data-console-view=progress] #oc-progress>summary::after{grid-column:2;grid-row:1;border-color:#aaa}
-#ot-order-card[data-console-view=progress] #oc-progress>summary small{grid-row:2;grid-column:1 / -1;margin:0;text-align:left;color:#eee;font-size:18px}
-#ot-order-card[data-console-view=progress] #oc-progress>summary progress{grid-row:3;grid-column:1 / -1;background:#2c2c2c;width:100%;height:8px;border:0;border-radius:8px;overflow:hidden;accent-color:#00d778}
-#ot-order-card[data-console-view=progress] #oc-progress>summary progress::-webkit-progress-bar{background:#2c2c2c}
-#ot-order-card[data-console-view=progress] #oc-progress>summary progress::-webkit-progress-value{background:#00d778}
-#ot-order-card[data-console-view=progress] #oc-progress .r04-progress-guide{display:block;color:#b5b5b5;font-size:13px;line-height:1.4;margin:5px 0 12px}
-#ot-order-card[data-console-view=progress] #oc-progress article{border-color:#353535;padding:12px 0}
-#ot-order-card[data-console-view=progress] #oc-progress article small{color:#bbb}
-#ot-order-card[data-console-view=progress] #oc-progress article :is([data-work-note],[data-error]){color:#ffc797}
-#ot-order-card[data-console-view=progress] #oc-progress .r04-facts{display:grid;gap:7px;margin:9px 0}
+#ot-order-card details#oc-progress[open]{background:#1b1b1b;padding:0 10px 12px;border-radius:12px}
+#ot-order-card #oc-progress[open]>summary{display:grid;grid-template-columns:1fr auto;gap:8px 3px;padding:12px 0 4px;color:#fafafa;font-size:19px;font-weight:600;line-height:1.25}
+#ot-order-card #oc-progress[open]>summary::after{grid-column:2;grid-row:1;border-color:#aaa}
+#ot-order-card #oc-progress[open]>summary small{grid-row:2;grid-column:1 / -1;margin:0;text-align:left;color:#eee;font-size:18px}
+#ot-order-card #oc-progress[open]>summary progress{grid-row:3;grid-column:1 / -1;background:#2c2c2c;width:100%;height:8px;border:0;border-radius:8px;overflow:hidden;accent-color:#00d778}
+#ot-order-card #oc-progress[open]>summary progress::-webkit-progress-bar{background:#2c2c2c}
+#ot-order-card #oc-progress[open]>summary progress::-webkit-progress-value{background:#00d778}
+#ot-order-card #oc-progress[open] .r04-progress-guide:empty{display:none}
+#ot-order-card #oc-progress[open] .r04-progress-guide{display:block;color:#b5b5b5;font-size:13px;line-height:1.4;margin:5px 0 12px}
+#ot-order-card #oc-progress[open] article{border-color:#353535;padding:12px 0}
+#ot-order-card #oc-progress[open] article small{color:#bbb}
+#ot-order-card #oc-progress[open] article :is([data-work-note],[data-error]){color:#ffc797}
+#ot-order-card #oc-progress[open] .r04-facts{display:grid;gap:7px;margin:9px 0}
 #oc-progress .r04-facts label{display:grid;grid-template-columns:minmax(0,1fr) clamp(78px,27%,110px);align-items:center;gap:8px;margin:0;color:#f5f5f5;font-weight:400;font-size:14px}
 #oc-progress .r04-facts label b{display:block;font-size:15px;font-weight:500;line-height:1.3}
 #oc-progress .r04-facts input{display:block;width:100%;min-width:0;box-sizing:border-box;border-radius:24px;padding:6px 9px;margin:0;min-height:44px;background:transparent;border:1px solid #5b5b5b;color:#fff;text-align:center;font-size:16px}
@@ -10675,9 +10693,9 @@ dialog.oc-picker[data-planning-tab=pricing] :is(input,button):disabled{opacity:.
 #oc-progress .r04-facts input::placeholder{color:#aaa}
 #oc-progress .r04-facts :is(output,.r04-done){font-size:13px;color:#69daa3}
 #oc-progress .r04-facts output:empty{display:none}
-#ot-order-card[data-console-view=progress] #oc-progress article:has(.r04-facts) footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(114px,47%);gap:8px}
-#ot-order-card[data-console-view=progress] #oc-progress article footer button,
-#ot-order-card[data-console-view=progress] #oc-progress .oc-plan-start{font-size:14px;font-weight:500;background:#f6f6f6;color:#181818;border-radius:26px;min-height:44px;width:100%;padding:7px 5px}
+#ot-order-card #oc-progress[open] article:has(.r04-facts) footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(114px,47%);gap:8px}
+#ot-order-card #oc-progress[open] article footer button,
+#ot-order-card #oc-progress[open] .oc-plan-start{font-size:14px;font-weight:500;background:#f6f6f6;color:#181818;border-radius:26px;min-height:44px;width:100%;padding:7px 5px}
 dialog.oc-picker.ot-stage.r04-stage{color:#f5f5f5;background:#1b1b1b;line-height:1.33;border:1px solid #383838;border-radius:18px}
 dialog.oc-picker.ot-stage.r04-stage :is(input:not([type=checkbox]),select,button){border:1px solid #5b5b5b;color:#eee;background:#1b1b1b;border-radius:25px;padding-inline:11px;min-height:44px}
 dialog.oc-picker.ot-stage.r04-stage :is(button[data-stage-save],.stage-grid button[aria-pressed=true]){color:#171717;background:#f6f6f6;border-color:transparent}
@@ -10773,7 +10791,7 @@ dialog.oc-picker.ot-stage.r04-stage footer button{font-size:14px;padding:6px 4px
 /* R04. One summary per view, with the original detail and posting routes. */
 #ot-order-card .oc-stock-scope{display:block;color:#ffce90;font-size:14px;font-weight:550;margin:16px 0 6px;padding-top:12px;border-top:1px solid #414141}
 #oc-progress .r04-fact-mode{display:none}
-#ot-order-card[data-console-view=progress] #oc-progress .r04-fact-mode:has(~ article [data-progress-fact]){display:grid;grid-template-columns:1fr 1.15fr;gap:4px;padding-block:6px}
+#ot-order-card #oc-progress[open] .r04-fact-mode:has(~ article [data-progress-fact]){display:grid;grid-template-columns:1fr 1.15fr;gap:4px;padding-block:6px}
 #ot-order-card #oc-progress .r04-fact-mode button{min-width:0;min-height:46px;color:#ddd;font-size:14px;padding:4px 2px;background:none;border:1px solid #505050;border-radius:26px}
 #ot-order-card #oc-progress .r04-fact-mode button[aria-pressed=true]{color:#111;background:#f4f4f4}
 #ot-order-card #oc-progress .r04-facts output[data-error]{color:#ffce90}
