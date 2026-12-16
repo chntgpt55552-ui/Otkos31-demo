@@ -1111,3 +1111,52 @@ for(const schema of [8,9,10])test('schema '+schema+' keeps the numbered detail i
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('replacement crew payments survive restore and reject the schema-10 reader that reopens their debt',async({browser})=>{
+ test.setTimeout(45000);
+ const base='5f2a0801b653aa047e631b6d1295fc5a730c5399';
+ const old=load(name=>process.env.OTKOS_CREW_PREVIOUS_DIR?readFileSync(join(process.env.OTKOS_CREW_PREVIOUS_DIR,name)):
+  execFileSync('git',['show',base+':'+name],{cwd:root,maxBuffer:4*1024*1024}));
+ const current=load(name=>readFileSync(join(root,name)));
+ const date='2026-01-03',orderId='o',person='Бригада: Б';
+ const work={id:'w',kind:'accrual',orderId,qty:2,unit:'п/м',name:'Откосы',amount:2000,price:1000,done:false,date,
+  wageRecipient:'Бригада: А',brigadeName:'А',brigadeMembers:['А1','А2'],brigadeSplitMode:'equal'};
+ const wage={id:'wage',kind:'salaryPlan',orderId,workId:'w',stageId:'s',date,name:work.name,person,
+  brigadeId:'b',brigadeMembers:['Б1'],qty:1,unit:work.unit,price:200,amount:200,done:true,paid:false};
+ const payment={id:'paid',kind:'salaryPay',orderId,date,person,account:'Наличные',amount:125.75,paid:true,done:true,
+  stageWageIdV1:wage.id,brigadeAllocation:{unallocated:12575,advance:0,members:[]}};
+ const db={schemaVersion:6,devProjectsV1:true,orders:[{id:orderId,name:'Учебный',status:'В работе',date,parent:null}],
+  journal:[work,wage,payment]};
+ let served=current;
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(scope)?path.slice(scope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext(),page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+scope;
+ const read=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+ try{
+  await page.goto(url);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  const legacy={format:'otkos31-backup',version:2,database:db,wageTariffs:[],directories:{},treeUI:{}};
+  await page.locator('#ot-backup-button').click();
+  page.once('dialog',d=>d.accept());
+  await page.locator('#ot-import-file').setInputFiles({name:'legacy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(legacy))});
+  await expect.poll(read).toEqual({...db,schemaVersion:11});
+  await context.setOffline(true);await page.reload();
+  const state=await read();
+  expect(await page.evaluate(()=>window.otFinancialSummary('o'))).toMatchObject({salaryAccrued:200,salaryPaid:125.75,salaryOwed:74.25});
+  await context.setOffline(false);
+  served=old;
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting)).toBe(true);
+  const prompt=page.waitForEvent('dialog',{timeout:5000}),click=page.locator('#ot-update-button').click(),dialog=await prompt;
+  expect(dialog.message()).toMatch(/несовместим.*схем/i);await dialog.dismiss();await click;
+  expect(await read()).toEqual(state);
+  expect(await page.evaluate(()=>window.otVersion)).toBe(newVersion);
+ }finally{
+  await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+ }
+});

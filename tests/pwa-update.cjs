@@ -129,8 +129,8 @@ async function run() {
    } finally { Storage.prototype.setItem=original; localStorage.setItem(k,snapshot); }
   },backup);
   assert.deepEqual(rollback,[false,'old',null,true]);
-  // Schema 10 is supported after numbered stock is returned. Verify the next unsupported schema.
-  const future = JSON.stringify({...stable,schemaVersion:11});
+  // Schema 11 protects replacement crew allocations. Verify the next unsupported schema.
+  const future = JSON.stringify({...stable,schemaVersion:12});
   await page.evaluate(([k,v])=>localStorage.setItem(k,v),[key,future]);
   await page.reload();
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),future);

@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.3-89b8e9574105aa6b';
+const CACHE='otkos31-demo-v127-preview31.50.4-713555f33c4a0672';
 const ASSETS=[
  [
   "./",
-  "sha256-QclVGjgIzSZRaD7cWZIBtwSwvFSZkXFPS5Rd+2KUKXw="
+  "sha256-SWkQ9DehTM07pYbvLgotTEA79PciRG/DwcDqLJx6+60="
  ],
  [
   "icon-512.png",
@@ -288,7 +288,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',e=>{
- if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:10});
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:11});
  if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

@@ -907,7 +907,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.3';
+window.otVersion = '127-preview31.50.4';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1596,8 +1596,18 @@ const validDatabase = d => otRecord(d) && Array.isArray(d.orders) && Array.isArr
  new Set(d.journal.map(t => String(t.id))).size === d.journal.length;
 function readDatabase(raw){if(raw===null)return null;try{const value=JSON.parse(raw);if(!validDatabase(value)||window.otJournalIntegrity(value).length)return null;validateWindowVariants(value);window.OtFullReviewImport.validateStockLinks(value.orders);return otNormalizeOrderParents(value)}catch(_){return null}}
 // An older build must not consume a database with unsupported journal or measurement semantics.
-const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4,5,6,7,8,9,10].includes(db.schemaVersion);
+const supportedSchema = db => db.schemaVersion === undefined || [1,2,3,4,5,6,7,8,9,10,11].includes(db.schemaVersion);
+// Older readers apply the sale's split to the replacement crew. A frozen
+// general payment would then leave a second debt to the original members.
+function otNeedsCrewSchema(rows){
+ const {isStageWage,workKey,stageSplitConflict}=globalThis.OtOrderFinanceBreakdown;
+ if(!rows.some(t=>t?.done===true&&isStageWage(t)))return false;
+ const work=new Map(rows.filter(t=>t?.kind==='accrual').map(t=>[workKey(t.orderId,t.id),t]));
+ return rows.some(t=>t?.done===true&&isStageWage(t)&&
+  stageSplitConflict(work.get(workKey(t.orderId,t.workId)),t));
+}
 const otRequiredDatabaseSchema = db => Math.max(db.schemaVersion??1,
+ otNeedsCrewSchema(db.journal)?11:
  db.journal.some(t=>t.reviewStockPhase==='return')?10:
  db.journal.some(t=>t.reviewStockPhase)?9:
  (db.orders||[]).some(order=>order.reviewStockLinksV1!==undefined)?8:
@@ -9565,7 +9575,11 @@ function otPrepareBackup(payload) {
  const db = window.otNormalizeBackupSchema(structuredClone(payload.database));
  validateWindowVariants(db);
  const cuttingLedger=payload.version===3?structuredClone(payload.cuttingLedger):undefined;
- if((payload.version===3||db.schemaVersion>=8)&&cuttingLedger===undefined)throw Error('Для этой копии нужен реестр складских деталей');
+ // Check the source schema, too. A pre-8 backup can now go directly to 11
+ // for a crew change without ever having contained numbered stock.
+ const needsLedger=payload.database.schemaVersion>=8||db.orders.some(o=>o.reviewStockLinksV1!==undefined)||
+  db.journal.some(t=>t.reviewStockPhase);
+ if((payload.version===3||needsLedger)&&cuttingLedger===undefined)throw Error('Для этой копии нужен реестр складских деталей');
  if(cuttingLedger!==undefined)otValidateBackupLedger(db,cuttingLedger);
  else {
   // Versions 1 and 2 have no ledger. Retain the local one only if its cuts still match.

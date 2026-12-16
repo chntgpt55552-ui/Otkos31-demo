@@ -59,11 +59,13 @@ test('Two actual stage recipients keep their own rates, members and partial paym
  const first=await post('s1',a.id,1,200,100);
  expect(first.entries[1].brigadeAllocation.members).toEqual([['А1',5000],['А2',5000]]);
  const partial=await read(page);
+ expect(partial.schemaVersion).toBe(6);
  const second=await post('s2',b.id,1.5,300,150);
  expect(second.entries[0]).toMatchObject({brigadeId:b.id,brigadeMembers:b.members,amount:450});
  expect(second.entries[1]).toMatchObject({person:'Бригада: Б',stageWageIdV1:second.entries[0].id,amount:150});
  expect(second.entries[1].brigadeAllocation.members.some(([name])=>a.members.includes(name))).toBe(false);
  const saved=await read(page);
+ expect(saved.schemaVersion).toBe(11);
  expect(saved.journal[1]).toEqual(before.journal[1]);
  expect(saved.journal.slice(2,4)).toEqual(partial.journal.slice(2));
  expect(await page.evaluate(()=>window.otFinancialSummary('root'))).toMatchObject({salaryAccrued:650,salaryPaid:250,salaryOwed:400});
