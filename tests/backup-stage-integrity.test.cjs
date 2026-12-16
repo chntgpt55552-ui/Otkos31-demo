@@ -164,3 +164,13 @@ test('new stages never use the split of a different crew or changed membership',
  }
  assert.deepEqual(split.brigadeShares,[2,1]);
 });
+
+test('returns from a reversed stage may omit links but cannot contradict their issue',()=>{
+ const undo={kind:'executionReversal',orderId:'o',workId:work.id,executionId:stage.id,manualQty:0,done:true};
+ const rows=[work,stage,issued,undo];
+ const back={kind:'stockReturn',done:true,id:'r',orderId:'o',returnOf:issued.id,qty:.03};
+ assert.doesNotThrow(()=>validate([...rows,back]));
+ assert.doesNotThrow(()=>validate([...rows,{...back,workId:work.id,stageId:stage.stageId}]));
+ for(const fields of [{workId:'another'},{stageId:'other'},{workId:[work.id]}])
+  assert.throws(()=>validate([...rows,{...back,...fields}]),/Возврат/);
+});

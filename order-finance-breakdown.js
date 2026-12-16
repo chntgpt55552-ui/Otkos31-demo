@@ -266,6 +266,16 @@ function validateBackupStages(entries){
     throw Error('Проверьте дату этапа. Монтаж не может быть раньше выдачи детали.');
   }
  }
+ // Old returns may only have returnOf. Explicit work and stage links must
+ // agree with that issue, including when its execution has been reversed.
+ const issues=new Map(movements.map(t=>[workKey(t.orderId,t.id),t]));
+ for(const row of entries){
+  if(row?.kind!=='stockReturn'||row.done!==true)continue;
+  const issue=issues.get(workKey(row.orderId,row.returnOf));
+  if(issue&&['workId','stageId'].some(field=>row[field]!=null&&
+     (!validStageId(row[field])||String(row[field])!==String(issue[field]))))
+   throw Error('Возврат не соответствует списанию этапа: '+row.id);
+ }
  // Use the effective plan, including adjustments and any manual remainder.
  // Performed alone is capped at the plan and would hide excess postings.
  for(const key of new Set([...stages.values()].map(s=>s.key))){

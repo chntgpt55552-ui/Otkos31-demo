@@ -907,7 +907,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.4';
+window.otVersion = '127-preview31.50.5';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1340,7 +1340,13 @@ function otOrderOperationIssues(journal, byId) {
  for(const entry of journal){
   if(!otOrderOperationKinds.has(entry.kind))continue;
   try {
-   const source=byId.get(String(entry.paymentId??entry.executionId??entry.workId));
+   // The reference used for validation must be the one consumed by the ledger.
+   const ref=entry.kind==='customerRefund'?entry.paymentId:
+    entry.kind==='executionReversal'?entry.executionId:entry.workId;
+   if(!otHasId(ref)||(entry.kind!=='customerRefund'&&entry.paymentId!=null)||
+      (entry.kind!=='executionReversal'&&entry.executionId!=null))
+    throw Error('Некорректная ссылка на исходную операцию');
+   const source=byId.get(String(ref));
    if(!source||entry.orderId==null||String(source.orderId)!==String(entry.orderId)||
       entry.done!==true||!otText(entry.comment)||!otDateValid(entry.date)||
       (otDateValid(source.date)&&entry.date<source.date))throw Error('Некорректная связь, причина или дата операции');
@@ -6660,8 +6666,42 @@ function orderProfitFor(arr,order=null){
  };
 }
 window.otWorkAnalytics = () => workAnalytics(database.journal, orderProfitFor);
+// Schema 11 replacement stages are generated with exact kopecks. Historical
+// splits and older rounded amounts stay untouched. A crew can have both
+// common wages and separate member obligations in the same order.
+function checkReplacementStages(journal){
+ const finance=globalThis.OtOrderFinanceBreakdown;
+ const works=new Map(journal.filter(t=>t.kind==='accrual').map(t=>[finance.workKey(t.orderId,t.id),t]));
+ const replacements=new Set();
+ for(const t of journal){
+  if(t.brigadeSplitMode!=='none'||!t.done||
+     !finance.stageSplitConflict(works.get(finance.workKey(t.orderId,t.workId)),t))continue;
+  if(!Number.isFinite(t.price)||t.price<0||otExactCents(t.amount)!==otScaled(2,t.qty,t.price))
+   throw Error('Сумма начисления не соответствует объёму и тарифу этапа '+t.id);
+  replacements.add(t.id);
+ }
+ if(!replacements.size)return;
+ const assigned=new Map();
+ let balances;
+ for(const p of journal){
+  if(p.kind!=='salaryPay'||!replacements.has(p.stageWageIdV1)||!p.brigadeAllocation)continue;
+  const {members,advance}=p.brigadeAllocation;
+  if(!members.length&&!advance)continue;
+  balances??=brigadeMemberBalances(journal);
+  const group=balances.find(g=>String(g.order)===String(p.orderId)&&g.crew===p.person);
+  if(advance)throw Error('Выплата за этап указана как аванс '+p.id);
+  for(const [name,cents] of members){
+   const key=JSON.stringify([String(p.orderId),p.person,name]);
+   const total=(assigned.get(key)||0)+cents;
+   if(total>(group?.members.get(name)?.earned||0))
+    throw Error('Распределение выплаты не соответствует начислениям бригады '+p.id);
+   assigned.set(key,total);
+  }
+ }
+}
 // The directory must use the same per-order balances and rounding as the journal.
 window.otBrigadeAccounting=Object.freeze({
+ checkReplacementStages,
  debt:wageDebtFor,amount:t=>otLineCents(t)/100,settled:txSettled,
  total:rows=>otTotalCents(rows)/100
 });
@@ -7880,7 +7920,9 @@ const assigned=crews.filter(x=>('Бригада: '+x.name)===(budget?.person||wo
 const inOrder=crews.filter(x=>owner?.brigadeIds?.includes(x.id));
 // Use confirmed stage IDs for this work only. Never infer a different crew
 // from a renamed, archived or ambiguous history.
-const prior=new Set(database.journal.filter(t=>t.done&&window.OtOrderFinanceBreakdown.isStageWage(t)&&
+const cancelled=new Set(database.journal.filter(t=>t.kind==='executionReversal'&&t.done&&
+ String(t.orderId)===String(work.orderId)).map(t=>String(t.executionId)));
+const prior=new Set(database.journal.filter(t=>t.done&&!cancelled.has(String(t.id))&&window.OtOrderFinanceBreakdown.isStageWage(t)&&
  String(t.orderId)===String(work.orderId)&&String(t.workId)===String(work.id)).map(t=>t.brigadeId));
 const candidates=assigned.length?assigned:inOrder.length?inOrder:crews;
 const choices=prior.size?candidates.filter(x=>prior.has(x.id)):candidates;
@@ -8887,6 +8929,7 @@ window.otCommitCutting=(posting,entries,expected,joint=null)=>{if(!posting?.ledg
 window.otConfirmWarehouseEntry=(id,step=true)=>window.otEditWarehouseEntry(id,{},step);
 window.otStockJournal=()=>JSON.parse(JSON.stringify(database.journal));window.otStockOrderInfo=id=>{const o=database.orders.find(x=>String(x.id)===String(id));return o?{id:o.id,name:o.name,archived:!!o.archived}:null;};window.otLinkSpecification=({positionId,workId,prepared=false})=>{const journal=window.OtMaterialUsagePlan.linkJournal({journal:database.journal,positionId,workId,prepared,materials:window.otMaterialCore.read().items});const next={...database,journal};commitDatabase(next);database=next;return JSON.parse(JSON.stringify(journal.find(t=>String(t.id)===String(positionId))));};window.otCommitBrigadeStage=({plan,event,work,rate,usage=[],reviewTargetIds=[],confirmedLegacy,openingIds,fromDate,payment})=>{
 if(otStageAccess(work.orderId)!=='active')throw Error('В текущем статусе заказа нельзя провести этап.');
+if(!otHasId(event?.id))throw Error('Некорректный идентификатор этапа.');
 // The directory can change while the confirmation dialog is open.
 const brigade=otActiveStageBrigade(event.brigadeId);const materials=window.otMaterialCore.read().items;const source=database.journal.find(t=>t.kind==='accrual'&&String(t.id)===String(work.id)&&String(t.orderId)===String(work.orderId));const progress=globalThis.OtOrderFinanceBreakdown.workProgress(database.journal).get(source);
 if(!progress?.valid||progress.complete||progress.performed>=progress.planned)throw Error('Работа отсутствует, уже исполнена или этапы требуют сверки');
@@ -9590,6 +9633,7 @@ function otPrepareBackup(payload) {
  }
  window.OtOrderFinanceBreakdown.validateBackupStages(db.journal);
  const issues = window.otJournalIntegrity(db);
+ if(!issues.length)window.otBrigadeAccounting.checkReplacementStages(db.journal);
  const materials = window.otMaterialCore.fromDirectories(directories);
  const stock = otStockReport(db.journal, materials);
  issues.push(...stock.issues);

@@ -105,6 +105,10 @@ for(const [scenario,journal,crews,selected] of [
  ['sole active crew',[work],[crew],crew.id],
  ['same work',[work,wage],[crew,other],crew.id],
  ['two confirmed crews',[work,wage,{...wage,id:'second-wage',stageId:'second',brigadeId:other.id,person:'Бригада: Б'}],[crew,other],''],
+ ['only one crew after reversal',[work,wage,
+  {...wage,id:'second-wage',stageId:'second',brigadeId:other.id,person:'Бригада: Б'},
+  {kind:'executionReversal',id:'undo',workId:work.id,orderId:work.orderId,executionId:'second-wage',
+   done:true,qty:1,manualQty:0,date,amount:0,comment:'Сверка'}],[crew,other],crew.id],
  ['archived crew',[work,wage],[{...crew,archived:true},other],'']
 ]){
  test('Crew selection · '+scenario,async({page})=>{
