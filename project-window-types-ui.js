@@ -5,7 +5,8 @@ function renderProjectWindowPanel({database,projectId,save,editCopy,opened=false
  const project=database.orders.find(o=>String(o.id)===String(projectId));
  const editable=!owner.archived&&!project.archived;
  const panel=document.createElement('details');panel.className='oc-panel oc-pass-group';panel.dataset.passGroup='windowTypes';panel.open=opened;
- const summary=document.createElement('summary');summary.textContent='Типы окон · '+c.types.length;panel.append(summary);
+ const summary=document.createElement('summary');summary.textContent='Каталог типов проекта'+(c.types.length?' · '+c.types.length:'');panel.append(summary);
+ const hint=document.createElement('small');hint.textContent='Каталог нужен для распределения окон по проектам. Отдельные замеры добавлять повторно не нужно.';panel.append(hint);
  const totals=summarizeWindowTypes(database.orders,c.rootId,c.types,c.allocations);
  function row(label,action){const div=document.createElement('div');div.className='oc-pass-row';const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=!action;if(action)b.onclick=()=>{try{action()}catch(e){alert(e.message)}};div.append(b);panel.append(div);}
  function numberInput(label,value,optional=false){const raw=prompt(label,value);if(raw===null)return undefined;if(!raw.trim()){if(optional)return null;throw Error('Введите количество');}if(!/^\d+$/.test(raw.trim()))throw Error('Введите целое количество');return Number(raw);}

@@ -353,7 +353,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   const lines=[['Зарплата',source?by('labour')??0:null,'#db810a'],['Материалы',source?by('materials')??0:null,'#72859c'],
    ...r.rows('extras').map(a=>[a.name,a.amount/100,'#b499ff']),
    ...(by('unassigned')?[['Без категории',by('unassigned'),'#c4b099']]:[]),
-   ...r.fees.map(([label,n],i)=>[label,n,i?'#da2574':'#67a4fc']),
+   ...(r.demoBreakdown||r.fees).map(([label,n],i)=>[label,n,i?'#da2574':'#67a4fc']),
    ...(f?.vat?[['НДС в цене',f.vat,'#d7bd54']]:[]),['Прибыль',f?.profit,f?.profit<0?'#ed6060':'#16a756']];
   const base=lines.reduce((s,[,v])=>s+Math.max(0,v||0),0);
   for(const [name,n,color] of lines){

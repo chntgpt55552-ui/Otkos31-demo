@@ -185,3 +185,92 @@ test('Both entry points share cumulative opening choices and reject a repeated t
  await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
  expect(await read(page)).toEqual(after);
 });
+
+async function viaJournal(page,id,standalone=false){
+ if(standalone)await page.locator('[data-orders-finance="p"]').tap();
+ else await page.locator('#oc-console [data-view=transactions]').tap();
+ await page.locator('#az-app [data-mode=list]').tap();
+ await page.locator('#az-content .az-grow[data-edit="'+id+'"]').tap();
+ await page.locator('#az-status-toggle').tap();
+ await page.locator('#az-status-menu [data-status=confirmed]').tap();
+}
+async function leaveEditor(page){
+ await page.locator('#az-modal-close').tap();
+ await expect(page.locator('#az-modal')).toBeHidden();
+ await page.locator('#oc-console [data-view=progress]').tap();
+}
+test('Journal confirms the same numbered draft, preserves unrelated input and blocks a repeated total',async({page})=>{
+ const {white,other,panel,form}=await open(page);
+ const before=await read(page);
+ await panel.getByRole('button',{name:'Накопительно'}).tap();
+ await fact(other).fill('1.25');
+ await fact(white).first().fill('1');
+ await stage(white);
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5.5');
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
+ await viaJournal(page,'white');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5.5');
+ await expect(form.getByLabel('Количество проёмов')).toHaveValue('1');
+ await expect(form.locator('[data-stage-money]')).toHaveText(/1\s?650 ₽/);
+ await expect(form.getByRole('button',{name:'Копировать исполнение'})).toBeVisible();
+ await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+ const post=form.getByRole('button',{name:'Подтвердить и начислить'});
+ page.once('dialog',d=>d.dismiss());await post.tap();
+ expect(await read(page)).toEqual(before);
+ page.once('dialog',d=>d.accept());await post.tap();
+ await expect(form).toHaveCount(0);await expect(page.locator('#az-modal')).toBeHidden();
+ const after=await read(page);
+ expect(after.journal).toHaveLength(before.journal.length+1);
+ expect(after.journal.at(-1)).toMatchObject({workId:'white',qty:5.5,amount:1650,openingNumbersV1:[1],paid:false});
+ await page.locator('#oc-console [data-view=progress]').tap();
+ await expect(fact(other)).toHaveValue('1.25');
+ await expect(fact(white).first()).toHaveValue('');
+ await expect(panel.getByRole('button',{name:'Накопительно'})).toHaveAttribute('aria-pressed','true');
+ await fact(white).first().fill('1');
+ await viaJournal(page,'white');
+ await expect(form).toHaveCount(0);await expect(page.locator('#az-error')).toContainText('Ход работ');
+ expect(await read(page)).toEqual(after);
+});
+test('Journal uses only the requested volume and never substitutes the remainder for invalid input',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ const {white,other,form}=await open(page);
+ const before=await read(page);
+ await fact(white).nth(1).fill('2');
+ await fact(other).fill('1.25');
+ await viaJournal(page,'other');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('1.25');
+ await expect(form.getByLabel('Количество проёмов')).toHaveCount(0);
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
+ await leaveEditor(page);
+ await expect(fact(other)).toHaveValue('1.25');
+ await fact(other).fill('4');
+ await viaJournal(page,'other');
+ await expect(form).toHaveCount(0);await expect(page.locator('#az-error')).toContainText('Ход работ');
+ await leaveEditor(page);
+ await viaJournal(page,'white');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('9');
+ await expect(form.locator('.stage-grid button[aria-pressed=true]')).toHaveCount(2);
+ expect(await read(page)).toEqual(before);
+});
+test('First linked stage opened directly in the journal requires choosing the openings',async({page})=>{
+ const {form}=await open(page);
+ await viaJournal(page,'white');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('');
+ await expect(form.getByLabel('Количество проёмов')).toHaveValue('');
+ await form.getByLabel('Количество проёмов').fill('1');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5.5');
+});
+
+test('Standalone journal ignores a draft left on a closed card and asks for the first numbered stage',async({page})=>{
+ const {white,form}=await open(page);
+ const before=await read(page);
+ await fact(white).nth(1).fill('2');
+ await page.locator('#oc-back').tap();
+ await viaJournal(page,'white',true);
+ await expect(form.getByLabel('Количество проёмов')).toHaveValue('');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('');
+ await form.getByLabel('Количество проёмов').fill('1');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5.5');
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
+ expect(await read(page)).toEqual(before);
+});

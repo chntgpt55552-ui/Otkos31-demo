@@ -52,6 +52,7 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
  const rows=id=>groups.find(g=>g.id===id).rows;
  const total=id=>source?sum(rows(id),r=>r.amount)/100:null;
  const fees=[];
+ let demoBreakdown;
  if(result){
   const custom=q.commissionRowsV1;
   const commissions=Array.isArray(custom)&&custom.length&&custom.every(x=>typeof x?.name==='string'&&Number.isFinite(x.rate)&&x.rate>=0&&x.rate<=100)&&Math.abs(sum(custom,x=>x.rate)-q.fee)<1e-8?custom:review?.commissions||[];
@@ -60,7 +61,10 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
    commissions.forEach((c,i)=>{const value=i===commissions.length-1?cents(result.fee)-allocated:Math.round(cents(q.total)*c.rate/100);allocated+=value;fees.push([c.name+' '+fmt(c.rate)+' %',value/100]);});
   }else if(example&&q.fee===10){
    const first=Math.round(cents(q.total)*3/100);
-   fees.push(['Комиссия 3 %',first/100],['Комиссия 7 %',(cents(result.fee)-first)/100]);
+   // The R04 fixture only stores a single rate. Its illustrative split
+   // belongs in the report and legend, never in the editable costs.
+   fees.push(['Комиссия 10 %',result.fee]);
+   demoBreakdown=[['Пример разбивки комиссии · 3 %',first/100],['Пример разбивки комиссии · 7 %',(cents(result.fee)-first)/100]];
   }else fees.push(['Комиссия'+(q.fee==null?'':' '+fmt(q.fee)+' %'),result.fee]);
  }
  const slopes=spec?model.measurementVolume(spec).metres:null;
@@ -72,7 +76,7 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
  const financial=[['Выручка',q?.total],['Материалы',total('materials')],['Зарплата',total('labour')]];
  for(const r of rows('extras'))financial.push([r.name,r.amount/100]);
  if(rows('unassigned').length)financial.push(['Без категории',total('unassigned')]);
- financial.push(['Затраты без комиссий',source?source.total/100:null],...fees,[review?.incompleteCost?'Известные затраты с комиссиями':'Себестоимость с комиссиями',full],['НДС в цене',result?.vat],[review?.incompleteCost?'Прибыль по известным затратам':'Прибыль до налога на прибыль',result?.profit]);
+ financial.push(['Затраты без комиссий',source?source.total/100:null],...(demoBreakdown||fees),[review?.incompleteCost?'Известные затраты с комиссиями':'Себестоимость с комиссиями',full],['НДС в цене',result?.vat],[review?.incompleteCost?'Прибыль по известным затратам':'Прибыль до налога на прибыль',result?.profit]);
  const section=(title,headers,rows)=>({title,headers,rows});
  const tables=[section('План · на метр замера',['Показатель','Всего','За п.м.'],financial.map(([label,value])=>[label,money(value),rate(value,measured)]))];
  const buckets=new Map([['Откосы',slopes],['Подоконники',sill],['Прочее',null]]);
@@ -100,7 +104,7 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
  if(facts)tables.push(section('Факт по журналу · с подпроектами',['Операции','Сумма'],[
   ['Выполнено',facts.performed],['Себестоимость по факту',facts.actualCost],['Фактическая прибыль',facts.actualProfit],['Получено от заказчика',facts.received],['Возвраты заказчику',facts.customerRefunds],['Оплаченные расходы',facts.expensesPaid],['Начислено монтажникам',facts.salaryAccrued],['Выплачено монтажникам',facts.salaryPaid]
  ].map(([label,v])=>[label,money(v)])));
- return {tables,full,result,rows,measured,linear,fees,incompleteCost:review?.incompleteCost===true};
+ return {tables,full,result,rows,measured,linear,fees,demoBreakdown,incompleteCost:review?.incompleteCost===true};
 }
 function snapshot(order,q,ctx){
  const stamp=new Date().toISOString();

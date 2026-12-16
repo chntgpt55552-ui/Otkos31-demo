@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.49.1-36c37c6087ec18f5';
+const CACHE='otkos31-demo-v127-preview31.49.2-ecf9a0b03345b183';
 const ASSETS=[
  [
   "./",
-  "sha256-kzEDSSiRwVOunK/emQnHGjNOUd4lV0Ly/ITPJlkyajk="
+  "sha256-CArz1GaAEKmLR62VPWNasM9L/FQ4/z095YjPI56NI0E="
  ],
  [
   "icon-512.png",
@@ -122,7 +122,7 @@ const ASSETS=[
  ],
  [
   "project-window-types-ui.js",
-  "sha256-3KvsMhateBUGvET/e6jPdczrdU9tmB32vF82C9W59EA="
+  "sha256-imAxx9PddglHF4E7cPW2cdDEZgKKFiGy7lNDRxggB3E="
  ],
  [
   "opening-kit.js",
@@ -154,7 +154,7 @@ const ASSETS=[
  ],
  [
   "calculation-packet.js",
-  "sha256-nxx6cMEDl1fAQaYqfaPpB5PaUFeC95gX9qM6zestWx8="
+  "sha256-xWp2ps7b04ROrRHjcm3f2YJO6YgdNoNNRcRiCWMxOg0="
  ],
  [
   "window-sketch-document.js",
@@ -170,7 +170,7 @@ const ASSETS=[
  ],
  [
   "calculation-card.js",
-  "sha256-b/gNrqZX9NHFWFcuyIpElBptjRZlG9Xaqmdk8w/7Lts="
+  "sha256-A4P5VGedOHzDmXI+Fp75xHWaIUXMWss0JK6YaXje6RE="
  ],
  [
   "order-photos.js",
