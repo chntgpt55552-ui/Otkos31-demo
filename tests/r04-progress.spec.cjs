@@ -1,0 +1,90 @@
+const {test,expect}=require('@playwright/test');
+test.use({viewport:{width:320,height:780},isMobile:true,hasTouch:true});
+
+const day='2026-03-08';
+const read=p=>p.evaluate(()=>window.otDatabaseSnapshot());
+async function open(page){
+ const type=(id,count,width)=>({id,name:'Окно '+id,mode:'simple',geometry:'rectangle',
+  width,height:1500,depth:300,count,
+  parts:['Левая','Правая','Верхняя'].map((side,i)=>({id:String(i+1),side,enabled:true,
+   geometry:'straight',length:i===2?width:1500,depth:300}))});
+ const order={id:'p',parent:null,name:'Учебный объект',status:'В работе',date:day,windowTypes:[type('А',2,2500),type('Б',3,1500)]};
+ const sale=(id,name,qty)=>({id,orderId:'p',kind:'accrual',name,amount:qty*1000,qty,price:1000,unit:'п/м',done:false,date:day,wageRateOverride:300});
+ const stages=[sale('white','Белые откосы',24.5),sale('other','Подготовка',3)];
+ await page.addInitScript(db=>{
+  localStorage.setItem('otkos31_orders_alzex_one_journal_v1',JSON.stringify(db));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({
+   brigadesV1:[{id:'crew',name:'А',members:['Учебный монтажник']}]}));
+ },{schemaVersion:10,devProjectsV1:true,journal:stages,orders:[order]});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open=p]').tap();
+ await page.locator('#oc-console [data-view=progress]').tap();
+ const panel=page.locator('#oc-progress');
+ const white=panel.locator('[data-work-id=white]');
+ const other=panel.locator('[data-work-id=other]');
+ const form=page.getByRole('dialog',{name:'Подтверждение исполнения'});
+ return {panel,white,other,form};
+}
+const fact=row=>row.locator('[data-progress-fact]');
+const stage=row=>row.getByRole('button',{name:'Отметить этап'}).tap();
+
+test('Progress previews only unfinished openings of the requested type and preserves another work entry',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const {panel,white,other,form}=await open(page);
+ const before=await read(page);
+ await expect(fact(white)).toHaveCount(2);
+ await expect(fact(other)).toHaveCount(1);
+ expect(await panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ await fact(other).fill('1.25');
+ await fact(white).nth(1).fill('2');
+ await expect(white.locator('output')).toContainText('№ 3–4');
+ await expect(white.locator('output')).toContainText('9 п/м');
+ await stage(white);
+ await expect(form.getByLabel('Количество проёмов')).toHaveValue('2');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('9');
+ await expect(form.locator('.stage-grid button[aria-pressed=true]')).toHaveCount(2);
+ expect(await form.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ await page.context().grantPermissions(['clipboard-write','clipboard-read']);
+ await form.getByText('Копировать исполнение',{exact:true}).tap();
+ await expect(form).toContainText('Этап не проведён');
+ expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Проёмы № 3–4');
+ expect(await read(page)).toEqual(before);
+ await form.locator('.stage-grid [aria-label^="Проём 4 ·"]').tap();
+ await form.locator('.stage-grid [aria-label^="Проём 5 ·"]').tap();
+ const post=form.getByRole('button',{name:'Подтвердить и начислить'});
+ page.once('dialog',d=>d.dismiss());await post.tap();
+ expect(await read(page)).toEqual(before);
+ page.once('dialog',d=>d.accept());await post.tap();
+ await expect(form).toHaveCount(0);
+ const after=await read(page);
+ expect(after.journal).toHaveLength(3);
+ expect(after.journal[2]).toMatchObject({workId:'white',qty:9,amount:2700,openingNumbersV1:[3,5]});
+ await expect(fact(white).nth(1)).toHaveAttribute('max','1');
+ await expect(fact(other)).toHaveValue('1.25');
+ await fact(white).nth(1).fill('1');
+ await stage(white);
+ await expect(form.locator('.stage-grid button[aria-pressed=true]')).toHaveAttribute('aria-label',/^Проём 4 ·/);
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
+ expect(await read(page)).toEqual(after);
+ expect(errors).toEqual([]);
+});
+
+test('Progress rejects excess and fractional counts, passes the separate volume and never posts on close',async({page})=>{
+ const {white,other,form}=await open(page);
+ const before=await read(page);
+ for(const value of ['3','-1','1.5','0']){
+  await fact(white).first().fill(value);
+  await stage(white);
+  await expect(form).toHaveCount(0);
+  await expect(fact(white).first()).toHaveAttribute('aria-invalid','true');
+ }
+ await fact(other).fill('3.01');
+ await stage(other);
+ await expect(form).toHaveCount(0);
+ await fact(other).fill('1.25');
+ await stage(other);
+ await expect(form.getByLabel('Количество проёмов')).toHaveCount(0);
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('1.25');
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
+ expect(await read(page)).toEqual(before);
+});

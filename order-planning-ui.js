@@ -1040,9 +1040,17 @@ function open(ctx,initial){
   };
   return draw;
  }
+ // An imported calculation can name two recipients. Only use that split
+ // when it describes the active rate. The pricing engine still takes one fee.
+ const feeParts=model.commissionRates;
+ function feeAmounts(parts,finance){
+  const first=Math.round(shared.lineCents(1,finance.revenue)*parts[0].rate/100);
+  return parts.map((p,i)=>({...p,amountCents:i?shared.lineCents(1,finance.fee)-first:first}));
+ }
  function renderPricing(){
   const editor=el('section','',body);editor.dataset.priceEditor='';
-  el('h3','Цена и маржинальность',editor);
+  el('h3','Калькулятор',editor);
+  const sliders=el('div','',editor);sliders.className='ot-price-sliders';
   const mode=draft.mode,lines=draft[mode]??[];
   const storedBasis=draft.pricingVolumeV1?.[mode]??null,beforeFee=draft.fee??cfg.fee;
   let offer=null,invalidOffer='';
@@ -1053,6 +1061,8 @@ function open(ctx,initial){
   const edits=priceScenarios[mode]??={};
   const defaultScenario={method:offer?'manual':'margin',value:offer?.total??0,fee:beforeFee,vat:draft.vat,
    metres:storedBasis?.metres??null,openings:storedBasis?.openings??null};
+  const inherited=feeParts(draft.commissionRowsV1??ownTerms?.commissionRowsV1,beforeFee);
+  if(inherited)defaultScenario.commissionRowsV1=inherited;
   const scenario={...defaultScenario,...saved,...edits};
   let method=scenario.method;
   const costsButton=button('',()=>select('plan'),editor);
@@ -1060,13 +1070,19 @@ function open(ctx,initial){
   const controls=el('div','',editor);controls.className='ot-price-controls';
   const manual=input(controls,'Цена заказчику, ₽',method==='manual'?scenario.value:'');
   manual.dataset.priceInput='price';
-  function percentField(host,label,sliderLabel,key,value){
+  function percentField(host,label,sliderLabel,key,value,change){
    const row=el('div','',host);row.className='ot-price-field';
    const field=input(row,label,value);field.max='100';
+   const caption=field.parentNode;
+   caption.replaceChildren();
+   el('span',key==='margin'?'Целевая маржа':label.replace(/, %$/,''),caption);
+   const amount=el('span','',caption);amount.append(field,'%');
+   if(key==='margin')row.classList.add('ot-price-target');
    const slider=el('input','',row);slider.type='range';slider.min='0';slider.max='100';slider.step='0.01';
    slider.setAttribute('aria-label',sliderLabel);slider.value=value;
    const onChange=()=>{
-    if(key==='margin'){method=edits.method='margin';edits.value=field.value;}
+    if(change)change();
+    else if(key==='margin'){method=edits.method='margin';edits.value=field.value;}
     else edits[key]=field.value;
     if(field.value!=='')slider.value=field.value;
     draw();
@@ -1075,8 +1091,33 @@ function open(ctx,initial){
    slider.oninput=()=>{field.value=slider.value;onChange();};
    return {field,slider};
   }
-  const margin=percentField(controls,'Целевая маржинальность, %','Изменить маржинальность','margin',method==='margin'?scenario.value:'');
+  const charges=fold(editor,'Комиссия и НДС');
+  let parts=feeParts(scenario.commissionRowsV1,Number(scenario.fee));
+  let fee;
+  if(parts){
+   fee=input(charges,'Комиссия, %',scenario.fee);fee.readOnly=true;
+   const feeTitle=name=>name==='Банк'?'Комиссия банка':name==='Посредник'?'Комиссия посредника':name;
+   const fields=parts.map(({name,rate},i)=>percentField(sliders,feeTitle(name)+', %','Изменить комиссию · '+name,
+    'part'+i,edits['part'+i]??rate,changeParts).field);
+   function changeParts(){
+    fields.forEach((f,i)=>{edits['part'+i]=f.value;});
+    const valid=fields.every(f=>f.value!==''&&f.validity.valid);
+    if(valid){
+     const rates=fields.map(f=>Number(f.value));
+     fee.value=edits.fee=Number((rates[0]+rates[1]).toFixed(10));
+     edits.commissionRowsV1=parts.map((p,i)=>({...p,rate:rates[i]}));
+    }else fee.value='';
+   }
+   if(Object.hasOwn(edits,'part0'))changeParts();
+  }else{
+   fee=percentField(sliders,'Комиссия, %','Изменить комиссию','fee',scenario.fee).field;
+  }
+  const margin=percentField(sliders,'Целевая маржинальность, %','Изменить маржинальность','margin',method==='margin'?scenario.value:'');
   margin.field.dataset.priceInput='margin';
+  function syncTracks(){
+   for(const slider of sliders.querySelectorAll('input[type=range]'))
+    slider.style.setProperty('--ot-rate',slider.value+'%');
+  }
   const compare=fold(controls,'Варианты цены',ctx.consoleAction==='pricing'||ctx.consoleAction==='measurePrice');
   compare.className='ot-margin-options';
   const termsHint=el('small','',compare);
@@ -1163,8 +1204,6 @@ function open(ctx,initial){
   const saveState=el('small','',saveBar);saveState.dataset.priceState='';saveState.setAttribute('aria-live','polite');
   const draftPrice=el('small','',saveBar);
 
-  const charges=fold(editor,'Комиссия и НДС');
-  const fee=percentField(charges,'Комиссия, %','Изменить комиссию','fee',scenario.fee).field;
   const vat=input(charges,'НДС, %',scenario.vat);vat.max='100';
   vat.oninput=()=>{edits.vat=vat.value;draw();};
   const basis=fold(editor,'Объём для сравнения цены');
@@ -1189,6 +1228,16 @@ function open(ctx,initial){
   }
   const output=el('div','',editor);output.dataset.priceProposal='';
   output.setAttribute('aria-live','polite');
+  editor.append(output,saveBar,controls,charges,basis,costsButton);
+  function editLines(){
+   select('quote');
+   const list=body.querySelector('[data-quote-draft]');
+   list.open=true;
+   const item=list.querySelector('details');
+   if(item)item.open=true;
+   list.scrollIntoView({block:'center'});
+   item?.querySelector('[aria-label="Цена, ₽"]')?.focus({preventScroll:true});
+  }
   function paidVolume(){
    const explicit={metres:positiveVolume(metres,false),openings:positiveVolume(openings,true)};
    return {explicit,volume:model.quotePricingVolume(offer??{mode,rows:[]},explicit,draft.customerFormV1)};
@@ -1199,6 +1248,7 @@ function open(ctx,initial){
    const after=model.quotePricePreview(cost,config,{mode:method,value:amount});
    const {explicit,volume}=paidVolume();
    const record={method,value:method==='manual'?after.revenue:amount,fee:config.fee,vat:config.vat,...explicit};
+   if(parts)record.commissionRowsV1=edits.commissionRowsV1??parts;
    return {after,volume,record,key:JSON.stringify([lines,cost,config,volume,record])};
   }
   function metric(host,label,value){
@@ -1213,12 +1263,14 @@ function open(ctx,initial){
    if(!nextRows){
     ctx.save({pricingScenarioV1:book});
     acceptPricing(book);pendingPriceSaves.delete(mode);
+    if(parts)parts=record.commissionRowsV1;
     for(const key of Object.keys(edits))delete edits[key];
     restore.hidden=true;saveState.textContent='Расчёт сохранён';return;
    }
    const next=structuredClone(draft);
    const basisChanged=(storedBasis?.metres??null)!==record.metres||(storedBasis?.openings??null)!==record.openings;
-   if(offer.total!==after.revenue||beforeFee!==record.fee||draft.vat!==record.vat||basisChanged){
+   const splitChanged=parts&&JSON.stringify(inherited)!==JSON.stringify(record.commissionRowsV1);
+   if(offer.total!==after.revenue||beforeFee!==record.fee||draft.vat!==record.vat||basisChanged||splitChanged){
     const change={date:new Date().toISOString(),mode,
      reason:method==='margin'?'Целевая маржинальность':'Договорная цена',
      beforeRows:structuredClone(lines),afterRows:structuredClone(nextRows),beforeFee,afterFee:record.fee,
@@ -1230,12 +1282,21 @@ function open(ctx,initial){
      next.pricingVolumeV1??={};next.pricingVolumeV1[mode]=change.afterVolume;
     }
     next.adjustments=[...(next.adjustments??[]),change];
+    if(parts||draft.commissionRowsV1&&beforeFee!==record.fee){
+     change.beforeCommissions=structuredClone(draft.commissionRowsV1??null);
+     if(parts)next.commissionRowsV1=feeAmounts(record.commissionRowsV1,after);
+     else delete next.commissionRowsV1;
+     change.afterCommissions=structuredClone(next.commissionRowsV1??null);
+    }
     next[mode]=nextRows;next.fee=record.fee;next.vat=record.vat;
    }
    const vatChanged=draft.vat!==record.vat;
    saveQuote({pricingScenarioV1:book},next);
    for(const pending of Object.values(priceScenarios)){
-    if(beforeFee!==record.fee)delete pending.fee;
+    if(beforeFee!==record.fee||splitChanged){
+     delete pending.fee;delete pending.commissionRowsV1;
+     delete pending.part0;delete pending.part1;
+    }
     if(vatChanged)delete pending.vat;
    }
    pendingPriceSaves.delete(mode);delete priceScenarios[mode];select('quote');
@@ -1258,13 +1319,15 @@ function open(ctx,initial){
    try{preview=proposal(cost);}
    catch(e){
     if(method==='margin')manual.value='';else {margin.field.value='';margin.slider.value='0';}
+    syncTracks();
     el('p',e.message,output);
     if(!offer)button(invalidOffer?'Исправить позиции КП':'Добавить позиции КП',()=>select('quote'),output);
     return;
    }
    const {after,volume,record}=preview;
    const baseline=pricingBook?.[mode]??defaultScenario;
-   const dirty=Object.keys(record).some(key=>record[key]!==baseline[key]);
+   const dirty=Object.keys(record).some(key=>key==='commissionRowsV1'?
+    JSON.stringify(record[key])!==JSON.stringify(baseline[key]??inherited):record[key]!==baseline[key]);
    saveState.textContent=dirty?'Есть несохранённые изменения':pricingBook?.[mode]?'Расчёт сохранён':'';
    if(dirty)pendingPriceSaves.set(mode,()=>persist(preview));
    if(offer&&offer.total!==after.revenue){
@@ -1276,6 +1339,12 @@ function open(ctx,initial){
     margin.field.value=after.margin==null?'':Number(after.margin.toFixed(2));
     margin.slider.value=after.margin??0;
    }
+   syncTracks();
+   const target=el('div','',output);target.className='ot-price-result';
+   el('span',method==='margin'?'Стоимость заказа для такой маржи':'Стоимость заказа',target);
+   const headline=el('strong',rub(after.revenue),target);headline.className='ot-price-amount';
+   if(current().fullReviewV1?.summary?.stockCostCents===null)
+    el('small','Предварительный расчёт. Часть затрат не оценена.',target).className='ot-price-warning';
    const breakdown=el('div','',output);breakdown.className='ot-price-breakdown';breakdown.dataset.priceBreakdown='';
    const profit=metric(breakdown,'Прогноз прибыли',rub(after.profit));
    if(after.profit)profit.dataset.profit=after.profit>0?'positive':'negative';
@@ -1308,7 +1377,11 @@ function open(ctx,initial){
      el('p',e.message,output);button('Исправить позиции КП',()=>select('quote'),output);return;
     }
    }
-   button('Применить к черновику КП',()=>persist(preview,nextRows),output);
+   const shown=preview;
+   const apply=button('Применить к черновику КП',()=>persist(shown,nextRows),target);
+   apply.className='ot-price-apply';
+   el('small','Итог распределяется по позициям пропорционально их стоимости, с округлением до копеек.',target);
+   button('Редактировать цены отдельно',editLines,target);
   }
   draw();
  }
@@ -1560,10 +1633,15 @@ function open(ctx,initial){
     const basis=draft.pricingVolumeV1?.[draft.mode]??null;
     if(JSON.stringify(lines)!==JSON.stringify(last.afterRows)||(draft.fee??cfg.fee)!==last.afterFee||
        (last.afterVat!==undefined&&draft.vat!==last.afterVat)||
+       ('afterCommissions' in last&&JSON.stringify(draft.commissionRowsV1??null)!==JSON.stringify(last.afterCommissions))||
        (last.afterVolume!==undefined&&JSON.stringify(basis)!==JSON.stringify(last.afterVolume)))throw Error('Черновик изменился. Автоматическая отмена недоступна.');
     if(!confirm('Восстановить условия черновика до этой корректировки?'))return;
     draft[draft.mode]=structuredClone(last.beforeRows);draft.fee=last.beforeFee;
     if(last.beforeVat!==undefined)draft.vat=last.beforeVat;
+    if('beforeCommissions' in last){
+     if(last.beforeCommissions===null)delete draft.commissionRowsV1;
+     else draft.commissionRowsV1=structuredClone(last.beforeCommissions);
+    }
     if(last.beforeVolume!==undefined){
      if(last.beforeVolume===null)delete draft.pricingVolumeV1[draft.mode];
      else draft.pricingVolumeV1[draft.mode]=structuredClone(last.beforeVolume);
@@ -1663,6 +1741,8 @@ function open(ctx,initial){
   const offerForApproval=()=>{
    const o=current(), versions=o.quoteVersionsV1||[];
    const snapshot={...model.quote(lines,{project:o.name,version:(versions.at(-1)?.version??0)+1,mode:draft.mode,vat:draft.vat,...model.customerConditions(draft)}),fee:draft.fee??cfg.fee};
+   const parts=feeParts(draft.commissionRowsV1,snapshot.fee);
+   if(parts)snapshot.commissionRowsV1=feeAmounts(parts,model.savedQuoteFinance(o,snapshot,null));
    if(categories.length===lines.length&&categories.some(v=>v!=='other'))snapshot.categoriesV1=categories.slice();
    if(draft.mode==='extended'&&draft.customerFormV1){
     model.customerQuoteForms(snapshot,draft.customerFormV1);

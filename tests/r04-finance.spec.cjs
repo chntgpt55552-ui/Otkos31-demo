@@ -1,0 +1,85 @@
+const {test,expect}=require('@playwright/test');
+const fixture=require('./fixtures/calc-ui-r04.json');
+test.use({viewport:{width:320,height:820},hasTouch:true,isMobile:true});
+const journal=page=>page.evaluate(()=>window.otStockJournal());
+async function open(page){
+ const db=structuredClone(fixture);
+ db.orders[0].importedCostsV1[3][0]='Сэндвич-панель';
+ await page.addInitScript(db=>{
+  const k='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify(db));
+ },db);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="calc-ui-r04"]').tap();
+ return page.locator('#ot-order-card');
+}
+test('R04 finance opens the journal for a payment and a refund, with no draft postings',async({page})=>{
+ const card=await open(page);
+ const cash=card.locator('#oc-cash-panel');
+ await card.locator('[data-view=finance]').tap();
+ await expect(cash).toContainText('Не установлена');
+ await cash.getByRole('button',{name:/Внести оплату/}).tap();
+ const modal=page.locator('#az-modal');
+ await expect(modal.locator('#az-project')).toHaveValue('calc-ui-r04');
+ await expect(modal.locator('#az-kind')).toHaveValue('payment');
+ expect(await journal(page)).toEqual([]);
+ await modal.locator('#az-amount').fill('140.75');
+ await modal.locator('#az-status-toggle').tap();
+ await modal.locator('[data-status=confirmed]').tap();
+ await modal.locator('#az-save').tap();
+ await expect(modal).toBeHidden();
+ await expect(cash).toContainText('140,75');
+ await cash.getByRole('button',{name:/Вернуть/}).tap();
+ const dialog=page.locator('.ot-order-operation');
+ await expect(dialog.getByLabel('Тип операции')).toHaveValue('customerRefund');
+ await expect(dialog).toContainText('140,75');
+ await dialog.getByLabel('Сумма, ₽').fill('40.50');
+ await dialog.getByLabel('Причина').fill('Учебный возврат');
+ await dialog.getByRole('button',{name:'Предпросмотр'}).tap();
+ expect(await journal(page)).toHaveLength(1);
+ await dialog.getByRole('button',{name:'Провести'}).tap();
+ await expect(dialog).toHaveCount(0);
+ await expect(cash.locator('.oc-r04-pair').first()).toContainText('100,25');
+ await cash.getByText('Открыть транзакции').tap();
+ await expect(page.locator('#az-app.az-inline')).toBeVisible();
+ await expect(cash).toHaveCount(0);
+ expect((await journal(page)).map(t=>[t.kind,t.amount])).toEqual([['payment',140.75],['customerRefund',40.50]]);
+});
+test('R04 plan stays separate from warehouse receipt and payment for the selected material',async({page})=>{
+ const card=await open(page);
+ await page.evaluate(()=>{
+  const m=window.otMaterialCore.read().items.find(m=>m.name==='Сэндвич-панель');
+  const t={id:'supply-test',kind:'purchase',qty:3,unit:m.unit,price:25,amount:75,paid:true,done:true,stockReceived:false,
+   location:'Основной склад',date:'2026-01-01',account:window.otAccountRegistry.options()[0].id,counterparty:'Учебный поставщик'};
+  window.otAddStockPurchase({...t,...window.otMaterialCore.bind(t,m.id,null)});
+ });
+ const before=await journal(page);
+ await card.locator('[data-view=supply]').tap();
+ const supply=card.locator('#oc-supply');
+ await expect(supply.getByLabel('Позиция')).toHaveValue('0');
+ await expect(supply).toContainText('Общий склад');
+ await expect(supply.locator('tbody tr').first()).toContainText('1 лист');
+ await expect(supply.locator('.oc-r04-field').first()).toContainText('0 лист');
+ await expect(supply.locator('.oc-r04-field').last()).toContainText('75 ₽');
+ await supply.getByLabel('Позиция').selectOption('1');
+ await expect(supply.locator('.oc-r04-field').first()).toContainText('Нет данных');
+ await supply.locator('.oc-r04-field button').first().tap();
+ const dialog=page.locator('#oc-order-purchase');
+ await expect(dialog).toBeVisible();
+ await dialog.getByText('× Отмена').tap();
+ await expect(dialog).toHaveCount(0);
+ await supply.locator('tbody button').first().tap();
+ expect(await journal(page)).toEqual(before);
+ await supply.locator('.oc-r04-field button').first().tap();
+ const modal=page.locator('#az-modal');
+ await modal.getByLabel('Получено на склад').check();
+ await modal.getByLabel('Количество к получению').fill('2');
+ await modal.locator('#ot-warehouse-save').tap();
+ await expect(modal).toBeHidden();
+ await expect(supply.locator('.oc-r04-field').first()).toContainText('2 лист');
+ await expect(supply.locator('.oc-r04-field').last()).toContainText('75 ₽');
+ expect(await journal(page)).toHaveLength(1);
+ expect(await card.evaluate(c=>c.scrollWidth-c.clientWidth)).toBeLessThanOrEqual(1);
+ await card.locator('[data-view=materials]').tap();
+ await expect(supply).toBeHidden();
+});

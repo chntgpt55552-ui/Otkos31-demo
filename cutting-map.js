@@ -198,6 +198,7 @@ function installMapStyles() {
    cursor:pointer; color:#eee; min-height:48px; padding:10px 12px; text-align:left;
    white-space:normal; overflow-wrap:anywhere; line-height:1.35; box-sizing:border-box;
   }
+  [data-cut-map] [data-sheet-parts] summary { scroll-margin-block:8px; }
   [data-cut-map] [data-sheet-parts] strong { color:#edc58b; font-size:16px; }
   [data-cut-map] [data-sheet-parts] span { display:block; margin-top:3px; color:#dedede; font-size:14px; }
   [data-cut-map] [data-sheet-parts] button[aria-pressed=true] { box-shadow:inset 4px 0 #dcb477; background:#332e25; }
@@ -260,31 +261,74 @@ function sheetPicker(section,svg,entries) {
  return ()=>select();
 }
 
-function sheetNavigation(host,sheets) {
- if (sheets.length<2) return;
- const nav = document.createElement('div');
- nav.dataset.sheetNav = '';
- const prev = document.createElement('button'), next = document.createElement('button');
- prev.type = next.type = 'button';
- prev.textContent = '‹';
- next.textContent = '›';
+// The overview and the cutting map share the same sheet selector. Keep
+// summaries out of the printable layout and never alter packed coordinates.
+function sheetOverview(host,result,select){
+ const add=(parent,tag,text)=>{
+  const el=document.createElement(tag);if(text!=null)el.textContent=text;parent.append(el);return el;
+ };
+ const fresh=result.sheets.filter(s=>!s.remnantKey&&s.remnantNumber==null);
+ const formats=new Set(fresh.map(s=>Math.min(s.width,s.height)+' × '+Math.max(s.width,s.height)));
+ const overview=document.createElement('div');
+ overview.className='cut-index';overview.dataset.cuttingScreen='';host.prepend(overview);
+ const head=add(overview,'div'),n=fresh.length;
+ const form=new Intl.PluralRules('ru').select(n);
+ add(head,'strong',n+(form==='one'?' лист':form==='few'?' листа':' листов'));
+ add(head,'small',formats.size===1?[...formats][0]+' мм':formats.size?'Разные форматы':'Из остатков');
+ const grid=add(overview,'div');grid.className='cut-thumbs';
+ const counts=[0,0,0];let area=0;
+ const buttons=result.sheets.map((sheet,i)=>{
+  const remnant=sheet.remnantKey||sheet.remnantNumber!=null;
+  const film=p=>p.finish==='laminated'||p.finish==null&&sheet.material==='laminated';
+  const kind=sheet.parts.some(film)?sheet.parts.every(film)?1:2:0;
+  if(!remnant){
+   counts[kind]++;
+   for(const p of sheet.parts)area+=p.w*p.h;
+  }
+  const label=['Белый','Ламинация','Смешанный'][kind];
+  const button=add(grid,'button');button.type='button';
+  button.dataset.sheetIndex=String(i);button.dataset.finish=String(kind);
+  button.setAttribute('aria-label','Перейти к карте № '+(i+1)+' · '+(remnant?'Остаток · ':'')+label);
+  add(button,'span',String(i+1));
+  add(button,'small',remnant?'Остаток':label);
+  button.onclick=()=>select(i);
+  return button;
+ });
+ const lines=[];
+ if(n)lines.push('Белые — '+counts[0], 'Под ламинацию — '+counts[1], 'Смешанные — '+counts[2]);
+ if(n<result.sheets.length)lines.push('Остатки — '+(result.sheets.length-n));
+ add(overview,'p',lines.join(' · '));
+ if(n&&Number.isFinite(area))add(overview,'small','Площадь деталей на новых листах · '+dimensions.format(area/1e6)+' м²');
+ return buttons;
+}
+
+function sheetNavigation(host,sheets,result) {
+ if(!sheets.length)return;
+ const nav=document.createElement('div');nav.dataset.sheetNav='';
+ const prev=document.createElement('button'),next=document.createElement('button');
+ prev.type=next.type='button';prev.textContent='‹';next.textContent='›';
  prev.setAttribute('aria-label','Предыдущий лист');
  next.setAttribute('aria-label','Следующий лист');
- const label = document.createElement('span');
- label.setAttribute('aria-live','polite');
- let index = 0;
- function show(target) {
+ const label=document.createElement('span');label.setAttribute('aria-live','polite');
+ let index=0;
+ const thumbs=host.closest('[data-order-cut]')?sheetOverview(host,result,i=>{
+  show(i);
+  const title=sheets[i].section.querySelector('h3');
+  title.tabIndex=-1;title.focus({preventScroll:true});
+  (sheets.length>1?nav:title).scrollIntoView({block:'start',inline:'nearest'});
+ }):[];
+ function show(target){
+  if(!sheets[target])return;
   sheets[index].reset();
-  index = target;
+  thumbs[index]?.removeAttribute('aria-current');
+  index=target;
+  thumbs[index]?.setAttribute('aria-current','true');
   sheets.forEach(({section},i)=>section.hidden=i!==index);
-  label.textContent = 'Лист '+(index+1)+' из '+sheets.length;
-  prev.disabled = index===0;
-  next.disabled = index===sheets.length-1;
+  label.textContent='Лист '+(index+1)+' из '+sheets.length;
+  prev.disabled=index===0;next.disabled=index===sheets.length-1;
  }
- prev.onclick = ()=>show(index-1);
- next.onclick = ()=>show(index+1);
- nav.append(prev,label,next);
- host.append(nav);
+ prev.onclick=()=>show(index-1);next.onclick=()=>show(index+1);
+ if(sheets.length>1){nav.append(prev,label,next);host.append(nav);}
  show(0);
 }
 
@@ -393,7 +437,7 @@ function mount(host,result,context = {}) {
   button.onclick = () => printCutting(content,context);
   host.append(button);
  }
- sheetNavigation(host,sheets);
+ sheetNavigation(host,sheets,result);
  host.append(content);
 }
 root.OtCuttingMap={mount};

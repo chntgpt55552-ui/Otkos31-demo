@@ -345,10 +345,16 @@ function customerQuoteForms(offer,assignments,shared=root.OtOrderShared){
 }
 
 // Retain the commercial scope when the only editable starting point is a frozen quote.
+function commissionRates(rows,total){
+ if(!Array.isArray(rows)||rows.length!==2||!rows.every(r=>typeof r?.name==='string'&&
+    r.name.trim()&&Number.isFinite(r.rate)&&r.rate>=0&&r.rate<=100))return null;
+ return Math.abs(rows[0].rate+rows[1].rate-total)<1e-8?rows.map(({name,rate})=>({name,rate})):null;
+}
 function quoteDraftFromVersion(offer){
  if(!offer?.rows?.length||!['simple','extended'].includes(offer.mode))return null;
  const draft={simple:[],extended:[],mode:offer.mode,[offer.mode]:structuredClone(offer.rows),
   fee:offer.fee,vat:offer.vat,...customerConditions(offer)};
+ if(commissionRates(offer.commissionRowsV1,offer.fee))draft.commissionRowsV1=structuredClone(offer.commissionRowsV1);
  if(offer.customerFormV1)draft.customerFormV1=structuredClone(offer.customerFormV1);
  if(offer.categoriesV1)draft.categories={[offer.mode]:structuredClone(offer.categoriesV1)};
  if(offer.pricingVolumeV1)draft.pricingVolumeV1={[offer.mode]:structuredClone(offer.pricingVolumeV1)};
@@ -362,6 +368,8 @@ function draftQuote(order,shared=root.OtOrderShared){
   project:order.name,version:'черновик',mode:draft.mode,vat:draft.vat,...customerConditions(draft),
  },shared);
  offer.fee=draft.fee??terms(order.calculationV1?.terms??order.importedTermsV1).fee;
+ const rates=commissionRates(draft.commissionRowsV1,offer.fee);
+ if(rates)offer.commissionRowsV1=rates;
  offer.pricingVolumeV1=quotePricingVolume(offer,draft.pricingVolumeV1?.[draft.mode],draft.customerFormV1,shared);
  return offer;
 }
@@ -987,6 +995,6 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
 Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview,manualMaterialsPreview,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);

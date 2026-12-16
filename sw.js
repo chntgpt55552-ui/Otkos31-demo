@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.47.0-b1eed4dadcb2b392';
+const CACHE='otkos31-demo-v127-preview31.48.0-640bd730839a9daf';
 const ASSETS=[
  [
   "./",
-  "sha256-z2rcPv1wZLPQRKhmibhAdpbLPpaOUn31lT4Ok0gIio8="
+  "sha256-/6Z3rbh+05DQClG9YBefViKULJmuAkio2DTpRXDEeLo="
  ],
  [
   "icon-512.png",
@@ -94,7 +94,7 @@ const ASSETS=[
  ],
  [
   "cutting-map.js",
-  "sha256-WHpdHnN5SLDZ+CGbPKDdmJh6OBKCeLILiCz9n1PM9Zk="
+  "sha256-lsQld3ca4JmqkKLxR1OfEA3+wPyzd+g0cyGxOBKlCWg="
  ],
  [
   "cutting-remnant-shape.js",
@@ -146,15 +146,15 @@ const ASSETS=[
  ],
  [
   "order-planning.js",
-  "sha256-Dhjen7H6gt+oVuzuQWz5Q+DzI3WEw5UQjJ6POgSkuXs="
+  "sha256-4ehrPRsT8dfxE6BAAAQ3YGc1M6fjqYloFM1and1DHh4="
  ],
  [
   "order-planning-ui.js",
-  "sha256-ZnZXD/5fkrXR7kUAgGS5S5aTHliU4XasX+IO3LwaXU8="
+  "sha256-N+Tm/S2fDHdhsuI3OMEMK4rncb4Ft4Mc0FFWuaMJWDM="
  ],
  [
   "calculation-packet.js",
-  "sha256-v6dhUxtqnhmhNnzlifgmzVVKXLVqzAcdKdSDreX//GA="
+  "sha256-nxx6cMEDl1fAQaYqfaPpB5PaUFeC95gX9qM6zestWx8="
  ],
  [
   "window-sketch-document.js",
@@ -170,7 +170,7 @@ const ASSETS=[
  ],
  [
   "calculation-card.js",
-  "sha256-09VkiOVysKI6TR3atH4Yzbo9vYpsbX0n7AFdFtPziKs="
+  "sha256-yAWLevSs3zvgT95qMTz1ZMnFjzzsu41/J1BBG51Y7j8="
  ],
  [
   "order-photos.js",

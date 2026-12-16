@@ -1,0 +1,68 @@
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs/promises');
+const fixture=require('./fixtures/calc-ui-r04.json');
+const synthetic=require('./fixtures/full-review-synthetic.cjs');
+const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
+const copied=page=>page.evaluate(()=>window.copiedText);
+const choose=(page,view)=>page.locator('#oc-console [data-view="'+view+'"]').click();
+async function open(page,order,width=320){
+ await page.setViewportSize({width,height:800});
+ await page.addInitScript(order=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  localStorage.setItem(key,JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[order],journal:[]}));
+  Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedText=text;}}});
+ },order);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="'+order.id+'"]').click();
+ return page.locator('#ot-order-card [data-r04-document]');
+}
+test('Order comparison uses the immutable imported plan and current saved draft, including unknown costs',async({page})=>{
+ const order=require('../full-review-import.js').preview(synthetic()).order;
+ order.status='В работе';
+ order.quoteDraftsV1.simple[0][3]+=10;
+ const box=await open(page,order);
+ const before=await read(page);
+ await choose(page,'analysis');
+ await expect(box.locator('[data-metric=revenue] td')).toHaveText(['Выручка','269,00','339,00']);
+ await expect(box.locator('output')).toHaveText('60,20 ₽');
+ await expect(box).toContainText('Себестоимость неполная');
+ expect(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+ await choose(page,'docs');
+ const [download]=await Promise.all([page.waitForEvent('download'),box.locator('[data-action=snapshot]').click()]);
+ expect(JSON.parse(await fs.readFile(await download.path(),'utf8'))).toEqual(order.fullReviewV1.source);
+ await box.locator('[data-action=copy-alzex]').click();
+ await expect(box.locator('[role=status]')).toContainText('План скопирован');
+ expect(await copied(page)).toContain('Черновик КП');
+ expect(await read(page)).toEqual(before);
+});
+test('Direct customer TSV, installer PDF and net Alzex plan do not create or alter transactions',async({page})=>{
+ const order=structuredClone(fixture.orders[0]);
+ order.quoteDraftsV1.simple[0][3]=200;
+ const box=await open(page,order,390),before=await read(page);
+ await choose(page,'analysis');
+ await expect(box.locator('[data-metric=revenue] td')).toHaveText(['Выручка','2 525,00','3 550,00']);
+ await expect(box.locator('[data-metric=profit] td')).toHaveText(['Прибыль','—','2 095,00']);
+ await expect(box.locator('output')).toHaveText('—');
+ await choose(page,'docs');
+ await box.getByLabel('Название коммерческого документа').fill('=1+1');
+ await box.locator('[data-action=excel]').click();
+ await expect(box.locator('[role=status]')).toContainText('Строки КП скопированы');
+ const text=await copied(page);
+ expect(text).toContain("'=1+1\tКП №4");
+ expect(text).toContain('Белые откосы\tп.м.\t10,25\t100\t1025');
+ expect(text).not.toContain('Сэндвич учебный');
+ const [pdf]=await Promise.all([page.waitForEvent('download'),box.locator('[data-action=installation]').click()]);
+ expect((await fs.readFile(await pdf.path())).subarray(0,5).toString()).toBe('%PDF-');
+ await choose(page,'transactions');
+ await box.locator('summary').click();
+ await expect(box).toContainText('Сэндвич учебный');
+ await box.locator('[data-action=copy-plan]').click();
+ await expect(box.locator('[role=status]')).toContainText('Транзакции не созданы');
+ expect(await copied(page)).toMatch(/2\s272,50/);
+ await expect(page.locator('#ot-order-card #az-app.az-inline')).toHaveCount(1);
+ await choose(page,'overview');
+ await expect(box).toHaveCount(0);
+ await choose(page,'transactions');
+ await expect(box).toHaveCount(1);
+ expect(await read(page)).toEqual(before);
+});

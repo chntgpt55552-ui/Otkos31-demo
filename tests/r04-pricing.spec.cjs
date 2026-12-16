@@ -1,0 +1,67 @@
+const {test,expect}=require('@playwright/test');
+const fixture=require('./fixtures/calc-ui-r04.json');
+const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
+async function open(page,width){
+ const db=structuredClone(fixture),o=db.orders[0];
+ o.quoteDraftsV1.commissionRowsV1=[{name:'Банк',rate:4,amountCents:10100},{name:'Посредник',rate:6,amountCents:15150}];
+ await page.setViewportSize({width,height:780});
+ await page.addInitScript(data=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(data));
+ },db);
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="calc-ui-r04"]').click();
+ await page.locator('#oc-console [data-view=pricing]').click();
+ return page.locator('dialog[data-planning-tab=pricing]');
+}
+test('R04 calculator preserves split commission rates across preview, save, apply and undo',async({page})=>{
+ const d=await open(page,320),before=await read(page);
+ const bank=d.getByLabel('Комиссия банка, %',{exact:true});
+ const agent=d.getByLabel('Комиссия посредника, %',{exact:true});
+ const margin=d.locator('[data-price-input=margin]');
+ const save=d.getByText('Сохранить расчёт',{exact:true});
+ const apply=d.getByText('Применить к черновику КП',{exact:true});
+ await expect(d.getByRole('slider')).toHaveCount(3);
+ await bank.click();
+ await bank.fill('5');
+ await agent.fill('7');
+ await margin.fill('44');
+ await expect(d.locator('.ot-price-amount')).toHaveText(/2\s500,00 ₽/);
+ await expect(d.locator('.ot-price-breakdown')).toContainText('300,00 ₽');
+ expect(await d.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ await bank.fill('94');
+ await expect(save).toBeDisabled();
+ await expect(apply).toHaveCount(0);
+ await bank.fill('');
+ await expect(save).toBeDisabled();
+ await bank.fill('5');
+ expect(await read(page)).toEqual(before);
+ await save.click();
+ const saved=await read(page);
+ expect(saved.orders[0].quoteDraftsV1).toEqual(before.orders[0].quoteDraftsV1);
+ expect(saved.orders[0].pricingScenarioV1.simple.commissionRowsV1.map(x=>x.rate)).toEqual([5,7]);
+ await apply.click();
+ const quote=page.locator('dialog[data-planning-tab=quote]');
+ await expect(quote).toBeVisible();
+ const applied=await read(page),draft=applied.orders[0].quoteDraftsV1;
+ expect(draft.fee).toBe(12);
+ expect(draft.commissionRowsV1.map(x=>x.amountCents)).toEqual([12500,17500]);
+ expect(applied.orders[0].quoteVersionsV1).toEqual(before.orders[0].quoteVersionsV1);
+ expect(applied.journal).toEqual(before.journal);
+ await quote.getByText('История корректировок · 1',{exact:true}).click();
+ page.once('dialog',d=>d.accept());
+ await quote.getByRole('button',{name:'Отменить последнюю корректировку',exact:true}).click();
+ await quote.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+ const restored=(await read(page)).orders[0].quoteDraftsV1;
+ expect(restored.commissionRowsV1).toEqual(before.orders[0].quoteDraftsV1.commissionRowsV1);
+ expect(restored.fee).toBe(10);
+});
+test('R04 calculator opens the original draft lines for independent prices without applying the preview',async({page})=>{
+ const d=await open(page,390),before=await read(page);
+ await d.locator('[data-price-input=margin]').fill('42');
+ await d.getByText('Редактировать цены отдельно',{exact:true}).click();
+ const first=page.locator('dialog[data-planning-tab=quote] [data-quote-draft] details').first();
+ await expect(first.getByLabel('Цена, ₽',{exact:true})).toBeFocused();
+ await expect(first.getByLabel('Цена, ₽',{exact:true})).toHaveValue('100');
+ expect(await read(page)).toEqual(before);
+});

@@ -53,7 +53,8 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
  const total=id=>source?sum(rows(id),r=>r.amount)/100:null;
  const fees=[];
  if(result){
-  const commissions=review?.commissions||[];
+  const custom=q.commissionRowsV1;
+  const commissions=Array.isArray(custom)&&custom.length&&custom.every(x=>typeof x?.name==='string'&&Number.isFinite(x.rate)&&x.rate>=0&&x.rate<=100)&&Math.abs(sum(custom,x=>x.rate)-q.fee)<1e-8?custom:review?.commissions||[];
   if(commissions.length&&Math.abs(sum(commissions,c=>c.rate)-q.fee)<1e-8){
    let allocated=0;
    commissions.forEach((c,i)=>{const value=i===commissions.length-1?cents(result.fee)-allocated:Math.round(cents(q.total)*c.rate/100);allocated+=value;fees.push([c.name+' '+fmt(c.rate)+' %',value/100]);});
@@ -210,14 +211,14 @@ function dossier(order,q,ctx){
  const s=saved||snapshot(order,q,ctx);
  const validated=model.quote(q.rows,q);
  if(validated.total!==q.total)throw Error('Сумма КП не совпадает с позициями');
- const list=order.quoteVersionsV1,prior=previous(order,list[list.indexOf(q)-1]);
+ const list=order.quoteVersionsV1||[],prior=previous(order,list[list.indexOf(q)-1]);
  const r=report({...s,q,prior,facts:ctx.facts,planOrder:order});
- const tag='КП №'+q.version+' · '+new Date(s.stamp).toLocaleDateString('ru-RU');
+ const tag=(q.version==='черновик'?'Черновик КП':'КП №'+q.version)+' · '+new Date(s.stamp).toLocaleDateString('ru-RU');
  const docs=titles.map((title,i)=>({title,project:s.project,tag:i<2?'КП №'+q.version+(q.approvedAt?' · '+new Date(q.approvedAt).toLocaleDateString('ru-RU'):''):tag,blocks:[]}));
  const note=(i,t)=>docs[i].blocks.push({text:t});
  const table=(i,title,headers,rows)=>docs[i].blocks.push({title,headers,rows});
  for(let i=2;i<7;i++){
-  if(!saved)note(i,'КП №'+q.version+' и текущий план. Исторический снимок затрат и замеров отсутствует.');
+  if(!saved)note(i,q.version==='черновик'?'Черновик КП и текущий сохранённый план.':'КП №'+q.version+' и текущий план. Исторический снимок затрат и замеров отсутствует.');
   if(i===2||i===5||i===6)for(const w of s.warnings.filter(v=>/затрат|Смета|Себестоимость/.test(v)))note(i,w);
  }
  if(s.sourceReview){
@@ -482,11 +483,148 @@ function mount(parent,order,ctx,q){
   try{
    if(!ctx.fresh())throw Error('Карточка изменилась. Откройте заказ заново.');
    const doc=dossier(order,q,ctx)[6];
-   const lines=doc.blocks.flatMap(b=>b.text?[b.text]:[b.title,...b.rows.map(row=>row.join(' · '))]);
-   await navigator.clipboard.writeText([doc.project,doc.tag,...lines].join('\n'));
+   await navigator.clipboard.writeText(planText(doc));
    status.textContent='План скопирован. Транзакции не созданы.';
   }catch(e){status.textContent=e.message;}
  };
 }
-root.OtCalcPacket={mount,snapshot,report,previous,live,dossier,pdf,archive,customerGeometry,jointCustomerGeometry};
+// The order card and the full PDF package use the same validated quote, packet and ledger plan.
+function planText(doc){
+ return [doc.project,doc.tag,...doc.blocks.flatMap(b=>b.text?[b.text]:[b.title,...b.rows.map(row=>row.join(' · '))])].join('\n');
+}
+function excel(order,q,title,edition){
+   // Keep untrusted labels in a single text cell, including leading spreadsheet operators.
+   const cell=value=>String(value).replace(/[\r\n\t]/g,' ').replace(/^(?=\s*[=+@-])/,"'");
+   const numeric=value=>String(value).replace('.',',');
+   const offer=model.quote(q.rows,q);
+   if(offer.total!==q.total)throw Error('Сумма КП не совпадает с позициями');
+   const data=[[cell(title),edition],['Наименование','Ед.','Кол-во','Цена, ₽','Сумма, ₽'],
+    ...q.rows.map(a=>[cell(a[0]),cell(a[1]),numeric(a[2]),numeric(a[3]),numeric(amount(a)/100)]),
+    ['Итого','','','',numeric(offer.total)]];
+   if(q.vat)data.push(['В том числе НДС '+fmt(q.vat)+' %','','','',numeric(model.savedQuoteFinance(order,q,null).vat)]);
+   return data.map(row=>row.join('\t')).join('\n');
+}
+function consolePanel(host,view,order,ctx){
+ const add=(parent,tag,text)=>{
+  const e=document.createElement(tag);if(text!=null)e.textContent=text;parent.append(e);return e;
+ };
+ const saved=order.quoteVersionsV1?.at(-1);
+ const check=()=>{
+  if(!host.isConnected||!ctx.fresh())throw Error('Карточка изменилась. Откройте заказ заново.');
+ };
+ const warning=(parent,text)=>{add(parent,'small',text).className='r04-attention';};
+ if(view==='analysis'){
+  const source=ctx.cost(),draft=model.draftQuote(order),q=draft||saved;
+  const r=report({q,source,spec:ctx.measure(),sills:ctx.sills(),planOrder:order});
+  const imported=order.fullReviewV1;
+  const snap=imported?.typed?.finance;
+  const prior=draft?saved:order.quoteVersionsV1?.at(-2)??saved;
+  const packet=!snap&&prior?frozen(order,prior):null;
+  const costOf=(a,key)=>model.calculationCostGroups(a).groups.find(g=>g.id===key)?.total;
+  const values=(quote,src,result)=>({
+   revenue:quote?cents(quote.total):null,
+   materials:costOf(src,'materials'),wages:costOf(src,'labour'),
+   commission:result?cents(result.fee):null,
+   cost:result?.cost!=null?cents(result.cost)+cents(result.fee):null,
+   profit:result?.profit!=null?cents(result.profit):null
+  });
+  const old=snap||values(prior,packet?.source,packet?.finance);
+  const now=values(q,source,r.result);
+  const label=snap?imported.sourceId:prior?'КП №'+prior.version:'База';
+  const table=add(host,'table');table.setAttribute('aria-label','Сравнение расчётов, ₽');
+  const head=table.createTHead().insertRow();
+  for(const name of ['Показатель, ₽',label,'Сейчас'])add(head,'th',name).scope='col';
+  const body=table.createTBody();
+  const cell=v=>Number.isSafeInteger(v)?money(v/100).replace(/ ₽$/,''):'—';
+  for(const [key,name] of [['revenue','Выручка'],['materials','Материалы'],['wages','Зарплата'],['commission','Комиссии'],['cost','Себестоимость'],['profit','Прибыль']]){
+   const tr=body.insertRow();tr.dataset.metric=key;add(tr,'td',name);add(tr,'td',cell(old[key]));add(tr,'td',cell(now[key]));
+  }
+  if(!snap&&!packet)add(host,'small',prior?'По КП сохранена цена. Снимка затрат нет.':'Исходный снимок пока не сохранён.');
+  if(r.incompleteCost||packet?.sourceReview?.incompleteCost)warning(host,'Себестоимость неполная. Прибыль и маржа предварительные.');
+  const delta=Number.isSafeInteger(old.profit)&&Number.isSafeInteger(now.profit)?(now.profit-old.profit)/100:null;
+  add(host,'small','Изменение прибыли');
+  const output=add(host,'output',money(delta));output.dataset.negative=String(delta<0);
+  const grid=add(host,'div');grid.className='r04-prices';
+  const paid=q?model.quotePricingVolume(q,q.pricingVolumeV1,q.customerFormV1):{};
+  const linear=paid.metres||(q?.rows.every(a=>metre(a[1]))?r.linear:null);
+  for(const [caption,value] of [
+   ['Цена за п.м. КП',rate(q?.total,linear)],
+   ['Себестоимость за п.м. работ',rate(r.full,r.measured)],
+   ['Прибыль за п.м. работ',rate(r.result?.profit,r.measured)],
+   ['Маржа',r.result?.margin==null?'—':fmt(r.result.margin,2)+' %']
+  ]){
+   const item=add(grid,'div');add(item,'small',caption);add(item,'strong',value);
+  }
+  return;
+ }
+ // Only a fixed version can produce a final installer sheet. Drafts are always labelled.
+ const q=saved||model.draftQuote(order);
+ const edition=saved?'КП №'+saved.version:'Черновик КП';
+ const status=document.createElement('small');status.setAttribute('role','status');
+ const button=(parent,name,key,fn)=>{
+  const b=add(parent,'button',name);b.type='button';b.dataset.action=key;
+  b.onclick=async()=>{
+   b.disabled=true;status.replaceChildren();
+   try{check();await fn();}catch(e){status.textContent=e.message;}finally{b.disabled=false;}
+  };
+ };
+ const copy=async(text,success)=>{
+  try{await navigator.clipboard.writeText(text);status.textContent=success;}
+  catch{
+   status.textContent='Выделите текст и скопируйте вручную.';
+   const field=add(status,'textarea');field.setAttribute('aria-label','Текст для копирования');field.readOnly=true;
+   field.value=text;field.focus();field.select();
+  }
+ };
+ if(view==='transactions'){
+  if(!q){host.remove();return;}
+  add(host,'summary','План для Alzex');
+  const panel=add(host,'section');
+  host.ontoggle=()=>{
+   if(!host.open||panel.hasChildNodes())return;
+   try{
+    check();
+    const doc=dossier(order,q,ctx)[6];
+    add(panel,'small',edition+' · План за вычетом комиссий. Повторно их не списывайте.');
+    for(const block of doc.blocks){
+     if(block.text){if(!block.text.startsWith('Только ручной перенос'))add(panel,'small',block.text);continue;}
+     add(panel,'h4',block.title);
+     for(const [title,value] of block.rows){
+      const p=add(panel,'p');add(p,'span',title);add(p,'strong',value);
+     }
+    }
+    button(panel,'Копировать журнал','copy-plan',()=>copy(planText(doc),'План скопирован. Транзакции не созданы.'));
+    panel.append(status);
+   }catch(error){warning(panel,error.message);}
+  };
+  return;
+ }
+ const source=order.fullReviewV1?.source;
+ const download=(blob,name)=>{
+  const a=add(host,'a');a.href=URL.createObjectURL(blob);a.download=name.replace(/[\\/:*?"<>|]/g,'_');
+  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ };
+ if(q){
+  const label=add(host,'label','Название коммерческого документа');
+  const input=add(label,'input');input.value=q.project||order.name;input.maxLength=180;
+  const title=()=>input.value.trim()||order.name;
+  add(host,'small',edition+' · Название меняется только в выгрузке.');
+  button(host,'Копировать счёт в Excel','excel',()=>{
+   return copy(excel(order,q,title(),edition),'Строки КП скопированы. Счёт не выставлен.');
+  });
+  if(saved)button(host,'Монтажное задание и раскрой','installation',()=>{
+   const doc=dossier(order,q,ctx)[4];doc.project=title();
+   download(pdf(doc),edition+' — '+doc.title+'.pdf');status.textContent='Подготовлен PDF для монтажников.';
+  });
+  else add(host,'small','Зафиксируйте КП для выпуска задания монтажникам.');
+ }else add(host,'small','Добавьте позиции КП для формирования счёта.');
+ const packet=!source&&saved?frozen(order,saved):null;
+ if(source||packet)button(host,'Исходный снимок '+(source?order.fullReviewV1.sourceId:edition),'snapshot',()=>{
+  download(new Blob([JSON.stringify(source||packet,null,2)],{type:'application/json'}),'Снимок — '+(source?order.fullReviewV1.sourceId:edition)+'.json');
+  status.textContent='Исходный снимок выгружен без изменений.';
+ });
+ if(q)button(host,'Копировать план для Alzex','copy-alzex',()=>copy(planText(dossier(order,q,ctx)[6]),'План скопирован. Транзакции не созданы.'));
+ host.append(status);
+}
+root.OtCalcPacket={excel,consolePanel,mount,snapshot,report,previous,live,dossier,pdf,archive,customerGeometry,jointCustomerGeometry};
 })(globalThis);
