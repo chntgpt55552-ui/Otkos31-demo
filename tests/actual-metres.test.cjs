@@ -345,3 +345,56 @@ test('ambiguous legacy crew cash is preserved, cannot be frozen or posted again,
  assert.equal(review([sale,first,{...second,done:false},pay]).length,0);
  assert.equal(review([sale,first,second,{...pay,done:false,paid:false}]).length,0);
 });
+
+test('exact stage payments isolate same-named crews rather than settling another crew',()=>{
+ const {balance,pay,review,debt,groups,protect}=vm.runInNewContext([
+  decimalMoney, section('const otCashKinds =','function otSameData('),
+  section('function txSettled(', '\n'),
+  section('function brigadeCommonBalance(', 'function orderProfitFor('),
+  section('function otStageBalance(', 'function otStageNumbers('),
+  '({balance:otStageBalance,pay:otBuildStagePay,review:otCrewPaymentsForReview,debt:wageDebtFor,groups:brigadeMemberBalances,protect:otProtectAmbiguousCrewPayments})'
+ ].join('\n'),{OtOrderFinanceBreakdown:api,window:{otAccountRegistry:{options:()=>[{id:'cash'}]}},money:n=>String(n)+' ₽'});
+ const name='Бригада: Учебная', date='2026-12-16';
+ const sale={...slope,qty:2,wageRecipient:name,brigadeId:'a',brigadeMembers:['А'],brigadeSplitMode:'equal'};
+ const a={...wage,qty:1,amount:200,price:200,brigadeId:'a',brigadeMembers:['А'],person:name,date};
+ const b={...a,id:'wage-b',stageId:'other-stage',brigadeId:'b',brigadeMembers:['Б'],brigadeSplitMode:'none'};
+ const rows=[sale,a,b];
+ const allocate=(w,amount,id,j=rows)=>pay(w,j,{amount,id,date,account:'cash'});
+ const plain=x=>JSON.parse(JSON.stringify(x));
+ const first=allocate(a,100,'pay-a');
+ assert.deepEqual(plain(first.brigadeAllocation),{unallocated:0,members:[['А',10000]],advance:0});
+ const withFirst=[...rows,first];
+ assert.equal(balance(a,withFirst).available,10000);
+ assert.equal(balance(b,withFirst).available,20000);
+ const second=allocate(b,200,'pay-b',withFirst);
+ assert.deepEqual(plain(second.brigadeAllocation),{unallocated:20000,members:[],advance:0});
+ const doneB=[...withFirst,second];
+ assert.equal(debt(doneB),100);
+ assert.equal(balance(b,doneB).available,0);
+ assert.equal(balance(a,doneB).available,10000);
+ const final=allocate(a,100,'pay-final',doneB);
+ const complete=[...doneB,final];
+ assert.equal(debt(complete),0);
+ assert.equal(review(complete).length,0);
+ assert.equal(groups(complete).length,2);
+ assert.throws(()=>allocate(a,1,'duplicate',complete),/превышает остаток/);
+ const restored=plain(complete);
+ assert.equal(debt(restored),0);
+ assert.deepEqual(plain(complete),restored);
+ // An old frozen wrong-bucket receipt remains a receipt, not authorisation to pay again.
+ const wrong={...first,brigadeAllocation:{unallocated:10000,members:[],advance:0}};
+ const old=[...rows,wrong], saved=plain(old);
+ assert.equal(review(old).length,1);
+ assert.equal(balance(a,old).available,0);
+ assert.equal(balance(b,old).available,0);
+ assert.throws(()=>protect(rows,old),/одноимённым бригадам/);
+ assert.doesNotThrow(()=>protect(old,old));
+ assert.deepEqual(plain(old),saved);
+ const wrongMembers={...second,brigadeAllocation:{unallocated:0,members:[['А',20000]],advance:0}};
+ assert.equal(review([...rows,wrongMembers]).length,1);
+ assert.throws(()=>protect(rows,[...rows,wrongMembers]),/одноимённым бригадам/);
+ // Reusing a name in a different order does not create an ambiguity.
+ const foreign={...b,orderId:'elsewhere'};
+ assert.equal(api.crewPaymentIdentity([sale,a,foreign]).conflict(a),false);
+ assert.equal(review([sale,a,{...foreign},first]).length,0);
+});

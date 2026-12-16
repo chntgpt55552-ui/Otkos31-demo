@@ -133,6 +133,35 @@ function ambiguousCrewPayments(entries,settled){
  return entries.filter(t=>t?.kind==='salaryPay'&&settled(t)&&!validStageId(t.stageWageIdV1)&&
   crewNameConflict(entries,t.orderId,t.brigadePayTo||t.person));
 }
+// Only a valid stage link identifies a historical crew for a cash receipt.
+// Preserve name-based legacy accounting where the name is unambiguous,
+// but separate reused names by stable crew ID within the same order.
+function crewPaymentIdentity(entries){
+ const nameKey=t=>workKey(t.orderId,t.brigadePayTo||t.person);
+ const ids=new Map(),wages=new Map();
+ for(const t of entries){
+  if(!isStageWage(t)||!t.done)continue;
+  if(validStageId(t.id))wages.set(workKey(t.orderId,t.id),t);
+  if(!validStageId(t.brigadeId))continue;
+  const k=nameKey(t);
+  if(!ids.has(k))ids.set(k,new Set());
+  ids.get(k).add(String(t.brigadeId));
+ }
+ const conflict=t=>(ids.get(nameKey(t))?.size||0)>1;
+ const owner=t=>{
+  if(t.kind==='salaryPlan')return t;
+  if(t.kind!=='salaryPay'||!validStageId(t.stageWageIdV1))return null;
+  const w=wages.get(workKey(t.orderId,t.stageWageIdV1));
+  return w&&w.id===t.stageWageIdV1&&w.person===(t.brigadePayTo||t.person)?w:null;
+ };
+ const key=t=>{
+  const w=owner(t);
+  return JSON.stringify([String(t.orderId),t.brigadePayTo||t.person,
+   conflict(t)&&validStageId(w?.brigadeId)?String(w.brigadeId):null]);
+ };
+ const unresolved=t=>conflict(t)&&t.kind==='salaryPay'&&!validStageId(owner(t)?.brigadeId);
+ return {key,conflict,owner,unresolved};
+}
 function stageSplitConflict(work,wage){
  if(!isStageWage(wage)||!work?.brigadeMembers?.length||!['equal','shares','manual'].includes(work.brigadeSplitMode))return false;
  if(work.wageRecipient&&work.wageRecipient!==wage.person)return true;
@@ -371,5 +400,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,unlinkedStages,crewNameConflict,ambiguousCrewPayments,stageSplitConflict,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,unlinkedStages,crewNameConflict,ambiguousCrewPayments,crewPaymentIdentity,stageSplitConflict,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
 })(globalThis);

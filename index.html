@@ -907,7 +907,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.6';
+window.otVersion = '127-preview31.50.7';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -6472,9 +6472,21 @@ function brigadeCommonBalance(g){
  const outstanding=Math.max(0,g.unallocated-g.unallocatedPaid);
  return {due:Math.max(0,outstanding-g.commonAdvance),advance:Math.max(0,g.commonAdvance-outstanding)};
 }
-const otCrewReviewMessage='Сверьте общую выплату одноимённым бригадам';
+const otCrewReviewMessage='Сверьте общую выплату одноимённым бригадам или распределение связанных выплат';
 function otCrewPaymentsForReview(rows){
- return globalThis.OtOrderFinanceBreakdown.ambiguousCrewPayments(rows,txSettled).filter(t=>otLineCents(t)>0);
+ const finance=globalThis.OtOrderFinanceBreakdown,scope=finance.crewPaymentIdentity(rows);
+ const payments=rows.filter(t=>t.kind==='salaryPay'&&txSettled(t)&&otLineCents(t)>0&&scope.conflict(t));
+ if(!payments.length)return [];
+ const groups=new Map(brigadeMemberBalances(rows).map(g=>[g.crewKey,g]));
+ return payments.filter(t=>{
+  if(scope.unresolved(t))return true;
+  if(!t.brigadeAllocation)return false;
+  const g=groups.get(scope.key(t));
+  // Historical receipts are immutable. If the frozen split cannot be
+  // reconciled with the linked crew, require review instead of reallocating.
+  return !g||g.unallocatedPaid>g.unallocated||g.commonAdvance>0||
+   [...g.members.values()].some(m=>m.paid>m.earned);
+ });
 }
 // Do not reject historical backups; protect only newly posted cash movements
 // and prohibit allocating a new payment while its recipient is ambiguous.
@@ -6507,6 +6519,10 @@ function wageDebtFor(arr){
  return ([...balances.values()].reduce((n,v)=>n+Math.max(0,v),0)+groups.reduce((n,g)=>n+brigadeCommonBalance(g).due+[...g.members.values()].reduce((a,m)=>a+Math.max(0,m.earned-m.paid),0),0))/100;
 }
 function otWagePaymentWarning(arr,t){
+ const identity=globalThis.OtOrderFinanceBreakdown.crewPaymentIdentity(arr);
+ if(identity.conflict(t)&&t.stageWageIdV1!=null&&t.stageWageIdV1!=='')
+  arr=arr.filter(x=>!['salaryPlan','salaryPay'].includes(x.kind)||
+   !identity.unresolved(x)&&identity.key(x)===identity.key(t));
  const recipient=t.brigadePayTo||t.person;
  if(!recipient)return '';
  const cents=otLineCents;
@@ -6532,17 +6548,18 @@ function otLegacyMemberSplit(arr,wage,work){
 }
 function brigadeMemberBalances(arr,{includeAdvanceOnly=true}={}){
  const groups=new Map();
- const key=(order,crew)=>JSON.stringify([String(order),crew]);
- const groupFor=(order,crew)=>{
-  const k=key(order,crew);
-  if(!groups.has(k))groups.set(k,{crew,order,members:new Map(),unallocated:0,commonPaid:0});
+ const scope=globalThis.OtOrderFinanceBreakdown.crewPaymentIdentity(arr), key=scope.key;
+ const groupFor=t=>{
+  const k=key(t);
+  if(!groups.has(k))groups.set(k,{crew:t.brigadePayTo||t.person,order:t.orderId,crewKey:k,
+   brigadeId:scope.conflict(t)?scope.owner(t)?.brigadeId:null,members:new Map(),unallocated:0,commonPaid:0});
   return groups.get(k);
  };
  for(const t of arr.filter(x=>x.kind==='salaryPlan'&&!otStageWageBudget(x)&&String(x.person||'').startsWith('Бригада: '))){
-  const g=groupFor(t.orderId,t.person);
+  const g=groupFor(t);
   const w=arr.find(x=>x.kind==='accrual'&&String(x.id)===String(t.workId)&&String(x.orderId)===String(t.orderId));
   const total=otLineCents(t), names=w?.brigadeMembers||[], mode=w?.brigadeSplitMode;
-  if(globalThis.OtOrderFinanceBreakdown.stageSplitConflict(w,t)&&!otLegacyMemberSplit(arr,t,w)){
+  if(globalThis.OtOrderFinanceBreakdown.stageSplitConflict(w,t)&&(scope.conflict(t)||!otLegacyMemberSplit(arr,t,w))){
    g.unallocated+=total;continue;
   }
   let cents=null;
@@ -6551,16 +6568,16 @@ function brigadeMemberBalances(arr,{includeAdvanceOnly=true}={}){
   if(!cents){g.unallocated+=total;continue;}
   names.forEach((name,i)=>{const m=g.members.get(name)||{name,earned:0,paid:0};m.earned+=cents[i];g.members.set(name,m)});
  }
- const paid=arr.filter(x=>x.kind==='salaryPay'&&txSettled(x));
+ const paid=arr.filter(x=>x.kind==='salaryPay'&&txSettled(x)&&!scope.unresolved(x));
  if(includeAdvanceOnly)for(const t of paid){
   if(t.brigadeAllocation?.advance>0&&String(t.person||'').startsWith('Бригада: ')&&(!t.brigadePayTo||t.brigadePayTo===t.person))
-   groupFor(t.orderId,t.person);
+   groupFor(t);
  }
- for(const t of paid){const g=groups.get(key(t.orderId,t.brigadePayTo||t.person));if(!g)continue;const cents=otLineCents(t);if(t.person===g.crew)g.commonPaid+=cents;else{const m=g.members.get(t.person)||{name:t.person,earned:0,paid:0};m.paid+=cents;g.members.set(t.person,m)}}
+ for(const t of paid){const g=groups.get(key(t));if(!g)continue;const cents=otLineCents(t);if(t.person===g.crew)g.commonPaid+=cents;else{const m=g.members.get(t.person)||{name:t.person,earned:0,paid:0};m.paid+=cents;g.members.set(t.person,m)}}
  // Apply common payments to unallocated wages first, then proportionally to outstanding member balances.
  for(const g of groups.values()){
   let remaining=Math.max(0,g.commonPaid);
-  const fixed=arr.filter(t=>t.kind==='salaryPay'&&txSettled(t)&&String(t.orderId)===String(g.order)&&t.person===g.crew&&t.brigadeAllocation);
+  const fixed=paid.filter(t=>key(t)===g.crewKey&&t.person===g.crew&&t.brigadeAllocation);
   g.unallocatedPaid=0;g.commonAdvance=0;
   for(const t of fixed){const f=t.brigadeAllocation;remaining-=otLineCents(t);g.unallocatedPaid+=f.unallocated;g.commonAdvance+=f.advance;for(const [name,cents] of f.members){const m=g.members.get(name)||{name,earned:0,paid:0};m.paid+=cents;m.commonShare=(m.commonShare||0)+cents;g.members.set(name,m);}}
   remaining=Math.max(0,remaining);const legacy=Math.min(remaining,Math.max(0,g.unallocated-g.unallocatedPaid));g.unallocatedPaid+=legacy;remaining-=legacy;
@@ -6608,7 +6625,8 @@ function freezeBrigadePayment(t, journal, confirmed){
  const crew=t.brigadePayTo||t.person;
  if(t.person!==crew||!String(crew||'').startsWith('Бригада: '))return result;
  const base=journal.filter(x=>String(x.id)!==String(t.id)&&String(x.orderId)===String(t.orderId));
- const g=brigadeMemberBalances(base).find(x=>x.crew===crew);
+ const identity=globalThis.OtOrderFinanceBreakdown.crewPaymentIdentity(base);
+ const g=brigadeMemberBalances(base).find(x=>x.crewKey===identity.key(t));
  if(!g){result.brigadeAllocation={unallocated:0,members:[],advance:otLineCents(t)};return result;}
  let remaining=otLineCents(t);
  const unallocated=Math.min(remaining,brigadeCommonBalance(g).due);remaining-=unallocated;
@@ -6698,7 +6716,7 @@ window.otWorkAnalytics = () => workAnalytics(database.journal, orderProfitFor);
 function checkReplacementStages(journal){
  const finance=globalThis.OtOrderFinanceBreakdown;
  const works=new Map(journal.filter(t=>t.kind==='accrual').map(t=>[finance.workKey(t.orderId,t.id),t]));
- const replacements=new Set();
+ const replacements=new Set(),identity=finance.crewPaymentIdentity(journal);
  for(const t of journal){
   if(t.brigadeSplitMode!=='none'||!t.done||
      !finance.stageSplitConflict(works.get(finance.workKey(t.orderId,t.workId)),t))continue;
@@ -6711,6 +6729,9 @@ function checkReplacementStages(journal){
  let balances;
  for(const p of journal){
   if(p.kind!=='salaryPay'||!replacements.has(p.stageWageIdV1)||!p.brigadeAllocation)continue;
+  // Old linked receipts under a reused name are checked by the review
+  // guard, not rejected on restore. Newly posted mismatches are blocked.
+  if(identity.conflict(p))continue;
   const {members,advance}=p.brigadeAllocation;
   if(!members.length&&!advance)continue;
   balances??=brigadeMemberBalances(journal);
@@ -6727,7 +6748,7 @@ function checkReplacementStages(journal){
 }
 // The directory must use the same per-order balances and rounding as the journal.
 window.otBrigadeAccounting=Object.freeze({
- checkReplacementStages,
+ checkReplacementStages,review:otCrewPaymentsForReview,
  debt:wageDebtFor,amount:t=>otLineCents(t)/100,settled:txSettled,
  total:rows=>otTotalCents(rows)/100
 });
@@ -6843,7 +6864,7 @@ function calcView(){
  const p=orderProfitFor(calcTx,database.orders.find(o=>String(o.id)===String(activeOrder))), paidSalary=financialSummary(calcTx).salaryPaid;
  const historicalNote=p.historicalPaidWorks.requiresReconciliation?`<div class="az-calc-note">Исторически оплаченные работы: ${money(p.historicalPaidWorks.cents/100)} (${p.historicalPaidWorks.count}). Требуется сверка с журналом. Сумма не добавлена к начислениям, выплатам или себестоимости; прибыль отражает только журнал.</div>`:'';
  const stockDetails=`Списано со склада: ${money(p.stockUsed)}. Осталось по плану: ${money(p.stockExpected)}. Закупка на общий склад не считается повторным расходом заказа.`;
- const brigadeDetails=brigadeMemberBalances(database.journal.filter(t=>String(t.orderId)===String(activeOrder))).map(g=>`<div class="az-calc-note"><strong>${escape(g.crew)}</strong>${[...g.members.values()].map(m=>`<div>${escape(m.name)}: начислено ${money(m.earned/100)}, выплачено ${money(m.paid/100)}, ${m.earned>=m.paid?'остаток':'аванс'} ${money(Math.abs(m.earned-m.paid)/100)}</div>`).join('')}<div>Без распределения: ${money(g.unallocated/100)}. Общие выплаты: ${money(g.commonPaid/100)}. Остаток без распределения: ${money(brigadeCommonBalance(g).due/100)}. Общий аванс: ${money(brigadeCommonBalance(g).advance/100)}.</div><small>Общие выплаты сначала погашают нераспределённое начисление, затем остатки участников пропорционально.</small></div>`).join('');
+ const brigadeDetails=brigadeMemberBalances(database.journal.filter(t=>String(t.orderId)===String(activeOrder))).map(g=>`<div class="az-calc-note"><strong>${escape(g.crew)}${g.brigadeId!=null?' · ID '+escape(String(g.brigadeId)):''}</strong>${[...g.members.values()].map(m=>`<div>${escape(m.name)}: начислено ${money(m.earned/100)}, выплачено ${money(m.paid/100)}, ${m.earned>=m.paid?'остаток':'аванс'} ${money(Math.abs(m.earned-m.paid)/100)}</div>`).join('')}<div>Без распределения: ${money(g.unallocated/100)}. Общие выплаты: ${money(g.commonPaid/100)}. Остаток без распределения: ${money(brigadeCommonBalance(g).due/100)}. Общий аванс: ${money(brigadeCommonBalance(g).advance/100)}.</div><small>Общие выплаты сначала погашают нераспределённое начисление, затем остатки участников пропорционально.</small></div>`).join('');
  const wageDetails=`Зарплата по прогнозу: ${money(p.salaryAll)}. Начислено: ${money(financialSummary(calcTx).salaryAccrued)}. Выплачено: ${money(paidSalary)}. К выплате: ${money(wageDebtFor(calcTx))}. По выполненным видам работ сопоставлено: ${money(p.salaryMatched)}.`;
  const workRows=calcTx.filter(t=>t.kind==='accrual').map(t=>`<div class="az-calc-line"><span>${escape(t.name)}<small style="display:block;color:#999">${txSettled(t)?'✓ Выполнено':'Не выполнено'}</small></span><strong>${money(sum(t))}</strong></div>`).join('')||'<p class="az-calc-note">Виды работ пока не добавлены.</p>';
  return `<div class="az-calc-section"><h3>Финансовый результат · за всё время заказа</h3><div class="az-calc-grid"><div class="az-calc-kpi"><small>Прибыль сейчас</small><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong><p class="az-calc-note">${p.current===null?'Проверьте этапы работ и себестоимость':p.completedCount+' из '+p.workCount+' видов работ выполнено'}</p></div><div class="az-calc-kpi"><small>Прогноз прибыли</small><strong class="${p.forecast>=0?'az-green':'az-red'}">${money(p.forecast)}</strong><p class="az-calc-note">Предварительно, без неизвестных будущих затрат и налогов</p></div></div></div>
@@ -7707,7 +7728,10 @@ function otStageWageSetup(journal,work){
 function otStageBalance(wage,journal){
  const rows=journal.filter(t=>String(t.orderId)===String(wage.orderId)&&
   (t.kind==='accrual'||t.person===wage.person||t.brigadePayTo===wage.person));
- const debt=Math.round(wageDebtFor(rows)*100);
+ const identity=globalThis.OtOrderFinanceBreakdown.crewPaymentIdentity(rows);
+ const debtRows=identity.conflict(wage)?rows.filter(t=>!['salaryPlan','salaryPay'].includes(t.kind)||
+  !identity.unresolved(t)&&identity.key(t)===identity.key(wage)):rows;
+ const debt=Math.round(wageDebtFor(debtRows)*100);
  const paid=rows.filter(t=>t.kind==='salaryPay'&&t.stageWageIdV1===wage.id&&otSettled(t))
   .reduce((n,t)=>n+otLineCents(t),0);
  const left=Math.max(0,otLineCents(wage)-paid);

@@ -310,3 +310,61 @@ test('An ambiguous restored general payment stays unchanged and blocks stage set
  await expect(row).toContainText('Сверьте общую выплату одноимённым бригадам');
  await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
 });
+
+test('Exact payments isolate same-named crews with different historical member splits',async({page})=>{
+ const plan={...work,wageRecipientMode:'brigade',wageRecipient:wage.person,brigadeId:crew.id,
+  brigadeMembers:crew.members,brigadeSplitMode:'equal',brigadeShares:[]};
+ const first={...wage,brigadeMembers:crew.members};
+ const replacement={id:'old-crew',name:crew.name,members:['Другой учебный монтажник']};
+ const second={...first,id:'second-wage',stageId:'second',brigadeId:replacement.id,
+  brigadeMembers:replacement.members,brigadeSplitMode:'none'};
+ const row=await open(page,{journal:[plan,first,second],crews:[crew]});
+ const before=await read(page);
+ const submit=async(id,value)=>{
+  await row.locator('[data-stage-payment-id="'+id+'"]').tap();
+  const amount=row.getByLabel('Сумма выплаты').filter({visible:true});
+  await amount.fill(String(value));
+  await row.getByLabel('Счёт выплаты').filter({visible:true}).selectOption({label:'Наличные'});
+  page.once('dialog',d=>d.accept());
+  await row.getByRole('button',{name:'Записать выплату'}).filter({visible:true}).tap();
+ };
+ await submit(first.id,100);
+ let snapshot=await read(page);
+ expect(snapshot.journal.at(-1)).toMatchObject({stageWageIdV1:first.id,amount:100,
+  brigadeAllocation:{unallocated:0,members:[[crew.members[0],10000]],advance:0}});
+ await submit(second.id,200);
+ snapshot=await read(page);
+ expect(snapshot.journal.at(-1)).toMatchObject({stageWageIdV1:second.id,amount:200,
+  brigadeAllocation:{unallocated:20000,members:[],advance:0}});
+ await expect(row.locator('[data-stage-payment-id="'+second.id+'"]')).toHaveCount(0);
+ await submit(first.id,100);
+ snapshot=await read(page);
+ expect(snapshot.journal.slice(0,before.journal.length)).toEqual(before.journal);
+ expect(snapshot.journal.at(-1).brigadeAllocation).toEqual({unallocated:0,members:[[crew.members[0],10000]],advance:0});
+ expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:400,salaryPaid:400,salaryOwed:0});
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+ await page.reload();await enter(page);
+ expect(await read(page)).toEqual(snapshot);
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+});
+
+test('A legacy frozen linked payment with a wrong same-name crew allocation is preserved for review',async({page})=>{
+ const plan={...work,wageRecipientMode:'brigade',wageRecipient:wage.person,brigadeId:crew.id,
+  brigadeMembers:crew.members,brigadeSplitMode:'equal',brigadeShares:[]};
+ const first={...wage,brigadeMembers:crew.members};
+ const second={...first,id:'second-wage',stageId:'second',brigadeId:'old-crew',
+  brigadeMembers:['Другой учебный монтажник'],brigadeSplitMode:'none'};
+ const old={...advance,stageWageIdV1:first.id,amount:100,
+  brigadeAllocation:{unallocated:10000,members:[],advance:0}};
+ const journal=[plan,first,second,old];
+ const row=await open(page,{journal});
+ const before=await read(page);
+ await expect(row).toContainText('распределение связанных выплат');
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+ expect(before.journal).toEqual(journal);
+ await page.locator('#oc-console [data-view=finance]').tap();
+ await expect(page.locator('#oc-cash-panel')).toContainText('Я должен · требуется сверка');
+ await page.reload();await enter(page);
+ expect(await read(page)).toEqual(before);
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+});

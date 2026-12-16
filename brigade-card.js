@@ -5,7 +5,7 @@ function mount(host,{crew,journal,report,orders,brigadeId=crew,settled,amount,to
  const finance=root.OtOrderFinanceBreakdown;
  const wages=new Map(journal.filter(t=>t.kind==='salaryPlan').map(t=>[String(t.id),t]));
  // A general payment under a reused name cannot identify one of two crews.
- const unclear=new Set(finance.ambiguousCrewPayments(journal,settled)
+ const unclear=new Set((root.otBrigadeAccounting?.review?root.otBrigadeAccounting.review(journal):finance.ambiguousCrewPayments(journal,settled))
   .filter(t=>(t.brigadePayTo||t.person)===crew&&amount(t)>0));
  function belongs(t){
   if(unclear.has(t))return false;
@@ -44,7 +44,7 @@ function mount(host,{crew,journal,report,orders,brigadeId=crew,settled,amount,to
  const paid=rows.filter(t=>t.kind==='salaryPay'&&settled(t));
  for(const [n,v] of [['Начислено',sum(earned)],['Выплачено',sum(paid)],...(unclear.size?[]:[['Я должен (весь период)',balance]]),
   ['Материалы под отчётом',custody.reduce((n,r)=>n+r.value,0)]])el('p',n+' · '+money(v),body);
- if(unclear.size)el('p','Сверьте общую выплату одноимённым бригадам. Показаны только однозначные выплаты.',body);
+ if(unclear.size)el('p','Сверьте общую выплату одноимённым бригадам или распределение связанных выплат. Показаны только однозначные выплаты.',body);
  const section=(name,items,open=false)=>{
   if(!items.length)return;
   const d=el('details','',body);
