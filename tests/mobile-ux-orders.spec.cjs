@@ -1108,7 +1108,9 @@ for(const width of [320,390,430]){
   const primary=card.getByRole('button',{name:'Открыть КП №1',exact:true});
   await expect(primary).toBeInViewport({ratio:1});
   await expect(card.locator('#oc-plan-link')).toBeInViewport();
-  await expect(card.locator('#oc-plan-link')).toContainText('850 ₽');
+  await expect(card.locator('#oc-plan-link b')).toHaveText('1 170,00 ₽');
+  await expect(card.locator('#oc-plan-basis')).toContainText('С комиссиями');
+  await expect(card.locator('[data-cc=cost]')).toHaveText('850 ₽');
   await expect(card.locator('#oc-management')).not.toHaveAttribute('open','');
   await expect(card.locator('[data-calc-section="measure"]')).toBeHidden();
   await primary.click();

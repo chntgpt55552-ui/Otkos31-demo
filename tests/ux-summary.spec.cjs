@@ -17,7 +17,8 @@ for(const width of [320,390,430]){
  test('Draft, quote plan and journal have separate sources at '+width,async({page})=>{
   const card=await open(page,width,o=>o.quoteDraftsV1.simple[0][3]=200);
   const before=await read(page);
-  await expect(card.locator('#oc-forecast-link')).toContainText(/Прибыль по черновику\s+2\s095 ₽/);
+  await expect(card.locator('#oc-plan-basis')).toContainText('Черновик КП');
+  await expect(card.locator('#oc-forecast-link b')).toHaveText('2 095,00 ₽');
   await card.locator('#oc-tab-calculation').click();
   await expect(card.locator('[data-calc-basis]')).toContainText('Черновик КП');
   await expect(card.locator('[data-cc=profit]')).toHaveText('2 095 ₽');
@@ -318,20 +319,121 @@ test('Order console opens the same editable sections and work journal without mu
  const card=await open(page,320,()=>{});
  const before=await read(page);
  const console=card.locator('#oc-console');
- await expect(console.getByRole('button')).toHaveCount(6);
- await console.getByRole('button',{name:'Материалы и закупки'}).click();
+ await expect(console.getByRole('button')).toHaveCount(12);
+ await console.getByRole('button',{name:'Материалы',exact:true}).click();
  await expect(card.locator('[data-cost-group=materials]')).toHaveJSProperty('open',true);
  await expect(card.locator('[data-cc-field=materials-3-3]')).toBeVisible();
  await card.locator('#oc-tab-overview').click();
- await console.getByRole('button',{name:'Цена и маржа'}).click();
+ await console.getByRole('button',{name:'Калькулятор',exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Цена и маржинальность'})).toBeVisible();
  await page.goBack();
  await card.locator('#oc-console-progress').click();
  await expect(card.locator('#oc-progress')).toHaveJSProperty('open',true);
- await console.getByRole('button',{name:'Замеры и раскрой'}).click();
+ await console.getByRole('button',{name:'Замеры',exact:true}).click();
  await expect(card.locator('#oc-window-constructor')).toBeVisible();
  await card.locator('#oc-tab-finance').click();
  await expect(page.locator('#az-app.az-inline')).toBeVisible();
  expect(await read(page)).toEqual(before);
  expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+});
+for(const width of [320,390,430]){
+ test('Mobile console shows four live plan values and switches in place at '+width,async({page})=>{
+  const card=await open(page,width,()=>{}),before=await read(page);
+  const plan=card.locator('#oc-profit'),nav=card.locator('#oc-console');
+  await expect(plan.locator('.oc-metric small')).toHaveText(['Стоимость заказа','Плановая прибыль','Себестоимость','Маржа до налогов']);
+  await expect(plan.locator('.oc-metric b')).toHaveText(['2 525,00 ₽','1 172,50 ₽','1 352,50 ₽','46,44 %']);
+  await expect(nav.locator('button')).toHaveCount(14);
+  expect(await nav.evaluate(n=>[...n.querySelectorAll('button')].every(b=>
+   b.getBoundingClientRect().height>=48&&b.scrollWidth<=b.clientWidth+1))).toBe(true);
+  expect(await card.evaluate(c=>c.querySelector('#oc-profit').getBoundingClientRect().bottom<=c.querySelector('#oc-console').getBoundingClientRect().top)).toBe(true);
+  const choose=async name=>{
+   const b=nav.getByText(name,{exact:true});await b.click();
+   await expect(b).toHaveAttribute('aria-current','true');
+   await expect(nav.locator('[aria-current=true]')).toHaveCount(1);
+   expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+  };
+  await choose('Замеры');
+  await expect(card.locator('#oc-window-constructor')).toBeVisible();
+  await choose('Материалы');
+  const field=card.locator('[data-cc-field=materials-3-3]');
+  await expect(field).toBeVisible();
+  await expect(card.locator('[data-calc-section=quote]')).toBeHidden();
+  await card.getByLabel('Разрешить корректировку затрат').check();
+  await field.fill('200');
+  await expect(plan.locator('#oc-plan-link b')).toHaveText('1 372,50 ₽');
+  await expect(plan.locator('#oc-forecast-link b')).toHaveText('1 152,50 ₽');
+  await nav.getByText('Транзакции',{exact:true}).click();
+  await expect(card.locator('#oc-notice')).toBeVisible();
+  await expect(field).toHaveValue('200');
+  await field.fill('');
+  await expect(plan.locator('#oc-forecast-link b')).toHaveText('—');
+  await card.getByRole('button',{name:'Отменить правки'}).click();
+  await expect(plan.locator('#oc-plan-link b')).toHaveText('1 352,50 ₽');
+  await choose('Закупки');
+  await expect(card.locator('#oc-supply')).toContainText('Сэндвич учебный');
+  await choose('Себестоимость');
+  await expect(card.locator('[data-cost-group=labour]')).toBeVisible();
+  await choose('КП');
+  await expect(card.locator('[data-cc-field=quote-0-3]')).toBeVisible();
+  await choose('Ход работ');
+  await expect(card.locator('#oc-progress')).toHaveJSProperty('open',true);
+  await choose('Аналитика');
+  await expect(card.locator('.cc-report')).toBeVisible();
+  await choose('Документы');
+  await expect(card.locator('[data-calc-section=docs] [data-oc-route=docs]')).toBeVisible();
+  await choose('Финансы');
+  await expect(card.locator('#oc-full')).toBeVisible();
+  await choose('Транзакции');
+  await expect(card.locator('#az-app.az-inline')).toBeVisible();
+  await choose('Обзор');
+  await expect(card.locator('#az-app')).toHaveCount(0);
+  expect(await read(page)).toEqual(before);
+ });
+}
+
+test('Console keeps the active section across PDF, cutting and reload without duplicating an order',async({page})=>{
+ const card=await open(page,360,()=>{}),before=await read(page);
+ const nav=card.locator('#oc-console');
+ await nav.getByText('Закупки',{exact:true}).click();
+ const supplier=card.locator('#oc-supply [data-console-open=supply]');
+ await supplier.click();
+ await expect(page.getByRole('dialog',{name:'Предпросмотр PDF'}).getByLabel('Документ PDF')).toHaveValue('3');
+ await page.goBack();
+ await expect(supplier).toBeFocused();
+ await page.reload();
+ await expect(supplier).toBeVisible();
+ const cut=nav.getByText('Раскрой',{exact:true});
+ await cut.click();
+ await expect(page).toHaveURL(/order-calc-ui-r04\/cutting$/);
+ await page.goBack();
+ await expect(cut).toBeFocused();
+ await expect(supplier).toBeVisible();
+ await nav.getByText('Финансы',{exact:true}).click();
+ await page.reload();
+ await expect(nav.getByText('Финансы',{exact:true})).toHaveAttribute('aria-current','true');
+ await expect(card.locator('#az-app')).toHaveCount(0);
+ await nav.getByText('Транзакции',{exact:true}).click();
+ await expect(card.locator('#az-app')).toBeVisible();
+ expect(await read(page)).toEqual(before);
+});
+
+test('Console keeps unknown costs distinct from zero and marks losses without changing the saved quote',async({page})=>{
+ const card=await open(page,320,o=>{
+  o.quoteDraftsV1.simple=[['Учебные работы','шт.',1,1000]];
+  o.quoteDraftsV1.fee=0;
+ });
+ const before=await read(page);
+ const profit=card.locator('#oc-forecast-link b');
+ await expect(profit).toHaveText('-100,00 ₽');
+ await expect(profit).toHaveClass('oc-loss');
+ await expect(card.locator('#oc-margin-link b')).toHaveText('-10,00 %');
+ await card.locator('#oc-console [data-view=quote]').click();
+ await card.locator('[data-cc-field=quote-0-3]').fill('1100');
+ await expect(profit).toHaveText('0,00 ₽');
+ await card.locator('[data-cc-field=quote-0-3]').fill('');
+ await expect(profit).toHaveText('—');
+ await expect(card.locator('#oc-margin-link b')).toHaveText('—');
+ await card.getByRole('button',{name:'Отменить правки'}).click();
+ await expect(profit).toHaveText('-100,00 ₽');
+ expect(await read(page)).toEqual(before);
 });

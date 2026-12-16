@@ -96,7 +96,7 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  expect(imported.windowTypes.map(w=>w.count)).toEqual([6,1]);
  expect(imported.quoteVersionsV1).toEqual([]);
  expect((await read()).journal).toEqual(before.journal);
- await expect(card.locator('#oc-profit')).toContainText(/20\s472,5 ₽/);
+ await expect(card.locator('#oc-profit')).toContainText(/20\s472,50 ₽/);
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  const overview=card.locator('#oc-calculation-overview');
  await expect(card.locator('.cc-head[aria-label="Сводка расчёта"]')).toBeVisible();

@@ -143,7 +143,8 @@ test('Known costs match import, the live plan and material edits without posting
  await apply.click();
  const card=page.locator('#ot-order-card');
  const known=card.locator('#oc-plan-link');
- await expect(known).toContainText('Известные затраты с комиссиями');
+ await expect(known).toContainText('Себестоимость');
+ await expect(card.locator('#oc-plan-basis')).toContainText('С комиссиями · Неполная себестоимость. Итоги предварительные.');
  await expect(known.locator('b')).toHaveText('213,06 ₽');
  await expect(card.locator('#oc-forecast-link')).toContainText('55,94 ₽');
  await known.click();

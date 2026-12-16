@@ -247,7 +247,19 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   rows.extras=rows.extras.filter(r=>!isTransport(r));
   return rows;
  }
- for(const [id,rows] of Object.entries(displayGroups(source))){
+ const groups=displayGroups(source);
+ if(integratedMeasurements){
+  const supply=el(host,'section',null,'vc-hub');
+  supply.id='oc-supply';supply.hidden=true;
+  el(supply,'h2','Закупки');
+  el(supply,'small',groups.materials.length?'План потребности. Получение и оплата учитываются отдельно на складе.':'В плане нет материалов.');
+  for(const row of groups.materials){
+   const item=el(supply,'div',null,'cc-item');
+   metric(item,row.name).textContent=rub(row.amount/100);
+   el(item,'small',row.unit==='сумма'?'Количество не указано':num(row.qty)+' '+row.unit+' × '+rub(row.price));
+  }
+ }
+ for(const [id,rows] of Object.entries(groups)){
   const panel=panels[id];
   if(integratedMeasurements&&id==='materials'&&rows.some(row=>row.qty>0))
    openEditor(materials.body,'Заявка поставщику','supply');
@@ -392,7 +404,8 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    for(const [id,panel] of Object.entries(panels))panel.value.textContent=rub(by(id));
    for(const [id,subtotal] of Object.entries(subtotals))subtotal.textContent=panels[id].value.textContent;
    if(!q||cost===null)warning.textContent=!q&&cost===null?'Начните с замеров или добавьте позиции КП.':!q?'Без КП прибыль и комиссии не рассчитаны.':'Без сметы прибыль не рассчитана.';
-   Object.assign(preview,{revenue:income??null,cost,planned:details.full??null,profit:profit??null,margin:result?.margin??null});
+   Object.assign(preview,{revenue:income??null,cost,planned:details.full??null,profit:profit??null,margin:result?.margin??null,
+    measured:details.measured,linear:details.linear,materials:by('materials'),labour:by('labour')});
    const delta=saved?.profit!=null&&profit!=null?Math.round((profit-saved.profit)*100)/100:null;
    for(const node of indicators.slice(-2))node.parentElement.hidden=!offer||(!draftActive&&!changed.length);
    [paid.metres?num(paid.metres):'—',measured?num(measured):'—',paid.metres?rub(income/paid.metres):'—',measured&&cost!=null?rub(cost/measured):'—',pct(result?.margin),rub(saved?.profit),rub(delta)].forEach((v,i)=>indicators[i].textContent=v);
