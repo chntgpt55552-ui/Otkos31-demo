@@ -744,7 +744,8 @@ dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);ma
 #az-app .az-reconcile summary{padding:16px 10px;color:#ccc;cursor:pointer}
 #az-app .az-tx .az-grow,#orders-screen .az-preview .az-tx .az-grow{overflow-wrap:anywhere;min-width:0}
 #az-app .az-flat-empty{color:#aaa;text-align:center;padding:18px 8px}
-#az-app button.az-owned-entry{width:100%;text-align:left;min-height:48px;color:inherit;background:transparent;border:0;border-bottom:1px solid #343434;font:inherit}
+#az-app .az-tx.az-linked{padding:0}
+#az-app button.az-owned-entry{width:100%;text-align:left;min-height:48px;color:inherit;background:transparent;border:0;font:inherit}
 #az-app button.az-owned-entry span.az-muted,#az-app .az-owner-action{display:block}
 #az-app .az-owner-action{color:#ffdc9e;font-size:13px;margin-top:3px}
 #az-app button.az-owned-entry:disabled{cursor:default}
@@ -6823,11 +6824,11 @@ function txRow(t,viewOrder){
  if(linked&&!otOrderOperationKinds.has(t.kind)){
   const locked=!owner||owner.archived;
   const action=!owner?'Проект недоступен':owner.archived?'В архиве · только просмотр':owner.parent!=null?'Изменить в подпроекте ›':'Изменить в проекте ›';
-  return `<button type="button" class="az-row az-tx az-owned-entry" data-edit="${escape(t.id)}" ${locked?'disabled':''}>
+  return `<div class="az-tx az-linked"><button type="button" class="az-row az-grow az-owned-entry" data-edit="${escape(t.id)}" ${locked?'disabled':''}>
    <span class="az-grow"><strong>${escape(t.name||t.article||t.kind)}</strong>
    <span class="az-muted">${escape(stamp)}</span><span class="az-muted">${meta}</span>
    <span class="az-owner-action">${action}</span></span>
-   <span class="az-amount az-num ${cls}">${signed}</span></button>`;
+   <span class="az-amount az-num ${cls}">${signed}</span></button></div>`;
  }
  return `<div class="az-row az-tx">${(!otOrderOperationKinds.has(t.kind)&&(CASH_KINDS.has(t.kind)||t.kind==='accrual'||t.kind==='stockOut'))?`<input class="az-check" type="checkbox" data-check="${escape(t.id)}" ${txSettled(t)?'checked':''} title="${CASH_KINDS.has(t.kind)?'Оплачено':t.kind==='stockOut'?'Списано':'Исполнено'}">`:'<span class="az-check-placeholder"></span>'}<div class="az-grow" data-edit="${escape(t.id)}"><strong>${escape(t.name||t.article||t.kind)}</strong>${stamp?'<div class="az-muted">'+escape(stamp)+'</div>':''}<div class="az-muted">${meta}</div></div><div class="az-amount az-num ${cls}" data-edit="${escape(t.id)}">${signed}</div></div>`}
 // Each journal entry has exactly one display path. No grouping by name or amount.
