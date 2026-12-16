@@ -54,6 +54,10 @@ test('Direct customer TSV, installer PDF and net Alzex plan do not create or alt
  const [pdf]=await Promise.all([page.waitForEvent('download'),box.locator('[data-action=installation]').click()]);
  expect((await fs.readFile(await pdf.path())).subarray(0,5).toString()).toBe('%PDF-');
  await choose(page,'transactions');
+ await expect(box).toHaveJSProperty('open',true);
+ await expect(box.locator('[data-action=copy-plan]')).toBeVisible();
+ await box.locator('summary').click();
+ await expect(box.locator('[data-action=copy-plan]')).toBeHidden();
  await box.locator('summary').click();
  await expect(box).toContainText('Сэндвич учебный');
  await box.locator('[data-action=copy-plan]').click();

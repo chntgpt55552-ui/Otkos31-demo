@@ -88,3 +88,41 @@ test('Progress rejects excess and fractional counts, passes the separate volume 
  await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
  expect(await read(page)).toEqual(before);
 });
+
+test('Cumulative readings only select new openings and cannot post the same total twice',async({page})=>{
+ const {panel,white,other,form}=await open(page);
+ const count=fact(white).nth(1),volume=fact(other);
+ const total=panel.getByRole('button',{name:'Накопительно'});
+ const post=async()=>{
+  await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+  page.once('dialog',d=>d.accept());
+  await form.getByRole('button',{name:'Подтвердить и начислить'}).tap();
+  await expect(form).toHaveCount(0);
+ };
+ await volume.fill('0.1');await stage(other);await post();
+ await count.fill('2');await stage(white);
+ await form.locator('.stage-grid [aria-label^="Проём 4 ·"]').tap();
+ await form.locator('.stage-grid [aria-label^="Проём 5 ·"]').tap();
+ await post();
+ const before=await read(page);
+ expect(before.journal.at(-1).openingNumbersV1).toEqual([3,5]);
+ await total.tap();
+ for(const value of ['','1','2','2.1','4']){
+  await count.fill(value);await stage(white);await expect(form).toHaveCount(0);
+ }
+ await volume.fill('0.3');await count.fill('3');await stage(white);
+ await expect(form.locator('.stage-grid button[aria-pressed=true]')).toHaveAttribute('aria-label',/^Проём 4 ·/);
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('4.5');
+ expect(await read(page)).toEqual(before);
+ await post();
+ await expect(total).toHaveAttribute('aria-pressed','true');
+ await stage(other);
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('0.2');
+ await post();
+ const after=await read(page);
+ expect(after.journal.slice(-2).map(t=>t.amount)).toEqual([1350,60]);
+ for(const value of ['0.3','0.30000000000000004']){
+  await volume.fill(value);await stage(other);await expect(form).toHaveCount(0);
+ }
+ expect(await read(page)).toEqual(after);
+});

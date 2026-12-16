@@ -342,7 +342,10 @@ for(const width of [320,390,430]){
   const plan=card.locator('#oc-profit'),nav=card.locator('#oc-console');
   await expect(plan.locator('.oc-metric small')).toHaveText(['Стоимость заказа','Плановая прибыль','Себестоимость','Маржа до налогов']);
   await expect(plan.locator('.oc-metric b')).toHaveText(['2 525,00 ₽','1 172,50 ₽','1 352,50 ₽','46,44 %']);
-  await expect(nav.locator('button')).toHaveCount(14);
+  await expect(nav.locator('button')).toHaveCount(13);
+  await expect(nav.locator('button').last()).toHaveText('Транзакции');
+  await expect(nav.locator('#oc-tab-calculation')).toHaveCount(0);
+  await expect(card.getByRole('tab',{name:'Расчёт',exact:true})).toBeVisible();
   expect(await nav.evaluate(n=>[...n.querySelectorAll('button')].every(b=>
    b.getBoundingClientRect().height>=48&&b.scrollWidth<=b.clientWidth+1))).toBe(true);
   expect(await card.evaluate(c=>c.querySelector('#oc-profit').getBoundingClientRect().bottom<=c.querySelector('#oc-console').getBoundingClientRect().top)).toBe(true);
