@@ -824,6 +824,8 @@ dialog.ot-stage .stage-stock label{display:grid;align-items:center;grid-template
 dialog.ot-stage .stage-stock input{min-width:0;width:100%;box-sizing:border-box;margin:0}
 dialog.ot-stage .stage-pay{display:flex;align-items:center;gap:9px;min-height:44px}
 dialog.ot-stage .stage-pay input{flex:0 0 22px;width:22px;height:22px;accent-color:#e5b970;margin:0}
+dialog.ot-stage .stage-payment-note{grid-column:1/-1}
+dialog.ot-stage .stage-stock output{grid-column:1/-1;color:#80dbac;font-size:12px}
 dialog.ok-board .kg-work .op-done{color:#83d9b2}
 dialog.ok-board .kg-work button.op-start{background:#e5b970;color:#191914;font-weight:600;min-height:46px;border-radius:10px}
 dialog.ok-board .kg-work .op-start:disabled{opacity:.55}
@@ -908,7 +910,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.8';
+window.otVersion = '127-preview31.50.9';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -7767,7 +7769,7 @@ function otBuildStagePay(wage,journal,{account,amount,date,id},newStage=false){
  if(review)throw Error(review);
  if(cents>available)throw Error('Выплата превышает остаток долга за этап: '+money(available/100)+'.'+
   (newStage?
-   ' Снимите отметку «Зарплата выплачена» и укажите фактическую выплату в истории этапа.':''));
+   ' Уменьшите сумму выплаты или снимите отметку «Зарплата выплачена».':''));
  const t={id,orderId:wage.orderId,kind:'salaryPay',name:'Выплата за этап · '+wage.name,
   amount,person:wage.person,stageWageIdV1:wage.id,account,date,paid:true,done:true,origin:'Ход работ'};
  const warning=otWagePaymentWarning(journal.filter(x=>String(x.orderId)===String(t.orderId)),t);
@@ -8018,16 +8020,41 @@ const reversedStage=database.journal.some(t=>t.kind==='executionReversal'&&t.don
 const oldPlan=legacy?legacy.person+' · '+money(budget.amount)+' будут перенесены из долга в план. Начисление только за этот этап.':'';
 if(oldPlan)add('small',oldPlan).dataset.stageNote='';
 if(reversedStage)add('small','После сторно прежняя зарплата сохранена. Проверьте тариф перед новым начислением.').dataset.stageNote='';
-let syncDetails,syncUsage;
+let syncDetails,syncUsage,refreshStock,paid,payAmount,account,payFields,manualPay=false;
+const readPayment=amount=>{
+ if(!paid?.checked)return null;
+ const value=Number(payAmount?.value);
+ if(!Number.isFinite(amount)||!payAmount?.value||!payAmount.validity.valid||!account?.value||
+    !Number.isFinite(value)||value<=0||otExactCents(value)>otExactCents(amount))
+  throw Error('Укажите сумму выплаты в пределах начисления и счёт выплаты.');
+ return {amount:value,account:account.value};
+};
+const syncPayment=amount=>{
+ if(!paid?.checked||!payAmount)return '';
+ payAmount.max=Number.isFinite(amount)?String(amount):'0';
+ if(!manualPay)payAmount.value=amount>0?String(amount):'';
+ const value=Number(payAmount.value);
+ if(!Number.isFinite(amount)||!payAmount.value||!payAmount.validity.valid||value<=0)
+  return ' · Проверьте сумму выплаты';
+ try{
+  const left=otExactCents(amount)-otExactCents(value);
+  if(left<0)return ' · Проверьте сумму выплаты';
+  // This is the unpaid portion of the new accrual, not a balance
+  // allocated from historical advances or other stages.
+  return ' · Выплата '+money(value)+' · Остаток начисления '+money(left/100);
+ }catch{return ' · Проверьте сумму выплаты';}
+};
 const refresh=()=>{
  syncDetails?.();
  syncUsage?.();
+ refreshStock?.();
  const n=Number(qty.value),p=Number(rate.value);
  const valid=qty.value&&rate.value&&n>0&&n<=remaining+1e-8&&p>=0&&Number.isFinite(n*p);
  let amount;
  if(valid)try{amount=otScaled(2,n,p)/100;}catch(error){preview.textContent=error.message;return;}
- preview.textContent=valid?'Начисление: '+money(amount)+' · '+
-  (n===remaining?'Весь объём':'Останется '+fmt(otStageRemaining(remaining,n))+' '+work.unit):'Начисление: —';
+ const payPreview=syncPayment(amount);
+ preview.textContent=(valid?'Начисление: '+money(amount)+' · '+
+  (n===remaining?'Весь объём':'Останется '+fmt(otStageRemaining(remaining,n))+' '+work.unit):'Начисление: —')+payPreview;
 };
 let manualRate=false,previousCrew=crew.value;
 const suggestRate=()=>{
@@ -8060,6 +8087,13 @@ fill.setAttribute('aria-label','Заполнить по спецификации
 const stockPanel=add('div');stockPanel.className='stage-stock';
 const stockInputs=[];
 const identified=[];
+refreshStock=()=>{
+ for(const {s,input,left} of stockInputs){
+  const used=Number(input.value);
+  left.hidden=!input.validity.valid||!Number.isFinite(used)||used<=0;
+  if(!left.hidden)left.textContent='После списания: '+fmt(otStageRemaining(s.qty,used))+' '+s.unit;
+ }
+};
 if(selectable.length){
  const group=add('fieldset',''),legend=document.createElement('legend');legend.textContent=selectedTarget==null?'Выданные складские детали':'Выбранная номерная деталь';group.append(legend);
  for(const row of selectable){
@@ -8123,6 +8157,7 @@ const showStock=()=>{
   const label=add('label',name,parent);
   const input=add('input','',label);
   input.type='number';input.inputMode='decimal';input.min='0';input.max=String(s.qty);input.step='any';input.placeholder='0';
+  const left=add('output','',label);left.hidden=true;left.setAttribute('aria-hidden','true');
   const key=JSON.stringify([s.location,s.materialId,s.unit,s.prepared]);
   const old=previous.get(key);
   if(old){
@@ -8134,9 +8169,9 @@ const showStock=()=>{
    delete input.dataset.suggested;
    input.dataset.manual='';
    estimateNotice.textContent='Ручной расход сохраняется.';
-   stockHint.hidden=true;
+   stockHint.hidden=true;refreshStock();
   };
-  stockInputs.push({s,input,key,name:m.name});
+  stockInputs.push({s,input,key,name:m.name,left});
  }
  for(const t of planRows)if(!t.materialId||!sources.some(s=>s.materialId===t.materialId))
   add('small',t.name+' · план '+fmt(t.qty)+' '+t.unit+(t.materialId?' · нет в наличии':' · нужна связь со складом'),stockPanel);
@@ -8179,23 +8214,35 @@ syncUsage=(force=false)=>{
 fill.onclick=()=>{
  autoUsage=true;
  for(const {input} of stockInputs)if(!input.value&&input.validity.valid)delete input.dataset.manual;
- syncUsage(true);
+ syncUsage(true);refreshStock();
 };
 const payLabel=add('label');payLabel.className='stage-pay';
-const paid=add('input','',payLabel);paid.type='checkbox';paid.setAttribute('role','switch');payLabel.append('Зарплата выплачена');
-let account;
-stockTitle.before(payLabel);
+paid=add('input','',payLabel);paid.type='checkbox';paid.setAttribute('role','switch');payLabel.append('Зарплата выплачена');
+payLabel.before(preview);
+const clearPayment=()=>{
+ payFields?.remove();payFields=payAmount=account=null;manualPay=false;
+};
 crew.addEventListener('change',()=>{
  if(previousCrew&&previousCrew!==crew.value){
   manualRate=false;rate.value='';
-  paid.checked=false;account?.remove();account=null;
+  paid.checked=false;clearPayment();
  }
  previousCrew=crew.value;
  suggestRate();
 });
 paid.onchange=()=>{
- if(!paid.checked){account?.remove();account=null;return;}
- account=otStageAccount(d);payLabel.after(account);
+ clearPayment();
+ if(paid.checked){
+  payFields=add('div');payFields.className='stage-fields';
+  payLabel.after(payFields);
+  payAmount=add('input','',add('label','Сумма выплаты, ₽',payFields));
+  payAmount.setAttribute('aria-label','Сумма выплаты');
+  payAmount.type='number';payAmount.inputMode='decimal';payAmount.min='0.01';payAmount.step='0.01';
+  payAmount.oninput=()=>{manualPay=true;refresh();};
+  account=otStageAccount(add('label','Счёт выплаты',payFields));
+  add('small','Остаток начисления показан без распределения общих авансов.',payFields).className='stage-payment-note';
+ }
+ refresh();
 };
 const footer=add('footer');
 add('button','Закрыть',footer).onclick=()=>d.close();
@@ -8211,7 +8258,7 @@ if(fromCardProgress){
    const volume=Number(qty.value),price=Number(rate.value);
    if(!qty.value||!qty.validity.valid||volume<=0||volume>remaining+1e-8)throw Error('Проверьте объём за период.');
    if(!rate.validity.valid)throw Error('Проверьте тариф.');
-   if(paid.checked&&(!account?.value||!rate.value||price<=0))throw Error('Проверьте сумму и счёт выплаты.');
+   const payment=readPayment(rate.value?otScaled(2,volume,price)/100:NaN);
    if(!otDateValid(end.value)||start.value&&(!otDateValid(start.value)||start.value>end.value))throw Error('Проверьте период.');
    const selected=pick?window.OtOpeningProgress.select(database,source,pick()):null;
    const amount=rate.value?money(otScaled(2,volume,price)/100):'—';
@@ -8225,7 +8272,7 @@ if(fromCardProgress){
     if(Number(input.value)>0)lines.push(name+' · '+fmt(Number(input.value))+' '+s.unit+' · '+s.place);
    }
    for(const x of identified)if(x.input.checked)lines.push(x.caption);
-   lines.push('Начисление '+amount,paid.checked?'Выплата '+amount:'Без выплаты');
+   lines.push('Начисление '+amount,payment?'Выплата '+money(payment.amount)+' · остаток начисления '+money((otScaled(2,volume,price)-otExactCents(payment.amount))/100):'Без выплаты');
    await navigator.clipboard.writeText(lines.join('\n'));
    status.textContent='Черновик скопирован. Этап не проведён.';
   }catch(error){status.textContent=error.name==='Error'?error.message:'Не удалось скопировать черновик.';}
@@ -8264,13 +8311,12 @@ post.onclick=()=>{try{
  if(selectedTarget&&!reviewTargetIds.includes(selectedTarget))throw Error('Отметьте деталь, для которой открыт монтаж');
  materials.push(...selectedDetails.map(x=>x.caption));
  const amount=otScaled(2,n,p)/100;
- if(paid.checked&&(!account?.value||amount<=0))throw Error('Проверьте сумму и выберите счёт выплаты.');
- const payment=paid.checked?{amount,account:account.value}:null;
+ const payment=readPayment(amount);
  const lines=[otStageDates({date,stageFromV1:fromDate})+' · '+brigade.name,
   selected?'Проёмы № '+otStageNumbers(selected.openingNumbersV1):'',
   work.name+' · '+fmt(n)+' '+work.unit,
   materials.length?'Списать по факту:\n'+materials.join('\n'):'Без списания материалов',
-  'Начислить '+money(amount),payment?'Выплачено со счёта «'+account.selectedOptions[0].text+'»':'Без выплаты',oldPlan,'Подтвердить этап?'];
+  'Начислить '+money(amount),payment?'Выплачено '+money(payment.amount)+' со счёта «'+account.selectedOptions[0].text+'» · остаток начисления '+money((otExactCents(amount)-otExactCents(payment.amount))/100):'Без выплаты',oldPlan,'Подтвердить этап?'];
  if(!confirm(lines.filter(Boolean).join('\n')))return;
  post.disabled=true;
  window.otCommitBrigadeStage({plan,event:{id:crypto.randomUUID(),workId:fresh.id,brigadeId:brigade.id,qty:n,date},

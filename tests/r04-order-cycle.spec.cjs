@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test');
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 
-test('Two measured openings, staged stock, deferred wage and final payment close one order exactly once',async({page})=>{
+for(const partial of [false,true])test('Two measured openings, staged stock, '+(partial?'partial wage in the same form':'deferred wage')+' and final payment close one order exactly once',async({page,context})=>{
  test.setTimeout(60000);
  // Synthetic stock prices intentionally differ from the plan. Profit must follow the actual issues.
  await page.addInitScript(()=>{
@@ -76,9 +76,27 @@ test('Two measured openings, staged stock, deferred wage and final payment close
   }
   await tap('Заполнить по спецификации',form);
   await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5');
-  if(i===2){
+  if(i===2||partial){
    await form.getByLabel('Зарплата выплачена').tap();
    await form.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+   const paymentAmount=form.getByLabel('Сумма выплаты',{exact:true});
+   await expect(paymentAmount).toHaveValue('1500');
+   if(i===1){
+    const before=await read();
+    await paymentAmount.fill('1500.01');
+    const invalid=page.waitForEvent('dialog');
+    confirmNext('alert');
+    await tap('Подтвердить и начислить',form);
+    expect((await invalid).message()).toContain('в пределах начисления');
+    expect(await read()).toEqual(before);
+    await paymentAmount.fill('500.25');
+    await expect(form.locator('[data-stage-money]')).toContainText('999,75 ₽');
+    const cancel=page.waitForEvent('dialog');
+    page.once('dialog',d=>d.dismiss());
+    await tap('Подтвердить и начислить',form);
+    expect((await cancel).message()).toContain('500,25 ₽');
+    expect(await read()).toEqual(before);
+   }
   }
   confirmNext('confirm');
   await tap('Подтвердить и начислить',form);
@@ -86,7 +104,15 @@ test('Two measured openings, staged stock, deferred wage and final payment close
   const issues=(await read()).journal.filter(t=>t.kind==='stockOut');
   expect(issues).toHaveLength(6*i);
   expect(new Set(issues.map(t=>t.stageId)).size).toBe(i);
-  if(i===1)await change('Исполнено',true);
+  if(i===1){
+   if(partial){
+    const snap=await read();
+    const [stageWage]=snap.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId);
+    expect(stageWage.amount).toBe(1500);
+    expect(snap.journal.filter(t=>t.kind==='salaryPay')).toMatchObject([{amount:500.25,stageWageIdV1:stageWage.id}]);
+   }
+   await change('Исполнено',true);
+  }
  }
  await change('Исполнено');
  const costs=page.locator('#oc-plan-link');
@@ -98,6 +124,7 @@ test('Two measured openings, staged stock, deferred wage and final payment close
  await change('Закрыто',true);
  await section('Деньги');
  await page.locator('#oc-cash-panel [data-pay-stage]').tap();
+ await expect(panel.getByLabel('Сумма выплаты')).toHaveValue(partial?'999.75':'1500');
  await panel.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
  const confirmation=page.waitForEvent('dialog');
  confirmNext('confirm');
@@ -113,7 +140,8 @@ test('Two measured openings, staged stock, deferred wage and final payment close
  const wages=closed.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId);
  const links=closed.journal.filter(t=>t.kind==='salaryPay').map(t=>t.stageWageIdV1);
  expect(wages).toHaveLength(2);
- expect(links.sort()).toEqual(wages.map(t=>t.id).sort());
+ expect(links.sort()).toEqual((partial?[wages[0].id,...wages.map(t=>t.id)]:wages.map(t=>t.id)).sort());
+ expect(closed.journal.filter(t=>t.kind==='salaryPay').reduce((n,t)=>n+t.amount,0)).toBe(3000);
  await page.reload();
  expect(await read()).toEqual(closed);
  const result=await page.evaluate(()=>{
@@ -126,4 +154,11 @@ test('Two measured openings, staged stock, deferred wage and final payment close
  expect(result.issues).toEqual([]);
  expect(result.stock.issues).toEqual([]);
  expect(result.stock.rows.map(row=>row.qty)).toEqual([0,0,0,0,0,0]);
+ if(partial){
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await page.reload();
+  expect(await read()).toEqual(closed);
+  await context.setOffline(false);
+ }
 });
