@@ -323,7 +323,7 @@ test('Order console opens the same editable sections and work journal without mu
  await expect(console.getByRole('tab')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
  await expect(console.getByRole('button')).toHaveCount(0);
  await chooseCardView(page,'materials');
- await expect(console.getByRole('button')).toHaveCount(8);
+ await expect(console.getByRole('button')).toHaveCount(9);
  await expect(card.locator('[data-cost-group=materials]')).toHaveJSProperty('open',true);
  await expect(card.locator('[data-cc-field=materials-3-3]')).toBeVisible();
  await card.locator('#oc-tab-overview').click();
@@ -361,7 +361,7 @@ for(const width of [320,390,430]){
    expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
   };
   await choose('Расчёт');
-  await expect(nav.getByRole('button')).toHaveCount(8);
+  await expect(nav.getByRole('button')).toHaveCount(9);
   await expect(nav.getByRole('button',{name:'Транзакции',exact:true})).toBeHidden();
   await checkTargets();
   await choose('Замеры');

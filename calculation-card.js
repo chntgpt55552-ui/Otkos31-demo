@@ -196,12 +196,40 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    price.setAttribute('aria-label',view==='costs'?'Сумма, ₽ · '+block.querySelector('.cc-pair span').textContent:price.dataset.unitLabel);
   }
   if(editable&&(view!==previous||!host.dataset.r04View)){
-   if(['materials','costs'].includes(view))allow.checked=true;
-   else if(['materials','costs'].includes(previous))allow.checked=false;
+   if(['materials','costs','calculator'].includes(view))allow.checked=true;
+   else if(['materials','costs','calculator'].includes(previous))allow.checked=false;
    host.dataset.r04View=view;
    gate();
   }
  };
+ // In the calculator, all three panels belong to the same working copy.
+ // Local navigation changes visibility only: unsaved inputs are neither
+ // cloned, discarded nor posted. Existing route and save guards are retained.
+ if(integratedMeasurements){
+  const nav=el(hub,'div',null,'cc-calculator-tabs');
+  nav.hidden=true;nav.setAttribute('role','group');nav.setAttribute('aria-label','Разделы калькулятора');
+  hub.prepend(nav);
+  const tabs=new Map();
+  function show(part){
+   if(!tabs.has(part))part='materials';
+   host.dataset.calculatorPart=part;
+   for(const [key,b] of tabs)b.setAttribute('aria-pressed',String(key===part));
+   const commercial=part==='quote';
+   for(const d of mainSections.values())d.hidden=d!==(commercial?quote.d:costs.d);
+   select(commercial?'КП':'Затраты');
+   for(const [id,panel] of Object.entries(panels)){
+    const active=!commercial&&id===part;
+    panel.d.hidden=!active;
+    panel.d.open=active;
+   }
+  }
+  for(const [id,label] of [['materials','Материалы'],['labour','Монтаж'],['quote','КП']])
+   tabs.set(id,button(nav,label,()=>show(id)));
+  host.calculatorShow=active=>{
+   nav.hidden=!active;
+   if(active)show(host.dataset.calculatorPart||'materials');
+  };
+ }
  const metres=spec?model.measurementVolume(spec):null;
  const sillLength=sills?.reduce((n,s)=>n+s.length*s.count/1000,0);
  const measured=metres&&sills?metres.metres+sillLength:null;

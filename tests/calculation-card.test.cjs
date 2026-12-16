@@ -12,7 +12,8 @@ function render(spec,integratedMeasurements){
   const el={
    tag,children:[],dataset:{},style:{},classList:{add(){}},
    append(child){if(typeof child==='object')child.parentElement=this;this.children.push(child);},
-   setAttribute(){},addEventListener(){},remove(){},replaceChildren(){this.children=[];},
+   prepend(child){child.parentElement=this;this.children.unshift(child);},
+   setAttribute(k,v){(this.attributes??={})[k]=String(v);},addEventListener(){},remove(){},replaceChildren(){this.children=[];},
    querySelector(){return null;},querySelectorAll(){return [];},
   };
   nodes.push(el);return el;
@@ -21,10 +22,11 @@ function render(spec,integratedMeasurements){
  const document={createElement:node,createElementNS:node};
  vm.runInNewContext(fs.readFileSync(require.resolve('../calculation-card.js'),'utf8'),{window,document,structuredClone});
  const sills=[{length:1200,depth:300,count:2,label:'Подоконник 1'}];
- window.otCalculationCard(node(),{order:{},spec,sills,sourceFor:()=>null,packet:{measure:()=>spec},integratedMeasurements});
+ const host=node();
+ window.otCalculationCard(host,{order:{},spec,sills,sourceFor:()=>null,packet:{measure:()=>spec},integratedMeasurements});
  const section=nodes.find(n=>n.dataset.calcSection==='measure');
  const body=section.children.find(n=>n.className==='cc-content');
- return {
+ return {host,nodes,
   rows:body.children.filter(n=>n.className==='cc-pair').map(n=>n.children[0].textContent),
   routes:body.children.map(n=>n.dataset.ocRoute).filter(Boolean),
   describe:window.otCalculationCard.describeWindow,
@@ -49,4 +51,35 @@ test('complex group descriptions preserve enabled sides and flag missing dimensi
  assert.equal(describe({parts:[{side:'Верх',length:1200,depth:210},{side:'Низ',enabled:false},
   {side:'Правая',length:1420,depth:null}]}),'Верх 1200 × 210 мм · Правая 1420 × — мм');
  assert.equal(describe({parts:[]}), 'См. замер');
+});
+
+test('calculator toggles the same three render panels without remounting',()=>{
+ const {host,nodes}=render(null,true);
+ const nav=nodes.find(n=>n.className==='cc-calculator-tabs');
+ const quote=nodes.find(n=>n.dataset.calcSection==='quote');
+ const costs=nodes.find(n=>n.dataset.calcSection==='costs');
+ const material=nodes.find(n=>n.dataset.costGroup==='materials');
+ const labour=nodes.find(n=>n.dataset.costGroup==='labour');
+ const count=nodes.length;
+ assert.equal(nav.hidden,true);
+ host.calculatorShow(true);
+ assert.equal(nav.hidden,false);
+ assert.equal(material.open,true);
+ assert.equal(labour.hidden,true);
+ assert.equal(quote.hidden,true);
+ nav.children[1].onclick();
+ assert.equal(labour.hidden,false);
+ assert.equal(labour.open,true);
+ assert.equal(material.hidden,true);
+ nav.children[2].onclick();
+ assert.equal(quote.open,true);
+ assert.equal(quote.hidden,false);
+ assert.equal(costs.hidden,true);
+ assert.equal(nav.children[2].attributes['aria-pressed'],'true');
+ assert.equal(nav.children[0].attributes['aria-pressed'],'false');
+ host.calculatorShow(false);
+ assert.equal(nav.hidden,true);
+ host.calculatorShow(true);
+ assert.equal(host.dataset.calculatorPart,'quote');
+ assert.equal(nodes.length,count);
 });

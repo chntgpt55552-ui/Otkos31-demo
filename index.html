@@ -650,7 +650,8 @@ dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);ma
    <button type="button" data-view="materials">Материалы</button>
    <button type="button" data-view="supply">Закупки</button>
    <button type="button" data-view="costs">Себестоимость</button>
-   <button type="button" data-view="pricing">Калькулятор</button>
+   <button type="button" data-view="calculator">Калькулятор</button>
+   <button type="button" data-view="pricing">Цена и маржа</button>
    <button type="button" data-view="quote">КП</button>
    <button type="button" data-view="docs">Документы</button>
   </div>
@@ -907,7 +908,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.7';
+window.otVersion = '127-preview31.50.8';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2271,7 +2272,7 @@ const otConsoleSections={measure:'measure',materials:'costs',costs:'costs',quote
 // The old pane key alone means the transaction tree, not the Finance summary.
 function otCardRoute(tab,view){
  if(tab==='finance')return view==='finance'?{pane:'finance',consoleView:view}:{pane:'finance'};
- if(view==='progress'||view==='calculation'||view==='supply'||Object.hasOwn(otConsoleSections,view))
+ if(view==='progress'||view==='calculation'||view==='calculator'||view==='supply'||Object.hasOwn(otConsoleSections,view))
   return {consoleView:view};
  return {};
 }
@@ -2286,7 +2287,7 @@ function otSelectCardTab(tab,view){
  if(view==='supply'&&!supply){
   supply=document.createElement('section');supply.className='vc-hub';supply.id='oc-supply';sheet.append(supply);
  }
- if((section&&!target)||(view==='supply'&&!supply))view='calculation';
+ if((section&&!target)||(view==='supply'&&!supply)||(view==='calculator'&&!sheet.calculatorShow))view='calculation';
  const previous=card.dataset.consoleView;
  card.dataset.consoleView=view;
  // Move the existing status control, preserving the transition validator.
@@ -2314,7 +2315,7 @@ function otSelectCardTab(tab,view){
    else if(request.parentNode===supply)sheet.querySelector('[data-cost-group=materials] .cc-content').prepend(request);
   }
  }
- sheet.classList.toggle('oc-focused',!!target||view==='supply');
+ sheet.classList.toggle('oc-focused',!!target||view==='supply'||view==='calculator');
  if(view==='progress')$('oc-progress').open=true;
  // The stored pane still owns the original editor or ledger. Only the
  // navigation groups change, so existing saved destinations stay valid.
@@ -2335,6 +2336,7 @@ function otSelectCardTab(tab,view){
  }
  sheet.changePane?.(tab);
  sheet.r04Show?.(view,previous);
+ sheet.calculatorShow?.(view==='calculator');
  $('oc-draft-copy').querySelector('small').replaceChildren();
  otSyncOrderLedger(tab,view);
  // Keep the transaction tree immediately below its open control.
@@ -3734,7 +3736,8 @@ function showOrderCard({id}, captureScroll = true){
   showOrderCard({id:o.id},false);
   root.scrollTop=position;
  };
- sheet.replaceChildren();delete sheet.readDraft;delete sheet.r04Show;delete sheet.dataset.r04View;delete sheet.changePane;delete sheet.dataset.view;
+ if(!sameCard)delete sheet.dataset.calculatorPart;
+ sheet.replaceChildren();delete sheet.calculatorShow;delete sheet.readDraft;delete sheet.r04Show;delete sheet.dataset.r04View;delete sheet.changePane;delete sheet.dataset.view;
  try{
   let sills=null;
   try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);}catch(_){}
@@ -3806,7 +3809,7 @@ function showOrderCard({id}, captureScroll = true){
   }
  }catch(error){
   console.warn('Карточка расчёта:',error);
-  delete sheet.changePane;
+  delete sheet.changePane;delete sheet.calculatorShow;
   sheet.textContent='Проверьте расчёт заказа. '+error.message;
   overview.replaceChildren();
   otFillCalculationOverview(overview,{order:o,spec:measureSpec,openings,metres,offer,
@@ -3816,6 +3819,7 @@ function showOrderCard({id}, captureScroll = true){
   for(const [route,title] of [['cut','Раскрой'],['sills','Подоконники'],['kp','Версии и условия КП'],['docs','Документы и PDF']])routeButton(sheet,route,title);
  }
  $('oc-console').querySelector('[data-view=pricing]').disabled=!sheet.querySelector('[data-console-open=pricing]');
+ $('oc-console').querySelector('[data-view=calculator]').disabled=!sheet.calculatorShow;
  const photoHost=$('oc-photos-content');photoHost.replaceChildren();
  try{
   otOrderPhotoView=window.otOrderPhotos.mount(photoHost,{targets:otCardPhotoTargets(o),defaultTarget:{orderId:String(o.id),typeId:null}});
@@ -4300,7 +4304,7 @@ otNavigation.register('card', {
   const view=layer.consoleView;
   if(layer.pane==='finance')otSelectCardTab('finance',view==='finance'?'finance':'transactions');
   else if(view==='progress')otSelectCardTab('overview',view);
-  else if(view==='calculation'||view==='supply'||Object.hasOwn(otConsoleSections,view))otSelectCardTab('calculation',view);
+  else if(view==='calculation'||view==='calculator'||view==='supply'||Object.hasOwn(otConsoleSections,view))otSelectCardTab('calculation',view);
   if(view||layer.pane==='finance')otRevealCardSection($('ot-order-card'));
  },
  hide(parent,layer){
@@ -11144,7 +11148,7 @@ dialog.oc-picker[data-order-cut] [data-source-cut-status]{padding:8px 10px;borde
 #ot-order-card #oc-sheet .cc-quote-volume{padding:0 0 4px;line-height:1.4}
 #ot-order-card #oc-sheet .r04-quote-total{padding-top:10px}
 #ot-order-card #oc-sheet .r04-quote-total strong,#ot-order-card #oc-sheet .r04-cost-total{font-weight:600;font-size:23px;display:block;margin:10px 0}
-#ot-order-card:not([data-console-view=quote]) #oc-sheet .r04-quote-total,
+#ot-order-card:not(:is([data-console-view=quote],[data-console-view=calculator])) #oc-sheet .r04-quote-total,
 #ot-order-card:not([data-console-view=costs]) #oc-sheet :is(.r04-commission,.r04-cost-total){display:none}
 #ot-order-card[data-console-view=costs] #oc-sheet [data-cost-group=materials]{order:-1}
 #ot-order-card[data-console-view=costs] #oc-sheet .cc-cost-body{display:flex;flex-direction:column}
@@ -11496,6 +11500,15 @@ dialog[data-order-cut].r04-cut-brief .cut-index{margin-top:14px}
 #ot-order-card .oc-r04-money .r04-check .oc-r04-pair strong{overflow-wrap:anywhere;min-width:0}
 #ot-order-card .oc-r04-money .r04-check .oc-r04-result strong{overflow-wrap:anywhere}
 
+</style>
+<style id="ot-console-calculator">
+#ot-order-card #oc-sheet .cc-calculator-tabs:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0 12px}
+#ot-order-card #oc-sheet .cc-calculator-tabs button{min-width:0;min-height:48px;padding:4px 2px;border-radius:20px;border:1px solid #494949;background:transparent;color:#eee;font:inherit;font-size:clamp(12px,3.55vw,15px)}
+#ot-order-card #oc-sheet .cc-calculator-tabs button[aria-pressed=true]{color:#171717;background:#f1f1f1;border-color:#f1f1f1;font-weight:600}
+#ot-order-card[data-console-view=calculator] #oc-sheet :is(.cc-cost-body>.cc-pair,.cc-deductions,[data-console-open=supply],.cc-price-launch){display:none!important}
+#ot-order-card[data-console-view=calculator] #oc-sheet [data-calc-section=costs]>summary{display:none}
+#ot-order-card[data-console-view=calculator] #oc-sheet [data-cost-group]:not([hidden]){border:0}
+#ot-order-card[data-console-view=calculator] #oc-sheet [data-cost-group]:not([hidden])>summary{font-size:17px}
 </style>
 <style id="ot-order-four-tabs">
 #ot-order-card .oc-dashboard #oc-console{display:block;padding:5px 0}

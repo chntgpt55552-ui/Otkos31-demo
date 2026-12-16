@@ -666,3 +666,58 @@ test('packaged TEST: open the 23-opening example only on request, no finance ent
   expect(await snapshot(page)).toEqual(after);
  }finally{await release.close();}
 });
+
+for(const width of [320,390,430]){
+ test('R04 calculator switches materials, labour and quote in one draft at '+width+'px',async({page})=>{
+  const sheet=await openPacket(page),before=await db(page);
+  await page.setViewportSize({width,height:780});
+  const card=page.locator('#ot-order-card'),nav=card.locator('#oc-console');
+  await chooseCardView(page,'calculator');
+  await expect(nav.locator('[data-view=calculator]')).toHaveAttribute('aria-current','true');
+  const tabs=sheet.getByRole('group',{name:'Разделы калькулятора'}),part=name=>tabs.getByRole('button',{name,exact:true});
+  const mat=sheet.locator('[data-cc-field=materials-3-3]'),wage=sheet.locator('[data-cc-field=labour-0-3]'),sale=sheet.locator('[data-cc-field=quote-0-2]');
+  await expect(mat).toBeVisible();
+  await expect(mat).toHaveJSProperty('readOnly',false);
+  await expect(wage).toBeHidden();
+  await mat.fill('190');
+  await part('Монтаж').click();
+  await expect(wage).toBeVisible();
+  await expect(mat).toBeHidden();
+  await wage.fill('50');
+  await part('КП').click();
+  await sale.fill('11,25');
+  await expect(card.locator('#oc-revenue-link b')).toHaveText('2 625,00 ₽');
+  await expect(card.locator('#oc-forecast-link b')).toHaveText('1 187,50 ₽');
+  await expect(sheet.locator('[data-r04-excel]')).toBeVisible();
+  expect(await db(page)).toEqual(before);
+  await part('Материалы').click();
+  await expect(mat).toHaveValue('190');
+  await part('Монтаж').click();
+  await expect(wage).toHaveValue('50');
+  await nav.getByRole('tab',{name:'Деньги',exact:true}).click();
+  await expect(card.locator('#oc-notice')).toBeVisible();
+  await expect(wage).toHaveValue('50');
+  expect(await card.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+  await sheet.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+  await expect(part('Монтаж')).toHaveAttribute('aria-pressed','true');
+  await expect(wage).toHaveValue('50');
+  const after=await db(page),expected=structuredClone(before);
+  expected.orders[0].importedCostsV1[3][3]=190;
+  expected.orders[0].importedCostsV1[0][3]=50;
+  expected.orders[0].quoteDraftsV1.simple[0][2]=11.25;
+  expect(after).toEqual(expected);
+  await part('КП').click();
+  await sale.fill('12');
+  await part('Материалы').click();
+  await mat.fill('201');
+  await sheet.getByRole('button',{name:'Отменить правки',exact:true}).click();
+  await expect(mat).toHaveValue('190');
+  await part('КП').click();
+  await expect(sale).toHaveValue('11,25');
+  expect(await db(page)).toEqual(after);
+  await page.reload();
+  await expect(nav.locator('[data-view=calculator]')).toHaveAttribute('aria-current','true');
+  await expect(tabs).toBeVisible();
+  expect(await db(page)).toEqual(after);
+ });
+}

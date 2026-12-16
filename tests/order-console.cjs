@@ -5,7 +5,7 @@ async function chooseCardView(page,view,action='click'){
  const nav=page.locator('#oc-console');
  const button=key=>nav.locator('[data-view="'+key+'"]');
  const parent=['analysis','transactions'].includes(view)?'finance':
-  ['measure','cut','materials','supply','costs','quote','pricing','docs'].includes(view)?'calculation':null;
+  ['measure','cut','materials','supply','costs','quote','pricing','calculator','docs'].includes(view)?'calculation':null;
  if(parent){
   const tab=button(parent);
   if(await tab.getAttribute('aria-selected')!=='true')await tab[action]();
