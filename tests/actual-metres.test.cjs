@@ -256,3 +256,41 @@ test('the status write guard checks the whole project in the candidate journal',
  assert.doesNotThrow(()=>guard(historical,{...changed,orders:[...[closed,child,grandchild].map(reopen),other,rejected]}));
  assert.doesNotThrow(()=>guard(changed,{...changed,orders:[...changed.orders,{id:'unrelated',status:'В работе'}]}));
 });
+
+test('shared crew advance caps stage payments without allocating old payments to openings',()=>{
+ const {otStageBalance,otBuildStagePay}=vm.runInNewContext([
+  decimalMoney,section('const otCashKinds =','function otSameData('),
+  section('function txSettled(', '\n'),
+  section('function brigadeCommonBalance(', 'function orderProfitFor('),
+  section('function otStageBalance(', 'function otStageNumbers('),
+  '({otStageBalance,otBuildStagePay})'
+ ].join('\n'),{OtOrderFinanceBreakdown:api,window:{otAccountRegistry:{options:()=>[{id:'cash'}]}},money:n=>String(n)});
+ const person='Бригада: Учебная',date='2026-01-03';
+ const first={...wage,person,date,qty:1,amount:200};
+ const second={...first,id:'wage2',stageId:'s2'};
+ const other={...first,id:'other',stageId:'s3',qty:0.5,amount:100,person:'Бригада: Другая'};
+ const common={id:'common',kind:'salaryPay',orderId:'o',person,date,amount:275,done:true,paid:true,
+  brigadeAllocation:{unallocated:0,members:[],advance:27500}};
+ const rows=[slope,first,second,other,common];
+ const before=JSON.stringify(rows);
+ for(const stage of [first,second]){
+  const state=otStageBalance(stage,rows);
+  assert.equal(state.shared,true);assert.equal(state.debt,12500);assert.equal(state.available,12500);
+  assert.equal(state.paid,0);
+ }
+ assert.equal(otStageBalance(other,rows).available,10000);
+ assert.equal(otStageBalance(other,rows).shared,false);
+ assert.throws(()=>otBuildStagePay(first,rows,{account:'cash',amount:125.01,date,id:'new'}),/превышает остаток/);
+ const pay=otBuildStagePay(first,rows,{account:'cash',amount:125,date,id:'new'});
+ assert.equal(pay.stageWageIdV1,first.id);assert.equal(pay.amount,125);
+ assert.equal(JSON.stringify(rows),before);
+ const updated=[...rows,pay];
+ for(const stage of [first,second]){
+  const balance=otStageBalance(stage,updated);
+  assert.equal(balance.available,0);
+  assert.match(balance.status,/общий долг погашен, без привязки к этапу/);
+ }
+ assert.equal(otStageBalance(other,updated).available,10000);
+ assert.throws(()=>otBuildStagePay(second,updated,{account:'cash',amount:1,date,id:'repeat'}),/превышает остаток/);
+ assert.equal(JSON.stringify(rows),before);
+});

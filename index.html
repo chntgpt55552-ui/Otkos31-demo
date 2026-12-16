@@ -907,7 +907,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.1';
+window.otVersion = '127-preview31.50.2';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2893,7 +2893,9 @@ function otRenderWorkRows(host,order,tx,refresh){
     }).join(', '));
     const wage=otStageBalance(stage,base.journal);
     const payable=access!=='locked'&&stage.brigadeId&&otDateValid(stage.date)&&wage.available>0;
-    add(log,'small',wage.status+(payable&&!wage.paid?' · к выплате '+money(wage.available/100):''));
+    add(log,'small',wage.status+(payable&&!wage.paid&&!wage.shared?' · к выплате '+money(wage.available/100):''));
+    if(wage.shared&&payable)add(log,'small','Общие выплаты без привязки к этапам. Остаток по бригаде: '+
+     money(wage.debt/100)+' · максимум для этого этапа: '+money(wage.available/100)+'. Не складывать по этапам.');
     if(payable){
      if(access==='accepted')log.open=true;
      otStagePaymentFields(log,stage,refresh,wage);
@@ -7594,11 +7596,17 @@ function otStageBalance(wage,journal){
  const paid=rows.filter(t=>t.kind==='salaryPay'&&t.stageWageIdV1===wage.id&&otSettled(t))
   .reduce((n,t)=>n+otLineCents(t),0);
  const left=Math.max(0,otLineCents(wage)-paid);
- // A general payment or advance can settle the whole crew, but cannot be
- // assigned to an arbitrary opening when there are several unpaid stages.
+ // General payments settle the recipient's aggregate balance, not an
+ // individual opening. Do not present the same shared cap as each stage's debt.
+ const general=rows.some(t=>t.kind==='salaryPay'&&otSettled(t)&&!otHasId(t.stageWageIdV1)&&
+  (t.brigadePayTo||t.person)===wage.person&&otLineCents(t)>0);
+ const shared=general&&left>0&&rows.some(t=>t.kind==='salaryPlan'&&!otStageWageBudget(t)&&
+  t!==wage&&String(t.id)!==String(wage.id)&&t.person===wage.person&&otLineCents(t)>0);
  const available=Math.min(left,debt);
- return {available,paid,status:!available?'Выплата · Исполнено':
-  paid?'Выплата · частично, '+money(paid/100)+' · к выплате '+money(available/100):'Выплата · Не исполнено'};
+ const status=!available?'Выплата · Исполнено'+(left>0&&general?' · общий долг погашен, без привязки к этапу':''):
+  paid?'Выплата · частично, '+money(paid/100)+(shared?'':' · к выплате '+money(available/100)):
+  'Выплата · Не исполнено';
+ return {available,paid,status,shared,debt};
 }
 function otBuildStagePay(wage,journal,{account,amount,date,id},newStage=false){
  const cents=otExactCents(amount);
@@ -7650,6 +7658,7 @@ function otStagePaymentFields(host,wage,refresh,balance){
  const date=add('input');date.type='date';date.value=new Date().toLocaleDateString('sv-SE');
  date.min=wage.date;date.setAttribute('aria-label','Дата выплаты');
  const button=add('button','Записать выплату');button.type='button';
+ if(balance.shared)add('small','Сумма ограничена общим долгом бригаде; старые выплаты не перераспределяются.');
  const hint=add('small');hint.setAttribute('role','alert');host.append(pay);
  button.onclick=()=>{
   try{

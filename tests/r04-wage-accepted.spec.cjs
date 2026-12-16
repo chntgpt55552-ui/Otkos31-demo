@@ -115,3 +115,31 @@ for(const [scenario,journal,crews,selected] of [
   expect(await read(page)).toEqual(before);
  });
 }
+
+test('Shared crew payment is not presented as a separate debt for each stage',async({page})=>{
+ const second={...wage,id:'second-wage',stageId:'second'};
+ const third={...wage,id:'other-wage',stageId:'third',person:'Бригада: Б',brigadeId:other.id,qty:0.5,amount:100};
+ const general={...advance,amount:275,brigadeAllocation:{...advance.brigadeAllocation,advance:27500}};
+ const row=await open(page,{journal:[work,wage,second,third,general],crews:[crew,other]});
+ const before=await read(page);
+ await expect(row.getByText('Общие выплаты без привязки к этапам.',{exact:false})).toHaveCount(2);
+ await expect(row.getByText('Остаток по бригаде: 125 ₽',{exact:false})).toHaveCount(2);
+ await expect(row.getByText('максимум для этого этапа: 125 ₽',{exact:false})).toHaveCount(2);
+ await expect(row.getByText('к выплате 125 ₽',{exact:false})).toHaveCount(0);
+ await expect(row.getByText('к выплате 100 ₽',{exact:false})).toHaveCount(1);
+ await row.locator('[data-stage-payment-id="first-wage"]').tap();
+ await expect(row.getByLabel('Сумма выплаты').first()).toHaveValue('125');
+ await row.getByLabel('Счёт выплаты').first().selectOption({label:'Наличные'});
+ page.once('dialog',d=>d.accept());
+ await row.getByRole('button',{name:'Записать выплату'}).first().tap();
+ await expect(row.locator('[data-stage-payment-id="first-wage"],[data-stage-payment-id="second-wage"]')).toHaveCount(0);
+ await expect(row.locator('[data-stage-payment-id="other-wage"]')).toHaveCount(1);
+ await expect(row.getByText('общий долг погашен, без привязки к этапу',{exact:false})).toHaveCount(2);
+ const after=await read(page);
+ expect(after.journal.slice(0,before.journal.length)).toEqual(before.journal);
+ expect(after.journal.slice(before.journal.length)).toMatchObject([{kind:'salaryPay',person:wage.person,stageWageIdV1:wage.id,amount:125}]);
+ expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:500,salaryPaid:400,salaryOwed:100});
+ await page.reload();await enter(page);
+ expect(await read(page)).toEqual(after);
+ await expect(row.locator('[data-stage-payment-id="other-wage"]')).toHaveCount(1);
+});
