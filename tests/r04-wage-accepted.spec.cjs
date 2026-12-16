@@ -122,12 +122,18 @@ test('Shared crew payment is not presented as a separate debt for each stage',as
  const general={...advance,amount:275,brigadeAllocation:{...advance.brigadeAllocation,advance:27500}};
  const row=await open(page,{journal:[work,wage,second,third,general],crews:[crew,other]});
  const before=await read(page);
- await expect(row.getByText('Общие выплаты без привязки к этапам.',{exact:false})).toHaveCount(2);
- await expect(row.getByText('Остаток по бригаде: 125 ₽',{exact:false})).toHaveCount(2);
+ await expect(row.getByText('Весь объём учтён.',{exact:false})).toHaveCount(1);
+ await expect(row.locator('[data-stage-entry]')).toHaveCount(0);
+ await expect(row.locator('[data-crew-balance]')).toHaveCount(1);
+ await expect(row.getByText('Общие выплаты без привязки к этапам.',{exact:false})).toHaveCount(1);
+ await expect(row.getByText('Остаток по бригаде: 125 ₽',{exact:false})).toHaveCount(1);
  await expect(row.getByText('максимум для этого этапа: 125 ₽',{exact:false})).toHaveCount(2);
  await expect(row.getByText('к выплате 125 ₽',{exact:false})).toHaveCount(0);
  await expect(row.getByText('к выплате 100 ₽',{exact:false})).toHaveCount(1);
+ await row.locator('[data-stage-payment-id="second-wage"]').tap();
  await row.locator('[data-stage-payment-id="first-wage"]').tap();
+ await expect(row.locator('[data-stage-payment-id][aria-expanded=true]')).toHaveCount(1);
+ await expect(row.locator('input[aria-label="Сумма выплаты"]:visible')).toHaveCount(1);
  await expect(row.getByLabel('Сумма выплаты').first()).toHaveValue('125');
  await row.getByLabel('Счёт выплаты').first().selectOption({label:'Наличные'});
  page.once('dialog',d=>d.accept());
@@ -142,4 +148,94 @@ test('Shared crew payment is not presented as a separate debt for each stage',as
  await page.reload();await enter(page);
  expect(await read(page)).toEqual(after);
  await expect(row.locator('[data-stage-payment-id="other-wage"]')).toHaveCount(1);
+});
+test('A replacement crew must not distribute wages to the planned crew',async({page})=>{
+ const plan={...work,wageRecipientMode:'brigade',wageRecipient:wage.person,brigadeName:'А',
+  brigadeMembers:crew.members,brigadeSplitMode:'equal',brigadeShares:[]};
+ const replacement={...other,members:['Другой монтажник']};
+ const stage={...wage,brigadeId:other.id,person:'Бригада: Б',brigadeMembers:replacement.members};
+ const row=await open(page,{journal:[plan,stage],crews:[crew,replacement]});
+ await row.locator('[data-stage-payment-id]').click();
+ await row.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ page.once('dialog',d=>d.accept());
+ await row.getByRole('button',{name:'Записать выплату'}).click();
+ const pay=(await read(page)).journal.at(-1);
+ expect(pay).toMatchObject({kind:'salaryPay',person:stage.person,amount:200});
+ expect(pay.brigadeAllocation.members.map(([name])=>name)).not.toContain(crew.members[0]);
+});
+test('A wage previously distributed to the planned crew stays settled after a switch',async({page})=>{
+ const plan={...work,wageRecipientMode:'brigade',wageRecipient:wage.person,brigadeName:'А',
+  brigadeMembers:crew.members,brigadeSplitMode:'equal',brigadeShares:[]};
+ const replacement={...other,members:['Другой монтажник']};
+ const stage={...wage,brigadeId:other.id,person:'Бригада: Б',brigadeMembers:replacement.members};
+ const paid={...advance,stageWageIdV1:stage.id,person:stage.person,amount:200,
+  brigadeAllocation:{unallocated:0,members:[[crew.members[0],20000]],advance:0}};
+ const row=await open(page,{journal:[plan,stage,paid],crews:[crew,replacement]});
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:200,salaryPaid:200,salaryOwed:0});
+ expect((await read(page)).journal.at(-1)).toMatchObject(paid);
+});
+test('Without crew replacement the explicit split is retained',async({page})=>{
+ const plan={...work,wageRecipientMode:'brigade',wageRecipient:wage.person,brigadeName:'А',
+  brigadeMembers:crew.members,brigadeSplitMode:'equal',brigadeShares:[]};
+ const stage={...wage,brigadeMembers:crew.members};
+ const row=await open(page,{journal:[plan,stage],crews:[crew]});
+ await row.locator('[data-stage-payment-id]').click();
+ await row.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ page.once('dialog',d=>d.accept());
+ await row.getByRole('button',{name:'Записать выплату'}).click();
+ const pay=(await read(page)).journal.at(-1);
+ expect(pay).toMatchObject({kind:'salaryPay',person:stage.person,amount:200,brigadeAllocation:{members:[[crew.members[0],20000]]}});
+ expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:200,salaryPaid:200,salaryOwed:0});
+});
+
+test('An orphan is shown once, never offered as a payable stage, and cannot close a settled order',async({page})=>{
+ const sale={...work,orderId:order.id,done:true};
+ const orphan={...wage,orderId:order.id,workId:undefined,name:'Старое название'};
+ const income={kind:'payment',id:'income',orderId:order.id,date,amount:sale.amount,paid:true,done:true,account:'Наличные'};
+ const settled={...advance,orderId:order.id,amount:200,brigadeAllocation:{unallocated:20000,members:[],advance:0}};
+ const row=await open(page,{orders:[order],journal:[sale,orphan,income,settled]});
+ const before=await read(page);
+ const review=page.locator('#oc-progress [data-stage-review]');
+ await expect(review).toHaveCount(1);
+ await expect(review).toContainText('Старое название');
+ await expect(review).toContainText('Начислено 200 ₽');
+ await expect(review).toContainText('ID first-wage');
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.otFinancialSummary('root'))).toMatchObject({
+  salaryAccrued:200,salaryPaid:200,salaryOwed:0,receivable:0,currentProfit:null,actualCost:null});
+ await page.locator('#oc-status').tap();
+ await expect(page.getByRole('button',{name:'Закрыто · Заблокировано'})).toBeDisabled();
+ await expect(page.locator('dialog[open]')).toContainText('этап без связи с работой');
+ expect(await read(page)).toEqual(before);
+});
+test('Finance directs an unlinked wage to review without losing a valid linked payment',async({page})=>{
+ const orphan={...wage,id:'legacy',workId:undefined,stageId:0,person:'Бригада: Б',brigadeId:other.id};
+ await open(page,{journal:[work,wage,orphan],crews:[crew,other]});
+ const before=await read(page);
+ await page.locator('#oc-console [data-view=finance]').tap();
+ const cash=page.locator('#oc-cash-panel');
+ await expect(cash).toContainText('Без связи с работой: 1');
+ await expect(cash.locator('[data-pay-stage]')).toHaveCount(1);
+ await cash.locator('[data-pay-stage="first-wage"]').tap();
+ await expect(page.locator('#oc-progress [data-stage-payment-id="first-wage"]')).toHaveAttribute('aria-expanded','true');
+ expect(await read(page)).toEqual(before);
+});
+test('An ambiguous common payment does not identify a crew by a reused name',async({page})=>{
+ const older={...wage,id:'previous',stageId:'earlier',brigadeId:'old-crew'};
+ const row=await open(page,{journal:[work,wage,older,advance]});
+ await expect(row).toContainText('Сверьте общую выплату одноимённым бригадам');
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+});
+
+test('A partial frozen payment to members of the former crew requires review before paying again',async({page})=>{
+ const plan={...work,wageRecipient:wage.person,brigadeMembers:crew.members,brigadeSplitMode:'equal'};
+ const stage={...wage,brigadeId:other.id,person:'Бригада: Б',brigadeMembers:['Б1']};
+ const paid={...advance,stageWageIdV1:stage.id,person:stage.person,amount:75.25,
+  brigadeAllocation:{unallocated:0,members:[[crew.members[0],7525]],advance:0}};
+ const row=await open(page,{journal:[plan,stage,paid],crews:[crew,other]});
+ await expect(row).toContainText('Сверьте прежнее распределение');
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:200,salaryPaid:75.25,salaryOwed:124.75});
+ expect((await read(page)).journal.at(-1)).toEqual(paid);
 });

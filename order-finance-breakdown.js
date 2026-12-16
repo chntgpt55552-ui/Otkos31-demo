@@ -111,6 +111,30 @@ function hasStageId(row){
 function isStageWage(row){
  return row?.kind==='salaryPlan' && hasStageId(row);
 }
+// A posted stage belongs only to a sale in its own order. A label, amount
+// or crew is not evidence that an unlinked legacy row belongs to that sale.
+function unlinkedStages(entries){
+ const works=new Set(entries.filter(t=>t?.kind==='accrual'&&validStageId(t.id)).map(t=>workKey(t.orderId,t.id)));
+ return entries.filter(t=>isStageWage(t)&&t.done===true&&
+  (!validStageId(t.workId)||!works.has(workKey(t.orderId,t.workId))));
+}
+function crewNameConflict(entries,orderId,person){
+ const ids=new Set();
+ for(const t of entries){
+  if(!isStageWage(t)||!t.done||t.person!==person||String(t.orderId)!==String(orderId)||!validStageId(t.brigadeId))continue;
+  ids.add(String(t.brigadeId));
+  if(ids.size>1)return true;
+ }
+ return false;
+}
+function stageSplitConflict(work,wage){
+ if(!isStageWage(wage)||!work?.brigadeMembers?.length||!['equal','shares','manual'].includes(work.brigadeSplitMode))return false;
+ if(work.wageRecipient&&work.wageRecipient!==wage.person)return true;
+ if(work.brigadeId!=null&&wage.brigadeId!=null&&String(work.brigadeId)!==String(wage.brigadeId))return true;
+ const members=wage.brigadeMembers;
+ return Array.isArray(members)&&(members.length!==work.brigadeMembers.length||
+  work.brigadeMembers.some(name=>!members.includes(name)));
+}
 function isStageIssue(row){
  return row?.kind==='stockOut' && row.done===true && hasStageId(row);
 }
@@ -331,5 +355,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,unlinkedStages,crewNameConflict,stageSplitConflict,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
 })(globalThis);

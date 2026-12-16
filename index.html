@@ -907,7 +907,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.2';
+window.otVersion = '127-preview31.50.3';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1776,6 +1776,8 @@ function otStatusIssues(db,o,target){
  }
  if(target==='Исполнено'||target==='Закрыто'){
   if(!work.length&&!kids.length)issues.push('Нет согласованных работ');
+  if(o.status!=='Закрыто'&&globalThis.OtOrderFinanceBreakdown.unlinkedStages(tx).length)
+   issues.push('Есть этап без связи с работой. Сверьте начисление в «Транзакциях».');
   if([...globalThis.OtOrderFinanceBreakdown.workProgress(tx).values()].some(t=>!t.complete))issues.push('Не выполнены работы');
   if(tx.some(t=>t.kind==='stockOut'&&!t.done))issues.push('Не списаны материалы');
   if(f.unresolvedStockCosts?.length)issues.push('Не определена себестоимость материалов');
@@ -2023,8 +2025,12 @@ function otProtectStagedWages(previous, next){
  }
  const autoWorks=new Set(previous.filter(t=>isAutomaticWageDraft(t,priorById.get(String(t.workId))))
   .map(t=>workKey(t.orderId,t.workId)));
- const closing=next.filter(t=>t.kind==='accrual' && t.done===true && priorById.get(String(t.id))?.done!==true &&
-  autoWorks.has(workKey(t.orderId,t.id)));
+ const completed=next.filter(t=>t.kind==='accrual'&&t.done===true&&priorById.get(String(t.id))?.done!==true);
+ if(completed.length){
+  const unresolved=new Set(globalThis.OtOrderFinanceBreakdown.unlinkedStages(previous).map(t=>String(t.orderId)));
+  if(completed.some(t=>unresolved.has(String(t.orderId))))throw Error('Есть этап без связи с работой. Сверьте начисление в «Транзакциях».');
+ }
+ const closing=completed.filter(t=>autoWorks.has(workKey(t.orderId,t.id)));
  if(!closing.length)return;
  const progress=workProgress(next);
  for(const work of closing){
@@ -2835,6 +2841,16 @@ function otRenderWorkRows(host,order,tx,refresh){
  host.classList.add('oc-work-list');
  host.replaceChildren();
  const mode=window.otCalculationCard.factMode(host,add);
+ const missing=finance.unlinkedStages(tx);
+ if(missing.length){
+  const review=add(host,'details');review.dataset.stageReview='';review.open=true;
+  add(review,'summary','Сверьте в «Транзакциях» · без связи с работой: '+missing.length);
+  for(const t of missing){
+   const owner=byId.get(String(t.orderId));
+   add(review,'small',[owner!==order&&owner?.name,otStageDates(t),t.name,t.person,
+    'Начислено '+money(otLineCents(t)/100),'ID '+t.id].filter(Boolean).join(' · '));
+  }
+ }
  if(!progress.size)add(host,'p','Виды работ не добавлены');
  // Keep completed work in its original relative order below the actionable rows.
  for(const [work,item] of [...progress].sort((a,b)=>Number(a[1].complete)-Number(b[1].complete))){
@@ -2845,7 +2861,7 @@ function otRenderWorkRows(host,order,tx,refresh){
   const note=text=>{add(row,'small',text).dataset.workNote='';};
   if(!owner||!work.id||duplicates.has(String(work.id))||!item.valid||!Number.isFinite(item.planned)||
      !Number.isFinite(item.performed)||item.staged+item.manual>item.planned+1e-8||
-     !otText(work.unit)||(!item.complete&&item.performed>=item.planned)){
+     !otText(work.unit)||(!item.complete&&item.planned<=0)){
    note('Сверьте работу и её этапы в журнале');
    continue;
   }
@@ -2860,7 +2876,11 @@ function otRenderWorkRows(host,order,tx,refresh){
     'Выполнено '+fmt(item.performed)+' из '+fmt(item.planned)+' '+work.unit);
    if(item.complete)volume.dataset.workComplete='';
   }
-  const balance=!item.complete?add(row,'small','Осталось '+fmt(remaining)+' '+work.unit):null;
+  // Older journals can contain the final stage but no completion flag.
+  // Show the actual wages, without offering another stage or rewriting history.
+  const full=!item.complete&&item.performed>=item.planned;
+  if(full)note('Весь объём учтён. Сверьте статус работы в «Транзакциях».');
+  const balance=!item.complete&&!full?add(row,'small','Осталось '+fmt(remaining)+' '+work.unit):null;
   const access=otStageAccess(owner.id,byId),blocked=access!=='active';
   const history=stages.get(key)||[];
   const manual=item.closed?Math.max(0,item.planned-item.staged):item.manual;
@@ -2870,7 +2890,7 @@ function otRenderWorkRows(host,order,tx,refresh){
    if(history.length)shown.push('Начислено '+money(otTotalCents(history)/100));
    add(log,'summary',shown.join(' · '));
    const reverse=entry=>{
-    if(blocked)return;
+    if(blocked||full)return;
     const button=add(log,'button','Сторнировать этап');
     button.type='button';
     button.onclick=()=>{
@@ -2879,7 +2899,15 @@ function otRenderWorkRows(host,order,tx,refresh){
      otOpenOrderOperation(owner.id,{execution:entry.id,onCommitted:refresh});
     };
    };
-   for(const stage of history){
+   const balances=new Map(history.map(stage=>[stage,otStageBalance(stage,base.journal)]));
+   const shared=new Set();
+   for(const [stage,wage] of balances){
+    if(!wage.shared||!wage.available||shared.has(stage.person)||access==='locked')continue;
+    shared.add(stage.person);
+    add(log,'small',stage.person+' · Остаток по бригаде: '+money(wage.debt/100)+
+     '. Общие выплаты без привязки к этапам.').dataset.crewBalance='';
+   }
+   for(const [stage,wage] of balances){
     const voided=reversed.has(finance.workKey(stage.orderId,stage.id));
     add(log,'small',[otStageDates(stage),stage.person,stage.openingNumbersV1?'№ '+otStageNumbers(stage.openingNumbersV1):'',fmt(Number(stage.qty))+' '+work.unit,
      voided?'Сторно объёма':'', 'Начислено '+money(stage.amount)].filter(Boolean).join(' · '));
@@ -2891,11 +2919,9 @@ function otRenderWorkRows(host,order,tx,refresh){
      if(usage?.error)return label+' · проверьте возврат';
      return usage?.returned?label+' · возврат '+fmt(usage.returned)+' · расход '+fmt(usage.net)+' '+t.unit:label;
     }).join(', '));
-    const wage=otStageBalance(stage,base.journal);
     const payable=access!=='locked'&&stage.brigadeId&&otDateValid(stage.date)&&wage.available>0;
-    add(log,'small',wage.status+(payable&&!wage.paid&&!wage.shared?' · к выплате '+money(wage.available/100):''));
-    if(wage.shared&&payable)add(log,'small','Общие выплаты без привязки к этапам. Остаток по бригаде: '+
-     money(wage.debt/100)+' · максимум для этого этапа: '+money(wage.available/100)+'. Не складывать по этапам.');
+    const limit=wage.shared?' · максимум для этого этапа: ':wage.paid?'':' · к выплате ';
+    add(log,'small',wage.status+(payable&&limit?limit+money(wage.available/100):''));
     if(payable){
      if(access==='accepted')log.open=true;
      otStagePaymentFields(log,stage,refresh,wage);
@@ -2907,7 +2933,7 @@ function otRenderWorkRows(host,order,tx,refresh){
     reverse(work);
    }
   }
-  if(item.complete||model?.blocked)continue;
+  if(item.complete||full||model?.blocked)continue;
   if(blocked){note(access==='accepted'?'Работы сданы':'Только просмотр');continue;}
   if(!model&&owner.windowTypes?.length)add(row,'small','Этап по объёму · без привязки к проёмам');
   const readEntry=host.closest('#oc-progress')?otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}):null;
@@ -3211,8 +3237,10 @@ function otR04Finance(view){
   const wages=tx.filter(t=>t.kind==='salaryPlan'&&!otStageWageBudget(t));
   const recipient=wages.length&&wages.every(t=>t.brigadeId)?'бригаде':'за работы';
   pair(host,summary.salaryOwed>0&&!summary.unpaidOther?'Я должен '+recipient:'Я должен',amount(summary.obligations));
+  const unlinked=new Set(window.OtOrderFinanceBreakdown.unlinkedStages(tx));
+  if(unlinked.size)add(host,'small','Без связи с работой: '+unlinked.size+' · сверить в «Транзакциях»');
   if(summary.salaryOwed>0){
-   const stages=wages.filter(t=>window.OtOrderFinanceBreakdown.isStageWage(t)&&t.done&&t.brigadeId&&
+   const stages=wages.filter(t=>!unlinked.has(t)&&window.OtOrderFinanceBreakdown.isStageWage(t)&&t.done&&t.brigadeId&&
     otDateValid(t.date)&&otStageAccess(t.orderId,ids)!=='locked'&&otStageBalance(t,database.journal).available>0);
    if(summary.unpaidOther)pair(host,'В том числе '+recipient,amount(summary.salaryOwed));
    const target=stages.length>1?add(host,'details'):host;
@@ -6454,6 +6482,15 @@ function otWagePaymentWarning(arr,t){
  }
  return '';
 }
+// Preserve already frozen historical shares. Moving them to the replacement
+// crew's general balance would reopen a debt that has already been paid.
+function otLegacyMemberSplit(arr,wage,work){
+ return wage.brigadeSplitMode!=='none'&&arr.some(p=>p.kind==='salaryPay'&&txSettled(p)&&
+  String(p.orderId)===String(wage.orderId)&&(p.brigadePayTo||p.person)===wage.person&&
+  (p.stageWageIdV1==null||p.stageWageIdV1===wage.id)&&
+  (p.brigadeAllocation?.members?.some(([name,cents])=>cents>0&&work.brigadeMembers.includes(name))||
+   p.brigadePayTo&&work.brigadeMembers.includes(p.person)));
+}
 function brigadeMemberBalances(arr,{includeAdvanceOnly=true}={}){
  const groups=new Map();
  const key=(order,crew)=>JSON.stringify([String(order),crew]);
@@ -6466,6 +6503,9 @@ function brigadeMemberBalances(arr,{includeAdvanceOnly=true}={}){
   const g=groupFor(t.orderId,t.person);
   const w=arr.find(x=>x.kind==='accrual'&&String(x.id)===String(t.workId)&&String(x.orderId)===String(t.orderId));
   const total=otLineCents(t), names=w?.brigadeMembers||[], mode=w?.brigadeSplitMode;
+  if(globalThis.OtOrderFinanceBreakdown.stageSplitConflict(w,t)&&!otLegacyMemberSplit(arr,t,w)){
+   g.unallocated+=total;continue;
+  }
   let cents=null;
   if(mode==='manual')cents=otManualSplit((w.brigadeShares||[]).join(';'),names.length,total/100);
   if((mode==='equal'||mode==='shares')&&names.length){const weights=mode==='equal'?names.map(()=>1):(w.brigadeShares||[]).map(Number);const weight=weights.reduce((a,b)=>a+b,0);if(weights.length===names.length&&weights.every(x=>Number.isFinite(x)&&x>0)&&Number.isFinite(weight)){const exact=weights.map(x=>total*x/weight);cents=exact.map(Math.floor);const order=exact.map((x,i)=>i).sort((a,b)=>(exact[b]-cents[b])-(exact[a]-cents[a])||a-b);const rem=total-cents.reduce((a,b)=>a+b,0);for(let i=0;i<rem;i++)cents[order[i]]++;}}
@@ -6589,7 +6629,8 @@ function orderProfitFor(arr,order=null){
   (stockUsed !== 0 || extraActual !== 0 || taxActual !== 0 || salary.some(t => !salaryAssigned(t) && otLineCents(t) !== 0));
  const actualSalary=work.length>0&&work.every(txSettled)&&validStages ?
   otTotalCents(salary.filter(t=>!isStageWageBudget(t)&&(!isStageWage(t)||salaryLinked(t)))) : salaryMatched;
- const current = validStages ? earned - actualSalary - stockUsed - extraActual - taxActual : null;
+ const unresolvedWages=globalThis.OtOrderFinanceBreakdown.unlinkedStages(arr).length>0;
+ const current = validStages&&!unresolvedWages ? earned - actualSalary - stockUsed - extraActual - taxActual : null;
  const forecast = !validStages?null:work.some(w=>w.constructorPlanV1)?
   globalThis.OtConstructorJournal.forecast(arr,{planned,salaryAll,stockUsed,stockExpected,extraAll,taxAll}):
   planned - salaryAll - stockUsed - stockExpected - extraAll - taxAll;
@@ -6599,7 +6640,7 @@ function orderProfitFor(arr,order=null){
   earned:earned===null ? null : earned / 100, planned:planned / 100, contract:contract / 100,
   current:current === null || unresolvedStockCosts.length ? null : current / 100,
   forecast:forecast===null || unresolvedStockCosts.length ? null : forecast / 100, allComplete, unallocated, unresolvedStockCosts,
-  actualCost:!validStages||unresolvedStockCosts.length?null:
+  actualCost:!validStages||unresolvedWages||unresolvedStockCosts.length?null:
    (actualSalary+stockUsed+extraActual+taxActual)/100,
   hasActualCost:stock.some(txSettled)||extras.some(t=>txSettled(t)||t.liabilityConfirmed===true||t.confirmedDebt===true)||
    tax.some(txSettled)||salary.some(t=>!isStageWageBudget(t)&&(salaryLinked(t)||(allComplete&&!isStageWage(t)))),
@@ -7562,9 +7603,7 @@ function otStageWageSetup(journal,work){
  const rows=journal.filter(t=>String(t.orderId)===String(work.orderId));
  // Historical work names can change. Never guess which work owns an
  // orphaned posting, and leave the rest of the database accessible.
- const works=new Set(rows.filter(t=>t.kind==='accrual').map(t=>String(t.id)));
- const orphan=rows.find(t=>finance.isStageWage(t)&&t.done===true&&
-  (!otHasId(t.workId)||!works.has(String(t.workId))));
+ const orphan=finance.unlinkedStages(rows)[0]||rows.find(t=>finance.isStageWage(t)&&t.done===true&&!otHasId(t.workId));
  if(orphan)throw Error('В заказе есть этап без связи с работой. Сверьте начисление в «Транзакциях»: '+orphan.id);
  const label=t=>String(t.name||'').trim().toLowerCase();
  const sameName=t=>label(t)===label(work);
@@ -7602,6 +7641,13 @@ function otStageBalance(wage,journal){
   (t.brigadePayTo||t.person)===wage.person&&otLineCents(t)>0);
  const shared=general&&left>0&&rows.some(t=>t.kind==='salaryPlan'&&!otStageWageBudget(t)&&
   t!==wage&&String(t.id)!==String(wage.id)&&t.person===wage.person&&otLineCents(t)>0);
+ const work=otHasId(wage.workId)&&rows.find(t=>t.kind==='accrual'&&String(t.id)===String(wage.workId));
+ const finance=globalThis.OtOrderFinanceBreakdown;
+ const ambiguous=general&&finance.crewNameConflict(rows,wage.orderId,wage.person);
+ const review=!work?'Этап без связи с работой':ambiguous?'Сверьте общую выплату одноимённым бригадам':
+  left&&debt&&finance.stageSplitConflict(work,wage)&&otLegacyMemberSplit(rows,wage,work)?
+   'Сверьте прежнее распределение выплаты по участникам':'';
+ if(review)return {available:0,paid,status:review,shared:false,debt,review};
  const available=Math.min(left,debt);
  const status=!available?'Выплата · Исполнено'+(left>0&&general?' · общий долг погашен, без привязки к этапу':''):
   paid?'Выплата · частично, '+money(paid/100)+(shared?'':' · к выплате '+money(available/100)):
@@ -7613,7 +7659,8 @@ function otBuildStagePay(wage,journal,{account,amount,date,id},newStage=false){
  if(!otDateValid(date)||date<wage.date||!otHasId(id)||journal.some(t=>String(t.id)===String(id))||
     !Number.isFinite(amount)||cents<=0||!window.otAccountRegistry.options().some(r=>r.id===account))
   throw Error('Проверьте счёт, дату и сумму выплаты.');
- const {available}=otStageBalance(wage,journal);
+ const {available,review}=otStageBalance(wage,journal);
+ if(review)throw Error(review);
  if(cents>available)throw Error('Выплата превышает остаток долга за этап: '+money(available/100)+'.'+
   (newStage?
    ' Снимите отметку «Зарплата выплачена» и укажите фактическую выплату в истории этапа.':''));
@@ -7648,7 +7695,13 @@ function otStagePaymentFields(host,wage,refresh,balance){
  toggle.dataset.stagePaymentId=String(wage.id);
  const pay=document.createElement('div');pay.hidden=true;
  toggle.setAttribute('aria-expanded','false');
- toggle.onclick=()=>{pay.hidden=!pay.hidden;toggle.setAttribute('aria-expanded',String(!pay.hidden));};
+ toggle.onclick=()=>{
+  if(pay.hidden){
+   for(const other of host.closest('.oc-work-list').querySelectorAll('[data-stage-payment-id][aria-expanded=true]'))
+    if(other!==toggle)other.click();
+  }
+  pay.hidden=!pay.hidden;toggle.setAttribute('aria-expanded',String(!pay.hidden));
+ };
  host.append(toggle);
  const add=(tag,label='')=>{const el=document.createElement(tag);el.textContent=label;pay.append(el);return el;};
 
@@ -7658,7 +7711,7 @@ function otStagePaymentFields(host,wage,refresh,balance){
  const date=add('input');date.type='date';date.value=new Date().toLocaleDateString('sv-SE');
  date.min=wage.date;date.setAttribute('aria-label','Дата выплаты');
  const button=add('button','Записать выплату');button.type='button';
- if(balance.shared)add('small','Сумма ограничена общим долгом бригаде; старые выплаты не перераспределяются.');
+ if(balance.shared)add('small','Лимиты этапов не складываются.');
  const hint=add('small');hint.setAttribute('role','alert');host.append(pay);
  button.onclick=()=>{
   try{
@@ -7870,19 +7923,20 @@ const refresh=()=>{
  preview.textContent=valid?'Начисление: '+money(amount)+' · '+
   (n===remaining?'Весь объём':'Останется '+fmt(otStageRemaining(remaining,n))+' '+work.unit):'Начисление: —';
 };
-let manualRate=false;
+let manualRate=false,previousCrew=crew.value;
 const suggestRate=()=>{
  if(!manualRate&&!reversedStage){
   const person=crews.find(x=>x.id===crew.value);
   const tariff=person?otRateForWork(work.name,'Бригада: '+person.name,work.unit):null;
-  const price=budget?.price??work.wageRateOverride??tariff?.rate;
+  const assignedTo=budget?.person||work.wageRecipient;
+  const replacement=person&&String(assignedTo||'').startsWith('Бригада: ')&&assignedTo!=='Бригада: '+person.name;
+  const price=replacement?tariff?.rate:budget?.price??work.wageRateOverride??tariff?.rate;
   rate.value=price!=null&&price!==''&&Number.isFinite(Number(price))?String(price):'';
  }
  refresh();
 };
 qty.addEventListener('input',refresh);
 rate.addEventListener('input',()=>{manualRate=true;refresh();});
-crew.addEventListener('change',suggestRate);
 suggestRate();
 let pick;
 if(model){
@@ -8025,6 +8079,14 @@ const payLabel=add('label');payLabel.className='stage-pay';
 const paid=add('input','',payLabel);paid.type='checkbox';paid.setAttribute('role','switch');payLabel.append('Зарплата выплачена');
 let account;
 stockTitle.before(payLabel);
+crew.addEventListener('change',()=>{
+ if(previousCrew&&previousCrew!==crew.value){
+  manualRate=false;rate.value='';
+  paid.checked=false;account?.remove();account=null;
+ }
+ previousCrew=crew.value;
+ suggestRate();
+});
 paid.onchange=()=>{
  if(!paid.checked){account?.remove();account=null;return;}
  account=otStageAccount(d);payLabel.after(account);
@@ -8817,7 +8879,7 @@ window.otStockJournal=()=>JSON.parse(JSON.stringify(database.journal));window.ot
 if(otStageAccess(work.orderId)!=='active')throw Error('В текущем статусе заказа нельзя провести этап.');
 // The directory can change while the confirmation dialog is open.
 const brigade=otActiveStageBrigade(event.brigadeId);const materials=window.otMaterialCore.read().items;const source=database.journal.find(t=>t.kind==='accrual'&&String(t.id)===String(work.id)&&String(t.orderId)===String(work.orderId));const progress=globalThis.OtOrderFinanceBreakdown.workProgress(database.journal).get(source);
-if(!progress?.valid||progress.complete)throw Error('Работа отсутствует, уже исполнена или этапы требуют сверки');
+if(!progress?.valid||progress.complete||progress.performed>=progress.planned)throw Error('Работа отсутствует, уже исполнена или этапы требуют сверки');
 if(progress.planned!==Number(work.qty))throw Error('Объём работы изменился');
 const reversed=new Set(database.journal.filter(t=>t.kind==='executionReversal').map(t=>String(t.executionId)));
 const persistedEvents=database.journal.filter(t=>window.OtOrderFinanceBreakdown.isStageWage(t)&&t.done&&String(t.orderId)===String(work.orderId)&&String(t.workId)===String(work.id)&&!reversed.has(String(t.id))).map(t=>({id:t.stageId,workId:t.workId,brigadeId:t.brigadeId,qty:Number(t.qty),date:t.date}));

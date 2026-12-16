@@ -294,3 +294,14 @@ test('shared crew advance caps stage payments without allocating old payments to
  assert.throws(()=>otBuildStagePay(second,updated,{account:'cash',amount:1,date,id:'repeat'}),/превышает остаток/);
  assert.equal(JSON.stringify(rows),before);
 });
+
+test('a missing stage link preserves posted wages and leaves actual cost and profit unknown',()=>{
+ const done={...slope,done:true};
+ const unlinked={...wage,workId:undefined,name:done.name};
+ const p=profitFor([done,unlinked]);
+ assert.equal(p.current,null);
+ assert.equal(p.actualCost,null);
+ assert.equal(p.forecast,920);
+ assert.equal(p.earned,1000);
+ assert.equal(profitFor([done,wage]).current,920);
+});

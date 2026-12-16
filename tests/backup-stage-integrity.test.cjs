@@ -143,3 +143,24 @@ test('posting and restoring use the same stage key across works and historical I
  assert.doesNotThrow(()=>prepare([work,{...old,orderId:'elsewhere'}]));
  assert.doesNotThrow(()=>prepare([work,{...issued,stageId:42,workId:'another',orderId:'elsewhere'}]));
 });
+
+test('legacy stages match only posted work IDs in the same order, including numeric zero',()=>{
+ const {unlinkedStages}=globalThis.OtOrderFinanceBreakdown;
+ const zero={...work,id:0},ok={...stage,workId:'0'},orphan={...stage,id:'old',workId:null};
+ const outside={...stage,id:'third',orderId:'elsewhere',workId:0};
+ const rows=[orphan,zero,ok,outside,{...orphan,done:false},{...orphan,stageId:''}];
+ assert.deepEqual(unlinkedStages(rows),[orphan,outside]);
+ assert.deepEqual(unlinkedStages([...rows].reverse()),[outside,orphan]);
+});
+test('new stages never use the split of a different crew or changed membership',()=>{
+ const {stageSplitConflict}=globalThis.OtOrderFinanceBreakdown;
+ const split={...work,brigadeMembers:brigade.members,wageRecipient:stage.person,brigadeSplitMode:'shares',brigadeShares:[2,1]};
+ assert.equal(stageSplitConflict(split,stage),false);
+ assert.equal(stageSplitConflict(split,{...stage,brigadeMembers:['Б','А']}),false);
+ for(const replacement of [{...brigade,name:'Другая'},{...brigade,members:['Б','В']}]){
+  const [entry]=OtBrigadeStage.prepare({journal:[split],events:[],work:split,brigade:replacement,plan,event,rate:200}).entries;
+  assert.equal(entry.brigadeSplitMode,'none');
+  assert.deepEqual(entry.brigadeMembers,replacement.members);
+ }
+ assert.deepEqual(split.brigadeShares,[2,1]);
+});

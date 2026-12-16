@@ -972,3 +972,14 @@ test('Historic numeric stage zero keeps its linked materials, payment state and 
  await expect(ledger.locator('[data-check="'+foam.id+'"]')).toHaveCount(0);
  expect(await read(page)).toEqual(prior);
 });
+
+test('P0 reused label cannot allocate an ambiguous general payment in the crew card',async({page})=>{
+ const previous={...firstStage,id:'old',stageId:'other-event',brigadeId:'old-crew'};
+ await open(page,[work,previous,firstStage,advance]);
+ const before=await read(page);
+ const card=await crewCard(page);
+ await expect(card).toContainText('Сверьте общую выплату одноимённым бригадам');
+ await expect(card).toContainText('Выплачено · 0 ₽');
+ await expect(card).not.toContainText('Я должен (весь период)');
+ expect(await read(page)).toEqual(before);
+});
