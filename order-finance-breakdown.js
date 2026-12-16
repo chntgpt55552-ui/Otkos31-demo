@@ -127,6 +127,12 @@ function crewNameConflict(entries,orderId,person){
  }
  return false;
 }
+// A cash movement without a stage reference identifies only a name, not
+// one of the historical crews under that name. Keep the original receipt.
+function ambiguousCrewPayments(entries,settled){
+ return entries.filter(t=>t?.kind==='salaryPay'&&settled(t)&&!validStageId(t.stageWageIdV1)&&
+  crewNameConflict(entries,t.orderId,t.brigadePayTo||t.person));
+}
 function stageSplitConflict(work,wage){
  if(!isStageWage(wage)||!work?.brigadeMembers?.length||!['equal','shares','manual'].includes(work.brigadeSplitMode))return false;
  if(work.wageRecipient&&work.wageRecipient!==wage.person)return true;
@@ -365,5 +371,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,unlinkedStages,crewNameConflict,stageSplitConflict,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,unlinkedStages,crewNameConflict,ambiguousCrewPayments,stageSplitConflict,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
 })(globalThis);

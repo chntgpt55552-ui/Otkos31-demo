@@ -243,3 +243,70 @@ test('A partial frozen payment to members of the former crew requires review bef
  expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:200,salaryPaid:75.25,salaryOwed:124.75});
  expect((await read(page)).journal.at(-1)).toEqual(paid);
 });
+
+test('A fully paid but ambiguous legacy crew balance stays in review and cannot close after reload',async({page})=>{
+ const sale={...work,orderId:order.id,qty:2,amount:2000,done:true};
+ const first={...wage,orderId:order.id};
+ const second={...first,id:'second-wage',stageId:'second',brigadeId:'old-crew'};
+ const legacy={...advance,id:'legacy-general',orderId:order.id,amount:400};
+ delete legacy.brigadeAllocation;
+ const income={kind:'payment',id:'income',orderId:order.id,date,amount:sale.amount,
+  paid:true,done:true,account:'Наличные'};
+ const prompts=[];
+ page.on('dialog',async d=>{prompts.push(d.message());await d.dismiss();});
+ const journal=[sale,first,second,legacy,income];
+ const row=await open(page,{orders:[order],journal,crews:[crew]});
+ const before=await read(page);
+ expect(before.journal).toEqual(journal);
+ expect(prompts).toEqual([]);
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+ await page.locator('#oc-console [data-view=finance]').tap();
+ const cash=page.locator('#oc-cash-panel');
+ await expect(cash).toContainText('Я должен · требуется сверка');
+ await expect(cash).toContainText('Сверьте общую выплату одноимённым бригадам');
+ await page.locator('#oc-status').tap();
+ await expect(page.getByRole('button',{name:'Закрыто · Заблокировано'})).toBeDisabled();
+ await expect(page.locator('dialog[open]')).toContainText('Сверьте общую выплату одноимённым бригадам');
+ await page.getByRole('button',{name:'Закрыть',exact:true}).last().tap();
+ await page.reload();await enter(page);
+ expect(await read(page)).toEqual(before);
+ expect(prompts).toEqual([]);
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+});
+
+test('Two same-named crews with only exact stage payment links do not trigger common-payment review',async({page})=>{
+ const older={...wage,id:'previous',stageId:'earlier',brigadeId:'old-crew'};
+ const linked={...advance,stageWageIdV1:older.id,amount:200,
+  brigadeAllocation:{unallocated:20000,members:[],advance:0}};
+ const row=await open(page,{journal:[work,wage,older,linked]});
+ await expect(row.getByText('Сверьте общую выплату одноимённым бригадам',{exact:false})).toHaveCount(0);
+ await expect(row.locator('[data-stage-payment-id="previous"]')).toHaveCount(0);
+ await expect(row.locator('[data-stage-payment-id="first-wage"]')).toHaveCount(1);
+ await row.locator('[data-stage-payment-id="first-wage"]').tap();
+ await expect(row.getByLabel('Сумма выплаты')).toHaveValue('200');
+ await row.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ page.once('dialog',d=>d.accept());
+ await row.getByRole('button',{name:'Записать выплату'}).tap();
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({
+  salaryAccrued:400,salaryPaid:400,salaryOwed:0
+ });
+});
+
+test('An ambiguous restored general payment stays unchanged and blocks stage settlement',async({page})=>{
+ const older={...wage,id:'previous',stageId:'earlier',brigadeId:'old-crew'};
+ const journal=[work,wage,older,advance];
+ await open(page,{journal:[work,wage]});
+ const before=await read(page);
+ const restored={...before,journal};
+ const data={format:'otkos31-backup',version:3,wageTariffs:[],database:restored,
+  directories:{brigadesV1:[crew]},cuttingLedger:{items:[]}};
+ page.once('dialog',d=>d.accept());
+ await Promise.all([page.waitForEvent('load'),page.locator('#ot-import-file').setInputFiles({
+  name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))
+ })]);
+ const row=await enter(page);
+ expect(await read(page)).toEqual(restored);
+ await expect(row).toContainText('Сверьте общую выплату одноимённым бригадам');
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+});

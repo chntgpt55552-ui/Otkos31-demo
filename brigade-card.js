@@ -5,8 +5,8 @@ function mount(host,{crew,journal,report,orders,brigadeId=crew,settled,amount,to
  const finance=root.OtOrderFinanceBreakdown;
  const wages=new Map(journal.filter(t=>t.kind==='salaryPlan').map(t=>[String(t.id),t]));
  // A general payment under a reused name cannot identify one of two crews.
- const unclear=new Set(journal.filter(t=>t.kind==='salaryPay'&&settled(t)&&t.stageWageIdV1==null&&
-  (t.brigadePayTo||t.person)===crew&&finance.crewNameConflict(journal,t.orderId,crew)));
+ const unclear=new Set(finance.ambiguousCrewPayments(journal,settled)
+  .filter(t=>(t.brigadePayTo||t.person)===crew&&amount(t)>0));
  function belongs(t){
   if(unclear.has(t))return false;
   if(t.kind==='salaryPlan'||t.kind==='salaryPay'){

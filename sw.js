@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.5-4cd32bf6b213554b';
+const CACHE='otkos31-demo-v127-preview31.50.6-6a1ea3a761c1fa57';
 const ASSETS=[
  [
   "./",
-  "sha256-7juFhLSmbEPeGBzrDYzFbFkb1/PYU3O4PK81DyybBys="
+  "sha256-jarQ3N6b0ybd4qDy9QxVmpJDHQKnQZb1Whp+nsOOiT4="
  ],
  [
   "icon-512.png",
@@ -82,7 +82,7 @@ const ASSETS=[
  ],
  [
   "brigade-card.js",
-  "sha256-ZLYHqyy8Cxsz9IqiINnnS/nbnMN1Uc9dCcug4T7NlSE="
+  "sha256-5GNDNOeNJN0QqA+XjOzu4ko/tr3tMHS5Xzlns4WCY+s="
  ],
  [
   "cutting-stock.js",
@@ -190,7 +190,7 @@ const ASSETS=[
  ],
  [
   "order-finance-breakdown.js",
-  "sha256-8I47+xNFK055eX3VvUgB4s81vPxlIFXfhxEwLS1ri3c="
+  "sha256-gZZEjvb6PPfPDHXDXuDVk/34IS2oMTPMjBL04tCaV1o="
  ],
  [
   "constructor-journal.js",

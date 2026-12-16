@@ -907,7 +907,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.5';
+window.otVersion = '127-preview31.50.6';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1809,6 +1809,7 @@ function otStatusIssues(db,o,target){
    const debt=financialSummary(otReceivableScope(id,db).entries,db.orders).receivable;
    if(debt>0)issues.push('Долг заказчика по проекту: '+money(debt));
   }
+  if(otCrewPaymentsForReview(otScopedEntries(db.orders,db.journal,id,true)).length)issues.push(otCrewReviewMessage+'. Сверьте операции в «Транзакциях».');
   if(f.obligations>0)issues.push('Не оплачены обязательства: '+money(f.obligations));
   const progress=globalThis.OtOrderFinanceBreakdown.workProgress(tx);
   if(tx.some(t=>t.kind==='accrual'?!progress.get(t).complete:!['salaryPlan','materialPlan'].includes(t.kind)&&!txSettled(t)))issues.push('Есть незавершённые транзакции');
@@ -2075,6 +2076,7 @@ function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = nu
 
  otProtectPosted(database.journal, candidate.journal, allowBrigadeMigration);
  otProtectStagedWages(database.journal,candidate.journal);
+ otProtectAmbiguousCrewPayments(database.journal,candidate.journal);
  const reviewedWork=new Set(database.journal.filter(t=>t.kind==='orderAdjustment')
   .flatMap(t=>[String(t.workId),String(t.replacementId??'')]));
  for(const old of database.journal){
@@ -3252,7 +3254,10 @@ function otR04Finance(view){
   if(root!==String(order.id))add(host,'small','По подпроекту «'+order.name+'»');
   const wages=tx.filter(t=>t.kind==='salaryPlan'&&!otStageWageBudget(t));
   const recipient=wages.length&&wages.every(t=>t.brigadeId)?'бригаде':'за работы';
-  pair(host,summary.salaryOwed>0&&!summary.unpaidOther?'Я должен '+recipient:'Я должен',amount(summary.obligations));
+  const crewReview=otCrewPaymentsForReview(tx);
+  pair(host,crewReview.length?'Я должен · требуется сверка':summary.salaryOwed>0&&!summary.unpaidOther?'Я должен '+recipient:'Я должен',
+   crewReview.length?'—':amount(summary.obligations));
+  if(crewReview.length)add(host,'small',otCrewReviewMessage+' · '+crewReview.length+' · «Транзакции»');
   const unlinked=new Set(window.OtOrderFinanceBreakdown.unlinkedStages(tx));
   if(unlinked.size)add(host,'small','Без связи с работой: '+unlinked.size+' · сверить в «Транзакциях»');
   if(summary.salaryOwed>0){
@@ -6467,6 +6472,24 @@ function brigadeCommonBalance(g){
  const outstanding=Math.max(0,g.unallocated-g.unallocatedPaid);
  return {due:Math.max(0,outstanding-g.commonAdvance),advance:Math.max(0,g.commonAdvance-outstanding)};
 }
+const otCrewReviewMessage='Сверьте общую выплату одноимённым бригадам';
+function otCrewPaymentsForReview(rows){
+ return globalThis.OtOrderFinanceBreakdown.ambiguousCrewPayments(rows,txSettled).filter(t=>otLineCents(t)>0);
+}
+// Do not reject historical backups; protect only newly posted cash movements
+// and prohibit allocating a new payment while its recipient is ambiguous.
+function otProtectAmbiguousCrewPayments(before,after){
+ const prior=new Map(before.map(t=>[String(t.id),t]));
+ const conflicts=new Set(otCrewPaymentsForReview(after).map(t=>
+  JSON.stringify([String(t.orderId),t.brigadePayTo||t.person])));
+ for(const t of after){
+  if(t.kind!=='salaryPay'||!txSettled(t)||!(otLineCents(t)>0))continue;
+  const old=prior.get(String(t.id));
+  if(old&&txSettled(old))continue;
+  if(conflicts.has(JSON.stringify([String(t.orderId),t.brigadePayTo||t.person])))
+   throw Error(otCrewReviewMessage);
+ }
+}
 function wageDebtFor(arr){
  const balances=new Map();
  const groups=brigadeMemberBalances(arr);
@@ -6559,6 +6582,9 @@ function migrateLegacyBrigadePayments(journal){
  const groups=brigadeMemberBalances(journal,{includeAdvanceOnly:false});
  const next=journal.map(t=>({...t}));
  for(const g of groups){
+  // Identical historical labels do not establish which crew received cash.
+  // Never freeze a guessed split, even if the owner accepts general migration.
+  if(globalThis.OtOrderFinanceBreakdown.crewNameConflict(journal,g.order,g.crew))continue;
   const rows=next.filter(t=>t.kind==='salaryPay'&&txSettled(t)&&String(t.orderId)===String(g.order)&&t.person===g.crew&&!t.brigadeAllocation);
   if(!rows.length)continue;
   const fixed=journal.filter(t=>t.kind==='salaryPay'&&txSettled(t)&&String(t.orderId)===String(g.order)&&t.person===g.crew&&t.brigadeAllocation);
@@ -6905,7 +6931,7 @@ function renderOrders(){
   const actionable=tx.filter(t=>CASH_KINDS.has(t.kind)||t.kind==='accrual');
   if(execution==='done')return actionable.some(txSettled);
   // A confirmed stage is complete even while its payment is outstanding.
-  const pending=actionable.some(t=>!txSettled(t))||tx.some(t=>t.done&&
+  const pending=actionable.some(t=>!txSettled(t))||otCrewPaymentsForReview(tx).length>0||tx.some(t=>t.done&&
    window.OtOrderFinanceBreakdown.isStageWage(t)&&otStageBalance(t,tx).available>0);
   return execution!=='attention'?pending:pending||project.receivable>0||financialSummary(tx).obligations>0||tx.some(t=>t.kind==='stockOut'&&!txSettled(t));
  };
@@ -7693,8 +7719,8 @@ function otStageBalance(wage,journal){
   t!==wage&&String(t.id)!==String(wage.id)&&t.person===wage.person&&otLineCents(t)>0);
  const work=otHasId(wage.workId)&&rows.find(t=>t.kind==='accrual'&&String(t.id)===String(wage.workId));
  const finance=globalThis.OtOrderFinanceBreakdown;
- const ambiguous=general&&finance.crewNameConflict(rows,wage.orderId,wage.person);
- const review=!work?'Этап без связи с работой':ambiguous?'Сверьте общую выплату одноимённым бригадам':
+ const ambiguous=otCrewPaymentsForReview(rows).some(t=>(t.brigadePayTo||t.person)===wage.person);
+ const review=!work?'Этап без связи с работой':ambiguous?otCrewReviewMessage:
   left&&debt&&finance.stageSplitConflict(work,wage)&&otLegacyMemberSplit(rows,wage,work)?
    'Сверьте прежнее распределение выплаты по участникам':'';
  if(review)return {available:0,paid,status:review,shared:false,debt,review};

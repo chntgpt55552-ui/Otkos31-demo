@@ -305,3 +305,43 @@ test('a missing stage link preserves posted wages and leaves actual cost and pro
  assert.equal(p.earned,1000);
  assert.equal(profitFor([done,wage]).current,920);
 });
+
+test('ambiguous legacy crew cash is preserved, cannot be frozen or posted again, and blocks closing',()=>{
+ const {guard,protect,migrate,review}=vm.runInNewContext([
+  decimalMoney, section('const otCashKinds =','function otSameData('),
+  section('function txSettled(', '\n'),
+  section('function otStatusIssues(', 'function otStatusIcon('),
+  section('function otScopedEntries(', 'function otFilteredEntries('),
+  section('function cashTotalsFor(', 'function orderProfitFor('),
+  section('function orderProfitFor(', 'window.otWorkAnalytics ='),
+  section('function otUnpaidOther(', 'function otJointAnalytics('),
+  '({guard:otStatusGuard,protect:otProtectAmbiguousCrewPayments,migrate:migrateLegacyBrigadePayments,review:otCrewPaymentsForReview})'
+ ].join('\n'),{OtOrderFinanceBreakdown:api,OtFullReviewImport:require('../full-review-import.js'),money:n=>String(n)+' ₽'});
+ const name='Бригада: Учебная';
+ const sale={...slope,qty:2,done:true};
+ const first={...wage,qty:1,amount:200,brigadeId:'a',person:name};
+ const second={...first,id:'wage-b',stageId:'other-stage',brigadeId:'b'};
+ const pay={kind:'salaryPay',id:'legacy',orderId:'o',person:name,amount:400,paid:true,done:true};
+ const income={kind:'payment',id:'income',orderId:'o',amount:sale.amount,paid:true,done:true};
+ const rows=[sale,first,second,pay,income];
+ const copy=structuredClone(rows);
+ assert.equal(review(rows).length,1);
+ assert.deepEqual(JSON.parse(JSON.stringify(migrate(rows))),copy);
+ assert.deepEqual(rows,copy);
+ assert.doesNotThrow(()=>protect(rows,rows));
+ assert.throws(()=>protect(rows,[...rows,{...pay,id:'repeat',amount:1}]),/одноимённым бригадам/);
+ assert.throws(()=>protect(rows,[...rows,{...pay,id:'linked',stageWageIdV1:first.id,amount:1}]),/одноимённым бригадам/);
+ const draft={...pay,id:'draft',paid:false,done:false};
+ assert.doesNotThrow(()=>protect(rows,[...rows,draft]));
+ assert.throws(()=>protect([...rows,draft],[...rows,{...draft,paid:true,done:true}]),/одноимённым бригадам/);
+ const order={id:'o',status:'Исполнено'},closed={...order,status:'Закрыто',statusHistory:[
+  {from:'Исполнено',to:'Закрыто',reason:'Сверка',date:'2026-12-16'}]};
+ assert.throws(()=>guard({orders:[order],journal:rows},{orders:[closed],journal:rows}),/одноимённым бригадам/);
+ const exact=[sale,first,second,income,{...pay,amount:200,stageWageIdV1:first.id},
+  {...pay,id:'pay-b',amount:200,stageWageIdV1:second.id}];
+ assert.equal(review(exact).length,0);
+ assert.doesNotThrow(()=>guard({orders:[order],journal:exact},{orders:[closed],journal:exact}));
+ assert.equal(review([sale,first,{...second,orderId:'other'},pay]).length,0);
+ assert.equal(review([sale,first,{...second,done:false},pay]).length,0);
+ assert.equal(review([sale,first,second,{...pay,done:false,paid:false}]).length,0);
+});
