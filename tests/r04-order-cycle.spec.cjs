@@ -64,6 +64,7 @@ test('Two measured openings, staged stock, deferred wage and final payment close
  expect((await read()).journal).toHaveLength(6);
  confirmNext('confirm');
  await tap('Передать в работу');
+ await expect(page.locator('#oc-plan-link small')).toHaveText('Себестоимость по плану');
  await payment(4000,'Аванс');
  await section('Работы');
  for(let i=1;i<=2;i++){
@@ -88,15 +89,25 @@ test('Two measured openings, staged stock, deferred wage and final payment close
   if(i===1)await change('Исполнено',true);
  }
  await change('Исполнено');
+ const costs=page.locator('#oc-plan-link');
+ await expect(costs.locator('b')).toHaveText('4 920,00 ₽');
+ await expect(page.locator('#oc-forecast-link b')).toHaveText('5 080,00 ₽');
+ await expect(page.locator('#oc-plan-basis')).toHaveText('Факт по журналу');
+ await costs.tap();
+ await expect(page.locator('#oc-console-finance')).toHaveAttribute('aria-selected','true');
  await change('Закрыто',true);
  await section('Деньги');
  await page.locator('#oc-cash-panel [data-pay-stage]').tap();
  await panel.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ const confirmation=page.waitForEvent('dialog');
  confirmNext('confirm');
  await tap('Записать выплату',panel);
+ expect((await confirmation).message()).toContain('Проёмы № 1');
  await change('Закрыто',true);
  await payment(6000,'Окончательный расчёт');
  await change('Закрыто');
+ await expect(costs.locator('b')).toHaveText('4 920,00 ₽');
+ await expect(page.locator('#oc-margin-link b')).toHaveText('50,80 %');
  const closed=await read();
  expect(closed.orders).toHaveLength(1);
  const wages=closed.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId);

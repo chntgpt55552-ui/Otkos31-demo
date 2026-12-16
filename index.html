@@ -907,7 +907,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.0';
+window.otVersion = '127-preview31.50.1';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -3504,27 +3504,31 @@ function showOrderCard({id}, captureScroll = true){
  function renderPlan({cost,planned,profit,margin,revenue,draft,incomplete,dirty,measured,linear,materials,labour}){
   // The committed budget excludes fees. Never attach a draft commission to it.
   const fixed=confirmedBudget&&!dirty;
+  // On handover, use the same scoped journal figures as the Money section.
+  // Never substitute the approved budget for unavailable actual costs.
+  const actual=fixed&&hasWork&&['Исполнено','Выполнено','Закрыто'].includes(o.status);
   const fromCents=n=>Number.isSafeInteger(n)?n/100:null;
   const rubles=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽':'—';
   if(fixed){
    revenue=accrued;
-   cost=fromCents(confirmedBudget.cost);
+   cost=actual?actualCost:fromCents(confirmedBudget.cost);
    planned=null;
-   profit=finalMargin;
-   margin=accrued&&finalMargin!=null?finalMargin/accrued*100:null;
+   profit=actual?actualProfit:finalMargin;
+   const base=actual?performed:accrued;
+   margin=base&&profit!=null?profit/base*100:null;
   }else if(!dirty&&!incomplete&&revenue==null&&approvedPrice!=null)revenue=approvedPrice;
-  const basis=fixed?'План по заказу':draft?'Черновик КП':offer?'КП №'+offer.version:approvedPrice!=null?'Сохранённое КП':'План';
+  const basis=actual?'Факт по журналу':fixed?'План и прогноз':draft?'Черновик КП':offer?'КП №'+offer.version:approvedPrice!=null?'Сохранённое КП':'План';
   const info=$('oc-plan-basis');
-  const note=planned!=null?'С комиссиями':cost!=null?'Без комиссий':'';
+  const note=actual?'':planned!=null?'С комиссиями':cost!=null?'Без комиссий':'';
   info.hidden=!incomplete&&!dirty&&!fixed&&cost==null&&revenue==null;
   info.textContent=[basis,note,dirty?'Не сохранено':'',incomplete?'Неполная себестоимость. Итоги предварительные.':''].filter(Boolean).join(' · ');
   info.classList.toggle('oc-alert',!!incomplete||!!dirty);
   planSummary.dataset.fixed=String(!!fixed);
   const items=[
    ['oc-revenue-link','Стоимость заказа',rubles(revenue),'tab:calculation:quote'],
-   ['oc-forecast-link',fixed?'Прибыль по заказу':'Плановая прибыль',rubles(profit),'tab:calculation:analysis',profit],
-   ['oc-plan-link','Себестоимость',rubles(planned??cost),'tab:calculation:costs'],
-   ['oc-margin-link','Маржа до налогов',Number.isFinite(margin)?margin.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' %':'—','tab:calculation:analysis',margin]
+   ['oc-forecast-link',actual?'Прибыль по факту':fixed?'Прибыль по заказу':'Плановая прибыль',rubles(profit),'tab:calculation:analysis',profit],
+   ['oc-plan-link',fixed&&!actual?'Себестоимость по плану':'Себестоимость',rubles(planned??cost),actual?'tab:finance':'tab:calculation:costs'],
+   ['oc-margin-link',actual?'Маржа по факту':fixed?'Прогноз маржи':'Маржа до налогов',Number.isFinite(margin)?margin.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' %':'—','tab:calculation:analysis',margin]
   ];
   planSummary.replaceChildren();
   for(const [id,title,value,route,result] of items){
@@ -3538,7 +3542,8 @@ function showOrderCard({id}, captureScroll = true){
   const length=n=>n>0?n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:3})+' п.м.':'—';
   const detail=$('oc-plan-detail');
   metrics(detail,[['Метраж работ',length(measured)],['Метраж КП',length(linear)],
-   ['Материалы',rubles(fixed?fromCents(confirmedBudget.stock):materials)],['Зарплата',rubles(fixed?fromCents(confirmedBudget.labour):labour)]]);
+   [fixed?'Материалы по плану':'Материалы',rubles(fixed?fromCents(confirmedBudget.stock):materials)],
+   [fixed?'Зарплата по плану':'Зарплата',rubles(fixed?fromCents(confirmedBudget.labour):labour)]]);
   detail.hidden=!measured&&!linear&&materials==null&&labour==null&&!fixed;
  }
  renderPlan({cost:plannedCost,profit:forecast?.profit,margin:forecast?.margin,revenue:quoteAmount,draft:!offer&&quoteAmount!=null,incomplete:o.fullReviewV1?.summary?.stockCostCents===null});
@@ -7652,7 +7657,11 @@ function otStagePaymentFields(host,wage,refresh,balance){
    if(base!==database||!base.journal.includes(wage)||otStageAccess(wage.orderId)==='locked')
     throw Error('Данные изменились. Откройте заказ заново.');
    const t=otBuildStagePay(wage,base.journal,{amount:Number(amount.value),account:account.value,date:date.value,id:'pay:'+crypto.randomUUID()});
-   if(!confirm([wage.person,otStageDates(wage),money(t.amount)+' · '+t.account,'Подтвердить фактическую выплату?'].join('\n')))return;
+   const scope=wage.openingNumbersV1?.length?'Проёмы № '+otStageNumbers(wage.openingNumbersV1):
+    Number(wage.qty).toLocaleString('ru-RU',{maximumFractionDigits:6})+' '+wage.unit;
+   const order=base.orders.find(o=>String(o.id)===String(wage.orderId));
+   const stage=[order?.name,wage.name,scope].filter(Boolean).join(' · ');
+   if(!confirm([wage.person,stage,otStageDates(wage),money(t.amount)+' · '+t.account,'Подтвердить фактическую выплату?'].join('\n')))return;
    const next={...base,journal:[...base.journal,t]};
    commitDatabase(next);database=next;button.disabled=true;refresh();renderOrders();render();
   }catch(error){hint.textContent=error.message;}
