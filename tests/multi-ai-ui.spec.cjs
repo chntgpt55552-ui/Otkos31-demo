@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 
 async function expandCalculation(card,id){
@@ -187,7 +188,7 @@ test('SIMPLE-001 R2 through chat import, editable cost, baseline and approved qu
  await expect(comparison).toContainText(/Исходное КП\s+32\s496,03 ₽/);
 
  expect(find(await read()).costCompareBaselineV1.costCents).toBe(2047250);
- await card.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  await expect(card.locator('#oc-full')).toContainText(/Фактическая себестоимость\s+—/);
  await expect(card.locator('#oc-full')).toContainText(/Фактическая прибыль\s+—/);
  await expect(card.locator('#oc-full')).toContainText(/Прогноз прибыли\s+13\s127,5 ₽/);
@@ -708,7 +709,7 @@ test('saving target margin before sales rows survives reopening and reload, whil
  await page.reload();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await expect(card.locator('[data-oc-quote-history] [data-saved-pricing]')).toContainText(/32\s496,03/);
- await card.getByRole('tab',{name:'Обзор',exact:true}).click();
+ await card.getByRole('tab',{name:'Заказ',exact:true}).click();
  await expect(card.locator('#oc-profit')).not.toContainText(/32\s496,03/);
  await expect(card.locator('[data-oc-quote-history]')).toBeHidden();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();

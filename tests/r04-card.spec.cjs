@@ -1,7 +1,8 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
-const choose=(page,view)=>page.locator('#oc-console [data-view="'+view+'"]').tap();
+const choose=(page,view)=>chooseCardView(page,view,'tap');
 test.use({viewport:{width:320,height:780},isMobile:true,hasTouch:true});
 async function open(page,custom=()=>{}){
  const data=structuredClone(fixture);
@@ -20,8 +21,9 @@ test('R04 overview moves a single validated status control and protects the pass
  const note=card.locator('#oc-order-note'),before=await read(page);
  await expect(card.locator('#oc-current-status #oc-status')).toHaveText('В работе');
  await note.fill('Вторая запись');
- await choose(page,'quote');
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).tap();
  await expect(card.locator('#oc-note-message')).toContainText('Сохраните');
+ await expect(card.getByRole('tab',{selected:true})).toHaveText('Заказ');
  await expect(note).toBeVisible();
  await card.locator('#oc-note-cancel').tap();
  await expect(note).toHaveValue('Первая запись');

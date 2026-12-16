@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 const url=process.env.OT_COMPACT_FINANCE_URL||'http://127.0.0.1:8080/';
 const snapshot=page=>page.evaluate(()=>window.otDatabaseSnapshot());
@@ -16,7 +17,7 @@ test('R04 shows its quote once and distinguishes an empty journal from a zero se
  const before=await snapshot(page);
  await page.locator('[data-orders-open="calc-ui-r04"]').click();
  const card=page.locator('#ot-order-card');
- await card.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  const journal=card.locator('#az-app.az-inline');
  await expect(journal).toBeVisible();
  await expect(journal.locator('#az-stats')).toBeHidden();
@@ -63,7 +64,7 @@ test('one ledger keeps whole-order totals while dates, filters and active orders
  const before=await snapshot(page);
  const card=page.locator('#ot-order-card'),ledger=card.locator('#az-app.az-inline');
  await page.locator('[data-orders-open="calc-ui-r04"]').click();
- await card.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  await expect(card.locator('#oc-summary')).toContainText('Начислено по проекту');
  await expect(card.locator('#oc-summary [data-oc-fin="contract"] b').first()).toHaveText('120 ₽');
  await expect(card.locator('#oc-full')).toContainText('Цена по КП 2 525 ₽');
@@ -97,7 +98,7 @@ test('one ledger keeps whole-order totals while dates, filters and active orders
  await expect(ledger.locator('.az-tx')).toHaveCount(2);
  await card.locator('#oc-back').click();
  await page.locator('[data-orders-open=other]').click();
- await card.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  await expect(ledger.locator('[data-mode=tree]')).toHaveAttribute('aria-pressed','true');
  await ledger.locator('[data-mode=list]').click();
  await expect(ledger.locator('.az-tx')).toHaveCount(1);

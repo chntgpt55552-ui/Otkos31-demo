@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 test.use({viewport:{width:320,height:780},isMobile:true,hasTouch:true});
 
 const day='2026-03-08';
@@ -188,7 +189,7 @@ test('Both entry points share cumulative opening choices and reject a repeated t
 
 async function viaJournal(page,id,standalone=false){
  if(standalone)await page.locator('[data-orders-finance="p"]').tap();
- else await page.locator('#oc-console [data-view=transactions]').tap();
+ else await chooseCardView(page,'transactions','tap');
  await page.locator('#az-app [data-mode=list]').tap();
  await page.locator('#az-content .az-grow[data-edit="'+id+'"]').tap();
  await page.locator('#az-status-toggle').tap();

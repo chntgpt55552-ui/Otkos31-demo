@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 test.use({viewport:{width:320,height:820},hasTouch:true,isMobile:true});
 const journal=page=>page.evaluate(()=>window.otStockJournal());
@@ -40,7 +41,7 @@ test('R04 finance opens the journal for a payment and a refund, with no draft po
  await dialog.getByRole('button',{name:'Провести'}).tap();
  await expect(dialog).toHaveCount(0);
  await expect(cash.locator('.oc-r04-pair').first()).toContainText('100,25');
- await cash.getByText('Открыть транзакции').tap();
+ await page.locator('#oc-console [data-view=transactions]').tap();
  await expect(page.locator('#az-app.az-inline')).toBeVisible();
  await expect(cash).toHaveCount(0);
  expect((await journal(page)).map(t=>[t.kind,t.amount])).toEqual([['payment',140.75],['customerRefund',40.50]]);
@@ -54,7 +55,7 @@ test('R04 plan stays separate from warehouse receipt and payment for the selecte
   window.otAddStockPurchase({...t,...window.otMaterialCore.bind(t,m.id,null)});
  });
  const before=await journal(page);
- await card.locator('[data-view=supply]').tap();
+ await chooseCardView(page,'supply','tap');
  const supply=card.locator('#oc-supply');
  await expect(supply.getByLabel('Позиция')).toHaveValue('0');
  await expect(supply).toContainText('Общий склад');

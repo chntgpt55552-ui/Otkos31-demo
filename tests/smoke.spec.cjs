@@ -1,7 +1,9 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 async function openCardFinance(page){
- const button=page.getByRole('button',{name:'Транзакции',exact:true});
- if(await button.getAttribute('aria-expanded')!=='true')await button.click();
+ const button=page.locator('#oc-tab-finance');
+ if(await button.getAttribute('aria-expanded')!=='true')await chooseCardView(page,'transactions');
+ await expect(button).toHaveAccessibleName('Транзакции');
  await expect(button).toHaveAttribute('aria-expanded','true');
 }
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});

@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
 async function open(page,width){
@@ -11,7 +12,7 @@ async function open(page,width){
  },db);
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="calc-ui-r04"]').click();
- await page.locator('#oc-console [data-view=pricing]').click();
+ await chooseCardView(page,'pricing','click');
  return page.locator('dialog[data-planning-tab=pricing]');
 }
 test('R04 calculator preserves split commission rates across preview, save, apply and undo',async({page})=>{

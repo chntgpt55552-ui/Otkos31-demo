@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 test.use({viewport:{width:320,height:740},hasTouch:true,isMobile:true});
 const snapshot=p=>p.evaluate(()=>window.otDatabaseSnapshot());
@@ -11,7 +12,7 @@ async function open(page,custom=()=>{}){
  },data);
  await page.goto('http://127.0.0.1:8080/');
  await page.locator('[data-orders-open="calc-ui-r04"]').tap();
- return key=>page.locator('#oc-console [data-view='+key+']').tap();
+ return key=>chooseCardView(page,key,'tap');
 }
 test('Settled tax is disclosed separately and is not labelled as pre-tax profit',async({page})=>{
  const choose=await open(page,db=>{

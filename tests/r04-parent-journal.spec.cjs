@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const url=process.env.OT_PARENT_JOURNAL_URL||'http://127.0.0.1:8080/';
 const snapshot=page=>page.evaluate(()=>window.otDatabaseSnapshot());
 for(const [width,height] of [[320,568],[390,844]]){
@@ -54,7 +55,7 @@ for(const [width,height] of [[320,568],[390,844]]){
    await verify(true);
    await ledger.locator('#az-back').tap();
    await page.locator('[data-orders-open="root"]').tap();
-   await card.locator('[data-view=transactions]').tap();
+   await chooseCardView(page,'transactions','tap');
    await verify(true);
    const summary=card.locator('#oc-summary');
    const totals=await summary.textContent();
@@ -99,7 +100,7 @@ for(const [width,height] of [[320,568],[390,844]]){
    for(const inline of [false,true]){
     if(inline){
      await page.locator('[data-orders-open="root"]').tap();
-     await card.locator('[data-view=transactions]').tap();
+     await chooseCardView(page,'transactions','tap');
     }else{
      await page.locator('[data-orders-finance="root"]').tap();
      await ledger.getByRole('button',{name:'С подпроектами'}).tap();

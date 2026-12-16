@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
 test.use({hasTouch:true,isMobile:true});
@@ -19,7 +20,7 @@ async function constructor(card){
 for(const width of [320,390])test('R04 measurement register and fee-inclusive constructor at '+width+'px',async({page})=>{
  const card=await open(page,width),before=await read(page);
  await expect(card.locator('#oc-plan-link b')).toHaveText('1 352,50 ₽');
- await card.locator('[data-view=measure]').tap();
+ await chooseCardView(page,'measure','tap');
  await expect(card.getByRole('heading',{name:'Ведомость замеров'})).toBeVisible();
  await expect(card.locator('.mg-list button')).toHaveCount(3);
  const catalog=card.locator('[data-pass-group=windowTypes]');

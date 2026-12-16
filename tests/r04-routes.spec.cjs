@@ -1,9 +1,10 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 test.use({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
 const snapshot=p=>p.evaluate(()=>window.otDatabaseSnapshot());
 const enter=(page,id='calc-ui-r04')=>page.locator('[data-orders-open="'+id+'"]').tap();
-const choose=(page,view)=>page.locator('#ot-order-card [data-view="'+view+'"]').tap();
+const choose=(page,view)=>chooseCardView(page,view,'tap');
 const back=page=>page.locator('#oc-back').tap();
 async function open(page){
  await page.addInitScript(db=>{

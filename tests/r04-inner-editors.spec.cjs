@@ -1,8 +1,9 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 test.use({isMobile:true,hasTouch:true,serviceWorkers:'block'});
 const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
-const choose=(page,view)=>page.locator('#oc-console [data-view="'+view+'"]').tap();
+const choose=(page,view)=>chooseCardView(page,view,'tap');
 
 async function open(page,width){
  const data=structuredClone(fixture);
@@ -61,7 +62,8 @@ test('R04 demo cost shows the stored rate, with illustrative amounts confined to
  await expect(fees).not.toContainText(/Комиссия [37] %/);
  const combined=card.locator('#oc-tab-calculation');
  await expect(combined).toHaveAccessibleName('Расчёт');
- await expect(combined).toHaveAccessibleDescription(/Дополнительный вид/);
+ await expect(combined).toHaveAttribute('aria-selected','true');
+ await expect(card.locator('#oc-console [aria-current=true]')).toHaveText('Себестоимость');
  await combined.tap();
  await expect(card).toHaveAttribute('data-console-view','calculation');
  await choose(page,'analysis');

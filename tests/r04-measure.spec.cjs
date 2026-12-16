@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fixture=require('./fixtures/calc-ui-r04.json');
 test.use({viewport:{width:320,height:780},isMobile:true,hasTouch:true});
 async function open(page,custom=()=>{}){
@@ -12,7 +13,7 @@ async function open(page,custom=()=>{}){
 const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
 test('Measurement selector uses actual sides, navigates to the selected type and includes sills',async({page})=>{
  const card=await open(page,o=>o.windowTypes[0].width=1900),before=await read(page);
- await card.locator('[data-view=measure]').tap();
+ await chooseCardView(page,'measure','tap');
  const gallery=card.locator('.oc-measure-gallery');
  const select=gallery.locator('select');
  await expect(gallery.locator('svg')).toContainText('2500 мм');
@@ -37,12 +38,12 @@ test('Measurement selector uses actual sides, navigates to the selected type and
  expect(await read(page)).toEqual(before);
 });
 test('Cut index switches between actual sheets and stays in sync with the map arrows',async({page})=>{
- const card=await open(page,o=>{
+ await open(page,o=>{
   o.windowTypes[0].count=5;
   o.windowTypes[1].cuttingMaterial='laminated';
  });
  const before=await read(page);
- await card.locator('#oc-console [data-view=cut]').tap();
+ await chooseCardView(page,'cut','tap');
  const d=page.locator('dialog[data-order-cut][open]');
  const thumbs=d.locator('[data-sheet-index]');
  expect(await thumbs.count()).toBeGreaterThan(1);

@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const {createServer}=require('node:http');
 const {execFileSync}=require('node:child_process');
 const {readFileSync}=require('node:fs');
@@ -438,7 +439,7 @@ test('Compact card: draft spans collapsed sections, cost lock, fee allocation, r
  await expect(card.locator('[data-edit-list=quote]')).toBeDisabled();
  const calculation=page.locator('#oc-tab-calculation');
  for(const leave of [
-  ()=>page.locator('#oc-tab-finance').click(),
+  ()=>page.getByRole('tab',{name:'Деньги',exact:true}).click(),
   ()=>page.locator('#oc-tab-overview').click(),
   ()=>calculation.press('ArrowRight'),
   ()=>page.locator('#oc-back').click(),
@@ -465,7 +466,7 @@ test('Compact card: draft spans collapsed sections, cost lock, fee allocation, r
  await expect(card.locator('.cc-bar i')).toHaveCount(6);
  await expect(card.locator('.vc-legend')).toContainText('183,75');
  await expect(card.locator('.vc-nav')).toHaveCount(0);
- await expect(page.locator('#ot-order-card [role=tab]')).toHaveText(['Обзор','Расчёт']);
+ await expect(page.locator('#ot-order-card [role=tab]')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
  expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
  await openSection(card,'quote');
  await card.getByText('Восстановить КП',{exact:true}).click();
@@ -494,7 +495,7 @@ test('Compact card: draft spans collapsed sections, cost lock, fee allocation, r
  const plan=await page.evaluate(()=>navigator.clipboard.readText());
  expect(plan).toMatch(/2\s272,50/);
  expect(plan).toContain('КП №4');
- await page.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  await expect(page.locator('#az-app.az-inline')).toBeVisible();
  await expect(page.locator('#az-content')).toContainText('Нет транзакций');
  await expect(page.locator('#az-content .az-tx')).toHaveCount(0);
@@ -516,7 +517,7 @@ test('Alzex shows each transaction once across project and children, preserving 
  await seed(page,JSON.stringify(d));await page.goto(home);
  await page.locator('[data-orders-open="retained"]').click();
  const before=await db(page);
- await page.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  const app=page.locator('#az-app'),content=page.locator('#az-content');
  await expect(app).toBeVisible();
  await expect(app).toHaveClass(/az-inline/);
@@ -590,7 +591,7 @@ for(const width of [320,430]){
   await page.goBack();
   await expect(docs).toBeFocused();
 
-  await card.locator('#oc-tab-finance').click();
+  await chooseCardView(page,'transactions');
   const journal=card.locator('#az-app.az-inline');
   await expect(journal).toBeVisible();
   await journal.locator('[data-mode=list]').click();

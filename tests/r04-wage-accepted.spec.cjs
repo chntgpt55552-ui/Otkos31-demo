@@ -1,0 +1,117 @@
+const {test,expect}=require('@playwright/test');
+test.use({isMobile:true,hasTouch:true,viewport:{width:320,height:640}});
+
+const date='2026-01-03';
+const order={id:'root',status:'Исполнено',name:'Учебный проект',date,parent:null};
+const child={...order,id:'child',name:'Второй этаж',status:'В работе',parent:order.id};
+const work={id:'w',orderId:child.id,kind:'accrual',name:'Откосы',amount:2500,price:1000,qty:2.5,unit:'п/м',done:false,date};
+const crew={id:'crew',name:'А',members:['Учебный монтажник']};
+const other={id:'other',name:'Б',members:[]};
+const wage={id:'first-wage',kind:'salaryPlan',name:work.name,person:'Бригада: А',orderId:work.orderId,
+ workId:work.id,stageId:'first',origin:'Ход работ',brigadeId:crew.id,price:200,qty:1,unit:work.unit,
+ amount:200,done:true,paid:false,date};
+const advance={id:'advance',kind:'salaryPay',orderId:work.orderId,person:wage.person,date,amount:75.25,
+ account:'Наличные',paid:true,done:true,brigadeAllocation:{unallocated:0,advance:7525,members:[]}};
+const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
+async function enter(page,archived=false){
+ const card=page.locator('#ot-order-card');
+ if(!await card.isVisible()){
+  const chip=page.locator('#ot-status-chips [data-value=all]');
+  if(!await chip.isVisible())await page.locator('#ot-status-summary').tap();
+  await chip.tap();
+  if(archived){
+   await page.locator('#ot-filter-caption').tap();
+   await page.locator('#ot-archive-filter').selectOption('all');
+   await page.locator('#ot-filter-caption').tap();
+  }
+  await page.locator('[data-orders-open="root"]').tap();
+ }
+ await page.locator('#oc-console [data-view=progress]').tap();
+ const row=page.locator('#oc-progress [data-work-id=w]');
+ await expect(row).toBeVisible();
+ return row;
+}
+async function open(page,{orders=[order,child],journal=[work,wage,advance],crews=[crew]}={}){
+ await page.addInitScript(({db,crews})=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key))return;
+  localStorage.setItem(key,JSON.stringify(db));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({brigadesV1:crews}));
+ },{db:{schemaVersion:6,devProjectsV1:true,orders,journal},crews});
+ await page.goto('http://127.0.0.1:8080/');
+ return enter(page,orders[0].archived);
+}
+for(const [width,status] of [[320,'Исполнено'],[390,'Выполнено']]){
+ test('Accepted project · pay remaining wage by stage at '+width,async({page})=>{
+  await page.setViewportSize({width,height:width===320?568:844});
+  const row=await open(page,{orders:[{...order,status},child]});
+  const before=await read(page);
+  await expect(row.getByText('Отметить этап')).toHaveCount(0);
+  await expect(row.getByText('Сторнировать этап')).toHaveCount(0);
+  const payment=row.getByRole('button',{name:'Отметить выплату'});
+  await expect(payment).toBeVisible();
+  await expect(payment).toHaveAttribute('data-stage-payment-id',wage.id);
+  await expect(row).toContainText('к выплате 124,75 ₽');
+  const attempt=await page.evaluate(work=>{
+   try{window.otCommitBrigadeStage({work,event:{brigadeId:'crew',id:'repeat',qty:1,date:'2026-03-16',workId:work.id}});}
+   catch(e){return e.message;}
+  },work);
+  expect(attempt).toMatch(/статусе заказа/);
+  const start=async value=>{
+   await payment.tap();
+   await expect(row.getByLabel('Сумма выплаты')).toHaveValue(value);
+   await row.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+   expect(await row.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  };
+  await start('124.75');
+  const post=row.getByRole('button',{name:'Записать выплату'});
+  const amount=row.getByLabel('Сумма выплаты');
+  await amount.fill('124.76');await post.tap();
+  await expect(row.getByRole('alert')).toContainText('превышает остаток');
+  await amount.fill('100');
+  page.once('dialog',d=>d.dismiss());await post.tap();
+  expect(await read(page)).toEqual(before);
+  page.once('dialog',d=>d.accept());
+  await post.evaluate(b=>{b.click();b.click();});
+  await expect(row).toContainText('к выплате 24,75 ₽');
+  await start('24.75');
+  page.once('dialog',d=>d.accept());await post.tap();
+  await expect(payment).toHaveCount(0);
+  const after=await read(page);
+  expect(after.journal.slice(0,before.journal.length)).toEqual(before.journal);
+  expect(after.journal.slice(before.journal.length).map(t=>[t.orderId,t.kind,t.amount,t.stageWageIdV1]))
+   .toEqual([[child.id,'salaryPay',100,wage.id],[child.id,'salaryPay',24.75,wage.id]]);
+  expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:200,salaryPaid:200,salaryOwed:0});
+  expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+  await page.reload();await enter(page);
+  await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+  expect(await read(page)).toEqual(after);
+ });
+}
+for(const status of ['Закрыто','Отказ','Архив']){
+ test(status+' · locked ancestor prevents settlement and execution',async({page})=>{
+  const locked=status==='Архив'?{...order,archived:true}:{...order,status};
+  const row=await open(page,{orders:[locked,child]});
+  await expect(row.locator('[data-stage-payment-id],[data-stage-entry]')).toHaveCount(0);
+  await expect(row.getByText('Сторнировать этап')).toHaveCount(0);
+ });
+}
+test('A general payment covering the entire crew debt cannot be paid twice',async({page})=>{
+ const row=await open(page,{journal:[work,wage,{...advance,amount:200,brigadeAllocation:{...advance.brigadeAllocation,advance:20000}}]});
+ await expect(row.locator('[data-stage-payment-id]')).toHaveCount(0);
+ await expect(row).toContainText('Выплата · Исполнено');
+});
+for(const [scenario,journal,crews,selected] of [
+ ['sole active crew',[work],[crew],crew.id],
+ ['same work',[work,wage],[crew,other],crew.id],
+ ['two confirmed crews',[work,wage,{...wage,id:'second-wage',stageId:'second',brigadeId:other.id,person:'Бригада: Б'}],[crew,other],''],
+ ['archived crew',[work,wage],[{...crew,archived:true},other],'']
+]){
+ test('Crew selection · '+scenario,async({page})=>{
+  const row=await open(page,{orders:[{...order,status:'В работе'},child],journal,crews});
+  const before=await read(page);
+  await row.getByRole('button',{name:'Отметить этап'}).tap();
+  await expect(page.locator('dialog[open]').getByLabel('Бригада',{exact:true})).toHaveValue(selected);
+  expect(await read(page)).toEqual(before);
+ });
+}

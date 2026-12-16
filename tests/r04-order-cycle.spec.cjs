@@ -1,0 +1,118 @@
+const {test,expect}=require('@playwright/test');
+test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+
+test('Two measured openings, staged stock, deferred wage and final payment close one order exactly once',async({page})=>{
+ test.setTimeout(60000);
+ // Synthetic stock prices intentionally differ from the plan. Profit must follow the actual issues.
+ await page.addInitScript(()=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key))return;
+  const stock=[['Сэндвич 1500×3000',1,1000],['Пена SOUDAL',1,200],['Cosmofen Plus',1,300],
+   ['Малярная лента',1,100],['Мешки',2,10],['F-профиль',6,50]];
+  const materialsV1=stock.map(([name],i)=>({id:'m'+i,name,unit:i?'шт.':'лист'}));
+  const date='2026-01-02';
+  const journal=stock.map(([name,qty,price],i)=>({id:'s'+i,kind:'purchase',orderId:null,date,name,
+   materialId:materialsV1[i].id,qty,unit:materialsV1[i].unit,price,amount:qty*price,done:true,paid:true,
+   stockReceived:true,stockReceivedOn:date,location:'Основной склад',account:'Наличные'}));
+  localStorage.setItem(key,JSON.stringify({schemaVersion:10,devProjectsV1:true,orders:[],journal}));
+  localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({materialsV1}));
+ });
+ const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
+ const tap=(name,root=page)=>root.getByRole('button',{name,exact:true}).tap();
+ const section=name=>page.locator('#oc-console').getByRole('tab',{name,exact:true}).tap();
+ const panel=page.locator('#oc-progress'),form=page.locator('dialog.ot-stage');
+ const modal=page.locator('#az-modal'),dialog=page.locator('dialog[open]').last();
+ const confirmNext=(type,text='Проверено')=>page.once('dialog',async d=>{
+  if(d.type()!==type){await d.dismiss();throw Error('Unexpected '+d.type()+': '+d.message());}
+  await d.accept(text);
+ });
+ const payment=async(amount,purpose)=>{
+  await section('Деньги');
+  await page.getByRole('button',{name:/Внести оплату/}).tap();
+  if(purpose==='Аванс')await modal.locator('#az-amount').fill(String(amount));
+  else await modal.locator('#az-use-balance').tap();
+  await expect(modal.locator('#az-amount')).toHaveValue(String(amount));
+  await expect(modal.locator('#az-purpose')).toHaveValue(purpose);
+  await tap('Получено',modal);
+  await modal.locator('#az-save').tap();
+  await expect(modal).toBeHidden();
+ };
+ const change=async(name,blocked)=>{
+  await page.locator('#oc-status').tap();
+  if(blocked){
+   await expect(dialog.getByRole('button',{name:name+' · Заблокировано'})).toBeDisabled();
+   await tap('Закрыть',dialog);
+  }else{
+   confirmNext('prompt');
+   await tap(name+' · Доступно',dialog);
+   await expect(page.locator('#oc-status')).toHaveText(name);
+  }
+ };
+ await page.goto('http://127.0.0.1:8080/');
+ confirmNext('prompt','Учебный цикл');
+ await page.locator('#ot-project-fab').tap();
+ await tap('Ввести замеры');
+ for(const [name,value] of [['Высота, мм','1500'],['Ширина, мм','2000'],['Глубина откоса, мм','200'],['Одинаковых окон, шт.','2']])
+  await dialog.getByLabel(name,{exact:true}).fill(value);
+ await tap('Сохранить замеры');
+ await tap('Указать цену работ');
+ await page.locator('[data-quote-draft]').first().getByLabel('Цена, ₽',{exact:true}).fill('1000');
+ await tap('Сохранить черновик и вернуться');
+ await tap('Указать заказчика');
+ confirmNext('prompt','Учебный заказчик');
+ await tap('+ Создать');
+ expect((await read()).journal).toHaveLength(6);
+ confirmNext('confirm');
+ await tap('Передать в работу');
+ await payment(4000,'Аванс');
+ await section('Работы');
+ for(let i=1;i<=2;i++){
+  await panel.locator('[data-progress-fact]').first().fill('1');
+  await tap('Отметить этап');
+  if(i===1){
+   await form.getByLabel('Название бригады').fill('Учебная');
+   await tap('Сохранить бригаду',form);
+  }
+  await tap('Заполнить по спецификации',form);
+  await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5');
+  if(i===2){
+   await form.getByLabel('Зарплата выплачена').tap();
+   await form.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+  }
+  confirmNext('confirm');
+  await tap('Подтвердить и начислить',form);
+  await expect(form).toBeHidden();
+  const issues=(await read()).journal.filter(t=>t.kind==='stockOut');
+  expect(issues).toHaveLength(6*i);
+  expect(new Set(issues.map(t=>t.stageId)).size).toBe(i);
+  if(i===1)await change('Исполнено',true);
+ }
+ await change('Исполнено');
+ await change('Закрыто',true);
+ await section('Деньги');
+ await page.locator('#oc-cash-panel [data-pay-stage]').tap();
+ await panel.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
+ confirmNext('confirm');
+ await tap('Записать выплату',panel);
+ await change('Закрыто',true);
+ await payment(6000,'Окончательный расчёт');
+ await change('Закрыто');
+ const closed=await read();
+ expect(closed.orders).toHaveLength(1);
+ const wages=closed.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId);
+ const links=closed.journal.filter(t=>t.kind==='salaryPay').map(t=>t.stageWageIdV1);
+ expect(wages).toHaveLength(2);
+ expect(links.sort()).toEqual(wages.map(t=>t.id).sort());
+ await page.reload();
+ expect(await read()).toEqual(closed);
+ const result=await page.evaluate(()=>{
+  const db=window.otDatabaseSnapshot();
+  return {summary:window.otJointAnalytics(db.orders[0].id).summary,issues:window.otJournalIntegrity(db),
+   stock:window.otStockReport(db.journal,window.otMaterialCore.read().items)};
+ });
+ expect(result.summary).toMatchObject({performed:10000,received:10000,receivable:0,obligations:0,salaryPaid:3000,
+  actualCost:4920,currentProfit:5080});
+ expect(result.issues).toEqual([]);
+ expect(result.stock.issues).toEqual([]);
+ expect(result.stock.rows.map(row=>row.qty)).toEqual([0,0,0,0,0,0]);
+});

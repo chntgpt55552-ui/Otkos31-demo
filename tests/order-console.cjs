@@ -1,0 +1,17 @@
+const {expect}=require('@playwright/test');
+
+// Follow the same four-tab navigation as the user, including already restored routes.
+async function chooseCardView(page,view,action='click'){
+ const nav=page.locator('#oc-console');
+ const button=key=>nav.locator('[data-view="'+key+'"]');
+ const parent=['analysis','transactions'].includes(view)?'finance':
+  ['measure','cut','materials','supply','costs','quote','pricing','docs'].includes(view)?'calculation':null;
+ if(parent){
+  const tab=button(parent);
+  if(await tab.getAttribute('aria-selected')!=='true')await tab[action]();
+  await expect(tab).toHaveAttribute('aria-selected','true');
+ }
+ await button(view)[action]();
+}
+
+module.exports={chooseCardView};

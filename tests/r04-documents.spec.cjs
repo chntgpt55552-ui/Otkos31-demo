@@ -1,10 +1,11 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 const fs=require('node:fs/promises');
 const fixture=require('./fixtures/calc-ui-r04.json');
 const synthetic=require('./fixtures/full-review-synthetic.cjs');
 const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
 const copied=page=>page.evaluate(()=>window.copiedText);
-const choose=(page,view)=>page.locator('#oc-console [data-view="'+view+'"]').click();
+const choose=chooseCardView;
 async function open(page,order,width=320){
  await page.setViewportSize({width,height:800});
  await page.addInitScript(order=>{

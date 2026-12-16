@@ -221,7 +221,30 @@ function forecast(entries,{planned,salaryAll,stockUsed,stockExpected,extraAll,ta
  const value=planned-b.cost-b.deductions+wagePlan-salaryAll+applied-stockUsed-extraAll-taxAll;
  return Number.isSafeInteger(value)?value:null;
 }
-root.OtConstructorJournal={build,progress,forecast};
+// Review the closing order only. A parent and its subprojects each have their
+// own plan. A catalogue name alone does not establish a stock identity.
+function expenseReview(journal,orderId){
+ const own=journal.filter(t=>same(t.orderId,orderId));
+ const plan=own.filter(t=>t.kind==='materialPlan'&&t.qty>0&&!t.customerOwned&&!t.cutSource);
+ if(!plan.length)return null;
+ const lines=new Map();
+ function line(t){
+  const k=t.materialId?JSON.stringify([String(t.materialId),unit(t.unit)]):t;
+  if(!lines.has(k))lines.set(k,{name:t.name,unit:t.unit,linked:!!t.materialId,planned:0,actual:0,returned:0});
+  return lines.get(k);
+ }
+ for(const t of plan)line(t).planned+=Number(t.qty);
+ for(const [t,b] of root.OtMaterialUsagePlan.issueBalances(own)){
+  const row=line(t);
+  if(b.error||!Number.isFinite(b.net)||b.net<0)row.unknown=true;
+  else {row.actual+=b.net;row.returned+=b.returned;}
+ }
+ const rows=[...lines.values()];
+ if(!rows.some(r=>r.planned>0&&(r.unknown||r.planned-r.actual>=1e-8)))return null;
+ const posted=own.filter(t=>['stockOut','stockReturn'].includes(t.kind)&&t.done===true);
+ return {rows,plan,posted,zero:rows.every(r=>!r.unknown&&!r.actual)};
+}
+root.OtConstructorJournal={build,progress,forecast,expenseReview};
 
 // An installation stage belongs to one sale line. Only its posted wage holds
 // the opening links. Neither planned wages, payouts nor stock rows add work.

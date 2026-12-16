@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {chooseCardView}=require('./order-console.cjs');
 test.use({viewport:{width:320,height:740},isMobile:true,hasTouch:true});
 
 const date='2026-01-03';
@@ -253,7 +254,7 @@ test('A revised plan and a reversed stage stay consistent across the journal and
  await panel.locator(':scope > summary').click();
  await expect(panel).toContainText('Осталось 1,5 п/м');
  async function operate(kind){
-  await page.locator('#oc-tab-finance').click();
+  await chooseCardView(page,'transactions');
   await page.locator('#oc-operation-menu>summary').click();
   await page.locator('#oc-operation-menu [data-oc-route="order-operation"]').click();
   const dialog=page.locator('.ot-order-operation');
@@ -423,7 +424,7 @@ test('Constructor review starts a job once, both ledgers follow two real stages 
  const errors=[];
  page.on('pageerror',err=>errors.push(err.message));
  const panel=await open(page,[],[planned]);
- await page.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  await expect(page.locator('[data-plan-preview]')).toBeVisible();
  expect((await read(page)).journal).toEqual([]);
  await page.locator('#oc-tab-overview').click();
@@ -457,7 +458,7 @@ test('Constructor review starts a job once, both ledgers follow two real stages 
   await form.getByLabel('Объём работ за этап').fill(String(qty));
   await post(page,form);
   expect(await totals()).toMatchObject({performed:amount,salaryAccrued:amount*.3,salaryOwed:amount*.3,received:0,salaryPaid:0,finalMargin:4800});
-  await page.locator('#oc-tab-finance').click();
+  await chooseCardView(page,'transactions');
   const ledger=page.locator('#az-content');
   await expect(ledger).toContainText(amount===4000?'Частично · 4 из 10':'Исполнено');
   await expect(ledger.locator('.ot-automatic-row [data-check]')).toHaveCount(0);
@@ -556,7 +557,7 @@ test('Period, actual consumption, linked wage, later settlement and remaining op
  expect(await totals()).toMatchObject({salaryAccrued:49500,salaryOwed:49500,salaryPaid:0,performed:165000});
  await expect(panel).toContainText('30 из 100');
  await expect(panel).toContainText('осталось 70');
- await page.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  await expect(page.locator('#az-content')).toContainText('Выплата · Не исполнено');
  await expect(page.locator('#az-content')).toContainText('Исполнено · Списано');
  await page.locator('#oc-tab-overview').click();
@@ -964,7 +965,7 @@ test('Historic numeric stage zero keeps its linked materials, payment state and 
  await panel.locator('article summary').click();
  await expect(panel).toContainText('Пена 3 бал.');
  await expect(panel).toContainText('Лента 3 рул.');
- await page.locator('#oc-tab-finance').click();
+ await chooseCardView(page,'transactions');
  const ledger=page.locator('#az-content');
  await expect(ledger).toContainText('Выплата · Не исполнено');
  await expect(ledger.locator('.ot-automatic-row').filter({hasText:'Исполнено · Списано'})).toHaveCount(2);
