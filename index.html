@@ -3540,9 +3540,24 @@ function showOrderCard({id}, captureScroll = true){
   for(const node of overview.querySelectorAll('[data-oc-route="pricing"],[data-oc-quote-history]'))quote.append(node);
   if(otProjectHierarchy(database.orders,o.id,x=>!x.archived&&!['Отказ','Отказан','Отказанные'].includes(x.status))
     .some(x=>String(x.id)!==String(o.id)&&x.quoteVersionsV1?.length))routeButton(quote,'jointQuote','Единое КП подпроектов');
-  measure.querySelector('[data-oc-route=windows]').replaceWith($('oc-window-constructor'));
+  // Keep the editor ahead of the variable-length sill list in the full calculation.
+  measure.querySelector('[data-oc-route=windows]').remove();
+  const sketchButton=$('oc-window-constructor');
+  measure.prepend(sketchButton);
   measure.append(overview);
-  section('measure').addEventListener('toggle',function(){
+  const measurePanel=section('measure');
+  measurePanel.querySelector(':scope > summary').addEventListener('click',()=>{
+   if(measurePanel.open)return;
+   // Only a manual expansion may scroll. Restoring a saved route owns its position.
+   requestAnimationFrame(()=>{
+    if(!measurePanel.open||!measurePanel.isConnected||root.dataset.consoleView!=='calculation'||
+       !measure.contains(sketchButton)||!sketchButton.getClientRects().length)return;
+    const box=sketchButton.getBoundingClientRect();
+    if(box.bottom>root.getBoundingClientRect().bottom-8||box.top<root.querySelector('.oc-top').getBoundingClientRect().bottom)
+     sketchButton.scrollIntoView({block:'center',inline:'nearest'});
+   });
+  });
+  measurePanel.addEventListener('toggle',function(){
    if(!this.open||measure.querySelector('.oc-measure-gallery')||!measure.isConnected)return;
    try{otMeasureGallery(measure,o,measureSpec,sills);}
    catch(error){console.warn('Эскиз замера',error.message);}

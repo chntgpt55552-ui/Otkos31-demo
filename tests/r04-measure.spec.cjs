@@ -55,3 +55,22 @@ test('Cut index switches between actual sheets and stays in sync with the map ar
  await page.goBack();
  expect(await read(page)).toEqual(before);
 });
+
+test('Full calculation keeps the sketch editor on screen when measurements expand on a short phone',async({page})=>{
+ await page.setViewportSize({width:320,height:640});
+ const card=await open(page,order=>{
+  order.importedSillsV1=Array.from({length:6},(_,i)=>({...order.importedSillsV1[0],label:'П0'+(i+1)}));
+ }),before=await read(page);
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).tap();
+ const section=card.locator('[data-calc-section=measure]');
+ await section.locator(':scope > summary').tap();
+ const edit=section.locator('#oc-window-constructor');
+ await expect(edit).toBeInViewport({ratio:1,timeout:2500});
+ expect((await edit.boundingBox()).y).toBeGreaterThanOrEqual(await card.locator('.oc-top').evaluate(el=>el.getBoundingClientRect().bottom));
+ await edit.tap();
+ await expect(page.getByRole('dialog',{name:'Окна и размеры'})).toBeVisible();
+ await page.goBack();
+ await expect(edit).toBeFocused();
+ await expect(edit).toBeInViewport({ratio:1});
+ expect(await read(page)).toEqual(before);
+});
