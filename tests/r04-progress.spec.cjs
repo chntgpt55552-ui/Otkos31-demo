@@ -282,6 +282,7 @@ test('Progress steppers edit type counts, exact opening choices and fractional m
  const step=(input,delta)=>input.locator('..').locator('[data-progress-step="'+delta+'"]');
  const a=fact(white).first(),b=fact(white).nth(1),metres=fact(other);
  await expect(step(a,-1)).toBeDisabled();
+ for(const field of [a,b,metres]){await expect(field).toHaveAttribute('placeholder','0');await expect(field).toHaveValue('');}
  await step(a,1).tap();await expect(a).toHaveValue('1');
  await step(b,1).tap();await step(b,1).tap();await expect(b).toHaveValue('2');
  await b.fill('3');await expect(step(b,1)).toBeDisabled();
@@ -292,7 +293,7 @@ test('Progress steppers edit type counts, exact opening choices and fractional m
  await step(metres,1).tap();await expect(metres).toHaveValue('3');await expect(step(metres,1)).toBeDisabled();
  await step(metres,-1).tap();await expect(metres).toHaveValue('2');
  await metres.fill('0.25');await step(metres,-1).tap();await expect(metres).toHaveValue('');
- await expect(step(metres,-1)).toBeDisabled();await metres.fill('1.25');
+ await expect(step(metres,-1)).toBeDisabled();await expect(metres).toHaveAttribute('placeholder','0');await metres.fill('1.25');
  for(const width of [320,390,430]){
   await page.setViewportSize({width,height:780});
   expect(await panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
@@ -324,6 +325,46 @@ test('Progress steppers edit type counts, exact opening choices and fractional m
  await form.getByRole('button',{name:'Закрыть',exact:true}).tap();expect(await read(page)).toEqual(after);
  page.once('dialog',d=>d.accept());await panel.getByRole('button',{name:'Накопительно'}).tap();
  await step(a,1).tap();await expect(a).toHaveValue('2');
- await step(a,-1).tap();await expect(a).toHaveValue('');await expect(step(a,-1)).toBeDisabled();
+ await step(a,-1).tap();await expect(a).toHaveValue('');await expect(a).toHaveAttribute('placeholder','1');await expect(step(a,-1)).toBeDisabled();
+ expect(await read(page)).toEqual(after);
+});
+
+test('Numeric progress baselines show zero for the period and already completed quantities for cumulative entry',async({page})=>{
+ const {panel,white,other,form}=await open(page);
+ const count=fact(white).first(),metres=fact(other);
+ const total=panel.getByRole('button',{name:'Накопительно'}),period=panel.getByRole('button',{name:'За период',exact:true});
+ const step=(input,delta)=>input.locator('..').locator('[data-progress-step="'+delta+'"]');
+ const before=await read(page);
+ // A visible zero is not a recorded fact or a dirty draft.
+ for(const field of [count,metres]){
+  await expect(field).toHaveAttribute('placeholder','0');
+  await expect(field).toHaveValue('');
+  await expect(step(field,-1)).toBeDisabled();
+ }
+ await total.tap();await expect(total).toHaveAttribute('aria-pressed','true');
+ await period.tap();await expect(period).toHaveAttribute('aria-pressed','true');
+ await metres.fill('0');await stage(other);await expect(form).toHaveCount(0);
+ await expect(metres).toHaveAttribute('aria-invalid','true');
+ await metres.fill('0.25');await step(metres,-1).tap();
+ await expect(metres).toHaveValue('');await expect(metres).toHaveAttribute('placeholder','0');
+ expect(await read(page)).toEqual(before);
+ await metres.fill('1.25');await stage(other);
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('1.25');
+ await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+ page.once('dialog',d=>d.accept());await form.getByRole('button',{name:'Подтвердить и начислить'}).tap();
+ await expect(form).toHaveCount(0);
+ const after=await read(page);
+ expect(after.journal).toHaveLength(before.journal.length+1);
+ expect(after.journal.at(-1)).toMatchObject({workId:'other',qty:1.25,amount:375});
+ await expect(metres).toHaveAttribute('placeholder','0');
+ await total.tap();await expect(metres).toHaveAttribute('placeholder','1.25');
+ await expect(metres).toHaveValue('');await expect(step(metres,-1)).toBeDisabled();
+ await step(metres,1).tap();await expect(metres).toHaveValue('2.25');
+ await step(metres,-1).tap();await expect(metres).toHaveValue('');
+ await expect(metres).toHaveAttribute('placeholder','1.25');
+ await stage(other);await expect(form).toHaveCount(0);
+ await metres.fill('1.5');await stage(other);
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('0.25');
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
  expect(await read(page)).toEqual(after);
 });

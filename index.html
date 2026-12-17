@@ -910,7 +910,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.14';
+window.otVersion = '127-preview31.50.15';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2819,7 +2819,9 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
   input.dataset.progressFact=JSON.stringify([String(owner.id),String(work.id),key]);
   input.type='number';input.inputMode=items?'numeric':'decimal';input.step=items?'1':'any';
   input.min=items?'1':'0';input.max=String(available?.length??remaining);
-  input.placeholder='Факт';input.autocomplete='off';
+  // Show the numeric baseline without storing it as a new draft. An explicit
+  // zero typed by the user still goes through the existing stage validation.
+  input.placeholder='0';input.autocomplete='off';
   const unit=items?'шт.':work.unit;
   input.setAttribute('aria-label','Факт за период · '+label+' · '+unit);
   const done=items?items.length-available.length:item.performed;
@@ -2829,7 +2831,7 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
   mode.fields.push({input,apply(cumulative){
    input.min=String(cumulative?done:items?1:0);
    input.max=String(cumulative?total:available?.length??remaining);
-   input.placeholder=cumulative?'Всего':'Факт';
+   input.placeholder=String(cumulative?done:0);
    input.setAttribute('aria-label',(cumulative?'Всего выполнено':'Факт за период')+' · '+label+' · '+unit);
    if(!items)description.textContent=cumulative?'Выполнено '+fmt(done)+' из '+fmt(total)+' '+unit:'За период, '+unit;
    input.removeAttribute('aria-invalid');syncCounter();
