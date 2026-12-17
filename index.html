@@ -645,15 +645,18 @@ dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);ma
    <button type="button" role="tab" id="oc-console-finance" data-oc-tab="finance" data-view="finance" aria-controls="oc-tab-content"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V3L5 6q-2 .4-2 2v10q0 2 2 2h16V7H4m17 4h-5a2 2 0 0 0 0 5h5"/></svg>Деньги</button>
   </div>
   <div class="oc-actions" data-oc-tools="calculation" role="group" aria-label="Инструменты расчёта" hidden>
-   <button type="button" data-view="measure">Замеры</button>
-   <button type="button" data-view="cut">Раскрой</button>
-   <button type="button" data-view="materials">Материалы</button>
-   <button type="button" data-view="supply">Закупки</button>
-   <button type="button" data-view="costs">Себестоимость</button>
    <button type="button" data-view="calculator">Калькулятор</button>
-   <button type="button" data-view="pricing">Цена и маржа</button>
-   <button type="button" data-view="quote">КП</button>
-   <button type="button" data-view="docs">Документы</button>
+   <button type="button" data-view="supply">Закупки</button>
+   <button type="button" id="oc-calc-more" aria-controls="oc-calc-other" aria-expanded="false">Ещё<svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5"/></svg></button>
+   <div id="oc-calc-other" hidden>
+    <button type="button" data-view="measure">Замеры</button>
+    <button type="button" data-view="cut">Раскрой</button>
+    <button type="button" data-view="materials">Материалы</button>
+    <button type="button" data-view="costs">Себестоимость</button>
+    <button type="button" data-view="pricing">Цена и маржа</button>
+    <button type="button" data-view="quote">КП</button>
+    <button type="button" data-view="docs">Документы</button>
+   </div>
   </div>
   <div class="oc-actions" data-oc-tools="finance" role="group" aria-label="Журнал и отчёты" hidden>
    <button type="button" id="oc-tab-finance" data-view="transactions" aria-controls="oc-tiles az-app" aria-expanded="false">Транзакции</button>
@@ -910,7 +913,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.18';
+window.otVersion = '127-preview31.50.19';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2275,6 +2278,7 @@ function otAllowCardTransition(){
 }
 function otRestoreCardFocus(button){
  if(!button)return;
+ if(button.closest('#oc-calc-other'))otExpandCalcTools(true);
  for(let p=button.parentElement;p&&p!==$('ot-order-card');p=p.parentElement){
   if(p.tagName==='DETAILS')p.open=true;
  }
@@ -2290,6 +2294,28 @@ function otCardRoute(tab,view){
   return {consoleView:view};
  return {};
 }
+// Keep a single control per route. On return the selected section takes
+// the second slot, so a saved route never points at a collapsed button.
+const otCalcMore=$('oc-calc-more'),otCalcOther=$('oc-calc-other');
+const otCalcShortcuts=[...otCalcMore.parentElement.querySelectorAll('[data-view]:not([data-view="calculator"])')];
+function otExpandCalcTools(open){
+ otCalcOther.hidden=!open;
+ otCalcMore.setAttribute('aria-expanded',String(open));
+}
+function otCompactCalcTools(view){
+ const current=otCalcShortcuts.find(b=>b.dataset.view===view)||otCalcShortcuts[0];
+ if(current!==otCalcMore.previousElementSibling){
+  otCalcMore.before(current);
+  otCalcOther.replaceChildren(...otCalcShortcuts.filter(b=>b!==current));
+ }
+ otExpandCalcTools(false);
+}
+otCalcMore.onclick=()=>otExpandCalcTools(otCalcOther.hidden);
+otCalcMore.parentElement.addEventListener('keydown',event=>{
+ if(event.key!=='Escape'||otCalcOther.hidden)return;
+ event.preventDefault();event.stopPropagation();
+ otExpandCalcTools(false);otCalcMore.focus();
+});
 function otSelectCardTab(tab,view){
  const card=$('ot-order-card');
  view??=card.dataset.cardTab===tab?card.dataset.consoleView:null;
@@ -2304,6 +2330,7 @@ function otSelectCardTab(tab,view){
  if((section&&!target)||(view==='supply'&&!supply)||(view==='calculator'&&!sheet.calculatorShow))view='calculation';
  const previous=card.dataset.consoleView;
  card.dataset.consoleView=view;
+ otCompactCalcTools(view);
  // Move the existing status control, preserving the transition validator.
  const statusHost=view==='overview'?$('oc-current-status'):card.querySelector('.oc-top');
  if($('oc-status').parentElement!==statusHost)statusHost.append($('oc-status'));
@@ -2388,6 +2415,7 @@ $('oc-console').addEventListener('click',event=>{
  }
  if(view==='transactions'&&card.dataset.consoleView===view)otSelectCardTab('finance','finance');
  else otOpenConsoleView(view);
+ if(view!=='calculator'&&!button.closest('[hidden]'))button.focus({preventScroll:true});
  otRevealCardSection(card);
 });
 function otGoToCardSection(tab,section,detail){
@@ -3820,7 +3848,10 @@ function showOrderCard({id}, captureScroll = true){
   // Keep the editor ahead of the variable-length sill list in the full calculation.
   measure.querySelector('[data-oc-route=windows]').remove();
   const sketchButton=$('oc-window-constructor');
-  measure.prepend(sketchButton);
+  const measureTools=document.createElement('div');
+  measureTools.className='oc-measure-tools';
+  measureTools.append(sketchButton,...measure.querySelectorAll(':scope > button.cc-link'));
+  measure.prepend(measureTools);
   measure.append(overview);
   const measurePanel=section('measure');
   measurePanel.querySelector(':scope > summary').addEventListener('click',()=>{
@@ -11719,10 +11750,9 @@ dialog[data-order-cut].r04-cut-brief .cut-index{margin-top:14px}
 #ot-order-card[data-console-view=calculator] #oc-console [data-oc-tools=calculation]{display:none!important}
 #ot-order-card[data-console-view=calculator] #oc-sheet [data-calc-section=quote]>summary,
 #ot-order-card[data-console-view=calculator] #oc-sheet .cc-quote-volume,
-#ot-order-card:not([data-console-view=calculator]) #oc-sheet :is(.cc-sale-summary,.cc-sale-table,.cc-sale-empty,.cc-sale-kind),
-#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) :is(.cc-sale-table,[data-quote-actions],.r04-quote-total,[data-oc-quote-history],[data-oc-route=pricing],[data-oc-route=jointQuote]),
+#ot-order-card:not([data-console-view=calculator]) #oc-sheet :is(.cc-sale-summary,.cc-sale-preview,.cc-sale-empty,.cc-sale-kind),
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) :is(.cc-sale-preview,[data-quote-actions],.r04-quote-total,[data-oc-quote-history],[data-oc-route=pricing],[data-oc-route=jointQuote]),
 #ot-order-card[data-console-view=calculator] #oc-sheet .cc-restore-quote,
-#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=quote] [data-cc-sale-group],
 #ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=labour] [data-cc-sale-group]:not([data-cc-sale-group=labour]),
 #ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=materials] [data-cc-sale-group=labour]{display:none!important}
 #ot-order-card #oc-sheet .cc-sale-summary{padding:5px 0 14px;border-bottom:1px solid #444;color:#eee}
@@ -11757,6 +11787,26 @@ dialog[data-order-cut].r04-cut-brief .cut-index{margin-top:14px}
 #ot-order-card .oc-dashboard #oc-console .oc-actions{display:flex;gap:5px;flex-wrap:wrap;border-top:1px solid var(--r04-line);margin-top:5px;padding:8px 0 3px}
 #ot-order-card .oc-dashboard #oc-console .oc-actions button{flex:1 1 auto;width:auto;min-width:min-content;white-space:nowrap;min-height:48px;padding:4px 8px;font-size:clamp(12px,3.5vw,15px);border-radius:13px;font-weight:500;letter-spacing:normal}
 #ot-order-card .oc-dashboard #oc-console [data-oc-tools="finance"] button{flex-basis:0}
+#ot-order-card .oc-dashboard #oc-console [data-oc-tools="calculation"]{display:grid;grid-template-columns:1fr 1.08fr minmax(54px,.62fr)}
+#ot-order-card .oc-dashboard #oc-console [data-oc-tools="calculation"] button{grid-column:auto;min-width:0;padding:4px 2px;white-space:normal;overflow-wrap:anywhere;letter-spacing:-.15px}
+#ot-order-card .oc-dashboard #oc-console [data-view="calculator"]{color:#f3c678;border-color:#81673e;background:#2c271f;font-weight:600}
+#ot-order-card .oc-dashboard #oc-console #oc-calc-more{display:flex;align-items:center;justify-content:center;gap:4px}
+#ot-order-card #oc-calc-more svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.75;pointer-events:none}
+#ot-order-card #oc-calc-more[aria-expanded=true] svg{transform:rotate(180deg)}
+#ot-order-card .oc-dashboard #oc-console #oc-calc-other{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#ot-order-card .oc-dashboard #oc-console #oc-calc-other[hidden]{display:none}
+#ot-order-card .oc-dashboard #oc-console #oc-calc-other button{border:0;background:#252628;text-align:left;padding:6px 12px}
+#ot-order-card .oc-dashboard #oc-console #oc-calc-other button:last-child:nth-child(odd){grid-column:1/-1}
+#ot-order-card[data-console-view=calculator] #oc-sheet [data-cc-sale-group] .cc-fields input{min-height:48px}
+#ot-order-card #oc-sheet .cc-sale-preview>summary{display:flex;align-items:center;justify-content:space-between;min-height:48px;color:#edc482;font-weight:500;cursor:pointer}
+#ot-order-card #oc-sheet .cc-sale-preview>summary::after{content:"＋"}
+#ot-order-card #oc-sheet .cc-sale-preview[open]>summary::after{content:"−"}
+#ot-order-card[data-console-view=calculation]:has(#oc-profit[data-fixed=false]):has(.cc-basis:not([hidden])) #oc-plan-basis:not(.oc-alert){display:none}
+#ot-order-card[data-console-view=calculation] #oc-sheet .cc-head{padding-block:4px 8px}
+#ot-order-card[data-console-view=calculation] #oc-sheet .cc-note:empty{display:none}
+#ot-order-card #oc-sheet .oc-measure-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-block:8px}
+#ot-order-card #oc-sheet .oc-measure-tools button{margin:0;width:100%;padding:6px 8px;min-height:48px;line-height:1.2;font-size:clamp(13px,3.55vw,15px);border-radius:13px;overflow-wrap:anywhere;white-space:normal}
+#ot-order-card #oc-sheet .oc-measure-tools button:last-child:nth-child(odd){grid-column:1/-1}
 
 dialog.oc-expense-review{overflow-wrap:anywhere;line-height:1.4;color:#eee;background:#1b1b1b;border:1px solid #494949;border-radius:17px}
 dialog.oc-expense-review h3{margin:0 0 8px}

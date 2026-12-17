@@ -81,6 +81,6 @@ test('R04 plan stays separate from warehouse receipt and payment for the selecte
  await expect(supply.locator('.oc-r04-field').last()).toContainText('75 ₽');
  expect(await journal(page)).toHaveLength(1);
  expect(await card.evaluate(c=>c.scrollWidth-c.clientWidth)).toBeLessThanOrEqual(1);
- await card.locator('[data-view=materials]').tap();
+ await chooseCardView(page,'materials','tap');
  await expect(supply).toBeHidden();
 });
