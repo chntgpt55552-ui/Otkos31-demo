@@ -59,7 +59,9 @@ async function run(){
   await page.locator('[data-orders-open="safe-fixture"]').click();
   await page.getByRole('tab',{name:'Расчёт',exact:true}).click();
   assert.equal(await page.getByRole('tab',{name:'Расчёт',exact:true}).getAttribute('aria-selected'),'true');
-  await page.locator('[data-calc-section=measure] > summary').click();
+  await page.getByRole('tab',{name:'Обзор',exact:true}).click();
+  await page.locator('#r06-windows > summary').click();
+  await page.locator('[data-r06-go=measure]').click();
   await page.getByRole('button',{name:'Открыть раскрой и плановые затраты',exact:true}).click();
   assert.ok(await page.locator('dialog[data-order-planning][open]').isVisible());
   assert.ok(messages.some(x=>x.includes('Применить обновление')));

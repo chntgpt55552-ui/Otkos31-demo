@@ -255,6 +255,8 @@ test('photos: real order card and backup panel integrate without writing orders 
  await page.goto(home+'app/');
  const openCard=async()=>{
   if(!await page.locator('#ot-order-card').evaluate(el=>el.classList.contains('open')))await page.locator('[data-orders-open="calc-ui-r04"]').click();
+  const windows=page.locator('#r06-windows:visible:not([open])');
+  if(await windows.count())await windows.locator(':scope > summary').click();
   if(!await page.locator('#oc-photos').evaluate(el=>el.open))await page.locator('#oc-photos > summary').click();
  };
  await openCard();
