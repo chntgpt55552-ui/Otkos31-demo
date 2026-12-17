@@ -1,0 +1,215 @@
+// R05 — supplier requests for the remaining quantities in the saved plan.
+(function(root){
+'use strict';
+const qty=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:9});
+const rub=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
+const round=n=>Math.round(n*1e9)/1e9;
+const stale='План, остатки или цены изменились. Откройте закупку заново.';
+function suppliers(d){
+ return root.otDirectoryAPI.values('counterparty',(d.partyProfiles||[]).map(p=>p.name))
+  .filter(n=>!root.otDirectoryAPI.archived(d,'counterparty',n));
+}
+function offer(d,supplier,materialId,unit){
+ const offers=Array.isArray(d.purchaseOffers)?d.purchaseOffers:[];
+ return offers.find(o=>o.materialId===materialId&&o.unit===unit&&o.supplier===supplier);
+}
+// Merge plan rows before applying stock, incoming deliveries and consumption.
+// Otherwise the same remainder could cover two rows or be purchased twice.
+function needsFor(order,rows){
+ const snapshot=root.OtR05Materials.snapshot(order);
+ const {d,items}=root.otMaterialCore.read();
+ const grouped=new Map(),unlinked=new Set(),needs=[];
+ for(const row of rows){
+  if(row.qty===0)continue;
+  const info=snapshot.lookup(row);
+  const item=items.find(m=>m.id===info.materialId);
+  if(!item||root.otDirectoryAPI.archived(d,'material',item.id)||
+     !Number.isFinite(info.unitFactor)||info.unitFactor<=0||!Number.isFinite(row.qty)||row.qty<0||
+     !Number.isFinite(info.deficit)){
+   unlinked.add(row.name);continue;
+  }
+  const group=grouped.get(item.id);
+  if(!group){
+   grouped.set(item.id,{item,row,info,qty:row.qty,base:row.qty/info.unitFactor});
+  }else{
+   if(!!group.info.direct!==!!info.direct)throw Error('Разные способы закупки для одного материала. Проверьте справочник.');
+   group.base+=row.qty/info.unitFactor;
+   group.qty=group.row.unit===row.unit&&group.qty!==null?group.qty+row.qty:null;
+  }
+ }
+ for(const {item,row,info,base,qty} of grouped.values()){
+  const unit=qty===null?item.unit:row.unit;
+  const plan=round(qty??base);
+  const s=snapshot.lookup({...row,materialId:item.id,unit,qty:plan});
+  const u=root.otMaterialCore.units(item).find(x=>x.name===unit);
+  if(!u||s.materialId!==item.id||u.factor!==s.unitFactor||!Number.isFinite(s.deficit)){
+   unlinked.add(row.name);continue;
+  }
+  if(!(s.deficit>0))continue;
+  needs.push({id:item.id,name:item.name,unit,factor:u.factor,plan,direct:!!info.direct,
+    deficit:round(s.deficit),incoming:s.incoming,available:s.available,step:u.step});
+ }
+ return {d,items,needs,unlinked:[...unlinked]};
+}
+const terms=o=>[o?.price??null,o?.discount??0,o?.mode??'percent'];
+const signature=(need,o)=>JSON.stringify([need,terms(o)]);
+function validate(need,qty,price,discount,mode){
+ if(!Number.isFinite(qty)||qty<=0||qty>need.deficit)throw Error('Укажите количество больше нуля, до '+qtyText(need)+'.');
+ if(need.step>0&&Math.abs(qty/need.step-Math.round(qty/need.step))>1e-7)
+  throw Error('Допустимый шаг количества: '+need.step+' '+need.unit+'.');
+ if(!Number.isFinite(price)||price<0)throw Error('Укажите цену поставщика.');
+ return root.otPurchaseAmount(qty,price,discount,mode);
+}
+function qtyText(n){return qty(n.deficit)+' '+n.unit;}
+// Receipt/payment are always separate operations. The order reference identifies
+// direct costs without treating the purchase as an order expense or stock issue.
+function append({order,rows,request,journal}){
+ const {d,items,needs}=needsFor(order,rows);
+ const {supplier,account,location,requestId,selected}=request;
+ if(!suppliers(d).includes(supplier))throw Error('Выберите действующего поставщика.');
+ if(!root.otAccountRegistry.options().some(a=>a.id===account))throw Error('Выберите счёт оплаты.');
+ if(typeof location!=='string'||!location.trim()||location.trim().startsWith('prepared:'))throw Error('Укажите место хранения.');
+ if(!Array.isArray(selected)||!selected.length)throw Error('Выберите позиции для закупки.');
+ const date=new Date().toLocaleDateString('sv-SE');
+ const lines=selected.map(line=>{
+  const n=needs.find(v=>v.id===line.id);
+  if(!n)throw Error(stale);
+  const o=offer(d,supplier,n.id,n.unit);
+  if(signature(n,o)!==line.signature)throw Error(stale);
+  const [,discountValue,discountMode]=terms(o);
+  const {qty,price}=line;
+  const amount=validate(n,qty,price,discountValue,discountMode);
+  const t={id:crypto.randomUUID(),kind:'purchase',group:'Закупка материалов',article:'Основные материалы',
+    procurementOrderIdV1:String(order.id),qty,unit:n.unit,price,...amount,discountMode,discountValue,
+    account,location:location.trim(),counterparty:supplier,date,done:false,paid:false,origin:'Заявка'};
+  return Object.assign(t,root.otMaterialCore.bind(t,n.id,null));
+ });
+ // The shared guard compares quantities in the material's base units.
+ const checked={rows:needs.map(n=>({id:n.id,deficit:n.deficit/n.factor})),issues:root.otPurchaseNeeds(journal,items).issues};
+ return root.OtCutStock.purchaseGroup({journal,needs:checked,requestId,supplier,lines,
+  baseQuantity:t=>root.otMaterialCore.convert(items.find(m=>m.id===t.materialId),t.qty,t.unit)});
+}
+const el=(parent,tag,text,cls)=>{
+ const n=document.createElement(tag);parent.append(n);
+ if(text!=null)n.textContent=text;
+ if(cls)n.className=cls;
+ return n;
+};
+function field(host,title,tag='input'){
+ const n=el(el(host,'label',title),tag);
+ n.setAttribute('aria-label',title);return n;
+}
+function numeric(host,title,initial=''){
+ const f=field(host,title);f.inputMode='decimal';f.value=String(initial).replace('.',',');return f;
+}
+const parse=input=>{
+ const raw=input.value.trim().replace(',','.');
+ return /^(?:\d+\.?\d*|\.\d+)$/.test(raw)?Number(raw):NaN;
+};
+function open({order,rows,fresh,onSaved}){
+ const dialog=document.createElement('dialog');
+ dialog.className='oc-picker r05-supply';dialog.setAttribute('aria-label','Закупка по дефициту');
+ document.body.append(dialog);
+ let completed=false;
+ dialog.onclose=()=>{dialog.remove();if(completed)onSaved?.();};
+ const close=()=>dialog.close();
+ const cancel=(node,label)=>{el(node,'button',label).onclick=close;};
+ el(dialog,'h3','Закупка по дефициту');
+ const check=()=>{
+  if(!root.otCalculationCard.editable(order)||fresh&&!fresh())throw Error('Откройте актуальную карточку заказа.');
+ };
+ try{
+  check();
+  const {d,needs,unlinked}=needsFor(order,rows);
+  el(dialog,'small',order.name+' · учтены остатки и ожидаемые поставки.');
+  if(unlinked.length)el(dialog,'small','Проверьте материал и единицу в справочнике. В заявку не входят '+unlinked.join(', ')+'.');
+  if(!needs.length){
+   el(dialog,'p',unlinked.length?'Нет подтверждённых позиций для закупки.':'Дефицита нет.');cancel(dialog,'Закрыть');
+  }else{
+   const requestId=crypto.randomUUID(),parties=suppliers(d);
+   const party=field(dialog,'Поставщик','select');
+   party.add(new Option('Выберите поставщика',''));
+   for(const name of parties)party.add(new Option(name,name));
+   if(!parties.length)el(dialog,'small','Сначала добавьте поставщика в справочник контрагентов.');
+   const options=el(dialog,'details');
+   el(options,'summary','Счёт и место хранения');
+   const account=field(options,'Счёт оплаты','select');
+   for(const a of root.otAccountRegistry.options())account.add(new Option(a.name,a.id));
+   const location=field(options,'Место хранения');location.value='Основной склад';
+   const inputs=needs.map(n=>{
+    const row=el(dialog,'section',null,'r05-request-line');
+    const label=el(row,'label',null,'r05-include');
+    const include=el(label,'input');include.type='checkbox';include.checked=true;label.append(n.name);
+    el(row,'small',(n.direct?'Под заказ · ':'')+'План '+qty(n.plan)+' '+n.unit+' · к закупке '+qtyText(n));
+    const grid=el(row,'div',null,'r05-request-grid');
+    return {n,include,units:numeric(grid,'Количество',n.deficit),price:numeric(grid,'Цена, ₽'),info:el(row,'small')};
+   });
+   const footer=el(dialog,'footer');
+   const total=el(footer,'strong'),msg=el(footer,'output');msg.setAttribute('role','status');
+   el(footer,'small','Без оплаты и получения. Отправки поставщику нет.');
+   const actions=el(footer,'div',null,'r05-request-grid');
+   cancel(actions,'Отмена');
+   const save=el(actions,'button','Создать заявку','r05-submit');
+   const refresh=()=>{
+    save.disabled=true;msg.textContent='';
+    let cents=0,invalid=false;
+    const selected=[],copyLines=[];
+    for(const {n,include,units,price,info} of inputs){
+     units.disabled=price.disabled=!include.checked;
+     info.textContent='';
+     if(!include.checked)continue;
+     const o=offer(d,party.value,n.id,n.unit),[,discount,mode]=terms(o);
+     try{
+      const amount=validate(n,parse(units),parse(price),discount,mode);
+      cents+=Math.round(amount.amount*100);
+      info.textContent=(discount?'Скидка '+discount+(mode==='percent'?'%':' ₽')+' · ':'')+rub(amount.amount);
+      selected.push({id:n.id,qty:parse(units),price:parse(price),signature:signature(n,o)});
+      copyLines.push(n.name+' — '+qty(parse(units))+' '+n.unit+' — '+rub(amount.amount));
+     }catch(e){invalid=true;info.textContent=party.value?e.message:'';}
+    }
+    total.textContent='Итого '+(invalid?'—':rub(cents/100));
+    if(completed)return;
+    if(!party.value){msg.textContent='Выберите поставщика.';return;}
+    if(invalid)return;
+    if(!selected.length){msg.textContent='Выберите материалы.';return;}
+    save.disabled=false;
+    const request={requestId,supplier:party.value,account:account.value,location:location.value.trim(),selected};
+    const text=['Заявка поставщику '+request.supplier,...copyLines,total.textContent].join('\n');
+    return {request,text};
+   };
+   party.onchange=()=>{
+    for(const {n,price} of inputs){
+     const o=offer(d,party.value,n.id,n.unit);
+     price.value=o?String(o.price).replace('.',','):'';
+    }
+    refresh();
+   };
+   dialog.addEventListener('input',refresh);
+   save.onclick=()=>{
+    const draft=refresh();if(!draft)return;
+    const {request,text}=draft;
+    save.disabled=true;
+    try{
+     check();root.otAddR05Purchase({orderId:order.id,request});completed=true;
+     dialog.replaceChildren();el(dialog,'h3','Заявка создана');
+     el(dialog,'p',request.supplier+' · '+request.selected.length+' поз. · '+total.textContent);
+     el(dialog,'small','Заявка в разделе «Склад» → «Закупки». Получение и оплату отметьте отдельно.');
+     const copy=el(dialog,'button','Скопировать заявку','r05-submit');
+     copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(text);copy.textContent='Заявка скопирована';}
+      catch{
+       const content=field(dialog,'Текст заявки','textarea');
+       content.value=text;content.readOnly=true;content.rows=6;content.style.width='100%';
+       copy.remove();content.focus();content.select();
+      }
+     };
+     cancel(dialog,'Готово');dialog.querySelector('button').focus();
+    }catch(error){msg.textContent=error.message;save.disabled=false;}
+   };
+   refresh();
+  }
+ }catch(e){el(dialog,'p',e.message);cancel(dialog,'Закрыть');}
+ dialog.showModal();
+}
+root.OtR05Supply={open,append};
+})(window);

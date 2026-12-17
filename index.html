@@ -913,7 +913,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.19';
+window.otVersion = '127-preview31.50.20';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1481,6 +1481,11 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="estimate-pricing.js"></script>
 <script src="order-planning-shared.js"></script>
 <script src="order-planning.js"></script>
+<script src="r05-materials.js"></script>
+<script src="r05-norms.js"></script>
+<script src="r05-supply.js"></script>
+<script src="r05-quote.js"></script>
+<script src="r05-calculator.js"></script>
 <script src="order-planning-ui.js"></script>
 <script src="calculation-packet.js"></script>
 <script src="window-sketch-document.js"></script>
@@ -1873,6 +1878,7 @@ function otConstructorPlan(order){
  const legacy=useLegacy||(!order.quoteVersionsV1?.length&&!order.quoteDraftsV1?.[order.quoteDraftsV1.mode]?.length&&order.preEstimate?
   otPrepareCommercialOffer(order):null);
  const cost=otCardCostSource(order);
+ if(cost?.incomplete)throw Error('Укажите недостающие цены материалов перед подтверждением плана.');
  const {items,d}=window.otMaterialCore.read();
  const catalog=items.filter(m=>!otRefArchived(d,'material',m.id));
  return window.OtConstructorJournal.build({db:database,order,cost,legacy,catalog,date:new Date().toLocaleDateString('sv-SE')});
@@ -2465,10 +2471,11 @@ function otCardPlanVariant(order,spec){
  const cuttingSettings=otEffectiveCuttingSettings(database,order.id);
  const key=JSON.stringify([spec,terms,cuttingSettings,order.calculationV1?.chosen,
   order.importedTermsV1?.format,order.normCostOverridesV1]);
- const cached=otCardPlanCache.get(order);
- if(cached?.key===key)return cached.variant;
- const {variant}=window.OtOrderPlanning.measuredCostPlan({order,spec,terms,cuttingSettings});
- otCardPlanCache.set(order,{key,variant});
+ const cached=otCardPlanCache.get(order),catalog=window.otStorage.getItem('otkos31_tx_directories_v1');
+ if(cached?.key===key&&cached.catalog===catalog&&cached.db===database)return cached.variant;
+ const sills=otProjectSillSpec(database.orders,order.id,window.OtOrderPlanning.validateSills);
+ const {variant}=window.OtOrderPlanning.measuredCostPlan({order,spec,terms,cuttingSettings,sills});
+ otCardPlanCache.set(order,{key,variant,catalog,db:database});
  return variant;
 }
 function otCardCostSource(order,spec){
@@ -2482,7 +2489,7 @@ function otCardCostSource(order,spec){
  const variant=otCardPlanVariant(order,spec);
  return variant?model.productionCostSource({plan:variant}):null;
 }
-function otCardPlan(order){return otCardCostSource(order)?.total??null;}
+function otCardPlan(order){const source=otCardCostSource(order);return source?.incomplete?null:source?.total??null;}
 // Read-only handoff from measurements to the existing calculation and document editors.
 function otToggleCardFavorite(event,id,key){
  event.preventDefault();
@@ -2556,7 +2563,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
   // An imported plan and a layout preview are alternative sources, not additive.
   if(draftCost!==null){
    const source=otCardCostSource(order,spec);
-   if(source.total!==draftCost)throw Error('Сводка и смета не совпадают');
+   if(source.incomplete||source.total!==draftCost)throw Error('Сводка и смета не совпадают');
    costs=model.calculationCostGroups(source);
   }
  }catch(_){}
@@ -3368,8 +3375,10 @@ function otR04Finance(view){
  }
  const host=$('oc-supply');if(!host)return;
  const request=host.querySelector('[data-console-open=supply]');
+ const procure=host.querySelector('[data-r05-procure]');
  const index=host.querySelector('select')?.selectedIndex??0;
  host.replaceChildren();host.classList.add('oc-r04-money');add(host,'h2','Закупки');
+ if(procure)host.append(procure);
  let data;
  try{
   // Journal amounts are in rubles, the calculator projection uses integer kopecks.
@@ -3403,6 +3412,11 @@ function otR04Finance(view){
   selected.replaceChildren();
   pair(selected,'План потребности',plan(row));
   if(Number.isFinite(row.amount))pair(selected,'По плану',amount(row.amount/100));
+  const balance=window.OtR05Materials.snapshot(order).lookup(row);
+  if(balance.direct)add(selected,'small','Закупка под заказ · общая средняя цена не применяется.');
+  pair(selected,balance.direct?'На заказе':'Остаток на складе',qty(balance.available,row.unit));
+  if(balance.incoming>0)pair(selected,'Ожидается',qty(balance.incoming,row.unit));
+  pair(selected,'Дефицит',qty(balance.deficit,row.unit));
   const drawTable=entries=>{
    table.setAttribute('aria-label',entries?'Закупки · черновик по заказу':'Потребность заказа и поступления на общий склад');
    head.cells[2].textContent=entries?'Вручную':'Получено';
@@ -3827,7 +3841,8 @@ function showOrderCard({id}, captureScroll = true){
    },
    sourceFor:order=>otCardCostSource(order,measureSpec),variantFor:order=>otCardPlanVariant(order,measureSpec),reset:reopen,
    save:patch=>{
-    if(sheetBase!==database||currentOrder()!==o||o.archived)throw Error('Карточка изменилась. Откройте заказ заново.');
+    if(sheetBase!==database||currentOrder()!==o||o.archived||!window.otCalculationCard.editable(o))
+     throw Error('Карточка изменилась. Откройте заказ заново.');
     const next={...database,orders:database.orders.map(row=>row===o?{...row,...structuredClone(patch)}:row)};
     commitDatabase(next,{preserveJournal:true});
     database=next;reopen();
@@ -3937,7 +3952,7 @@ function otJointProductionInput(rootOrder,offer){
  }else{
   const sources=orders.map(order=>{
    const source=otCardCostSource(order);
-   if(!source)throw Error('Для сверки добавьте плановые затраты: '+order.name);
+   if(!source||source.incomplete)throw Error('Для сверки добавьте плановые затраты: '+order.name);
    return source;
   });
   rows=sources.flatMap(source=>source.rows).map((row,id)=>({...row,id}));
@@ -4047,7 +4062,9 @@ issueButton.onclick=()=>{try{const p=prepareIssues();if(!issueSignature||p.signa
  add('button','Закрыть').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();
 }
 function otProjectSpec(orderId, rows=projectMeasurementRows(database,orderId)){
- return projectWindowSpecification(rows,window.OtMeasurementModel,window.OtMeasureGeometry.expand);
+ // Older imported rows can carry finish without a cuttingMaterial override.
+ const configured=rows.map(r=>r.cuttingMaterial==null&&r.finish==='laminated'?{...r,cuttingMaterial:r.finish}:r);
+ return projectWindowSpecification(configured,window.OtMeasurementModel,window.OtMeasureGeometry.expand);
 }
 function otParentPlanningNorms(order){
  const map=new Map(database.orders.map(o=>[String(o.id),o])),seen=new Set();
@@ -4136,8 +4153,7 @@ function otPacketContext(o,facts){
  const base=database,model=window.OtOrderPlanning;
  const measure=()=>{
   const rows=projectMeasurementRows(base,o.id);
-  // Older imported rows can carry finish without a cuttingMaterial override.
-  const spec=otProjectSpec(o.id,rows.map(r=>r.cuttingMaterial==null&&r.finish==='laminated'?{...r,cuttingMaterial:r.finish}:r));
+  const spec=otProjectSpec(o.id,rows);
   let offset=0;
   spec.rows.forEach((row,i)=>{
    for(const part of window.OtMeasurementModel.specification(row,window.OtMeasureGeometry.expand))spec.parts[offset++].packetTypeIndex=i;
@@ -4147,8 +4163,8 @@ function otPacketContext(o,facts){
  return {
   facts,measure,fresh:()=>base===database&&currentOrder()===o&&window.otStorage.getItem(KEY)===expectedPrimary,
   sills:()=>otProjectSillSpec(base.orders,o.id,model.validateSills),
-  cost:()=>otCardCostSource(o),
-  layout:spec=>model.measuredCostPlan({order:o,spec,terms:o.calculationV1?.terms??o.importedTermsV1??{norms:otParentPlanningNorms(o)},cuttingSettings:otEffectiveCuttingSettings(base,o.id)}),
+  cost:()=>{const source=otCardCostSource(o);if(source?.incomplete)throw Error('Укажите недостающие цены материалов');return source;},
+  layout:spec=>model.measuredCostPlan({order:o,spec,sills:otProjectSillSpec(base.orders,o.id,model.validateSills),terms:o.calculationV1?.terms??o.importedTermsV1??{norms:otParentPlanningNorms(o)},cuttingSettings:otEffectiveCuttingSettings(base,o.id)}),
   catalog:()=>{
    const {d,items}=window.otMaterialCore.read();
    return items.filter(m=>!otRefArchived(d,'material',m.id));
@@ -4395,7 +4411,7 @@ otNavigation.register('card', {
  },
 });
 // Keep the card as the parent even when an editor opens its import, estimate or preview dialog.
-const otConsoleEditors=Object.freeze({commission:'pricing',pricing:'pricing',measurePrice:'pricing',addWindow:'addWindow',supply:'docs'});
+const otConsoleEditors=Object.freeze({simple:'kp',extended:'kp',commission:'pricing',pricing:'pricing',measurePrice:'pricing',addWindow:'addWindow',supply:'docs'});
 const otCardProductionRoutes=Object.freeze({
  kp:{slug:'quote',section:'quote'},
  sills:{slug:'sills',section:'measure'},
@@ -4688,7 +4704,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
   if(step==='cut')materialVariant=otCardPlanVariant(o,measureSpec);
   else if(step==='review'){
    const source=otCardCostSource(o);
-   if(source){plan=source.total;costRows=source.rows;}
+   if(source&&!source.incomplete){plan=source.total;costRows=source.rows;}
   }else plan=otCardPlan(o);
   if(quote && plan!==null && (savedOffer || !o.commercialOffer))forecast=model.savedQuoteFinance(o,quote,plan);
  }catch(e){console.warn('План конструктора:',e.message);}
@@ -4728,6 +4744,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
    !measureOK?'Проверьте замеры окон.':!parts?'Нет деталей откосов для расчёта.':
    'Расчёт недоступен. Проверьте замеры и настройки.',list);
   if(Array.isArray(o.importedCostsV1))add('p','Импортированная смета остаётся отдельной. Её строки доступны в расчёте затрат.',list);
+  for(const a of materialVariant?.missingMaterials??[])add("p",a.name+" · "+num(a.qty)+" "+a.unit+" · нужна закупочная цена",list);
   for(const a of calculated){
    const detail=add('details','',list);detail.className='material-row';
    add('summary',a.name+' · '+num(a.qty)+' '+a.unit,detail);
@@ -5052,7 +5069,8 @@ function otQuickWindowEditor(order,initialKind,initialShape){
      const projection={...database,orders:database.orders.map(o=>o===active?next:o)};
      const spec=otProjectSpec(next.id,projectMeasurementRows(projection,next.id));
      const source=otCardCostSource(next,spec);
-     if(source)costPreview.textContent='Плановые затраты по заказу · '+(source.total/100).toLocaleString('ru-RU',{style:'currency',currency:'RUB'});
+     if(source?.incomplete)costPreview.textContent='Для расчёта укажите цены материалов';
+     else if(source)costPreview.textContent='Плановые затраты по заказу · '+(source.total/100).toLocaleString('ru-RU',{style:'currency',currency:'RUB'});
     }catch(error){costPreview.textContent='Плановые затраты: '+error.message;}
    },180);
   }catch(error){preview.textContent=error.message;}
@@ -5426,7 +5444,7 @@ function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='sills')return otOpenSillEditor();
  if(route==='estimateCalc')return otOpenPreEstimate();
  if(route==='installation')return otOpenInstallation();
- if(route==='kp')return otOpenOrderPlanning('quote',undefined,options.fromProgress);
+ if(route==='kp')return otOpenOrderPlanning('quote',undefined,options.fromProgress,options.consoleAction);
  if(route==='measurementImport')return otOpenOrderPlanning('import');
  if(route==='addWindow'){const order=currentOrder();if(order&&!order.archived)return otQuickWindowEditor(order);return;}
  if(route==='windowConstructor')return otOpenProductionEditor('windows'); // Saved links from older versions.
@@ -8797,7 +8815,7 @@ function otBuildAITask(orderId, selected){
    return spec;
   },
   get inheritedNorms(){return otParentPlanningNorms(order);},
-  getCostSource:()=>otCardCostSource(order),
+  getCostSource:()=>{const source=otCardCostSource(order);return source?.incomplete?null:source;},
   get cutAllowance(){return otInheritedCutAllowance(database,order.id);},
   get cutting(){return otEffectiveCuttingSettings(database,order.id);},
   get cuts(){
@@ -8850,7 +8868,7 @@ function otAIResponseReference(id){
  try{if(order.importedCostsV1?.length!==0)cost=otCardPlan(order);}catch{/* Unavailable local planned cost is not zero. */}
  if(!offer)return {...m,cost:cost===null?null:cost/100};
  const source=order.quoteVersionsV1?.length?'согласованное КП':'черновое КП';
- const f=model.savedQuoteFinance(order,offer,cost??0);
+ const f=model.savedQuoteFinance(order,offer,cost);
  return {...m,...f,source,cost:cost===null?null:f.cost,profit:cost===null?null:f.profit};
 }
 function otAIResponseDuplicate(name){
@@ -9149,6 +9167,22 @@ document.getElementById('orders-screen').addEventListener('click',e=>{const b=e.
  otBaseQuantity(fixed,m);
  const next={...database,journal:database.journal.map(x=>x===t?fixed:x)};
  commitDatabase(next);database=next;state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));renderOrders();render();
+};
+// A measured plan is not a stockOut. Rebuild its deficit from the saved
+// order before posting pending purchases through the common journal validator.
+window.otAddR05Purchase=({orderId,request})=>{
+ const order=currentOrder();
+ if(!order||String(order.id)!==String(orderId)||!window.otCalculationCard.editable(order)||
+    !otNavigation.active('card')||$('oc-sheet')?.dataset.dirty==='true')
+  throw Error('Сохраните расчёт и откройте заказ заново.');
+ const source=otCardCostSource(order);
+ const rows=[...window.OtOrderPlanning.calculationCostGroups(source).groups.find(g=>g.id==='materials').rows,...(source.missingMaterials??[])];
+ const journal=window.OtR05Supply.append({order,rows,request,journal:database.journal});
+ const next={...database,journal};
+ commitDatabase(next);database=next;
+ state.tx=journal.filter(t=>String(t.orderId)===String(activeOrder)&&window.otTxInPeriod(t));
+ renderOrders();render();
+ window.dispatchEvent(new Event('ot-warehouse-entry-saved'));
 };
 window.otAddPurchaseGroup=({requestId,supplier,lines})=>{
  const d=otReadDirectories();
@@ -10069,7 +10103,7 @@ window.otBindMaterialEditor=function(t){const items=read().items, name=document.
 
 const panel=document.createElement('dialog');panel.style.cssText='background:#222;color:#eee;border:1px solid #555;border-radius:16px;width:min(90vw,420px);max-height:80vh';document.body.append(panel);
 let selectedMaterial=null;function render(){panel.replaceChildren();const make=(tag,text,parent=panel)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};make('h3','Справочник материалов');const {items}=read();if(!items.every(validMaterial))throw Error('Повреждён справочник');
-function edit(old){panel.replaceChildren();make('h3',old?'Материал':'Новый материал');const input=(label,value,parent=panel)=>{make('label',label,parent);const e=make('input','',parent);e.value=value;return e;};const name=input('Название',old?.name||'');const base=input('Основная единица',old?.unit||'шт');const group=input('Группа / подгруппа',old?.group||'');if(old){base.readOnly=true;name.readOnly=true;}const list=make('section','');const fields=[];function addUnit(u,locked=false){const row=make('section','',list);const n=input('Единица',u.name,row),f=input('Количество в одной основной единице',u.factor,row),step=input('Шаг количества (0 — любой)',u.step,row);n.readOnly=locked;f.readOnly=locked;fields.push({n,f,step});}if(old)units(old).forEach(u=>addUnit(u,true));const add=make('button','+ Единица');add.onclick=()=>addUnit({name:'',factor:1,step:0});const ok=make('button','✓ Сохранить');ok.onclick=()=>{try{const unit=base.value.trim();const u=fields.map(({n,f,step})=>({name:n.value.trim(),factor:Number(f.value.replace(',','.')),step:Number(step.value.replace(',','.'))}));if(!old)u.unshift({name:unit,factor:1,step:0});const m={...old,name:name.value.trim(),group:group.value.split('/').map(x=>x.trim()).filter(Boolean).join(' / '),unit,units:u,alt:u[1]?.name||unit,factor:u[1]?.factor||1};save(old?items.map(x=>x.id===old.id?m:x):[...items,m]);render();}catch(e){alert(e.message);}};make('button','Отмена').onclick=()=>old?card(old):render();}
+function edit(old){panel.replaceChildren();make('h3',old?'Материал':'Новый материал');const input=(label,value,parent=panel)=>{make('label',label,parent);const e=make('input','',parent);e.value=value;return e;};const name=input('Название',old?.name||'');const base=input('Основная единица',old?.unit||'шт');const group=input('Группа / подгруппа',old?.group||'');const saveNorm=window.OtR05Norms?.editor(panel,old);if(old){base.readOnly=true;name.readOnly=true;}const list=make('section','');const fields=[];function addUnit(u,locked=false){const row=make('section','',list);const n=input('Единица',u.name,row),f=input('Количество в одной основной единице',u.factor,row),step=input('Шаг количества (0 — любой)',u.step,row);n.readOnly=locked;f.readOnly=locked;fields.push({n,f,step});}if(old)units(old).forEach(u=>addUnit(u,true));const add=make('button','+ Единица');add.onclick=()=>addUnit({name:'',factor:1,step:0});const ok=make('button','✓ Сохранить');ok.onclick=()=>{try{const unit=base.value.trim();const u=fields.map(({n,f,step})=>({name:n.value.trim(),factor:Number(f.value.replace(',','.')),step:Number(step.value.replace(',','.'))}));if(!old)u.unshift({name:unit,factor:1,step:0});const m={...old,name:name.value.trim(),group:group.value.split('/').map(x=>x.trim()).filter(Boolean).join(' / '),unit,units:u,alt:u[1]?.name||unit,factor:u[1]?.factor||1};saveNorm?.(m,items);save(old?items.map(x=>x.id===old.id?m:x):[...items,m]);render();}catch(e){alert(e.message);}};make('button','Отмена').onclick=()=>old?card(old):render();}
 function card(m){panel.replaceChildren();make('h3',m.name);make('button','← Материалы').onclick=render;make('button','Редактировать').onclick=()=>edit(m);const journal=window.otStockJournal(),materials=read().items,report=otStockReport(journal,materials),r=report.rows.find(x=>x.id===m.id),rows=journal.filter(t=>otStockMaterial(t,materials)?.id===m.id);const section=(title)=>{const d=make('details','');d.className='ot-stock-section';make('summary',title,d);return d;};const info=section('Основные сведения');info.open=true;make('p','Основная единица: '+m.unit,info);make('p','Группа: '+(m.group||'Без группы'),info);make('p','Остаток: '+(r?.qty??0).toFixed(3)+' '+m.unit,info);make('p','Средняя себестоимость: '+(r?.average??0).toFixed(2)+' ₽',info);make('p','Стоимость остатка: '+(r?.value??0).toFixed(2)+' ₽',info);if(report.issues.length)make('p','⚠ Есть ошибки складского учёта',info);const u=section('Единицы измерения');for(const x of units(m))make('p','1 '+m.unit+' = '+x.factor+' '+x.name,u);const loc=section('Места хранения');for(const [l,q] of Object.entries(r?.locations||{}))make('p',otStockLocationLabel(l)+' · '+q.toFixed(3)+' '+m.unit,loc);const pending=section('Ожидаемые закупки');for(const t of rows.filter(t=>t.kind==='purchase'&&!otPurchaseReceived(t)))make('p',(t.counterparty||'Без поставщика')+' · '+t.qty+' '+t.unit+' · '+(otLineCents(t)/100).toFixed(2)+' ₽',pending);const offers=section('Поставщики и закупочные цены');const directory=window.otDirectoryAPI.read();const availableOffers=(directory.purchaseOffers||[]).filter(o=>o.materialId===m.id&&!window.otDirectoryAPI.archived(directory,'counterparty',o.supplier));for(const o of availableOffers){const item=make('details','',offers);make('summary',o.supplier+' · '+o.price+' ₽ / '+o.unit,item);make('p','Скидка: '+o.discount+(o.mode==='percent'?' %':' ₽'),item);for(const h of (directory.purchaseOfferHistory||[]).filter(h=>h.materialId===m.id&&h.unit===o.unit&&h.supplier===o.supplier).slice().reverse())make('p',String(h.date||'').slice(0,10)+' · '+h.price+' ₽ · скидка '+h.discount+(h.mode==='percent'?' %':' ₽'),item);}if(!availableOffers.length)make('p','Нет закупочных предложений',offers);const comparison=make('details','',offers);make('summary','Сравнение поставщиков за 1 '+m.unit,comparison);const comparable=availableOffers.flatMap(o=>{try{const u=units(m).find(x=>x.name===o.unit);if(!u||!(u.factor>0))return [];const amount=window.otPurchaseAmount(u.factor,o.price,o.discount,o.mode).amount;return [{supplier:o.supplier,unit:o.unit,amount}];}catch(e){return [];}}).sort((a,b)=>a.amount-b.amount);for(const o of comparable)make('p',o.supplier+' · '+o.amount.toFixed(2)+' ₽ / '+m.unit+' (условия за '+o.unit+')',comparison);if(!comparable.length)make('p','Нет сопоставимых условий',comparison);make('p','Ориентир для одной основной единицы; итог зависит от объёма и скидки.',comparison);const needs=section('Потребность в закупках');const demand=window.otPurchaseNeeds(journal,materials);const need=demand.rows.find(n=>n.id===m.id||n.materialId===m.id||n.name===m.name);if(need){for(const [label,value] of [['Требуется',need.demand],['Доступно',need.available],['Ожидается',need.incoming],['Дефицит',need.deficit]])make('p',label+': '+Number(value).toLocaleString('ru-RU',{maximumFractionDigits:3})+' '+need.unit,needs);}else make('p','Нет ожидающих списаний',needs);if(demand.issues.length)make('p','⚠ Расчёт предварительный: '+demand.issues.join('; '),needs);const linked=new Map();for(const t of rows.filter(t=>t.kind==='stockOut'&&t.orderId!=null&&String(t.orderId).trim())){const id=String(t.orderId);if(!linked.has(id))linked.set(id,[]);linked.get(id).push(t);}const orders=section('Связанные заказы · '+linked.size);for(const [id,tx] of linked){const item=make('details','',orders);const order=window.otStockOrderInfo(id);make('summary',(order?.name||'Заказ №'+id)+' · '+tx.length+' списаний',item);if(order&&!order.archived)make('button','Открыть заказ',item).onclick=()=>otNavigation.open('card',{id:order.id});if(order?.archived)make('p','Заказ в архиве',item);for(const t of tx)make('p',(t.date||'Без даты')+' · '+t.qty+' '+t.unit+' · '+(otSettled(t)?'Исполнено':'Не исполнено'),item);}if(!linked.size)make('p','Нет связанных списаний',orders);const history=section('Транзакции · '+rows.length);for(const t of rows)make('p',(t.date||'Без даты')+' · '+t.kind+' · '+t.qty+' '+t.unit+' · '+(t.kind==='purchase'?txStatusText(t):otSettled(t)?'Исполнено':'Не исполнено'),history);make('button','Закрыть').onclick=()=>panel.close();}if(selectedMaterial){const m=items.find(x=>x.id===selectedMaterial);selectedMaterial=null;if(m){card(m);return;}}const search=make('input','');search.placeholder='Поиск материала';search.setAttribute('aria-label','Поиск в справочнике материалов');const groups=new Map();const filter=make('select','');for(const [v,n] of [['active','Активные'],['archive','Архивные'],['all','Все']])filter.add(new Option(n,v));filter.value=window.otMaterialArchiveFilter||'active';filter.onchange=()=>{window.otMaterialArchiveFilter=filter.value;render()};for(const m of items){const archived=window.otDirectoryAPI.archived(window.otDirectoryAPI.read(),'material',m.id);if(filter.value!=='all'&&archived!==(filter.value==='archive'))continue;let parent=panel,key='';for(const part of (String(m.group||'').split('/').map(x=>x.trim()).filter(Boolean).length?String(m.group).split('/').map(x=>x.trim()).filter(Boolean):['Без группы'])){key+=JSON.stringify(part);if(!groups.has(key)){const g=make('details','',parent);g.open=true;make('summary',part,g);groups.set(key,g);}parent=groups.get(key);}const item=make('div','',parent);item.dataset.materialSearch=m.name.toLocaleLowerCase('ru-RU');const row=make('button',(archived?'[Архив] ':'')+m.name+' · '+units(m).map(u=>u.factor+' '+u.name).join(' / '),item);row.onclick=()=>card(m);make('button',archived?'Восстановить':'Архивировать',item).onclick=()=>{try{if(window.otDirectoryAPI.toggle('material',m.id))render()}catch(e){alert(e.message)}};}search.oninput=()=>{for(const item of panel.querySelectorAll('[data-material-search]'))item.hidden=!item.dataset.materialSearch.includes(search.value.trim().toLocaleLowerCase('ru-RU'));for(const g of [...groups.values()].reverse())g.hidden=![...g.querySelectorAll('[data-material-search]')].some(item=>!item.hidden);};make('button','+ Материал').onclick=()=>edit(null);make('button','Закрыть').onclick=()=>panel.close();}
 panel.style.background='#111';panel.style.border='0';panel.id='ot-material-dialog';
 otNavigation.register('materials', {
@@ -11816,4 +11850,98 @@ dialog.oc-expense-review .oc-expense-line strong{color:#fff}
 dialog.oc-expense-review .oc-expense-line strong+span{color:#efc586}
 dialog.oc-expense-review button{min-height:48px;color:#eee;background:transparent;border:1px solid #555;border-radius:14px;text-align:center}
 dialog.oc-expense-review button:nth-last-child(2){color:#111;background:#f4f4f4}
+</style>
+<style id="ot-r05">
+/* R05 · Individual plan quantities share the order form's validation and save. */
+#ot-order-card #oc-sheet [data-r05-part]{display:none!important}
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=materials] [data-r05-part=materials],
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=labour] [data-r05-part=labour]{display:block!important}
+#ot-order-card #oc-sheet :is(.r05-entry,.r05-margin,.r05-request){min-width:0;overflow-wrap:anywhere;line-height:1.35}
+#ot-order-card #oc-sheet .r05-margin,#ot-order-card #oc-sheet .r05-heading{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+#ot-order-card #oc-sheet .r05-margin{font-size:14px;color:#c5ccca;margin-top:12px}
+#ot-order-card #oc-sheet .r05-margin strong{color:#61e7bd;font-size:16px}
+#ot-order-card #oc-sheet .r05-margin .r05-negative{color:#ff9797}
+#ot-order-card #oc-sheet .r05-entry{background:#1b1d1e;border:1px solid #373b3c;border-radius:16px;padding:12px;margin:9px 0}
+#ot-order-card #oc-sheet .r05-linked{padding:9px 0 0;background:transparent;border:0;border-top:1px solid #393d3e;border-radius:0;margin:9px 0 0}
+#ot-order-card #oc-sheet .r05-heading{font-size:15px;font-weight:600;color:#f2f4f3}
+#ot-order-card #oc-sheet .r05-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0 6px}
+#ot-order-card #oc-sheet .r05-grid label,#ot-order-card #oc-sheet .r05-entry small{display:block;color:#bcc3c3;font-size:13px;font-weight:400;min-width:0;margin:0}
+#ot-order-card #oc-sheet .r05-grid label{display:flex;flex-direction:column;justify-content:flex-end;gap:5px}
+#ot-order-card #oc-sheet .r05-grid :is(input,b){box-sizing:border-box;min-width:0;width:100%;margin:0;padding:10px 8px;min-height:48px;color:#f2f4f3;font-size:16px;background:#121516;border:1px solid #485051;border-radius:12px}
+#ot-order-card #oc-sheet .r05-grid b{background:#212526;border-color:#333}
+#ot-order-card #oc-sheet .r05-grid input[aria-invalid=true]{border-color:#ff8c84}
+#ot-order-card #oc-sheet .r05-entry small:not(:empty){margin-top:7px}
+#ot-order-card #oc-sheet .r05-entry .r05-stock{color:#a6d9cd}
+#ot-order-card #oc-sheet .r05-entry .r05-low{color:#f5bf69}
+#ot-order-card #oc-sheet .r05-reset{padding:0 6px;border:none;background:transparent;color:#87bfff;min-height:48px;font-size:14px}
+#ot-order-card #oc-sheet .r05-procure{min-height:48px;color:#ffd18b;border:1px solid #796038;background:#25211b;font-size:15px;border-radius:15px;margin:8px 0;width:100%}
+#ot-order-card #oc-sheet .r05-procure:disabled{opacity:.55}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-calculator-tabs:not([hidden]){background:#232627;padding:4px;border-radius:15px;gap:1px}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-calculator-tabs button{border:0;border-radius:12px;min-height:48px}
+#ot-order-card[data-console-view=calculator] #oc-sheet [data-cc-sale-group]{min-width:0;padding:12px;border:1px solid #373b3c;background:#1b1d1e;border-radius:16px;margin:9px 0;overflow-wrap:anywhere}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-item[data-cc-sale-group] .cc-fields input{min-height:48px;border-radius:12px;padding:8px;font-size:16px;background:#121516}
+#ot-order-card #oc-sheet .cc-sale-summary{background:#1b1f20;border:1px solid #373c3e;border-radius:17px;padding:12px 12px 0}
+#ot-order-card #oc-sheet .r05-price,#ot-order-card #oc-sheet .r05-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;line-height:1.28;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#ot-order-card #oc-sheet .r05-price>div:last-child,#ot-order-card #oc-sheet .r05-breakdown>div:last-child{text-align:right}
+#ot-order-card #oc-sheet .r05-price strong{margin:0;color:#66e8bf;font-size:clamp(16px,4.7vw,22px)}
+#ot-order-card #oc-sheet .r05-price strong.r05-negative{color:#ff9797}
+#ot-order-card #oc-sheet .r05-price strong.cc-sale-total{color:#fff;font-size:clamp(17px,5.1vw,24px)}
+#ot-order-card #oc-sheet .r05-breakdown{grid-template-columns:1.11fr 1.04fr .85fr;align-items:start;font-size:clamp(13px,3.8vw,16px);margin-top:11px}
+#ot-order-card #oc-sheet .r05-breakdown small,#ot-order-card #oc-sheet .r05-price small{font-size:clamp(11px,3vw,13px)}
+#ot-order-card #oc-sheet .r05-bar{height:5px;border-radius:5px;margin:12px 0 0}
+#ot-order-card #oc-sheet .r05-breakdown small:before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 4px 2px 0;background:#ecac59}
+#ot-order-card #oc-sheet .r05-breakdown>div:nth-child(2) small:before{background:#8eaee8}
+#ot-order-card #oc-sheet .r05-breakdown>div:nth-child(3) small:before{background:#60dbb6}
+#ot-order-card #oc-sheet .r05-more{margin-top:6px;padding:0;border:0;border-top:1px solid #383d3e}
+#ot-order-card #oc-sheet .r05-more summary{display:flex;align-items:center;justify-content:space-between;font-size:13px;min-height:44px;padding:0;text-align:left}
+#ot-order-card #oc-sheet .r05-more summary small{margin:0;font-size:13px}
+#ot-order-card #oc-sheet .r05-more summary:after{content:"⌄";color:#efc37a}
+#ot-order-card #oc-sheet .r05-more[open] summary:after{transform:rotate(180deg)}
+#ot-order-card #oc-sheet .r05-more[open]{padding-bottom:10px}
+#ot-order-card #oc-sheet .r05-link{display:flex;align-items:center;gap:8px;min-height:44px;color:#c5ccca;font-size:13px}
+#ot-order-card #oc-sheet .r05-link input{flex:0 0 20px;width:20px;height:20px;min-height:20px;accent-color:#5dd7b0}
+
+dialog.oc-picker.r05-supply{max-width:min(440px,calc(100vw - 20px));max-height:92dvh;overflow:auto;overscroll-behavior:contain;color:#f5f5f5;padding:14px;box-sizing:border-box;line-height:1.35;overflow-wrap:anywhere}
+dialog.r05-supply *{box-sizing:border-box;min-width:0}
+dialog.r05-supply h3{margin:0 0 8px;font-size:19px}
+dialog.r05-supply :is(small,label){display:block;font-size:13px;color:#c1c6c7;margin:5px 0}
+dialog.r05-supply :is(select,input:not([type=checkbox])){width:100%;margin:4px 0 0;min-height:44px;background:#141617;border:1px solid #495154;font:inherit;font-size:16px;text-align:left;border-radius:12px;padding:8px;color:#f5f5f5}
+dialog.r05-supply .r05-request-line{border-block-start:1px solid #454848;padding-top:5px;margin:10px 0}
+dialog.r05-supply label.r05-include{display:flex;align-items:center;gap:8px;color:#f5f5f5;font-weight:600;font-size:15px;min-height:38px;cursor:pointer}
+dialog.r05-supply input[type=checkbox]{width:21px;height:21px;min-height:0;margin:0;padding:0;accent-color:#74d7b0;flex-shrink:0}
+dialog.r05-supply .r05-request-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+dialog.r05-supply footer{position:sticky;bottom:-14px;background:#1c1e1f;padding:7px 0 14px;border-top:1px solid #414445}
+dialog.r05-supply button{padding:10px 6px;font-size:14px;min-height:44px;width:100%;margin:3px 0}
+dialog.r05-supply button.r05-submit{background:#eebd72;color:#141617;border-color:#eebd72;font-weight:600}
+dialog.r05-supply output{display:block;color:#ffbe8e;font-size:14px}
+dialog.r05-supply [hidden]{display:none!important}
+
+
+/* R05 · Quote variants and a payment term, always separate from receipts. */
+#ot-order-card:not([data-console-view=calculator]) #oc-sheet :is(.r05-quote-mode,.r05-quote-terms),
+#ot-order-card #oc-sheet:not([data-calculator-part=quote]) :is(.r05-quote-mode,.r05-quote-terms),
+#ot-order-card #oc-sheet :is(.r05-quote-mode,.r05-quote-terms) [hidden],
+#ot-order-card #oc-sheet .r05-quote-terms[hidden]{display:none!important}
+#ot-order-card #oc-sheet .r05-quote-mode{padding:0 0 8px;min-width:0}
+#ot-order-card #oc-sheet .r05-quote-terms{margin:12px 0;padding:13px;border-radius:16px;border:1px solid #393d3e;background:#1a1c1d;overflow-wrap:anywhere}
+#ot-order-card #oc-sheet .r05-q-switch,.r05-q-dialog .r05-q-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border-radius:14px;background:#121515}
+#ot-order-card #oc-sheet .r05-q-switch button,.r05-q-dialog button{display:block;width:100%;min-height:44px;min-width:0;border:0;border-radius:11px;padding:4px;color:#c5cccb;background:transparent;font-size:clamp(13px,3.8vw,15px);font-weight:500;line-height:1.2}
+#ot-order-card #oc-sheet .r05-q-switch button[aria-pressed=true],.r05-q-dialog .r05-q-switch button{background:#374043;color:white;font-weight:600}
+#ot-order-card #oc-sheet .r05-q-line,.r05-q-dialog .r05-q-line{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px;flex-wrap:wrap}
+#ot-order-card #oc-sheet .r05-q-line strong{font-variant-numeric:tabular-nums;font-size:17px}
+#ot-order-card #oc-sheet .r05-q-advance{display:grid;grid-template-columns:minmax(0,1fr) 108px;align-items:end;gap:9px;margin:12px 0 0}
+#ot-order-card #oc-sheet .r05-q-advance label{display:block;min-width:0;color:#c2c7c7;font-size:13px}
+#ot-order-card #oc-sheet .r05-q-advance input{display:block;box-sizing:border-box;width:100%;height:52px;min-width:0;margin:6px 0 0;padding:8px 11px;border:1px solid #505658;border-radius:12px;font-size:16px;background:#121516}
+#ot-order-card #oc-sheet .r05-q-advance input[aria-invalid=true]{border-color:#ff998b}
+#ot-order-card #oc-sheet .r05-q-balance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px;border-top:1px solid #393d3e;padding-top:10px}
+#ot-order-card #oc-sheet .r05-q-balance .r05-q-line{display:block}
+#ot-order-card #oc-sheet .r05-q-balance .r05-q-line:last-child{text-align:right}
+#ot-order-card #oc-sheet .r05-q-balance strong{display:block;font-size:16px}
+#ot-order-card #oc-sheet .r05-q-balance span,#ot-order-card #oc-sheet .r05-quote-terms small,.r05-q-dialog small{display:block;color:#b7c0bf;font-size:13px;line-height:1.4;margin-top:5px}
+#ot-order-card #oc-sheet .r05-quote-terms .r05-q-error{color:#ff998b}
+#ot-order-card #oc-sheet .r05-quote-terms .r05-q-client{display:block;width:100%;min-height:48px;margin:12px 0 0;padding:8px;border-radius:12px;background:#edbd76;color:#191a1b;font-weight:600;border:0}
+dialog.r05-q-dialog{box-sizing:border-box;background:#1a1c1d;color:white;border:1px solid #454948;border-radius:17px;padding:16px;width:min(510px,94vw);max-width:94vw;max-height:88dvh;overflow:auto;overflow-wrap:anywhere}
+dialog.r05-q-dialog::backdrop{background:#000a}
+.r05-q-dialog .r05-q-line button{width:auto;color:#acd0ed}
+.r05-q-dialog .r05-q-document{background:white;color:#1b2731;padding:14px;border-radius:10px;margin:10px 0;white-space:pre-wrap;user-select:text;-webkit-user-select:text;font:15px/1.5 system-ui,sans-serif}
 </style>

@@ -350,20 +350,26 @@ function open(ctx,initial){
  const current=ctx.load;
  const ownTerms=current().calculationV1?.terms||current().importedTermsV1;
  const inheritedNorms=ctx.inheritedNorms?.();
- let cfg=model.terms(ownTerms|| (inheritedNorms?{norms:inheritedNorms}:undefined)), estimates=null;
+ const baseTerms=ownTerms|| (inheritedNorms?{norms:inheritedNorms}:undefined);
+ const directory=()=>root.OtR05Norms?.context(current(),ctx.sills?.());
+ let cfg=model.terms(root.OtR05Norms?.terms(baseTerms,directory())??baseTerms), estimates=null;
  let measuredCache=null;
  function measuredPlan(){
   const order=current(),spec=ctx.measure();
   const terms=order.calculationV1?.terms??order.importedTermsV1??{norms:ctx.inheritedNorms?.()};
   const cuttingSettings=ctx.cuttingSettings?.()??order.cuttingSettings;
   const key=JSON.stringify([spec,terms,cuttingSettings,order.calculationV1?.chosen,
-   order.importedTermsV1?.format,order.normCostOverridesV1]);
-  if(measuredCache?.key!==key)measuredCache={key,result:model.measuredCostPlan({order,spec,terms,cuttingSettings})};
+   order.importedTermsV1?.format,order.normCostOverridesV1,ctx.sills?.(),root.otStorage?.getItem('otkos31_tx_directories_v1')]);
+  if(measuredCache?.key!==key)measuredCache={key,result:model.measuredCostPlan({order,spec,terms,cuttingSettings,sills:ctx.sills?.()})};
   return measuredCache.result;
  }
  function currentCostSource(){
   const order=current();
-  if(!Array.isArray(order.importedCostsV1))return model.productionCostSource({plan:measuredPlan().variant});
+  if(!Array.isArray(order.importedCostsV1)){
+   const source=model.productionCostSource({plan:measuredPlan().variant});
+   if(source.incomplete)throw Error('Для расчёта укажите цены материалов.');
+   return source;
+  }
   if(!order.importedCostsV1.length)return null;
   return order.importedCostLinksV1?.length?
    model.productionCostSource({order,spec:ctx.measure(),sills:ctx.sills?.()}):model.productionCostSource({order});
@@ -377,6 +383,7 @@ function open(ctx,initial){
  const firstPlan=ctx.fromProgress&&!current().quoteDraftsV1&&!current().quoteVersionsV1?.length&&
   !current().preEstimate&&!current().commercialOffer;
  let measuredRows=false;
+ if(initial==='quote'&&['simple','extended'].includes(ctx.consoleAction))draft.mode=ctx.consoleAction;
  if(firstPlan){
   const rows=ctx.works();
   measuredRows=rows.length>0;
@@ -557,13 +564,13 @@ function open(ctx,initial){
   function calculated(){return model.applyMeasuredCostOverrides(base,working);}
   function refresh(){
    review.replaceChildren();
-   try{total.textContent='Итого: '+rub(calculated().total/100);}
+   try{const c=calculated();total.textContent=c.missingMaterials?.length?'Укажите цены материалов':'Итого: '+rub(c.total/100);}
    catch(e){total.textContent=e.message;}
   }
   function draw(){
    list.replaceChildren();
    if(!base)return;
-   for(const baseRow of base.costs){
+   for(const baseRow of [...base.costs,...(base.missingMaterials??[])]){
     const key=baseRow.costKey;
     const detail=fold(list,'');detail.dataset.costRow='';
     const title=detail.querySelector('summary');
@@ -578,7 +585,7 @@ function open(ctx,initial){
      catch(e){amounts.textContent=e.message;}
     };
     for(const [field,label] of [['qty','Количество'],['price','Цена, ₽']]){
-     const f=input(detail,label,value(field));
+     const f=input(detail,label,value(field)??'');
      if(field==='qty'&&baseRow.qtyLocked){
       f.readOnly=true;el('small','Метраж этой работы берётся из замеров.',detail);continue;
      }
@@ -626,7 +633,8 @@ function open(ctx,initial){
   },group);
   const check=button('Предпросмотр плановых затрат',()=>{
    assertCurrent();review.replaceChildren();const next=calculated(),key=JSON.stringify(working);
-   el('p','Плановая себестоимость: '+rub(prior.total/100)+' → '+rub(next.total/100),review);
+   const sum=v=>v.missingMaterials?.length?'не все цены указаны':rub(v.total/100);
+   el('p','Плановая себестоимость: '+sum(prior)+' → '+sum(next),review);
    button('Сохранить плановые затраты',()=>{
     assertCurrent();if(JSON.stringify(working)!==key)throw Error('Данные изменились. Повторите предпросмотр.');
     calculated();ctx.save({normCostOverridesV1:structuredClone(working)});
@@ -928,6 +936,7 @@ function open(ctx,initial){
    cfg=get();
    const key=JSON.stringify(spec)+JSON.stringify(cfg);
    const plan=model.compare(spec,cfg);
+   root.OtR05Norms?.apply(plan,directory(),shared);
    estimates={key,result:plan};
    show(plan);
   };
@@ -942,12 +951,13 @@ function open(ctx,initial){
     try{return model.applyMeasuredCostOverrides(v,overrides);}
     catch(e){return {...v,sheets:null,error:e.message};}
    });
-   const valid=variants.filter(x=>x.sheets).sort((a,b)=>a.total-b.total);
+   const valid=variants.filter(x=>x.sheets&&!x.missingMaterials?.length).sort((a,b)=>a.total-b.total);
    if(valid.length)el('p','Минимальные плановые затраты: '+valid[0].title+' · '+rub(valid[0].total/100),result);
    for(const v of variants){
-    const row=fold(result,v.title+(v.error?' · вариант недоступен':' · '+v.sheets.length+' лист. · '+rub(v.total/100)),false);
+    const row=fold(result,v.title+(v.error?' · вариант недоступен':' · '+v.sheets.length+' лист. · '+(v.missingMaterials?.length?'нужны цены':rub(v.total/100))),false);
     if(v.error){el('p',v.error,row);continue;}
-    el('p','Панели '+rub(v.panel/100)+' · остаток на последнем листе '+Math.round(v.largest.w)+'×'+Math.round(v.largest.h)+' мм',row);
+    for(const a of v.missingMaterials??[])el('p',a.name+' · '+a.qty+' '+a.unit+' · укажите закупочную цену',row);
+    el('p','Панели '+(v.panel==null?'—':rub(v.panel/100))+' · остаток на последнем листе '+Math.round(v.largest.w)+'×'+Math.round(v.largest.h)+' мм',row);
     el('p',Object.entries(modes).map(([key,title])=>title+' · '+(v.modes[key]?.sheets??'—')).join(' / '),row);
     for(const a of v.costs)el('p',a.name+' · '+a.qty+' '+a.unit+' · '+rub(a.amount/100),row);
     const maps=fold(row,'Карты листов и маркировка деталей');
@@ -965,7 +975,7 @@ function open(ctx,initial){
       ctx.save({calculationV1,cuttingSettings});
      }
      normative?.load();
-     status.textContent='Выбран формат '+v.title+' · '+rub(v.total/100);
+     status.textContent='Выбран формат '+v.title+' · '+(v.missingMaterials?.length?'нужны цены':rub(v.total/100));
     },row);
    }
   }
@@ -1550,6 +1560,7 @@ function open(ctx,initial){
    if(Array.isArray(order.importedCostsV1)){
     try{
      const {plan,variant}=committedPlan();
+     if(variant.missingMaterials?.length)throw Error('Укажите цены материалов');
      const savedPlan=model.finance(offer.total,variant.total,{...plan.config,fee:draft.fee??plan.config.fee,vat:draft.vat});
      const currentPlan=estimate(offer.total,baseCost(),fee);
      if(['cost','profit','perDay'].some(key=>savedPlan[key]!==currentPlan[key])){

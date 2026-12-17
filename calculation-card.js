@@ -24,6 +24,9 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  const work=structuredClone(order);
  if(!work.quoteDraftsV1&&offer)work.quoteDraftsV1=model.quoteDraftFromVersion(offer);
  const draft=work.quoteDraftsV1;
+ const originalMode=draft?.mode;
+ let quoteTools=null,calculator=null;
+ const quoteSettingsChanged=()=>draft?.mode!==originalMode||quoteTools?.dirty();
  const editable=otCalculationCard.editable(order);
  const sale=draft?.[draft.mode];
  const hasDraft=Array.isArray(sale)&&sale.length>0;
@@ -180,9 +183,9 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  function gate(){
   for(const f of fields)if(f.kind!=='quote')f.input.readOnly=!allow.checked;
   const b=materials.body.querySelector('[data-edit-list]');
-  const dirty=fields.some(f=>f.input.value!==f.input.defaultValue);
+  const dirty=quoteSettingsChanged()||fields.some(f=>f.resetNorm||f.input.value!==f.input.defaultValue);
   if(b)b.disabled=!allow.checked||dirty;
-  for(const link of host.querySelectorAll('button[data-oc-route],button[data-console-open]'))link.disabled=dirty;
+  for(const link of host.querySelectorAll('button[data-oc-route],button[data-console-open],button[data-r05-procure]'))link.disabled=dirty;
   onDirty?.(dirty);
  }
  allow.onchange=gate;
@@ -235,7 +238,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    for(const d of mainSections.values())d.hidden=d!==quote.d;
    select('КП');
    if(part==='quote')renderSaleRows();
-   saleEmpty.hidden=part==='quote'||saleItems.some(r=>part==='labour'?r.group==='labour':r.group!=='labour');
+   saleEmpty.hidden=part==='quote'||calculator?.hasGroup(part)||saleItems.some(r=>part==='labour'?r.group==='labour':r.group!=='labour');
    saleEmpty.textContent=part==='labour'?'Нет отдельных продажных позиций монтажа.':'Нет отдельных продажных позиций материалов и доставки.';
   }
   for(const [id,title] of [['materials','Материалы'],['labour','Монтаж'],['quote','КП']])
@@ -279,9 +282,10 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   lineSums.push({sum,row});
   if(kind==='quote'&&saleSummary){
    const group=otCalculationCard.commercialGroup(row,draft?.categories?.[draft.mode]?.[index],draft?.mode??offer?.mode);
-   item.dataset.ccSaleGroup=group;saleItems.push({row,group});
+   item.dataset.ccSaleGroup=group;saleItems.push({row,group,item,index});
    if(group==='other')el(item,'small','Без категории / прочее','cc-sale-kind');
   }
+  if(!canWrite&&price==null){el(item,'small',num(qty)+' '+unit+' · нет цены');return;}
   if(!canWrite){el(item,'small',(kind==='quote'?saleNum(qty):num(qty))+' '+unit+' × '+(kind==='quote'?saleNum(price)+' ₽':rub(price)));return;}
   const grid=el(item,'div',null,'cc-fields');
   // A single transport service has the same amount and unit price. Keep
@@ -317,6 +321,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    fields.push({input,row,col,name,kind});
   }
  }
+ const sets=new Map();
  (hasDraft?sale:offer?.rows||[]).forEach((r,i)=>position(quote.body,r,'quote',i,editable&&hasDraft));
  if(saleSummary){
   salePreview=el(quote.body,'details',null,'cc-sale-preview');
@@ -328,7 +333,37 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   saleTable=el(saleTable,'tbody');
   salePreview.addEventListener('toggle',renderSaleRows);
  }
+ if(hasDraft)sets.set(originalMode,[...saleItems]);
+ function switchMode(mode){
+  if(!editable||!['simple','extended'].includes(mode))return;
+  if(!hasDraft||!draft[mode]?.length){
+   // The existing editor handles creating a new quote. It does not replace the other set.
+   const open=openEditor(quote.body,'',mode);
+   open.hidden=true;open.click();open.remove();
+   return;
+  }
+  if(mode===draft.mode)return;
+  if(fields.some(f=>f.kind==='quote'&&f.input.getAttribute('aria-invalid')==='true')){
+   note.textContent='Исправьте количество или цену перед сменой формы КП.';return;
+  }
+  calculator?.clear();
+  for(const entry of saleItems)entry.item.remove();
+  saleItems.length=0;draft.mode=mode;
+  if(sets.has(mode))saleItems.push(...sets.get(mode));
+  else{
+   const from=fields.length;
+   draft[mode].forEach((r,i)=>position(quote.body,r,'quote',i,editable));
+   sets.set(mode,[...saleItems]);
+   for(const f of fields.slice(from)){
+    f.input.defaultValue=f.input.value;f.input.addEventListener('input',()=>{f.resetNorm=false;refresh();});
+   }
+  }
+  for(const {item} of saleItems)quote.body.insertBefore(item,salePreview);
+  calculator?.build();refresh();
+ }
  const restore=button(quote.body,'Восстановить КП',()=>{
+  quoteTools?.reset();
+  if(hasDraft&&draft.mode!==originalMode)switchMode(originalMode);
   for(const f of fields)if(f.kind==='quote')f.input.value=f.input.defaultValue;
   refresh();
  });
@@ -366,9 +401,19 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   return rows;
  }
  const groups=displayGroups(source);
+ const missing=source?.missingMaterials??[];
+ const materialRows=[...groups.materials,...missing];
+ const procure=parent=>{
+  if(!materialRows.length||!editable||!window.OtR05Supply)return;
+  const b=button(parent,'Закупка по дефициту',()=>window.OtR05Supply.open({
+   order,rows:materialRows,fresh:packet?.fresh,onSaved:reset
+  }));
+  b.className='cc-link r05-procure';b.dataset.r05Procure='';
+  return b;
+ };
  if(integratedMeasurements){
   const supply=el(host,'section',null,'vc-hub');
-  supply.id='oc-supply';supply.hidden=true;supply.r04Materials=groups.materials;
+  supply.id='oc-supply';supply.hidden=true;supply.r04Materials=materialRows;procure(supply);procure(materials.body);
   el(supply,'h2','Закупки');
   el(supply,'small',groups.materials.length?'План потребности. Получение и оплата учитываются отдельно на складе.':'В плане нет материалов.');
   for(const row of groups.materials){
@@ -395,8 +440,17 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    for(const f of fields)if(f.row===row){f.target=raw;f.key=normal?.costKey;}
   }
  }
+ // A material without a price still participates in demand and supplier selection.
+ for(const [i,r] of missing.entries()){
+  const row=[r.name,r.unit,r.qty,null];
+  position(materials.body,row,'materials','missing'+i,editable,false);
+  for(const f of fields)if(f.row===row){
+   f.key=r.costKey;f.missing=true;
+   if(f.col===3){f.input.value='';f.input.placeholder='Цена заказа';}
+  }
+ }
  const indicators=['Оплачиваемый объём КП, п.м.','По замерам с подоконниками, п.м.','Цена за п.м. КП','Затраты на п.м. замера','Маржа','План по '+version+' при сохранённых затратах','Отклонение от плана'].map(l=>metric(analysis.body,l));
- const saved=offer&&source?model.savedQuoteFinance(order,offer,source.total):null;
+ const saved=offer&&source&&!source.incomplete?model.savedQuoteFinance(order,offer,source.total):null;
  el(docs.body,'p','Несохранённые правки в документы не попадают.');
  route(docs.body,'Открыть PDF и комплект документов','docs');
  const report=el(analysis.body,'div',null,'cc-report');
@@ -521,13 +575,22 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  function refresh(){
   changes=null;apply.disabled=true;
   if(priceHint)priceHint.textContent='Проверить расчёт';
-  const changed=fields.filter(f=>f.input.value!==f.input.defaultValue);
+  const changed=fields.filter(f=>f.resetNorm||f.input.value!==f.input.defaultValue);
+  if(quoteSettingsChanged())changed.push({kind:'quote'});
   actions.hidden=!changed.length;
   const draftActive=ownDraft||changed.some(f=>f.kind==='quote');
   restore.hidden=!changed.some(f=>f.kind==='quote');
   let error=sourceError;
   if(variant)work.normCostOverridesV1=structuredClone(order.normCostOverridesV1??{});
-  for(const {input,row,target,col,name,key} of fields){
+  for(const {input,row,target,col,name,key,missing:unset,resetNorm} of fields){
+   if(resetNorm&&key){
+    const changes=work.normCostOverridesV1.changes;
+    delete changes[key][col===2?'qty':'price'];
+    if(!Object.keys(changes[key]).length)delete changes[key];
+   }
+   if((unset||resetNorm)&&col===3&&!input.value.trim()){
+    row[col]=null;input.setAttribute('aria-invalid','false');continue;
+   }
    const str=input.value.trim().replace(',','.');
    const v=/^(?:\d+\.?\d*|\.\d+)$/.test(str)?Number(str):NaN;
    const valid=Number.isFinite(v)&&v>=0&&(col!==2||v>0||!!key||(target&&Number(input.defaultValue)===0))&&Number.isSafeInteger(Math.round(v*1000));
@@ -535,7 +598,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    if(!valid)error=error||'Проверьте '+(col===2?'количество':'цену')+' — '+name;
    row[col]=v;
    if(target)target[col]=v;
-   if(key&&input.value!==input.defaultValue){
+   if(key&&!resetNorm&&input.value!==input.defaultValue){
     const overrides=work.normCostOverridesV1;
     const field=col===2?'qty':'price';
     if(key.startsWith('added:'))overrides.added.find(r=>r.id===key.slice(6))[field]=v;
@@ -571,10 +634,13 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   for(const b of host.querySelectorAll('[data-edit-list]'))b.disabled=!!changed.length;
   gate();
   let q=null,quoteError=null;
-  try{q=hasDraft?model.draftQuote(work):offer;}catch(e){quoteError=e;}
+  try{quoteTools?.check();q=hasDraft?model.draftQuote(work):offer;}catch(e){quoteError=e;}
   refreshCommercial(q,draftActive);
+  quoteTools?.update(q);
+  calculator?.sync(q);
   try{
    for(const {sum,row} of lineSums){
+    if(row[3]==null){sum.textContent='Нужна цена';continue;}
     try{sum.textContent=rub(window.OtOrderShared.lineCents(row[2],row[3])/100);}catch{sum.textContent='—';}
    }
    if(error)throw Error(error);
@@ -583,12 +649,14 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    stats.hidden=perUnit.hidden=!q;
    basis.hidden=!q&&!changed.length&&!incompleteCost;
    const current=imported||changed.some(f=>f.key)?sourceFor(work):source;
+   const partial=!!current?.incomplete;
+   if(partial)preview.incomplete=true;
    const rows=displayGroups(current);
    const by=id=>rows[id].length?rows[id].reduce((sum,r)=>sum+r.amount,0)/100:null;
-   const cost=current?current.total/100:null;
-   const impact=priceImpact(q,current?.total??null);
+   const cost=current&&!partial?current.total/100:null;
+   const impact=partial?null:priceImpact(q,current?.total??null);
    if(priceHint)priceHint.textContent=impact?.hint??(order.pricingScenarioV1?'Открыть подбор':cost>0?'Сравнить варианты':'Задать цену');
-   const details=window.OtCalcPacket.live(report,{q,source:current,spec:physical,sills,facts:packet.facts,prior,planOrder:work,example:order.id==='calc-ui-r04'&&order.testFixtureR04V1===true});
+   const details=window.OtCalcPacket.live(report,{q,source:partial?null:current,spec:physical,sills,facts:packet.facts,prior,planOrder:work,example:order.id==='calc-ui-r04'&&order.testFixtureR04V1===true});
    const result=details.result;
    const income=q?.total,profit=result?.profit;
    // Only commercial quantities can define a selling price per unit.
@@ -599,7 +667,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    const linear=q?.rows?.filter(r=>/^(м|пм|мп|погм|погонныйметр)$/.test(r[1].toLowerCase().replace(/[\s./-]/g,''))).reduce((n,r)=>n+r[2],0);
    amount.textContent=rub(income);
    [rub(cost),rub(profit),pct(result?.margin)].forEach((v,i)=>totals[i].textContent=v);
-   summary(q,details,by,current);calcCopy.disabled=!q;
+   summary(q,details,by,partial?null:current);calcCopy.disabled=!q||partial;
    costEnd.textContent=planned.textContent;
    if(q){
     exportQuote=q;
@@ -615,6 +683,12 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    if(!q||cost===null)warning.textContent=!q&&cost===null?'Начните с замеров или добавьте позиции КП.':!q?'Без КП прибыль и комиссии не рассчитаны.':'Без сметы прибыль не рассчитана.';
    Object.assign(preview,{revenue:income??null,cost,planned:details.full??null,profit:profit??null,margin:result?.margin??null,
     measured:details.measured,linear:details.linear,materials:by('materials'),labour:by('labour')});
+   if(partial){
+    warning.textContent='Расчёт неполный · укажите закупочные цены в материалах.';
+    for(const node of [subtotals.materials,panels.materials.value,planned,costEnd,earn,margin])node.textContent='—';
+    preview.cost=preview.planned=preview.profit=preview.margin=preview.materials=null;
+    bar.hidden=true;calcCopy.disabled=true;
+   }
    const delta=saved?.profit!=null&&profit!=null?Math.round((profit-saved.profit)*100)/100:null;
    for(const node of indicators.slice(-2))node.parentElement.hidden=!offer||(!draftActive&&!changed.length);
    [paid.metres?num(paid.metres):'—',measured?num(measured):'—',paid.metres?rub(income/paid.metres):'—',measured&&cost!=null?rub(cost/measured):'—',pct(result?.margin),rub(saved?.profit),rub(delta)].forEach((v,i)=>indicators[i].textContent=v);
@@ -624,17 +698,19 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    if(changed.some(f=>f.kind==='quote'))changes.quoteDraftsV1=work.quoteDraftsV1;
    if(changed.some(f=>f.target))changes.importedCostsV1=work.importedCostsV1;
    if(changed.some(f=>f.key))changes.normCostOverridesV1=work.normCostOverridesV1;
-   const before=changes.importedCostsV1||changes.normCostOverridesV1?rub(source.total/100)+' → ':'';
+   const before=!source?.incomplete&&(changes.importedCostsV1||changes.normCostOverridesV1)?rub(source.total/100)+' → ':'';
    note.textContent='Смета без комиссий '+before+rub(cost)+'. '+(q?
     'КП '+rub(income)+' · прибыль '+rub(profit)+' · маржа '+pct(result?.margin)+'.':'КП не задано.');
    if(changed.length&&impact)el(note,'small',impact.text).dataset.priceImpact='';
    else if(changed.length)note.textContent+=' Сохраняются только черновик и план.';
+   if(partial)note.textContent='Не все цены известны. План можно сохранить и дополнить после закупки.';
    apply.disabled=!changed.length;
   }catch(e){
    if(changed.length)note.textContent=e.message;
    else warning.textContent='Расчёт неполный · '+e.message;
    preview.incomplete=true;
   }
+  calculator?.summary(preview);
   onSummary?.(preview);
  }
  if(editable){
@@ -642,7 +718,14 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   b.type='button';b.dataset.editList='materials';
   b.onclick=()=>window.otCalculationEditor({order,variant,source,sourceFor,save,packet});
  }
- for(const f of fields){f.input.defaultValue=f.input.value;f.input.addEventListener('input',refresh);}
+ if(integratedMeasurements){
+  quoteTools=window.OtR05Quote?.mount({host,body:quote.body,before:quote.body.firstChild,work,offer,
+   editable,refresh,button,el,money,rub,switchMode,activeMode:()=>draft?.mode??offer?.mode});
+  calculator=window.OtR05Calculator?.mount({host,order,quote,saleSummary,saleItems,salePreview,
+   fields,groups,missing,editable,imported,variant,variantFor,el,button,procure,rub,num,pct,refresh,
+   activeMode:()=>draft?.mode??offer?.mode});
+ }
+ for(const f of fields){f.input.defaultValue=f.input.value;f.input.addEventListener('input',()=>{f.resetNorm=false;refresh();});}
  apply.onclick=()=>{
   refresh();if(!changes||apply.disabled)return;
   try{save(changes);}catch(error){note.textContent=error.message;}
