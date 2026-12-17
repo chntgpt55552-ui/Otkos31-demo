@@ -307,7 +307,7 @@ test('a missing stage link preserves posted wages and leaves actual cost and pro
 });
 
 test('ambiguous legacy crew cash is preserved, cannot be frozen or posted again, and blocks closing',()=>{
- const {guard,protect,migrate,review}=vm.runInNewContext([
+ const {guard,protect,migrate,review,view}=vm.runInNewContext([
   decimalMoney, section('const otCashKinds =','function otSameData('),
   section('function txSettled(', '\n'),
   section('function otStatusIssues(', 'function otStatusIcon('),
@@ -315,7 +315,7 @@ test('ambiguous legacy crew cash is preserved, cannot be frozen or posted again,
   section('function cashTotalsFor(', 'function orderProfitFor('),
   section('function orderProfitFor(', 'window.otWorkAnalytics ='),
   section('function otUnpaidOther(', 'function otJointAnalytics('),
-  '({guard:otStatusGuard,protect:otProtectAmbiguousCrewPayments,migrate:migrateLegacyBrigadePayments,review:otCrewPaymentsForReview})'
+  '({guard:otStatusGuard,protect:otProtectAmbiguousCrewPayments,migrate:migrateLegacyBrigadePayments,review:otCrewPaymentsForReview,view:otDebtView})'
  ].join('\n'),{OtOrderFinanceBreakdown:api,OtFullReviewImport:require('../full-review-import.js'),money:n=>String(n)+' ₽'});
  const name='Бригада: Учебная';
  const sale={...slope,qty:2,done:true};
@@ -326,6 +326,11 @@ test('ambiguous legacy crew cash is preserved, cannot be frozen or posted again,
  const rows=[sale,first,second,pay,income];
  const copy=structuredClone(rows);
  assert.equal(review(rows).length,1);
+ const display=view(rows);
+ assert.equal(display.obligations,null);
+ assert.equal(display.salaryOwed,null);
+ assert.equal(display.afterPayouts,null);
+ assert.equal(display.review[0],pay);
  assert.deepEqual(JSON.parse(JSON.stringify(migrate(rows))),copy);
  assert.deepEqual(rows,copy);
  assert.doesNotThrow(()=>protect(rows,rows));
@@ -340,6 +345,8 @@ test('ambiguous legacy crew cash is preserved, cannot be frozen or posted again,
  const exact=[sale,first,second,income,{...pay,amount:200,stageWageIdV1:first.id},
   {...pay,id:'pay-b',amount:200,stageWageIdV1:second.id}];
  assert.equal(review(exact).length,0);
+ assert.equal(view(exact).obligations,0);
+ assert.equal(view(exact).salaryOwed,0);
  assert.doesNotThrow(()=>guard({orders:[order],journal:exact},{orders:[closed],journal:exact}));
  assert.equal(review([sale,first,{...second,orderId:'other'},pay]).length,0);
  assert.equal(review([sale,first,{...second,done:false},pay]).length,0);

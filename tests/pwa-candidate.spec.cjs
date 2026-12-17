@@ -1165,11 +1165,11 @@ test('replacement crew payments survive restore and reject the schema-10 reader 
  }
 });
 
-test('DEV-006 exact 31.50.10 to 31.50.9 and new candidate rollback preserve the schema 11 journal',async({browser})=>{
+test('DEV-006 exact 31.50.11 to 31.50.10 and new candidate rollback preserve the schema 11 journal',async({browser})=>{
  test.setTimeout(75000);
  const refs=[
-  ['31.50.9','f455dc0f981a2a28b756a158f749844b8c4ebe88'],
-  ['31.50.10','7503df60a353d7603e56beda68b82f2ef744ab8d']
+  ['31.50.10','7503df60a353d7603e56beda68b82f2ef744ab8d'],
+  ['31.50.11','1dc4ba03a24555d32d6b4c5383353f35a645dedd']
  ];
  const versions=refs.map(([v,sha])=>{
   // Modern index.html exceeds the default 1 MiB child-process buffer.

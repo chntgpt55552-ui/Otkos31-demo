@@ -910,7 +910,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.11';
+window.otVersion = '127-preview31.50.12';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -3250,16 +3250,16 @@ function otR04Finance(view){
   if(root!==String(order.id))add(host,'small','По подпроекту «'+order.name+'»');
   const wages=tx.filter(t=>t.kind==='salaryPlan'&&!otStageWageBudget(t));
   const recipient=wages.length&&wages.every(t=>t.brigadeId)?'бригаде':'за работы';
-  const crewReview=otCrewPaymentsForReview(tx);
+  const debtView=otDebtView(tx,summary),crewReview=debtView.review;
   pair(host,crewReview.length?'Я должен · требуется сверка':summary.salaryOwed>0&&!summary.unpaidOther?'Я должен '+recipient:'Я должен',
-   crewReview.length?'—':amount(summary.obligations));
+   amount(debtView.obligations));
   otRenderHistoricalReview(host,order,crewReview,'crew');
   const unlinked=new Set(window.OtOrderFinanceBreakdown.unlinkedStages(tx));
   otRenderHistoricalReview(host,order,[...unlinked],'stage');
   if(summary.salaryOwed>0){
    const stages=wages.filter(t=>!unlinked.has(t)&&window.OtOrderFinanceBreakdown.isStageWage(t)&&t.done&&t.brigadeId&&
     otDateValid(t.date)&&otStageAccess(t.orderId,ids)!=='locked'&&otStageBalance(t,database.journal).available>0);
-   if(summary.unpaidOther)pair(host,'В том числе '+recipient,amount(summary.salaryOwed));
+   if(summary.unpaidOther)pair(host,'В том числе '+recipient,amount(debtView.salaryOwed));
    const target=stages.length>1?add(host,'details'):host;
    if(stages.length>1)add(target,'summary','Выплаты бригадам · '+stages.length);
    for(const [index,stage] of stages.entries()){
@@ -3423,7 +3423,7 @@ function showOrderCard({id}, captureScroll = true){
 
  const {tx,summary,hasWork,actualProfit}=otCardJournalFacts(o);
  const {accrued,performed,received,cashIncome,customerRefunds,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=summary;
- const debtNeedsReview=otCrewPaymentsForReview(tx).length>0;
+ const debtView=otDebtView(tx,summary),debtNeedsReview=debtView.review.length>0;
  const childOrder=o.parent!=null&&o.parent!=='';
  const projectDebt=childOrder?financialSummary(otReceivableScope(o.id).entries,database.orders):summary;
  const fmt=n=>n==null?'—':money(n);
@@ -3457,7 +3457,7 @@ function showOrderCard({id}, captureScroll = true){
   [hasWork?'contract':'quote',hasWork?(children.length?'Начислено по проекту':'Начислено'):'Цена по КП',hasWork?accrued:approvedPrice,'#eee',!hasWork&&approvedPrice!==null?'Начислений нет':''],
   ['payments','Получено',hasWork||hasPayment?received:null,'#65d59a'],
   ['receivable','Мне должны',hasWork||projectDebt.accrued>0?projectDebt.receivable:null,'#e6ad55',childOrder?'По проекту целиком':''],
-  ['obligations','Я должен',tx.length&&!debtNeedsReview?summary.obligations:null,'#ed7777',debtNeedsReview?'Требуется сверка':''],
+  ['obligations','Я должен',tx.length?debtView.obligations:null,'#ed7777',debtNeedsReview?'Требуется сверка':''],
  ];
  $('oc-summary').innerHTML=blocks.map(([key,label,n,color,note])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"'+(key==='obligations'&&debtNeedsReview?' data-crew-review':'')+'><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b>'+(note?'<small>'+safe(note)+'</small>':'')+'</button>').join('');
  $('oc-drill').hidden=true;
@@ -4829,7 +4829,7 @@ function openOrderCard(id) {
 }
 $('oc-back').addEventListener('click', () => {if(otAllowCardTransition())otNavigation.back('card');});
 function otCardBranch(entries,key){
- const kinds={contract:['accrual','orderDiscount','orderAdjustment','payment','customerRefund'],profit:['accrual','orderDiscount','orderAdjustment','executionReversal','salaryPlan','stockOut','stockReturn','expense','tax'],receivable:['accrual','orderDiscount','orderAdjustment','payment','customerRefund'],obligations:['salaryPlan','salaryPay','expense','purchase']};
+ const kinds={contract:['accrual','orderDiscount','orderAdjustment','payment','customerRefund'],profit:['accrual','orderDiscount','orderAdjustment','executionReversal','salaryPlan','stockOut','stockReturn','expense','tax'],receivable:['accrual','orderDiscount','orderAdjustment','payment','customerRefund'],obligations:['salaryPlan','salaryPay','expense','purchase','toolPurchase']};
  return entries.filter(t=>{
   if(!kinds[key]?.includes(t.kind))return false;
   if(key==='receivable'&&['orderDiscount','payment','customerRefund'].includes(t.kind))return txSettled(t);
@@ -6490,7 +6490,7 @@ function otRenderHistoricalReview(host,order,rows,kind,expanded=false){
  for(const t of rows){
   const owner=byId.get(String(t.orderId));
   const entry=add(review,'div');entry.dataset.reviewEntry=String(t.id);
-  add(entry,'strong',[owner?.name||order.name,stage?(t.name||'Начисление'):(t.brigadePayTo||t.person||'Получатель не указан')].join(' · '));
+  add(entry,'strong',[owner?.name||order?.name||'Заказ',stage?(t.name||'Начисление'):(t.brigadePayTo||t.person||'Получатель не указан')].join(' · '));
   add(entry,'small',[otStageDates(t),stage?t.person:t.name,(stage?'Начислено ':'Выплачено ')+money(otLineCents(t)/100),
    t.account?'Счёт '+t.account:null,'ID '+t.id].filter(Boolean).join(' · '));
   const links=[otHasId(t.workId)?'Работа ID '+t.workId:null,otHasId(t.brigadeId)?'Бригада ID '+t.brigadeId:null,
@@ -6524,6 +6524,21 @@ function otCrewPaymentsForReview(rows){
   return !g||g.unallocatedPaid>g.unallocated||g.commonAdvance>0||
    [...g.members.values()].some(m=>m.paid>m.earned);
  });
+}
+// The calculation stays unchanged; every debt surface uses the same
+// read-only presentation over a complete, explicitly selected order scope.
+// Period filters select journal rows, never the evidence used to settle debt.
+function otDebtView(rows,summary=financialSummary(rows)){
+ const review=otCrewPaymentsForReview(rows);
+ const mask=value=>review.length?null:value;
+ return {review,obligations:mask(summary.obligations),salaryOwed:mask(summary.salaryOwed),
+  afterPayouts:mask(summary.afterPayouts)};
+}
+function otDebtReviewHTML(order,rows,view=otDebtView(rows)){
+ const host=document.createElement('div');
+ otRenderHistoricalReview(host,order,view.review,'crew');
+ otRenderHistoricalReview(host,order,window.OtOrderFinanceBreakdown.unlinkedStages(rows),'stage');
+ return host.innerHTML;
 }
 // Do not reject historical backups; protect only newly posted cash movements
 // and prohibit allocating a new payment while its recipient is ambiguous.
@@ -6902,7 +6917,8 @@ function calcView(){
  const historicalNote=p.historicalPaidWorks.requiresReconciliation?`<div class="az-calc-note">Исторически оплаченные работы: ${money(p.historicalPaidWorks.cents/100)} (${p.historicalPaidWorks.count}). Требуется сверка с журналом. Сумма не добавлена к начислениям, выплатам или себестоимости; прибыль отражает только журнал.</div>`:'';
  const stockDetails=`Списано со склада: ${money(p.stockUsed)}. Осталось по плану: ${money(p.stockExpected)}. Закупка на общий склад не считается повторным расходом заказа.`;
  const brigadeDetails=brigadeMemberBalances(database.journal.filter(t=>String(t.orderId)===String(activeOrder))).map(g=>`<div class="az-calc-note"><strong>${escape(g.crew)}${g.brigadeId!=null?' · ID '+escape(String(g.brigadeId)):''}</strong>${[...g.members.values()].map(m=>`<div>${escape(m.name)}: начислено ${money(m.earned/100)}, выплачено ${money(m.paid/100)}, ${m.earned>=m.paid?'остаток':'аванс'} ${money(Math.abs(m.earned-m.paid)/100)}</div>`).join('')}<div>Без распределения: ${money(g.unallocated/100)}. Общие выплаты: ${money(g.commonPaid/100)}. Остаток без распределения: ${money(brigadeCommonBalance(g).due/100)}. Общий аванс: ${money(brigadeCommonBalance(g).advance/100)}.</div><small>Общие выплаты сначала погашают нераспределённое начисление, затем остатки участников пропорционально.</small></div>`).join('');
- const wageDetails=`Зарплата по прогнозу: ${money(p.salaryAll)}. Начислено: ${money(financialSummary(calcTx).salaryAccrued)}. Выплачено: ${money(paidSalary)}. К выплате: ${money(wageDebtFor(calcTx))}. По выполненным видам работ сопоставлено: ${money(p.salaryMatched)}.`;
+ const debtView=otDebtView(calcTx);
+ const wageDetails=`Зарплата по прогнозу: ${money(p.salaryAll)}. Начислено: ${money(financialSummary(calcTx).salaryAccrued)}. Выплачено: ${money(paidSalary)}. К выплате: ${money(debtView.salaryOwed)}${debtView.review.length?' · требуется сверка':''}. По выполненным видам работ сопоставлено: ${money(p.salaryMatched)}.`;
  const workRows=calcTx.filter(t=>t.kind==='accrual').map(t=>`<div class="az-calc-line"><span>${escape(t.name)}<small style="display:block;color:#999">${txSettled(t)?'✓ Выполнено':'Не выполнено'}</small></span><strong>${money(sum(t))}</strong></div>`).join('')||'<p class="az-calc-note">Виды работ пока не добавлены.</p>';
  return `<div class="az-calc-section"><h3>Финансовый результат · за всё время заказа</h3><div class="az-calc-grid"><div class="az-calc-kpi"><small>Прибыль сейчас</small><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong><p class="az-calc-note">${p.current===null?'Проверьте этапы работ и себестоимость':p.completedCount+' из '+p.workCount+' видов работ выполнено'}</p></div><div class="az-calc-kpi"><small>Прогноз прибыли</small><strong class="${p.forecast>=0?'az-green':'az-red'}">${money(p.forecast)}</strong><p class="az-calc-note">Предварительно, без неизвестных будущих затрат и налогов</p></div></div></div>
  <div class="az-calc-section"><h3>Стоимость работ · ${money(p.planned)}</h3>${workRows}<p class="az-calc-note">Подтверждать выполнение можно галочкой у каждого вида работ в «Дереве» или «Все операции».</p></div>
@@ -6989,8 +7005,11 @@ function renderOrders(){
   const actionable=tx.filter(t=>CASH_KINDS.has(t.kind)||t.kind==='accrual');
   if(execution==='done')return actionable.some(txSettled);
   // A confirmed stage is complete even while its payment is outstanding.
-  const pending=actionable.some(t=>!txSettled(t))||otCrewPaymentsForReview(tx).length>0||tx.some(t=>t.done&&
-   window.OtOrderFinanceBreakdown.isStageWage(t)&&otStageBalance(t,tx).available>0);
+  const pending=actionable.some(t=>!txSettled(t))||otCrewPaymentsForReview(tx).length>0||tx.some(t=>{
+   if(!t.done||!window.OtOrderFinanceBreakdown.isStageWage(t))return false;
+   const balance=otStageBalance(t,tx);
+   return balance.available>0||!!balance.review;
+  });
   return execution!=='attention'?pending:pending||project.receivable>0||financialSummary(tx).obligations>0||tx.some(t=>t.kind==='stockOut'&&!txSettled(t));
  };
  const direct=database.orders.filter(o=>matches(o)&&(!window.otOrderInPeriod||window.otOrderInPeriod(o,database.journal)));const archiveMode=document.getElementById('ot-archive-filter')?.value||'active';const shown=direct.filter(o=>archiveMode==='all'||(archiveMode==='archived'?!!o.archived:!o.archived));const visible=new Set(shown.map(o=>o.id));
@@ -6999,6 +7018,7 @@ function renderOrders(){
  const scopedIds=new Set(shown.map(o=>String(o.id)));
  const scopedTx=database.journal.filter(t=>t.orderId!=null&&scopedIds.has(String(t.orderId)));
  const scopedSummary=financialSummary(scopedTx,database.orders);
+ const scopedDebt=otDebtView(scopedTx,scopedSummary);
  const projects=new Set(shown.map(o=>payments.summary(o.id)));
  const customerDebt=Array.from(projects).reduce((cents,project)=>cents+otScaled(2,project.receivable),0)/100;
  // Use the journal forecast shared with the order card. Only orders without
@@ -7020,7 +7040,7 @@ function renderOrders(){
   incomplete?warning:'';
  const positive=n=>n>=0?'az-green':'az-red';
  const summaryBox=(label,value,klass,wide=false,note='')=>`<div class="ot-v62-box ${wide?'wide':''}"><small>${label}</small><strong class="${klass}">${money(value)}</strong>${note?`<div class="ot-v62-note">${note}</div>`:''}</div>`;
- $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green',false,'По проектам целиком')+summaryBox('Я должен',scopedSummary.obligations,'az-red')+summaryBox('Прогноз чистой прибыли',forecast,forecast===null?'':positive(forecast),true,forecastNote);
+ $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green',false,'По проектам целиком')+summaryBox('Я должен',scopedDebt.obligations,'az-red',false,scopedDebt.review.length?'Требуется сверка':'')+summaryBox('Прогноз чистой прибыли',forecast,forecast===null?'':positive(forecast),true,forecastNote);
 
  for(const o of shown){let parent=o.parent,guard=0;while(parent&&guard++<100&&!visible.has(parent)){visible.add(parent);parent=database.orders.find(x=>String(x.id)===String(parent))?.parent}}
  const stats=database.orders;const count=st=>stats.filter(o=>o.status===st).length;
@@ -7038,7 +7058,9 @@ function renderOrders(){
  // Единый журнал: начисления и реальные платежи различаются по kind и done.
  // Складские списания и внутренние переводы не являются повторным денежным расходом.
  const journal=database.journal;
- const {received,cashIncome,accrued,performed,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,unpaidOther,receivable,obligations,actualMargin,afterPayouts,finalMargin,plannedIncome,plannedExpenses}=financialSummary(journal,database.orders);
+ const companySummary=financialSummary(journal,database.orders);
+ const {received,cashIncome,accrued,performed,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,receivable,actualMargin,finalMargin,plannedIncome,plannedExpenses}=companySummary;
+ const {salaryOwed,obligations,afterPayouts}=otDebtView(journal,companySummary);
  const showPlan=financeMode==='plan';
  const card=(label,value,klass='',wide=false,sub='')=>`<div class="ot-finance-card ${wide?'wide':''}"><span>${label}</span><strong class="${klass}">${money(value)}</strong>${sub?`<small>${sub}</small>`:''}</div>`;
  document.getElementById('ot-orders-financial-stats').innerHTML=
@@ -7261,9 +7283,11 @@ function render(){
   }
  }
  const debtScope=scoped&&otFinanceBranch==='receivable'?otReceivableScope(activeOrder):null;
- app.querySelector('[data-ot-datebar]').hidden=!!debtScope;
+ const obligationScope=scoped&&otFinanceBranch==='obligations';
+ const allTime=scoped?otScopedEntries(database.orders,database.journal,activeOrder,otFinanceSubtree):state.tx;
+ app.querySelector('[data-ot-datebar]').hidden=!!debtScope||obligationScope;
 
- if(scoped)state.tx=debtScope?.entries??otScopedEntries(database.orders,database.journal,activeOrder,otFinanceSubtree).filter(otTxInPeriod);
+ if(scoped)state.tx=debtScope?.entries??(obligationScope?allTime:allTime.filter(otTxInPeriod));
  const filtered=scoped&&otFinanceBranch!=='finance';
  const hasChildren=scoped&&database.orders.some(o=>o.parent!=null&&String(o.parent)===String(activeOrder));
  otJournalScope.hidden=!hasChildren||filtered;
@@ -7272,12 +7296,13 @@ function render(){
  const full=state.tx;
  const f=financialSummary(full,database.orders);
  if(filtered)state.tx=otFilteredEntries(full,otFinanceBranch);
-  const {received, accrued:price, receivable:debt}=f;
- const salaryDue=wageDebtFor(state.tx);
- const otherDue=otUnpaidOther(state.tx);
+  const {received, accrued:price}=f;
+ const debt=scoped?financialSummary(otReceivableScope(activeOrder).entries,database.orders).receivable:f.receivable;
+ const debtView=otDebtView(allTime);
+ const reviewNote=debtView.review.length?' · требуется сверка':'';
  if(inline)$('az-stats').replaceChildren();
- else $('az-stats').innerHTML=`<div class="az-stat"><span class="az-muted">Начислено за период</span><strong>${money(price)}</strong></div><div class="az-stat"><span class="az-muted">Получено</span><strong class="az-green">${money(received)}</strong></div><div class="az-stat"><span class="az-muted">Мне должны</span><strong>${money(debt)}</strong></div><div class="az-stat"><span class="az-muted">Я должен</span><strong class="az-red">${money(salaryDue+otherDue)}</strong></div>`;
- if(filtered){const values={profit:f.currentProfit,contract:f.accrued,receivable:f.receivable,obligations:f.obligations,work:f.accrued,materials:otTotalCents(full.filter(t=>['stockOut','stockReturn'].includes(t.kind)&&txSettled(t)))/100,payments:f.received,salary:f.salaryOwed};const value=Object.prototype.hasOwnProperty.call(values,otFinanceBranch)?values[otFinanceBranch]:state.tx.reduce((n,t)=>n+sum(t),0);$('az-stats').innerHTML='<div class="az-stat"><span class="az-muted">'+escape(otFinanceBranch==='materials'?'Фактически списано':otBranchLabels[otFinanceBranch])+'</span><strong>'+(value==null?'Не рассчитано':money(value))+'</strong></div>';}
+ else $('az-stats').innerHTML=`<div class="az-stat"><span class="az-muted">Начислено за период</span><strong>${money(price)}</strong></div><div class="az-stat"><span class="az-muted">Получено</span><strong class="az-green">${money(received)}</strong></div><div class="az-stat"><span class="az-muted">Мне должны · за всё время</span><strong>${money(debt)}</strong></div><div class="az-stat"><span class="az-muted">Я должен · за всё время${reviewNote}</span><strong class="az-red">${money(debtView.obligations)}</strong></div>`;
+ if(filtered){const values={profit:f.currentProfit,contract:f.accrued,receivable:f.receivable,obligations:debtView.obligations,work:f.accrued,materials:otTotalCents(full.filter(t=>['stockOut','stockReturn'].includes(t.kind)&&txSettled(t)))/100,payments:f.received,salary:debtView.salaryOwed};const value=Object.prototype.hasOwnProperty.call(values,otFinanceBranch)?values[otFinanceBranch]:state.tx.reduce((n,t)=>n+sum(t),0);$('az-stats').innerHTML='<div class="az-stat"><span class="az-muted">'+escape(otFinanceBranch==='materials'?'Фактически списано':otBranchLabels[otFinanceBranch]+(['salary','obligations'].includes(otFinanceBranch)?' · за всё время'+reviewNote:''))+'</span><strong>'+(value==null&&['salary','obligations'].includes(otFinanceBranch)?'—':value==null?'Не рассчитано':money(value))+'</strong></div>';}
  for(const b of app.querySelectorAll('[data-mode]')){
   const active=b.dataset.mode===state.mode;
   b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));
@@ -7300,9 +7325,11 @@ function render(){
   }
  }
  if(scoped&&!filtered&&full.length)html+='<details class="az-reconcile"><summary>Сверка заказа за всё время'+(hasChildren?' · без подпроектов':'')+'</summary></details>';
- const debtNote=debtScope?'<p class="az-hint">Долг за всё время · '+escape(debtScope.name)+'. Фильтр дат действует в общем журнале.</p>':'';
+ const debtNote=debtScope?'<p class="az-hint">Долг за всё время · '+escape(debtScope.name)+'. Фильтр дат действует в общем журнале.</p>':
+  obligationScope?'<p class="az-hint">Обязательства за всё время. Фильтр дат действует в общем журнале.</p>':'';
+ const reviewHTML=scoped&&['finance','salary','obligations'].includes(otFinanceBranch)?otDebtReviewHTML(currentOrder(),allTime,debtView):'';
  state.tx=full;
- $('az-content').innerHTML=debtNote+(filtered?'<button id="ot-clear-branch" class="az-branch-clear">Все транзакции ›</button>':'')+html;
+ $('az-content').innerHTML=debtNote+(filtered?'<button id="ot-clear-branch" class="az-branch-clear">Все транзакции ›</button>':'')+reviewHTML+html;
  const audit=$('az-content').querySelector('.az-reconcile');
  if(audit)audit.ontoggle=()=>{
   if(audit.open&&audit.isConnected&&audit.childElementCount===1)audit.insertAdjacentHTML('beforeend',calcView());
@@ -7392,12 +7419,12 @@ function otOpenOrderJournalEntry(id){
  else if(row&&String(row.orderId)!==String(activeOrder)){
   const owner=database.orders.find(o=>String(o.id)===String(row.orderId));
   if(!owner||owner.archived||!state.tx.includes(row))return;
-  if(!otTxInPeriod(row)){alert('Операция за пределами выбранного периода. Выберите «Все даты» в журнале проекта «'+owner.name+'».');return;}
+  if(otFinanceBranch!=='obligations'&&!otTxInPeriod(row)){alert('Операция за пределами выбранного периода. Выберите «Все даты» в журнале проекта «'+owner.name+'».');return;}
   const inline=otNavigation.active('card');
   if(inline?!otAllowCardTransition():!otNavigation.active('finance'))return;
   const journalReturn={id:String(activeOrder),tx:id,branch:otFinanceBranch,mode:state.mode,
    subtree:otFinanceSubtree,position:$(inline?'ot-order-card':'az-app').scrollTop};
-  otNavigation.open('finance',{id:owner.id,entry:'journal',journalReturn});
+  otNavigation.open('finance',{id:owner.id,entry:'journal',branch:otFinanceBranch==='obligations'?'obligations':undefined,journalReturn});
  }else {editor={id};openTransaction();}
 }
 otNavigation.register('transaction', {
@@ -9640,6 +9667,10 @@ window.otDatabaseSnapshot = () => structuredClone(database);
 /* TEST_R04_INSTALL_SLOT */
 
 window.otSupplierReport = () => otSupplierSummary(otStockReport(database.journal, window.otMaterialCore.read().items));
+window.otCompanyDebtView=()=>{
+ const view=otDebtView(database.journal);
+ return {obligations:view.obligations,review:view.review.length>0,details:otDebtReviewHTML(null,database.journal,view)};
+};
 window.otFinancialSummary = (orderId = null) => {
  if (orderId == null) {
   const report = otStockReport(database.journal, window.otMaterialCore.read().items);
@@ -10369,17 +10400,20 @@ function moduleTotals(title,metrics){
  for(const [key,label,value,note] of metrics){
   const metric=el('div','',list);metric.dataset.moduleMetric=key;
   el('dt',label,metric);
-  const amount=el('dd',moduleRubles.format(value)+' ₽',metric);
+  const amount=el('dd',value===null?'—':moduleRubles.format(value)+' ₽',metric);
   if(note)el('small',note,amount);
  }
  return box;
 }
 function financeModuleTotals(){
- const t=window.otCompanyCash();
- return moduleTotals('Денежный журнал',[
+ const t=window.otCompanyCash(),debt=window.otCompanyDebtView();
+ const box=moduleTotals('Денежный журнал',[
   ['income','Получено',t.income],['expenses','Оплачено расходов',t.expenses],
-  ['paid-materials','Оплаты за материалы за вычетом сторно',t.purchases],['balance','Чистое движение денег',t.balance]
+  ['paid-materials','Оплаты за материалы за вычетом сторно',t.purchases],['balance','Чистое движение денег',t.balance],
+  ['obligations','Я должен · за всё время',debt.obligations,debt.review?'Требуется сверка':'']
  ]);
+ box.insertAdjacentHTML('beforeend',debt.details);
+ return box;
 }
 function stockModuleTotals(report){
  const pending=window.otStockJournal().filter(t=>['purchase','toolPurchase'].includes(t.kind)&&!(t.paid??t.done));
@@ -11490,10 +11524,10 @@ dialog.oc-picker.ot-stage.r04-stage footer button{font-size:14px;padding:6px 4px
 #ot-order-card .oc-r04-money :is(label,.oc-r04-field>span,.oc-r04-result span){display:block;font-size:14px;color:#bebebe}
 #ot-order-card .oc-r04-money h2{margin:0 0 12px;font-size:21px}
 #ot-order-card .oc-r04-money small{display:block;font-size:13px;color:#b8b8b8;margin:8px 0}
-:is(#ot-order-card,dialog.oc-picker) .oc-history-review{margin:8px 0;border:1px solid #525252;border-radius:10px;padding:0 10px 8px;overflow-wrap:anywhere;min-width:0}
-:is(#ot-order-card,dialog.oc-picker) .oc-history-review>summary{min-height:44px;padding:11px 0;box-sizing:border-box;cursor:pointer;color:#e5b970}
-:is(#ot-order-card,dialog.oc-picker) .oc-history-review>[data-review-entry]{border-top:1px solid #454545;padding:9px 0}
-:is(#ot-order-card,dialog.oc-picker) .oc-history-review small{display:block;font-size:13px;color:#b8b8b8;margin:5px 0}
+:is(#ot-order-card,dialog.oc-picker,#az-app,#ot-module-page) .oc-history-review{margin:8px 0;border:1px solid #525252;border-radius:10px;padding:0 10px 8px;overflow-wrap:anywhere;min-width:0}
+:is(#ot-order-card,dialog.oc-picker,#az-app,#ot-module-page) .oc-history-review>summary{min-height:44px;padding:11px 0;box-sizing:border-box;cursor:pointer;color:#e5b970}
+:is(#ot-order-card,dialog.oc-picker,#az-app,#ot-module-page) .oc-history-review>[data-review-entry]{border-top:1px solid #454545;padding:9px 0}
+:is(#ot-order-card,dialog.oc-picker,#az-app,#ot-module-page) .oc-history-review small{display:block;font-size:13px;color:#b8b8b8;margin:5px 0}
 #ot-order-card .oc-r04-money hr{height:1px;border:none;background:#373737;margin:16px 0}
 #ot-order-card .oc-r04-money .oc-r04-pair{display:flex;justify-content:space-between;align-items:baseline;color:#c3c3c3;gap:6px;margin:10px 0}
 #ot-order-card .oc-r04-money .oc-r04-pair strong{color:#fff;text-align:right;font-size:16px;font-weight:550;min-width:30%}
