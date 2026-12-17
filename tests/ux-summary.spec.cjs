@@ -456,3 +456,74 @@ test('Console keeps unknown costs distinct from zero and marks losses without ch
  await expect(profit).toHaveText('-100,00 ₽');
  expect(await read(page)).toEqual(before);
 });
+
+for(const width of [320,390,430]){
+ test('Price impact follows unsaved costs, cancel and reload without applying to sales at '+width,async({page})=>{
+  const card=await open(page,width,(o,db)=>{
+   o.pricingScenarioV1={activeMode:'simple',simple:{method:'margin',value:45,fee:10,vat:0,metres:15,openings:2}};
+   db.journal.push({id:'preserved-stage',orderId:o.id,kind:'accrual',name:'Откосы',amount:100,qty:1,done:true});
+  });
+  const before=await read(page);
+  await card.locator('#oc-tab-calculation').click();
+  const launch=card.locator('[data-console-open=pricing]');
+  const change=async()=>{
+   await card.locator('[data-calc-jump=materials]').click();
+   await card.getByLabel('Разрешить корректировку затрат').check();
+   await card.locator('[data-cc-field=materials-3-3]').fill('280');
+  };
+  const impact=card.locator('[data-price-impact]');
+  await expect(launch).toContainText('2 444,44 ₽');
+  await change();
+  await expect(impact).toContainText('Цель 45 % · 2 666,67 ₽ · +141,67 ₽ к КП');
+  await expect(card.locator('.cc-actions')).toContainText('прибыль 1 072,50 ₽ · маржа 42,48 %');
+  await expect(launch).toBeDisabled();
+  await expect(card.locator('[data-cc=revenue]')).toHaveText('2 525 ₽');
+  expect(await card.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await read(page)).toEqual(before);
+  await card.getByRole('button',{name:'Отменить правки',exact:true}).click();
+  await expect(impact).toHaveCount(0);await expect(launch).toContainText('2 444,44 ₽');
+  expect(await read(page)).toEqual(before);
+  await change();
+  const field=card.locator('[data-cc-field=materials-3-3]');
+  await field.fill('');await expect(impact).toHaveCount(0);
+  const save=card.getByRole('button',{name:'Сохранить изменения',exact:true});
+  await expect(save).toBeDisabled();await field.fill('280');await save.click();
+  const expected=structuredClone(before);expected.orders[0].importedCostsV1[3][3]=280;
+  expect(await read(page)).toEqual(expected);
+  await page.reload();await card.locator('#oc-tab-calculation').click();
+  await expect(launch).toContainText('2 666,67 ₽');await launch.click();
+  const dialog=page.locator('dialog[data-planning-tab=pricing]');
+  await expect(dialog.locator('[data-price-input=price]')).toHaveValue('2666.67');
+  await expect(dialog.locator('[data-price-input=margin]')).toHaveValue('45');
+  await expect(dialog.locator('[data-price-input=metres]')).toHaveValue('177.78');
+  await expect(dialog.locator('[data-price-input=openings]')).toHaveValue('1333.34');
+  await dialog.getByText('Закрыть',{exact:true}).click();
+  expect(await read(page)).toEqual(expected);
+ });
+}
+
+test('Price editor refreshes a stale cost before accepting a new goal',async({page})=>{
+ await page.goto('http://127.0.0.1:8080/');
+ await page.evaluate(o=>{
+  window.priceFixture={order:o,writes:[]};
+  window.OtOrderPlanningUI.open({
+   load:()=>o,measure:()=>null,
+   save:patch=>{window.priceFixture.writes.push(structuredClone(patch));Object.assign(o,patch);}
+  },'pricing');
+ },structuredClone(fixture.orders[0]));
+ const dialog=page.locator('dialog[data-planning-tab=pricing]');
+ await dialog.locator('[data-price-input=margin]').fill('45');
+ const price=dialog.locator('[data-price-input=price]');
+ await expect(price).toHaveValue('2444.44');
+ await page.evaluate(()=>{window.priceFixture.order.importedCostsV1[3][3]=280;});
+ const save=dialog.getByText('Сохранить расчёт',{exact:true});
+ await save.click();
+ await expect(dialog.getByRole('status').filter({hasText:'Затраты изменились.'})).toBeVisible();
+ await expect(price).toHaveValue('2666.67');
+ expect(await page.evaluate(()=>window.priceFixture.writes)).toEqual([]);
+ await save.click();
+ const writes=await page.evaluate(()=>window.priceFixture.writes);
+ expect(writes).toHaveLength(1);
+ expect(Object.keys(writes[0])).toEqual(['pricingScenarioV1']);
+ expect(writes[0].pricingScenarioV1.simple).toMatchObject({method:'margin',value:45});
+});

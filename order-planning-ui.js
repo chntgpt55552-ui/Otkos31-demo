@@ -1249,7 +1249,7 @@ function open(ctx,initial){
    const {explicit,volume}=paidVolume();
    const record={method,value:method==='manual'?after.revenue:amount,fee:config.fee,vat:config.vat,...explicit};
    if(parts)record.commissionRowsV1=edits.commissionRowsV1??parts;
-   return {after,volume,record,key:JSON.stringify([lines,cost,config,volume,record])};
+   return {after,volume,record,cost,key:JSON.stringify([lines,cost,config,volume,record])};
   }
   function metric(host,label,value){
    const row=el('div','',host);row.className='ot-price-row';row.dataset.priceRow='';
@@ -1257,7 +1257,13 @@ function open(ctx,initial){
   }
   function persist(shown,nextRows){
    checkQuote();checkPricing();
-   if(!shown||proposal(optionalCost()).key!==shown.key)throw Error('Затраты или условия изменились. Повторите подбор.');
+   const cost=optionalCost();
+   if(shown&&cost!==shown.cost&&d.open&&draft.mode===mode){
+    // Keep the user's goal, but require a new confirmation against current costs.
+    select('pricing');
+    throw Error('Затраты изменились. Проверьте обновлённый расчёт перед подтверждением.');
+   }
+   if(!shown||proposal(cost).key!==shown.key)throw Error('Затраты или условия изменились. Повторите подбор.');
    const {after,record}=shown;
    const book={...pricingBook,activeMode:mode,[mode]:record};
    if(!nextRows){

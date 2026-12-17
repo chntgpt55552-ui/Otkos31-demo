@@ -354,3 +354,48 @@ test('a saved pricing goal recalculates on current costs while a fixed price kee
  assert.equal(savedPricingPreview(order,350000).after.revenue,7000);
  assert.deepEqual(order.quoteDraftsV1.extended,[['Комплект','шт.',3,400]]);
 });
+
+test('saved pricing and editor use the same last approved volume only without a draft',()=>{
+ const {savedPricingPreview,quoteDraftFromVersion,draftQuote}=context.OtOrderPlanning;
+ const approved={mode:'simple',version:4,rows:[['Откосы','п.м.',10,1000]],total:10000,fee:0,vat:0};
+ const goal={method:'margin',value:25,fee:0,vat:0,metres:null,openings:null};
+ const order={quoteVersionsV1:[approved],pricingScenarioV1:{activeMode:'simple',simple:goal}};
+ const original=structuredClone(order);
+ const editor=draftQuote({...order,quoteDraftsV1:quoteDraftFromVersion(approved)});
+ for(const [cost,expectedRate] of [[600000,800],[750000,1000]]){
+  const plan=savedPricingPreview(order,cost);
+  assert.deepEqual({...plan.volume},{...editor.pricingVolumeV1});
+  assert.equal(plan.after.revenue/plan.volume.metres,expectedRate);
+ }
+ assert.deepEqual(order,original);
+ const empty={mode:'simple',simple:[],extended:[]};
+ assert.equal(savedPricingPreview({...order,quoteDraftsV1:empty},600000).volume.metres,null);
+ const other={...order,pricingScenarioV1:{activeMode:'extended',extended:goal}};
+ assert.equal(savedPricingPreview(other,600000).volume.metres,null);
+ const draft={...empty,simple:[['Откосы','п.м.',6,900]]};
+ assert.equal(savedPricingPreview({...order,quoteDraftsV1:draft},600000).volume.metres,6);
+ const explicit={...order,pricingScenarioV1:{activeMode:'simple',simple:{...goal,metres:12,openings:4}}};
+ assert.deepEqual({...savedPricingPreview(explicit,600000).volume},{metres:12,openings:4});
+ const legacy={...order,quoteVersionsV1:[{...approved,pricingVolumeV1:{metres:15,openings:3}}],
+  pricingScenarioV1:{activeMode:'simple',simple:{method:'manual',value:9000,fee:0,vat:0}}};
+ assert.deepEqual({...savedPricingPreview(legacy,600000).volume},{metres:15,openings:3});
+});
+
+test('live price projection follows the saved method without repricing a draft or posted work',()=>{
+ const {savedPriceResult,savedPricingPreview}=context.OtOrderPlanning;
+ for(const method of ['manual','margin']){
+  const scenario={method,value:method==='manual'?3000:40,fee:10,vat:20,metres:12,openings:3};
+  const order={quoteDraftsV1:{mode:'simple',simple:[['Откосы','п.м.',12,250]]},
+   pricingScenarioV1:{activeMode:'simple',simple:scenario},quoteVersionsV1:[{version:1,total:3500}]};
+  const before=structuredClone(order);
+  for(const cost of [110000,120000]){
+   const live=savedPriceResult(order,cost);
+   assert.deepEqual(live.after,savedPricingPreview(order,cost).after);
+   assert.equal(live.after.revenue,method==='manual'?3000:cost/100*3);
+   assert.equal(live.after.profit,method==='manual'?2200-cost/100:cost/100*1.2);
+  }
+  if(method==='manual')assert.equal(savedPriceResult(order,null).after.profit,null);
+  else assert.throws(()=>savedPriceResult(order,null),/себестоимость/);
+  assert.deepEqual(order,before);
+ }
+});

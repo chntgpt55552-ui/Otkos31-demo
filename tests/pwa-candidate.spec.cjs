@@ -1165,12 +1165,13 @@ test('replacement crew payments survive restore and reject the schema-10 reader 
  }
 });
 
-test('DEV-006 exact 31.50.14–16 and candidate rollback preserve the schema 11 journal',async({browser})=>{
+test('DEV-006 exact 31.50.14–17 and candidate rollback preserve the schema 11 journal',async({browser})=>{
  test.setTimeout(75000);
  const refs=[
   ['31.50.14','f6da6e290dfa319716566d1d834fce9644e53669'],
   ['31.50.15','4e1da3dba965259d9e38c256a05535f36eccb6c4'],
-  ['31.50.16','8fbe53fba0c5cefeb89fc69c090e1400ef096c45']
+  ['31.50.16','8fbe53fba0c5cefeb89fc69c090e1400ef096c45'],
+  ['31.50.17','36ab77da741a243d38c6a6f4586eeb6aba992b3d']
  ];
  const versions=refs.map(([v,sha])=>{
   // Modern index.html exceeds the default 1 MiB child-process buffer.
@@ -1178,7 +1179,7 @@ test('DEV-006 exact 31.50.14–16 and candidate rollback preserve the schema 11 
   expect(String(assets.get('index.html'))).toContain("window.otVersion = '127-preview"+v+"';");
   return {assets,version:'127-preview'+v};
  });
- const [old,previous,dev]=versions;
+ const [old,previous,calculator,dev]=versions;
  const candidate={assets:load(name=>readFileSync(join(root,name))),version:newVersion};
  const workScope='/Otkos31-demo/';
  let served=previous.assets;
@@ -1232,6 +1233,7 @@ test('DEV-006 exact 31.50.14–16 and candidate rollback preserve the schema 11 
   expect(db.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId)).toHaveLength(1);
   expect(db.journal.filter(t=>t.kind==='salaryPay')).toMatchObject([{amount:50}]);
   await toggle(dev);expect(await raw()).toBe(saved);
+  await toggle(calculator);expect(await raw()).toBe(saved);
   await toggle(candidate);expect(await raw()).toBe(saved);
   await toggle(previous);
   expect(await raw()).toBe(saved);
