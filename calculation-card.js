@@ -962,19 +962,57 @@ window.otCalculationCard.factMode=function(host,add){
  };
 })();
 
+// R06: projections of already validated work facts, not an additional ledger.
+window.otCalculationCard.isLinearWorkUnit=function(unit){
+ return /^(?:м|пм|мп|погм|метр|погонныйметр)$/.test(String(unit??'').toLowerCase().replace(/[.\/\s]/g,''));
+};
+window.otCalculationCard.progressProjection=function(rows,unit){
+ const meter=unit==='metres',items=new Map(),occurrences=new Map();let plan=0,done=0,unknown=0,known=0;
+ const key=work=>JSON.stringify([String(work.orderId),String(work.id)]);
+ for(const {work} of rows)occurrences.set(key(work),(occurrences.get(key(work))??0)+1);
+ for(const {work,item,model} of rows){
+  if(occurrences.get(key(work))!==1||model?.blocked||!item?.valid||!Number.isFinite(item.planned)||!Number.isFinite(item.performed)||
+     item.planned<0||item.performed<0||item.performed>item.planned+1e-8||
+     (item.staged??0)+(item.manual??0)>item.planned+1e-8){unknown++;continue;}
+  if(meter){
+   if(!window.otCalculationCard.isLinearWorkUnit(work.unit)){unknown++;continue;}
+   plan+=item.planned;done+=item.performed;known++;
+  }else{
+   if(!model||model.blocked||!Array.isArray(model.items)){unknown++;continue;}
+   known++;
+   for(const opening of model.items){
+    const key=JSON.stringify([String(work.orderId),opening.id]);
+    // The same physical construction may have more than one operation.
+    // Count it once, complete only when all linked operations are complete.
+    items.set(key,(items.get(key)??true)&&opening.done===true);
+   }
+  }
+ }
+ if(!meter){plan=items.size;done=[...items.values()].filter(Boolean).length;}
+ return {plan,done,remaining:Math.max(0,plan-done),known,unknown,percent:plan>0?Math.min(100,Math.max(0,done/plan*100)):null};
+};
 window.otCalculationCard.progressDelta=function(fields,cumulative,fmt,remaining,difference){
   const ids=[];let volume=null;
   let entered=null;
-  for(const {input,available,unit,done,total} of fields){
-   const value=input.valueAsNumber;
+  for(const field of fields){
+   const {input,available,unit,done,total}=field;
+   const factor=available?(field.factor??1):1;
+   const shown=input.valueAsNumber,raw=shown/factor;
+   const rounded=available?Math.round(raw):raw;
+   // For a linked group, the user may enter metres only if the reading
+   // represents an exact integer number of the group's measured instances.
+   // Numeric tolerance handles binary floating-point representation only.
+   const exact=!available||factor===1?(!available||Number.isSafeInteger(raw)):
+    Number.isSafeInteger(rounded)&&Math.abs(raw-rounded)<=Math.min(1e-8,8*Number.EPSILON*Math.max(1,Math.abs(raw)));
+   const value=available?rounded:raw;
    const noise=available?0:Math.min(1e-8,4*Number.EPSILON*Math.max(1,done,total));
-   const min=cumulative?done:0,max=cumulative?total:Number(input.max);
-   if(input.validity.badInput||input.value!==''&&(!Number.isFinite(value)||value<0||
-      value<min-noise||value>max+noise||(!cumulative&&value===0)||
-      (available&&!Number.isSafeInteger(value)))){
+   const min=cumulative?done:0,max=cumulative?total:available?available.length:Number(input.max);
+   if(input.validity.badInput||input.value!==''&&(!Number.isFinite(value)||!Number.isFinite(factor)||factor<=0||value<0||
+      value<min-noise||value>max+noise||(!cumulative&&value===0)||!exact)){
     input.setAttribute('aria-invalid','true');
-    const range=cumulative?'итог от '+fmt(done):available?'целое количество от 1':'объём больше нуля';
-    throw Error('Укажите '+range+' до '+fmt(max)+' '+unit);
+    const range=cumulative?'итог от '+fmt(done*factor):available&&factor===1?'целое количество от 1':'объём больше нуля';
+    const linked=available&&factor!==1?' · кратно '+fmt(factor)+' '+unit+' (целая конструкция)':'';
+    throw Error('Укажите '+range+' до '+fmt(max*factor)+' '+unit+linked);
    }
    if(!input.value)continue;
    entered=input;

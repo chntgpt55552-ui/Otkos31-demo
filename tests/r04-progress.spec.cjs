@@ -368,3 +368,36 @@ test('Numeric progress baselines show zero for the period and already completed 
  await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
  expect(await read(page)).toEqual(after);
 });
+
+test('R06 chooses work units without a second stage or inferred construction count',async({page})=>{
+ const {panel,white,other,form}=await open(page);
+ const before=await read(page);
+ const a=fact(white).first(),unit=panel.locator('.r06-progress-units');
+ await expect(unit.getByRole('button',{name:'Конструкции'})).toHaveAttribute('aria-pressed','true');
+ await expect(panel.locator('.r06-progress-label')).toContainText('0 / 5 шт.');
+ await unit.getByRole('button',{name:'Погонные метры'}).tap();
+ await expect(panel.locator('.r06-progress-label')).toContainText('0 / 27,5 п.м.');
+ await expect(a).toHaveAttribute('max','11');
+ await a.fill('5');
+ await stage(white);
+ await expect(form).toHaveCount(0);
+ await expect(a).toHaveAttribute('aria-invalid','true');
+ await a.fill('5.5');
+ await expect(white.locator('output')).toContainText('5,5 п/м');
+ await stage(white);
+ await expect(form.getByLabel('Количество проёмов')).toHaveValue('1');
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5.5');
+ await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+ page.once('dialog',d=>d.accept());
+ await form.getByRole('button',{name:'Подтвердить и начислить'}).tap();
+ await expect(form).toHaveCount(0);
+ const after=await read(page);
+ expect(after.journal).toHaveLength(before.journal.length+1);
+ expect(after.journal.at(-1)).toMatchObject({workId:'white',qty:5.5,openingNumbersV1:[1]});
+ await expect(panel.locator('.r06-progress-label')).toContainText('5,5 / 27,5 п.м.');
+ await unit.getByRole('button',{name:'Конструкции'}).tap();
+ await expect(panel.locator('.r06-progress-label')).toContainText('1 / 5 шт.');
+ await expect(a).toHaveAttribute('max','1');
+ await expect(fact(other)).toHaveAttribute('max','3');
+ expect(await read(page)).toEqual(after);
+});

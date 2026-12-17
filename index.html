@@ -913,7 +913,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.21';
+window.otVersion = '127-preview31.50.22';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2791,7 +2791,7 @@ function otStageAccess(orderId,byId=new Map(database.orders.map(o=>[String(o.id)
 }
 // A stepper edits the existing draft field only. Native keyboard entry and
 // the existing validators/confirmation remain the single posting path.
-function otProgressStepper(input,{floor=()=>0,integer=false,name}={}){
+function otProgressStepper(input,{floor=()=>0,integer=false,step=()=>1,name}={}){
  const controls=document.createElement('div');controls.className='ot-progress-stepper';
  const button=(delta,text)=>{
   const b=document.createElement('button');b.type='button';b.textContent=text;
@@ -2802,7 +2802,7 @@ function otProgressStepper(input,{floor=()=>0,integer=false,name}={}){
  const bounds=()=>{
   const lower=Number(floor()),upper=Number(input.max),value=input.value===''?lower:input.valueAsNumber;
   const valid=!input.validity.badInput&&Number.isFinite(value)&&Number.isFinite(lower)&&Number.isFinite(upper)&&
-   lower<=upper&&value>=lower&&value<=upper&&(!integer||Number.isSafeInteger(value));
+   lower<=upper&&value>=lower&&value<=upper&&(!(typeof integer==='function'?integer():integer)||Number.isSafeInteger(value));
   return {lower,upper,value,valid};
  };
  const sync=()=>{
@@ -2814,7 +2814,7 @@ function otProgressStepper(input,{floor=()=>0,integer=false,name}={}){
   const {lower,upper,value,valid}=bounds();if(!valid)return;
   // One unit per tap, with the exact fractional endpoint preserved. Direct
   // entry still accepts fractional volume; counts never become fractional.
-  const raw=value+delta;
+  const raw=value+delta*step();
   const next=raw<=lower?lower:raw>=upper?upper:Math.max(lower,Math.min(upper,Number(raw.toFixed(12))));
   input.value=next===lower?'':String(next);
   input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -2846,31 +2846,39 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
   const available=items?.filter(i=>!i.done);
   const line=add(section,'div'),caption=add(line,'span');line.className='r04-fact-line';
   if(items)add(caption,'b',label);
-  const planned=items?'План '+items.length+' шт. · '+fmt(+(items.length*items[0].qty).toFixed(6)):'За период,';
-  const description=add(caption,'small',planned+' '+work.unit);
-  if(items&&items.length>available.length)add(caption,'small','Выполнено '+(items.length-available.length)+' из '+items.length);
-  if(available&&!available.length){add(line,'span','Готово').className='r04-done';continue;}
+  const description=add(caption,'small');
+  const current=items?items.length-available.length:item.performed;
+  const total=items?.length??item.planned;
+  const calc=window.otCalculationCard;
+  const linear=!!items&&calc.isLinearWorkUnit(work.unit);
+  const factor=()=>linear&&mode.unit==='metres'?items[0].qty:1;
+  const selectedUnit=()=>items?(linear&&mode.unit==='metres'?'п.м.':'шт.'):work.unit;
+  const show=n=>fmt(Number((n*factor()).toFixed(12)));
+  const describe=()=>{
+   description.textContent=items?'Выполнено '+show(current)+' из '+show(total)+' '+selectedUnit():
+    mode.cumulative?'Выполнено '+fmt(current)+' из '+fmt(total)+' '+work.unit:'За период, '+work.unit;
+  };
+  if(available&&!available.length){describe();mode.unitUpdates.push(describe);add(line,'span','Готово').className='r04-done';continue;}
   const input=add(line,'input');
   input.dataset.progressFact=JSON.stringify([String(owner.id),String(work.id),key]);
-  input.type='number';input.inputMode=items?'numeric':'decimal';input.step=items?'1':'any';
-  input.min=items?'1':'0';input.max=String(available?.length??remaining);
-  // Show the numeric baseline without storing it as a new draft. An explicit
-  // zero typed by the user still goes through the existing stage validation.
-  input.placeholder='0';input.autocomplete='off';
-  const unit=items?'шт.':work.unit;
-  input.setAttribute('aria-label','Факт за период · '+label+' · '+unit);
-  const done=items?items.length-available.length:item.performed;
-  const total=items?.length??item.planned;
-  const syncCounter=otProgressStepper(input,{floor:()=>mode.cumulative?done:0,integer:!!items});
-  fields.push({input,available,unit,done,total});
-  mode.fields.push({input,apply(cumulative){
-   input.min=String(cumulative?done:items?1:0);
-   input.max=String(cumulative?total:available?.length??remaining);
-   input.placeholder=String(cumulative?done:0);
+  input.type='number';input.autocomplete='off';
+  const field={input,available,unit:selectedUnit(),done:current,total,factor:factor()};
+  fields.push(field);
+  const syncCounter=otProgressStepper(input,{floor:()=>mode.cumulative?Number((current*factor()).toFixed(12)):0,
+   integer:()=>!!items&&!(linear&&mode.unit==='metres'),step:factor});
+  const apply=cumulative=>{
+   const f=factor(),unit=selectedUnit(),count=!!items&&!(linear&&mode.unit==='metres');
+   field.factor=f;field.unit=unit;
+   input.inputMode=count?'numeric':'decimal';input.step=count?'1':'any';
+   input.min=String(cumulative?current*f:items?f:0);
+   input.max=String(Number(((cumulative?total:(available?.length??remaining))*f).toFixed(12)));
+   input.placeholder=String(Number(((cumulative?current:0)*f).toFixed(12)));
    input.setAttribute('aria-label',(cumulative?'Всего выполнено':'Факт за период')+' · '+label+' · '+unit);
-   if(!items)description.textContent=cumulative?'Выполнено '+fmt(done)+' из '+fmt(total)+' '+unit:'За период, '+unit;
-   input.removeAttribute('aria-invalid');syncCounter();
-  }});
+   input.removeAttribute('aria-invalid');describe();syncCounter();
+  };
+  mode.fields.push({input,apply});
+  apply(mode.cumulative);
+
  }
  const result=add(section,'output');result.setAttribute('aria-live','polite');
  const read=()=>{
@@ -2947,6 +2955,18 @@ function otRenderWorkRows(host,order,tx,refresh){
  host.classList.add('oc-work-list');
  host.replaceChildren();
  const mode=window.otCalculationCard.factMode(host,add);
+ const panel=host.closest('#oc-progress');
+ mode.unit=panel?.dataset.progressUnit||'constructions';mode.unitUpdates=[];
+ if(panel)panel.changeProgressUnit=unit=>{
+  if(mode.unit===unit)return true;
+  if(mode.fields.some(({input})=>input.value||input.validity.badInput)&&
+     !confirm('Очистить введённый факт и сменить единицу? Проведённые этапы сохранятся.'))return false;
+  mode.unit=unit;
+  for(const {input,apply} of mode.fields){input.value='';apply(mode.cumulative);}
+  for(const update of mode.unitUpdates)update();
+  for(const out of host.querySelectorAll('.r04-facts output')){out.textContent='';delete out.dataset.error;}
+  return true;
+ };
  otRenderHistoricalReview(host,order,finance.unlinkedStages(tx),'stage',true);
  otRenderHistoricalReview(host,order,otCrewPaymentsForReview(tx),'crew');
  if(!progress.size)add(host,'p','Виды работ не добавлены');
@@ -2968,17 +2988,31 @@ function otRenderWorkRows(host,order,tx,refresh){
   const remaining=otStageRemaining(item.planned,item.performed);
   const model=window.OtOpeningProgress.read(base,work);
   if(model?.blocked)note(model.blocked);
-  else if(model)add(row,'small','Проёмы · '+model.completed+' из '+model.total+' · осталось '+(model.total-model.completed));
+  else if(model){
+   const line=add(row,'small','Конструкции · '+model.completed+' из '+model.total+' · осталось '+(model.total-model.completed));
+   const update=()=>{line.hidden=!!panel&&mode.unit==='metres'&&window.otCalculationCard.isLinearWorkUnit(work.unit);};
+   mode.unitUpdates.push(update);update();
+  }
   if(item.performed>0||item.complete){
    const volume=add(row,'div',item.adjusted&&item.planned===0?'Работа отменена':
     'Выполнено '+fmt(item.performed)+' из '+fmt(item.planned)+' '+work.unit);
    if(item.complete)volume.dataset.workComplete='';
+   if(model&&!model.blocked){
+    const update=()=>{volume.hidden=!!panel&&mode.unit==='constructions';};mode.unitUpdates.push(update);update();
+   }
   }
   // Older journals can contain the final stage but no completion flag.
   // Show the actual wages, without offering another stage or rewriting history.
   const full=!item.complete&&item.performed>=item.planned;
   if(full)note('Весь объём учтён. Сверьте статус работы в «Транзакциях».');
   const balance=!item.complete&&!full?add(row,'small','Осталось '+fmt(remaining)+' '+work.unit):null;
+  if(panel&&balance&&model&&!model.blocked){
+   const byMetres=document.createElement('span'),byCount=document.createElement('span');
+   byMetres.textContent=balance.textContent;byCount.textContent='Осталось '+(model.total-model.completed)+' шт.';
+   balance.replaceChildren(byMetres,byCount);
+   const update=()=>{byCount.hidden=mode.unit!=='constructions';byMetres.hidden=mode.unit==='constructions';};
+   mode.unitUpdates.push(update);update();
+  }
   const access=otStageAccess(owner.id,byId),blocked=access!=='active';
   const history=stages.get(key)||[];
   const manual=item.closed?Math.max(0,item.planned-item.staged):item.manual;
@@ -3598,31 +3632,57 @@ function showOrderCard({id}, captureScroll = true){
  const workLocked=otStageAccess(o.id)!=='active';
  const measured=!!(openings||metres||sills.length||measureSpec?.parts?.length);
  if(!sameCard)workProgress.open=false;
- const heading=document.createElement('summary');heading.textContent='Ход работ';
- if(!hasWork){
-  const hint=document.createElement('small');
-  hint.textContent=workLocked?'Только просмотр':workPreview.plan?'План · '+money(workPreview.plan.total):
+ const heading=document.createElement('summary');
+ const workModels=[...window.OtOrderFinanceBreakdown.workProgress(tx)].map(([work,item])=>({work,item,model:window.OtOpeningProgress.read(database,work)}));
+ const projection=unit=>window.otCalculationCard.progressProjection(workModels,unit);
+ const initial=projection('constructions');
+ if(!sameCard||!workProgress.dataset.progressUnit)workProgress.dataset.progressUnit=initial.known?'constructions':'metres';
+ delete workProgress.changeProgressUnit;
+ const selector=document.createElement('div');selector.className='r06-progress-units';
+ selector.setAttribute('role','group');selector.setAttribute('aria-label','Единица хода работ');
+ const figures=document.createElement('div');figures.className='r06-progress-figures';
+ const controls=[['constructions','Конструкции'],['metres','Погонные метры']].map(([unit,label])=>{
+  const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.progressUnit=unit;
+  button.onclick=()=>{
+   if(!otAllowCardTransition()||workProgress.dataset.progressUnit===unit)return;
+   if(workProgress.changeProgressUnit?.(unit)===false)return;
+   workProgress.dataset.progressUnit=unit;drawProgress();
+  };
+  selector.append(button);return button;
+ });
+ const drawProgress=()=>{
+  const unit=workProgress.dataset.progressUnit,p=projection(unit),suffix=unit==='metres'?'п.м.':'шт.';
+  heading.textContent='Ход работ';
+  const label=document.createElement('small');label.className='r06-progress-label';
+  if(!hasWork)label.textContent=workLocked?'Только просмотр':workPreview.plan?'План · '+money(workPreview.plan.total):
    workPreview.error?'Проверить план':measured?'Нужна цена':'Нет работ';
-  heading.append(hint);
- }
- const sales=tx.filter(t=>t.kind==='accrual');
- const openingsByWork=sales.map(w=>window.OtOpeningProgress.read(database,w));
- const tracked=openingsByWork.length&&openingsByWork.every(m=>m&&!m.blocked)&&
-  (openingsByWork.length===1||openingsByWork.every(m=>m.scope!=='sills'));
- if(tracked){
-  const count=openingsByWork.reduce((s,m)=>s+m.total,0),completed=openingsByWork.reduce((s,m)=>s+m.completed,0);
-  const bar=document.createElement('progress');bar.max=count;bar.value=completed;bar.setAttribute('aria-label','Выполнено проёмов');
-  const label=document.createElement('small');label.textContent=completed+' из '+count+' проёмов';heading.append(bar,label);
- }else if(progress!==null){
-  const bar=document.createElement('progress');bar.max=100;bar.value=progress;
-  bar.setAttribute('aria-label','Выполнено по стоимости работ');
-  const basis=document.createElement('small');basis.textContent=progress+' % по сумме';
-  heading.append(bar,basis);
- }
+  else if(!p.known||p.percent===null)label.textContent='Нет данных в ед. '+suffix;
+  else{
+   const bar=document.createElement('progress');bar.max=unit==='metres'?100:p.plan;bar.value=unit==='metres'?p.percent:p.done;
+   bar.setAttribute('aria-label','Выполнено '+suffix);heading.append(bar);
+   label.textContent=numbers(p.done)+' / '+numbers(p.plan)+' '+suffix;
+  }
+  heading.append(label);
+  figures.replaceChildren();
+  if(hasWork){
+   for(const [name,value] of [['План',p.plan],['Выполнено',p.done],['Осталось',p.remaining]]){
+    const col=document.createElement('div'),caption=document.createElement('small'),amount=document.createElement('strong');
+    caption.textContent=name;amount.textContent=p.known?numbers(value)+' '+suffix:'—';
+    col.append(caption,amount);figures.append(col);
+   }
+   if(p.unknown){
+    const note=document.createElement('small');note.className='r06-progress-unknown';
+    note.textContent='Только работы с известной единицей; остальные — в своём объёме.';figures.append(note);
+   }
+  }
+  for(const button of controls)button.setAttribute('aria-pressed',String(button.dataset.progressUnit===unit));
+ };
  const workRows=document.createElement('div');
  const guide=document.createElement('p');guide.className='r04-progress-guide';
  guide.textContent=!hasWork?'':workLocked?'Только просмотр':'Факт за период. Расход и выплату укажите при подтверждении этапа.';
- workProgress.replaceChildren(heading,guide,workRows);
+ selector.hidden=figures.hidden=!hasWork;
+ workProgress.replaceChildren(heading,selector,figures,guide,workRows);
+ drawProgress();
  workProgress.ontoggle=()=>{
   if(!workProgress.open||workRows.childElementCount)return;
   if(workPreview.plan&&!workLocked)otShowPlanAction(workRows,o,workPreview);
@@ -11998,4 +12058,20 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card #oc-sheet .r06-column-head{min-height:0;color:#b9c3c4;font-size:11px;padding:4px 0;border-bottom:1px solid #3b4142}
 #ot-order-card #oc-sheet .r06-column-head>span:not(:first-child){text-align:right}
 #ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=materials] .r06-column-head[data-r05-part=materials],#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=labour] .r06-column-head[data-r05-part=labour]{display:grid!important}
+</style>
+
+<style id="ot-r06-progress-units">
+#ot-order-card #oc-progress .r06-progress-units{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:6px 0}
+#ot-order-card #oc-progress .r06-progress-units button{min-width:0;min-height:46px;border:1px solid #505050;border-radius:20px;padding:4px;background:none;color:#eee;font:inherit;font-size:13px}
+#ot-order-card #oc-progress .r06-progress-units button[aria-pressed=true]{background:#f4f4f4;color:#111;font-weight:600}
+#ot-order-card #oc-progress .r06-progress-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:8px 0;font-variant-numeric:tabular-nums}
+#ot-order-card #oc-progress .r06-progress-figures>div{min-width:0;overflow-wrap:anywhere}
+#ot-order-card #oc-progress .r06-progress-figures small{display:block;color:#b8b8b8;font-size:12px}
+#ot-order-card #oc-progress .r06-progress-figures strong{display:block;color:#eee;font-size:clamp(12px,3.8vw,17px)}
+#ot-order-card #oc-progress .r06-progress-figures>div:nth-child(2) strong{color:#61e7bd}
+#ot-order-card #oc-progress .r06-progress-unknown{grid-column:1/-1}
+#ot-order-card #oc-progress :is(.r06-progress-units,.r06-progress-figures,[hidden])[hidden]{display:none!important}
+#ot-order-card #oc-progress:not([open]) .r06-progress-figures,#ot-order-card #oc-progress:not([open]) .r06-progress-units{display:none}
+
+#ot-order-card #oc-progress [hidden]{display:none!important}
 </style>

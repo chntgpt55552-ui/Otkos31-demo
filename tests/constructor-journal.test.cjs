@@ -137,3 +137,20 @@ test('Material reconciliation follows confirmed issues and returns, separates or
  assert.ok(expenseReview([...journal,returned,sameName],'a'));
  assert.equal(expenseFacts([issue],'a'),null);
 });
+
+test('R06 reconfirm after partial execution is a no-op; a changed confirmed position requires adjustment',()=>{
+ const x=bundle();
+ const {journal,works,budgets}=build(x);
+ const stage={id:'stage-partial',kind:'salaryPlan',workId:works[0].id,orderId:'a',stageId:'period-1',
+  qty:4,unit:'п/м',amount:1200,done:true,paid:false,stageWageBudgetId:budgets[0].id};
+ const issued={id:'issue-partial',kind:'stockOut',orderId:'a',workId:works[0].id,stageId:stage.stageId,
+  materialId:'m',unit:'баллон',qty:1,amount:500,done:true};
+ x.db.journal=[...journal,stage,issued];
+ const before=structuredClone(x.db.journal);
+ assert.equal(build(x),null);
+ assert.deepEqual(x.db.journal,before);
+ x.order.quoteDraftsV1.simple[0][3]=1300;
+ assert.throws(()=>build(x),/подтверждённое исполнение/);
+ assert.deepEqual(x.db.journal,before);
+ assert.equal(new Set(x.db.journal.map(t=>t.id)).size,x.db.journal.length);
+});

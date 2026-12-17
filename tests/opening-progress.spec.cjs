@@ -221,7 +221,7 @@ test('An older measurement opens the correct non-first slot and adds a second nu
  expect(await totals(page)).toMatchObject({performed:11000,salaryAccrued:3300,salaryPaid:0,received:0});
  await reenter(page,after);
  const panel=await progressRows(page);
- await expect(panel).toContainText('2 из 15 проёмов');
+ await expect(panel).toContainText('2 / 15 шт.');
  await byButton(panel,'Отметить этап').tap();
  await expect(number(form,2)).toHaveCount(0);
  await expect(number(form,7)).toHaveCount(0);
@@ -238,7 +238,7 @@ test('15 measured windows and 55 sold metres do not relabel an unlinked historic
  await byButton(d,'Перейти к ходу работ').tap();
  const panel=page.locator('#oc-progress');
  await expect(panel).toHaveJSProperty('open',true);
- await expect(panel).toContainText('30 % по сумме');
+ await expect(panel).toContainText('20 / 55 п.м.');
  await expect(panel).toContainText('Выполнено 20 из 20 п/м');
  await expect(panel.locator('[data-stage-entry=openings]')).toHaveCount(0);
  await expect(byButton(panel,'Отметить этап')).toHaveCount(2);

@@ -211,3 +211,53 @@ test('Opening stage: reduced plan preserves the original performed volume but ne
  validate(db);
  assert.equal(read(db,work),null);
 });
+
+test('R06 unit switch uses the same measured IDs, rejects arbitrary metres and preserves the posted stage',()=>{
+ const {db,work}=fixture(4);
+ const window={OtOrderPlanning:globalThis.OtOrderPlanning};
+ require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../calculation-card.js'),'utf8'),{window});
+ const {progressProjection,progressDelta}=window.otCalculationCard;
+ const finance=globalThis.OtOrderFinanceBreakdown;
+ const view=unit=>progressProjection([{work,item:finance.workProgress(db.journal).get(work),model:read(db,work)}],unit);
+ const fmt=String,difference=(a,b)=>a-b;
+ const make=(value,factor,cumulative=false)=>{
+  const model=read(db,work),available=model.items.filter(i=>!i.done);
+  const input={value:String(value),valueAsNumber:value,max:String((cumulative?model.total:available.length)*factor),
+   validity:{badInput:false},setAttribute(k,v){this[k]=v}};
+  return {input,available,factor,unit:factor===1?'шт.':'п.м.',done:model.completed,total:model.total};
+ };
+ const before=structuredClone(db);
+ const byCount=progressDelta([make(2,1)],false,fmt,22,difference);
+ const byMetres=progressDelta([make(11,5.5)],false,fmt,22,difference);
+ assert.deepEqual([...byCount.ids],[...byMetres.ids]);
+ assert.throws(()=>progressDelta([make(10.9,5.5)],false,fmt,22,difference),/кратно/);
+ assert.equal(view('constructions').plan,4);
+ assert.equal(view('metres').plan,22);
+ assert.deepEqual(db,before);
+ const first=post(db,work,select(db,work,[...byMetres.ids]));
+ validate(db);
+ assert.equal(view('constructions').done,2);
+ assert.equal(view('metres').done,11);
+ assert.throws(()=>progressDelta([make(11,5.5,true)],true,fmt,11,difference),/уже учтён/);
+ const next=progressDelta([make(16.5,5.5,true)],true,fmt,11,difference);
+ assert.equal(next.ids.length,1);
+ assert.ok(!first.openingIdsV1.includes(next.ids[0]));
+ assert.equal(select(db,work,[...next.ids]).qty,5.5);
+ assert.equal(db.journal.length,2);
+ assert.throws(()=>select(db,work,first.openingIdsV1),/уже выполнен/);
+});
+test('R06 unlinked metre work cannot fabricate construction count; duplicate work IDs are excluded',()=>{
+ const {db,work}=fixture(2);
+ const window={OtOrderPlanning:globalThis.OtOrderPlanning};
+ require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../calculation-card.js'),'utf8'),{window});
+ const projection=window.otCalculationCard.progressProjection;
+ const item={valid:true,planned:11,performed:5.5};
+ const rows=[{work,item,model:null}];
+ assert.equal(projection(rows,'constructions').known,0);
+ assert.equal(projection(rows,'metres').done,5.5);
+ assert.equal(projection([...rows,...rows],'metres').known,0);
+ const model=read(db,work);
+ const linked=[{work,item:{...item,performed:0},model},
+  {work:{...work,id:'other'},item:{...item,performed:0},model}];
+ assert.equal(projection(linked,'constructions').plan,2);
+});
