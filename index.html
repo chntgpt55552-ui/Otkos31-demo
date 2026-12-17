@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.27';
+window.otVersion = '127-preview31.50.28';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -12442,6 +12442,10 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06[data-console-view=calculator] #oc-sheet .r05-q-client{background:none;color:#e7bc78;border:1px solid var(--line)}
 #ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .r05-price{display:none}
 #ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .r06-price-panel{display:block}
+#ot-order-card #oc-sheet .r06-advanced-price{display:none}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .cc-price-launch .r06-advanced-price{display:block}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .cc-price-launch :is(.cc-price-caption,small),
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .cc-actions [data-price-echo]{display:none}
 #ot-order-card.r06 #oc-sheet .r06-price-line{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
 #ot-order-card.r06 #oc-sheet .r06-price-line strong{max-width:49%;overflow-wrap:anywhere;text-align:right;font-weight:600}
 #ot-order-card.r06 #oc-sheet .r06-price-panel .r05-grid:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}

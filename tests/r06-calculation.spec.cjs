@@ -120,3 +120,19 @@ test('R06 measurement totals for the four rectangular types in the 23-opening sk
  await expect(card.locator('#oc-volume')).toContainText('95,06 п.м.');
  expect(await read(page)).toEqual(before);
 });
+
+test('R06 saved and live price appear once, including inline feedback',async({page})=>{
+ const {card,sheet,show,goal,save,before}=await start(page,360,o=>{
+  o.pricingScenarioV1={activeMode:'simple',simple:{method:'margin',value:45,fee:10,vat:0}};
+ });
+ await card.locator('[data-r06-go=calculator]').click();await show('pricing');
+ const once=async text=>expect((await sheet.innerText()).replace(/\s/g,' ').split(text)).toHaveLength(2);
+ await once('2 444,44 ₽');
+ await expect(sheet.getByRole('button',{name:'Расширенный подбор цены',exact:true})).toBeVisible();
+ await goal.fill('90');await once('меньше 100%');await expect(save).toBeDisabled();
+ await goal.fill('40');await once('2 200 ₽');await expect(save).toBeEnabled();
+ await expect(sheet.locator('[data-price-echo]')).toBeHidden();
+ await show('materials');await expect(sheet.locator('[data-price-echo]')).toBeVisible();
+ await show('pricing');await once('2 200 ₽');
+ expect(await read(page)).toEqual(before);
+});

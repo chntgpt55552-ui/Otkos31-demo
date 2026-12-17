@@ -147,7 +147,8 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   if(editable){
    const price=priceLaunch=openEditor(hub,'','pricing');
    price.className='cc-price-launch';
-   el(price,'span','Цена и маржа');
+   el(price,'span','Цена и маржа','cc-price-caption');
+   el(price,'span','Расширенный подбор цены','r06-advanced-price');
    priceHint=el(price,'small','Сравнить варианты');
    priceHint.style.overflowWrap='anywhere';
   }else{
@@ -750,6 +751,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    else warning.textContent='Расчёт неполный · '+e.message;
    preview.incomplete=true;
   }
+  delete note.dataset.priceEcho;
   calculator?.summary(preview);
   if(calculator){
    try{
@@ -757,9 +759,10 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
     if(changes&&scenario){
      changes.pricingScenarioV1=scenario;
      note.textContent='Цена подбора не переносится в КП автоматически.';
+     note.dataset.priceEcho='';
     }
    }catch(e){
-    if(changes)note.textContent=e.message;
+    if(changes){note.textContent=e.message;note.dataset.priceEcho='';}
     changes=null;apply.disabled=true;
    }
   }
