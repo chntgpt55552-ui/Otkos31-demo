@@ -1143,7 +1143,11 @@ test('replacement crew payments survive restore and reject the schema-10 reader 
   const legacy={format:'otkos31-backup',version:2,database:db,wageTariffs:[],directories:{},treeUI:{}};
   await page.locator('#ot-backup-button').click();
   page.once('dialog',d=>d.accept());
-  await page.locator('#ot-import-file').setInputFiles({name:'legacy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(legacy))});
+  // Import commits storage before its automatic reload. Wait for that load
+  // before requesting another navigation or switching the context offline.
+  await Promise.all([page.waitForEvent('load',{timeout:15000}),
+   page.locator('#ot-import-file').setInputFiles({name:'legacy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(legacy))})]);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
   await expect.poll(read).toEqual({...db,schemaVersion:11});
   await context.setOffline(true);await page.reload();
   const state=await read();
