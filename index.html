@@ -910,7 +910,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.9';
+window.otVersion = '127-preview31.50.10';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -8129,6 +8129,7 @@ const estimateNotice=add('small');estimateNotice.setAttribute('role','status');
 const stockHint=add('small','Пустые поля не списываются.');
 const showStock=()=>{
  const previous=new Map(stockInputs.map(x=>[x.key,x.input]));
+ const otherWasOpen=!!stockPanel.querySelector('details[open]');
  stockPanel.replaceChildren();stockInputs.length=0;
  const materials=window.otMaterialCore.read().items;
  const report=window.otStockReport(database.journal,materials);
@@ -8175,13 +8176,17 @@ const showStock=()=>{
  }
  for(const t of planRows)if(!t.materialId||!sources.some(s=>s.materialId===t.materialId))
   add('small',t.name+' · план '+fmt(t.qty)+' '+t.unit+(t.materialId?' · нет в наличии':' · нужна связь со складом'),stockPanel);
- if(more.childElementCount>1)stockPanel.append(more);else more.remove();
+ if(more.childElementCount>1){
+  stockPanel.append(more);
+  // A preserved manual entry must stay visible after switching the crew.
+  more.open=otherWasOpen||stockInputs.some(({input})=>more.contains(input)&&input.value!=='');
+ }else more.remove();
  stockPanel.hidden=stockTitle.hidden=!stockInputs.length&&!planRows.length;
  stockHint.hidden=!stockInputs.length;fill.hidden=!stockInputs.length||!specification.length;
  estimateNotice.textContent='';
  syncUsage?.(true);
 };
-crew.addEventListener('change',showStock);showStock();
+showStock();
 // Recalculate only suggestions requested by the installer. Preserve actual
 // entries, including a deliberate zero or a field cleared by hand.
 let autoUsage=false,lastQuantity;
@@ -8223,11 +8228,26 @@ const clearPayment=()=>{
  payFields?.remove();payFields=payAmount=account=null;manualPay=false;
 };
 crew.addEventListener('change',()=>{
- if(previousCrew&&previousCrew!==crew.value){
+ if(previousCrew===crew.value)return;
+ // Custody belongs to the selected crew ID. A typed actual amount
+ // cannot silently disappear or be reassigned to the replacement crew.
+ const discarded=stockInputs.filter(({s,input})=>s.source==='brigade'&&
+  input.hasAttribute('data-manual')&&(input.validity.badInput||input.value!==''&&Number(input.value)!==0));
+ if(discarded.length){
+  const lines=discarded.map(({name,s,input})=>name+' · '+(input.validity.badInput?'некорректный ввод':input.value+' '+s.unit));
+  const title=crews.find(x=>x.id===previousCrew)?.name||'Прежняя бригада';
+  if(!confirm(['Сменить бригаду?','Ручной расход со склада «'+title+'» будет очищен:',...lines,
+    'Расход с объекта и основного склада сохранится. Тариф и отметка выплаты будут сброшены.'].join('\n'))){
+   crew.value=previousCrew;
+   return;
+  }
+ }
+ if(previousCrew){
   manualRate=false;rate.value='';
   paid.checked=false;clearPayment();
  }
  previousCrew=crew.value;
+ showStock();
  suggestRate();
 });
 paid.onchange=()=>{
