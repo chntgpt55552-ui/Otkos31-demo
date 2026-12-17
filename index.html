@@ -2166,7 +2166,7 @@ if(storageRecovery==='blocked'){
 }
 // One-time development fixture; never overwrite existing orders or restore deleted fixtures.
 window.addEventListener('load',()=>{
- if(storageRecovery!==null||database.devProjectsV1||document.querySelector('#ot-test-build[data-source-sha]'))return;
+ if(storageRecovery!==null||database.devProjectsV1||window.document?.querySelector('#ot-test-build[data-source-sha]'))return;
  try{
   const existing=new Set(database.orders.map(o=>String(o.id)));
   const names=new Set(database.orders.filter(o=>o.parent==null).map(o=>o.name));
