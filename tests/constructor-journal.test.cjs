@@ -116,3 +116,24 @@ test('Constructor: legacy prices keep the exact discount and inconsistent totals
  assert.equal(y.works.reduce((s,t)=>s+Math.round(t.amount*100),0),119802);
  x.legacy.total=1;assert.throws(()=>build(x),/итог/);
 });
+
+test('Material reconciliation follows confirmed issues and returns, separates orders and detects overrun and unplanned consumption',()=>{
+ require('../material-usage-plan.js');
+ const {expenseFacts,expenseReview}=globalThis.OtConstructorJournal;
+ const plan={id:'p',orderId:'a',kind:'materialPlan',materialId:'m',name:'Материал',qty:2,unit:'шт.',amount:200};
+ const issue={...plan,id:'i',kind:'stockOut',qty:3,done:true,amount:300};
+ const outside={...issue,id:'outside',orderId:'b',qty:70};
+ const returned={...issue,id:'return',kind:'stockReturn',qty:1,returnOf:'i',amount:-100};
+ const extra={...issue,id:'extra',materialId:'x',name:'Материал вне плана',qty:1,amount:100};
+ const sameName={...plan,id:'p2',materialId:'y',qty:1};
+ const journal=[plan,issue,outside];
+ const copy=structuredClone(journal);
+ assert.deepEqual(expenseFacts(journal,'a').rows,[{name:plan.name,unit:plan.unit,linked:true,planned:2,actual:3,returned:0}]);
+ assert.ok(expenseReview(journal,'a'));
+ assert.deepEqual(journal,copy);
+ assert.equal(expenseReview([...journal,returned],'a'),null);
+ assert.equal(expenseFacts([...journal,returned],'a').rows[0].returned,1);
+ assert.ok(expenseReview([...journal,returned,extra],'a'));
+ assert.ok(expenseReview([...journal,returned,sameName],'a'));
+ assert.equal(expenseFacts([issue],'a'),null);
+});

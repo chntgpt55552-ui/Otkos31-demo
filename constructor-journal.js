@@ -223,7 +223,7 @@ function forecast(entries,{planned,salaryAll,stockUsed,stockExpected,extraAll,ta
 }
 // Review the closing order only. A parent and its subprojects each have their
 // own plan. A catalogue name alone does not establish a stock identity.
-function expenseReview(journal,orderId){
+function expenseFacts(journal,orderId){
  const own=journal.filter(t=>same(t.orderId,orderId));
  const plan=own.filter(t=>t.kind==='materialPlan'&&t.qty>0&&!t.customerOwned&&!t.cutSource);
  if(!plan.length)return null;
@@ -240,11 +240,18 @@ function expenseReview(journal,orderId){
   else {row.actual+=b.net;row.returned+=b.returned;}
  }
  const rows=[...lines.values()];
- if(!rows.some(r=>r.planned>0&&(r.unknown||r.planned-r.actual>=1e-8)))return null;
  const posted=own.filter(t=>['stockOut','stockReturn'].includes(t.kind)&&t.done===true);
  return {rows,plan,posted,zero:rows.every(r=>!r.unknown&&!r.actual)};
 }
-root.OtConstructorJournal={build,progress,forecast,expenseReview};
+// Variances are evidence for the existing explicit review, never a request
+// to modify an issue, its costs or the order's approved specification.
+function expenseReview(journal,orderId){
+ const facts=expenseFacts(journal,orderId);
+ if(!facts)return null;
+ return facts.rows.some(r=>r.unknown||r.planned>0&&!r.linked||
+  Math.abs(r.planned-r.actual)>=1e-8)?facts:null;
+}
+root.OtConstructorJournal={build,progress,forecast,expenseFacts,expenseReview};
 
 // An installation stage belongs to one sale line. Only its posted wage holds
 // the opening links. Neither planned wages, payouts nor stock rows add work.

@@ -73,7 +73,21 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
   if(i===1){
    await form.getByLabel('Название бригады').fill('Учебная');
    await tap('Сохранить бригаду',form);
+  }else if(partial){
+   // A second crew executes the second opening; the first crew's partial
+   // payment and material history must remain independent.
+   await form.getByRole('button',{name:'Добавить бригаду',exact:true}).tap();
+   await form.getByLabel('Название бригады').fill('Учебная Б');
+   await tap('Сохранить бригаду',form);
+   await form.getByLabel('Тариф этапа').fill('300');
   }
+  const facts=form.locator('[data-stage-material-facts]');
+  await facts.locator('summary').tap();
+  const bag=facts.locator('.oc-expense-line').filter({hasText:'Мешки'});
+  await expect(bag).toContainText('План 2 шт.');
+  await expect(bag).toContainText('Факт '+(i===1?'0':'1')+' шт.');
+  await expect(bag).toContainText('Остаток плана '+(i===1?'2':'1')+' шт.');
+  await facts.locator('summary').tap();
   await tap('Заполнить по спецификации',form);
   await expect(form.getByLabel('Объём работ за этап')).toHaveValue('5');
   if(i===2||partial){
@@ -140,6 +154,7 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
  const wages=closed.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId);
  const links=closed.journal.filter(t=>t.kind==='salaryPay').map(t=>t.stageWageIdV1);
  expect(wages).toHaveLength(2);
+ expect(new Set(wages.map(w=>w.brigadeId)).size).toBe(partial?2:1);
  expect(links.sort()).toEqual((partial?[wages[0].id,...wages.map(t=>t.id)]:wages.map(t=>t.id)).sort());
  expect(closed.journal.filter(t=>t.kind==='salaryPay').reduce((n,t)=>n+t.amount,0)).toBe(3000);
  await page.reload();

@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.12-d2916fb43e25e0c0';
+const CACHE='otkos31-demo-v127-preview31.50.13-afa1d4b11b09f6af';
 const ASSETS=[
  [
   "./",
-  "sha256-N938gNQlX6+797eHhUkoaq8zVU5GeWA48eKdvlGEY9w="
+  "sha256-1yuhvGKTUwcuZ2Xx8u1hh/P9TKRyz72qG7F9jx1IK84="
  ],
  [
   "icon-512.png",
@@ -194,7 +194,7 @@ const ASSETS=[
  ],
  [
   "constructor-journal.js",
-  "sha256-uUoUiHNVcPgtqC6ciKEC8QT8hH1b+wJqTWGZEOG1R30="
+  "sha256-7RPRkF3KvDu3N3q4+YwKtmWKNQdDdd29XV/B1aPbZ/M="
  ],
  [
   "ua-measurements.js",

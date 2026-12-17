@@ -129,3 +129,16 @@ test('A pending stock order still blocks closure and cannot be bypassed by confi
  await expect(review(page)).toHaveCount(0);
  expect(await read(page)).toEqual(before);
 });
+
+test('Over-plan material usage requires review before closing; confirming preserves all recorded costs',async({page})=>{
+ const actual={...issue,qty:3,amount:300,stockCost:300};
+ const before=await open(page,[plan,purchase,actual]);
+ await close(page).click();
+ const dialog=review(page);
+ await expect(dialog).toContainText('Пена · выше плана');
+ await expect(dialog).toContainText('План 2 шт. · Факт 3 шт. · Перерасход 1 шт.');
+ await dialog.getByText('Вернуться к заказу').click();
+ expect(await read(page)).toEqual(before);
+ await page.locator('#oc-status').click();await close(page).click();
+ await confirm(page,dialog.getByText('Подтверждаю расхождение'),before,'Подтверждено расхождение расхода с планом · Проверено');
+});

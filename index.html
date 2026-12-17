@@ -910,7 +910,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.12';
+window.otVersion = '127-preview31.50.13';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1965,6 +1965,29 @@ function otShowPlanAction(host,o,preview,constructor=false){
   }catch(err){alert(err.message);}
  };
 }
+// The stage and closing dialog read exactly the same per-order material
+// facts. Display the plan remainder, never confuse it with stock on hand.
+function otExpenseFactLines(host,facts,add,qty=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:9})){
+ for(const r of facts.rows){
+  const p=add('p','',host);p.className='oc-expense-line';
+  add('strong',r.name,p);
+  if(!r.planned)add('span',' · вне плана',p);
+  else if(!r.linked)add('span',' · нет связи со складом',p);
+  else if(r.unknown)add('span',' · требуется сверка',p);
+  else if(!r.actual)add('span',' · без расхода',p);
+  else if(r.planned-r.actual>=1e-8)add('span',' · ниже плана',p);
+  else if(r.actual-r.planned>=1e-8)add('span',' · выше плана',p);
+  const known=!r.unknown&&(r.linked||!r.planned||facts.zero);
+  const actual=known?qty(r.actual)+' '+r.unit:'не сопоставлен';
+  const difference=r.planned-r.actual;
+  const balance=known&&r.linked&&r.planned?
+   difference<-1e-8?' · Перерасход '+qty(-difference)+' '+r.unit:
+   ' · Остаток плана '+qty(Math.max(0,difference))+' '+r.unit:'';
+  add('br','',p);
+  add('span','План '+qty(r.planned)+' '+r.unit+' · Факт '+actual+
+   (r.returned?' · Возврат '+qty(r.returned)+' '+r.unit:'')+balance,p);
+ }
+}
 function otExpenseReviewDialog(d,o,review,accept){
  d.replaceChildren();
  d.classList.add('oc-expense-review');
@@ -1978,19 +2001,8 @@ function otExpenseReviewDialog(d,o,review,accept){
  add('strong',o.name);
  add('p','План '+total(review.plan)+' · Списано с учётом возвратов '+total(review.posted));
  add('p',review.zero?'Фактический расход равен нулю. Проверьте списания перед закрытием.':
-  'По части позиций списано меньше плана или нет связи со складом.');
- for(const r of review.rows){
-  const p=add('p','');p.className='oc-expense-line';
-  add('strong',r.name,p);
-  if(!r.planned)add('span',' · вне плана',p);
-  else if(!r.linked)add('span',' · нет связи со складом',p);
-  else if(!r.unknown&&!r.actual)add('span',' · без расхода',p);
-  else if(r.planned-r.actual>=1e-8)add('span',' · ниже плана',p);
-  const actual=r.unknown||(!r.linked&&r.planned&&!review.zero)?'не сопоставлен':qty(r.actual)+' '+r.unit;
-  add('br','',p);
-  add('span','План '+qty(r.planned)+' '+r.unit+' · Факт '+actual+
-   (r.returned?' · Возврат '+qty(r.returned)+' '+r.unit:''),p);
- }
+  'Расход отличается от плана или не сопоставлен со складом. Проверьте списания перед закрытием.');
+ otExpenseFactLines(d,review,add,qty);
  add('p','Подтверждение не меняет склад. Если расход не учтён, прибыль может быть завышена.');
  const cancel=add('button','Вернуться к заказу');
  cancel.onclick=()=>d.close();
@@ -8177,6 +8189,14 @@ if(selectable.length){
  }
 }
 const orderRows=database.journal.filter(t=>String(t.orderId)===String(work.orderId));
+const expenseFacts=window.OtConstructorJournal.expenseFacts(orderRows,work.orderId);
+if(expenseFacts){
+ const facts=add('details');facts.dataset.stageMaterialFacts='';
+ add('summary','Материалы заказа · план / факт',facts);
+ add('small','До этого этапа, с учётом возвратов. Остаток плана не равен остатку склада.',facts);
+ otExpenseFactLines(facts,expenseFacts,add,fmt);
+ stockPanel.before(facts);
+}
 const planRows=orderRows.filter(t=>t.kind==='materialPlan'||t.kind==='stockOut'&&!t.done&&t.origin==='Спецификация');
 const specification=planRows.filter(t=>t.kind==='stockOut'&&String(t.workId)===String(work.id));
 if(orderRows.filter(t=>t.kind==='accrual').length===1){
@@ -11658,7 +11678,7 @@ dialog[data-order-cut].r04-cut-brief .cut-index{margin-top:14px}
 dialog.oc-expense-review{overflow-wrap:anywhere;line-height:1.4;color:#eee;background:#1b1b1b;border:1px solid #494949;border-radius:17px}
 dialog.oc-expense-review h3{margin:0 0 8px}
 dialog.oc-expense-review p{font-size:14px;color:#c7c7c7}
-dialog.oc-expense-review .oc-expense-line{border-top:1px solid #434343;padding:9px 0;margin:0}
+dialog.oc-expense-review .oc-expense-line,dialog.ot-stage [data-stage-material-facts] .oc-expense-line{border-top:1px solid #434343;padding:9px 0;margin:0;overflow-wrap:anywhere}
 dialog.oc-expense-review .oc-expense-line strong{color:#fff}
 dialog.oc-expense-review .oc-expense-line strong+span{color:#efc586}
 dialog.oc-expense-review button{min-height:48px;color:#eee;background:transparent;border:1px solid #555;border-radius:14px;text-align:center}
