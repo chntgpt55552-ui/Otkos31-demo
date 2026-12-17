@@ -686,7 +686,13 @@ for(const width of [320,390,430]){
   await expect(card.locator('#oc-profit')).toBeHidden();
   await expect(nav.locator('[data-oc-tools=calculation]')).toBeHidden();
   const tabs=sheet.getByRole('group',{name:'Разделы калькулятора'}),part=name=>tabs.getByRole('button',{name,exact:true});
-  const expand=async name=>{const b=part(name);if(await b.getAttribute('aria-expanded')!=='true')await b.click();if(name!=='КП')for(const summary of await sheet.locator('details.r05-entry:not([open])>summary:visible,details.r06-sale-disclosure:not([open])>summary:visible').all())await summary.click();};
+  const expand=async name=>{const b=part(name);if(await b.getAttribute('aria-expanded')!=='true')await b.click();if(name!=='КП'){
+    // Opening a disclosure changes the live matching set; never iterate its shifting nth() locators.
+    const closed=sheet.locator('details.r05-entry:not([open])>summary:visible,details.r06-sale-disclosure:not([open])>summary:visible');
+    const count=await closed.count();
+    for(let i=0;i<count;i++)await closed.first().click();
+    await expect(closed).toHaveCount(0);
+   }};
   await expand('Материалы');
   const field=(i,c)=>sheet.locator('[data-cc-field=quote-'+i+'-'+c+']');
   const metric=(id,amount)=>expect(sheet.locator('[data-sale-metric="'+id+'"]')).toHaveText(amount);

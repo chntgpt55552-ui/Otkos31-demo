@@ -33,7 +33,13 @@ async function openCalculator(page,width,prepare){
  const tab=async name=>{
   const head=sheet.getByRole('group',{name:'Разделы калькулятора'}).getByRole('button',{name,exact:true});
   if(await head.getAttribute('aria-expanded')!=='true')await head.click();
-  if(name!=='КП')for(const summary of await sheet.locator('details.r05-entry:not([open])>summary:visible,details.r06-sale-disclosure:not([open])>summary:visible').all())await summary.click();
+  if(name!=='КП'){
+    // Opening a disclosure changes the live matching set; never iterate its shifting nth() locators.
+    const closed=sheet.locator('details.r05-entry:not([open])>summary:visible,details.r06-sale-disclosure:not([open])>summary:visible');
+    const count=await closed.count();
+    for(let i=0;i<count;i++)await closed.first().click();
+    await expect(closed).toHaveCount(0);
+   }
  };
  const cost=id=>sheet.locator('[data-r05-field="'+id+'"]');
  const sale=(i,c)=>sheet.locator('[data-cc-field="quote-'+i+'-'+c+'"]');
