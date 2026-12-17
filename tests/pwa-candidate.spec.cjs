@@ -1168,7 +1168,8 @@ test('DEV-006 exact 31.50.10 to 31.50.9 and new candidate rollback preserve the 
   ['31.50.10','7503df60a353d7603e56beda68b82f2ef744ab8d']
  ];
  const versions=refs.map(([v,sha])=>{
-  const assets=load(name=>execFileSync('git',['show',sha+':'+name],{cwd:root}));
+  // Modern index.html exceeds the default 1 MiB child-process buffer.
+  const assets=load(name=>execFileSync('git',['show',sha+':'+name],{cwd:root,maxBuffer:16*1024*1024}));
   expect(String(assets.get('index.html'))).toContain("window.otVersion = '127-preview"+v+"';");
   return {assets,version:'127-preview'+v};
  });
