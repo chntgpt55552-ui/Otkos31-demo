@@ -211,5 +211,5 @@ function open({order,rows,fresh,onSaved}){
  }catch(e){el(dialog,'p',e.message);cancel(dialog,'Закрыть');}
  dialog.showModal();
 }
-root.OtR05Supply={open,append};
+root.OtR05Supply={open,append,needsFor};
 })(window);

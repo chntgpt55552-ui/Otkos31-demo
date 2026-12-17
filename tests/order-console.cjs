@@ -10,6 +10,7 @@ async function chooseCardView(page,view,action='click'){
   const tab=button(parent);
   if(await tab.getAttribute('aria-selected')!=='true')await tab[action]();
   await expect(tab).toHaveAttribute('aria-selected','true');
+  if(view==='calculator'&&await page.locator('#ot-order-card[data-console-view=calculator]').count())return;
   if(parent==='calculation'){
    if(await nav.locator('[data-oc-tools=calculation]').isHidden())await tab[action]();
    if(await button(view).isHidden())await nav.locator('#oc-calc-more')[action]();

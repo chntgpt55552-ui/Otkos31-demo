@@ -82,6 +82,7 @@ for(const width of [320,390])test.describe('Quick start '+width,()=>{
   await page.goBack();
   await expect(page.locator('#oc-progress')).toBeVisible();
   await page.locator('#oc-console [data-view=overview]').tap();
+  if(await page.locator('#r06-pass').isVisible())await page.locator('#r06-pass > summary').tap();
   await page.locator('#oc-management > summary').tap();
   await page.locator('#oc-constructor').tap();
   await expect(start.getByLabel('Этап конструктора').locator('option')).toHaveCount(7);
