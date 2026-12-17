@@ -53,24 +53,22 @@ test('complex group descriptions preserve enabled sides and flag missing dimensi
  assert.equal(describe({parts:[]}), 'См. замер');
 });
 
-test('calculator toggles the same three render panels without remounting',()=>{
+test('commercial calculator uses one quote panel and keeps its selected tab',()=>{
  const {host,nodes}=render(null,true);
  const nav=nodes.find(n=>n.className==='cc-calculator-tabs');
  const quote=nodes.find(n=>n.dataset.calcSection==='quote');
  const costs=nodes.find(n=>n.dataset.calcSection==='costs');
- const material=nodes.find(n=>n.dataset.costGroup==='materials');
- const labour=nodes.find(n=>n.dataset.costGroup==='labour');
  const count=nodes.length;
  assert.equal(nav.hidden,true);
  host.calculatorShow(true);
  assert.equal(nav.hidden,false);
- assert.equal(material.open,true);
- assert.equal(labour.hidden,true);
- assert.equal(quote.hidden,true);
+ assert.equal(quote.open,true);
+ assert.equal(costs.hidden,true);
+ assert.equal(host.dataset.calculatorPart,'materials');
  nav.children[1].onclick();
- assert.equal(labour.hidden,false);
- assert.equal(labour.open,true);
- assert.equal(material.hidden,true);
+ assert.equal(host.dataset.calculatorPart,'labour');
+ assert.equal(quote.hidden,false);
+ assert.equal(costs.hidden,true);
  nav.children[2].onclick();
  assert.equal(quote.open,true);
  assert.equal(quote.hidden,false);
@@ -82,4 +80,22 @@ test('calculator toggles the same three render panels without remounting',()=>{
  host.calculatorShow(true);
  assert.equal(host.dataset.calculatorPart,'quote');
  assert.equal(nodes.length,count);
+});
+test('commercial display grouping respects explicit categories and keeps unknown amounts separate',()=>{
+ const {host}=render(null,true);
+ // Load the same browser code in a VM and exercise the UI-only classification.
+ const window={OtOrderPlanning:globalThis.OtOrderPlanning};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../calculation-card.js'),'utf8'),{window});
+ const group=window.otCalculationCard.commercialGroup;
+ for(const [row,tag,mode,expected] of [
+  [['Монтаж учебный','п.м.'],'material','extended','materials'],
+  [['Сэндвич','лист'],'work','extended','labour'],
+  [['Монтажная пена','бал.'],null,'extended','materials'],
+  [['Ламинация учебная','м²'],null,'extended','materials'],
+  [['Доставка','усл.'],null,'extended','materials'],
+  [['Подоконники','п.м.'],null,'simple','labour'],
+  [['Монтаж подоконников','п.м.'],null,'extended','labour'],
+  [['Особая позиция','шт.'],null,'extended','other'],
+  [['Материалы','шт.'],'extra','extended','other'],
+ ])assert.equal(group(row,tag,mode),expected);
 });

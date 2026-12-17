@@ -910,7 +910,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.15';
+window.otVersion = '127-preview31.50.16';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -11713,10 +11713,40 @@ dialog[data-order-cut].r04-cut-brief .cut-index{margin-top:14px}
 #ot-order-card #oc-sheet .cc-calculator-tabs:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0 12px}
 #ot-order-card #oc-sheet .cc-calculator-tabs button{min-width:0;min-height:48px;padding:4px 2px;border-radius:20px;border:1px solid #494949;background:transparent;color:#eee;font:inherit;font-size:clamp(12px,3.55vw,15px)}
 #ot-order-card #oc-sheet .cc-calculator-tabs button[aria-pressed=true]{color:#171717;background:#f1f1f1;border-color:#f1f1f1;font-weight:600}
-#ot-order-card[data-console-view=calculator] #oc-sheet :is(.cc-cost-body>.cc-pair,.cc-deductions,[data-console-open=supply],.cc-price-launch){display:none!important}
-#ot-order-card[data-console-view=calculator] #oc-sheet [data-calc-section=costs]>summary{display:none}
-#ot-order-card[data-console-view=calculator] #oc-sheet [data-cost-group]:not([hidden]){border:0}
-#ot-order-card[data-console-view=calculator] #oc-sheet [data-cost-group]:not([hidden])>summary{font-size:17px}
+/* The focused commercial calculator keeps its original sale fields and a
+   compact, read-only quote preview. Cost editors stay in their own routes. */
+#ot-order-card[data-console-view=calculator] .oc-dashboard :is(#oc-profit,#oc-plan-basis),
+#ot-order-card[data-console-view=calculator] #oc-console [data-oc-tools=calculation]{display:none!important}
+#ot-order-card[data-console-view=calculator] #oc-sheet [data-calc-section=quote]>summary,
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-quote-volume,
+#ot-order-card:not([data-console-view=calculator]) #oc-sheet :is(.cc-sale-summary,.cc-sale-table,.cc-sale-empty,.cc-sale-kind),
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) :is(.cc-sale-table,[data-quote-actions],.r04-quote-total,[data-oc-quote-history],[data-oc-route=pricing],[data-oc-route=jointQuote]),
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-restore-quote,
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=quote] [data-cc-sale-group],
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=labour] [data-cc-sale-group]:not([data-cc-sale-group=labour]),
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=materials] [data-cc-sale-group=labour]{display:none!important}
+#ot-order-card #oc-sheet .cc-sale-summary{padding:5px 0 14px;border-bottom:1px solid #444;color:#eee}
+#ot-order-card #oc-sheet .cc-sale-summary small{display:block;color:#bcbcbc;font-size:13px;margin:0 0 5px}
+#ot-order-card #oc-sheet .cc-sale-summary .cc-sale-total{display:block;font-size:clamp(23px,7vw,32px);font-weight:650;margin-bottom:14px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#ot-order-card #oc-sheet .cc-sale-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 10px}
+#ot-order-card #oc-sheet .cc-sale-columns strong{display:block;font-size:clamp(15px,4.8vw,22px);font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#ot-order-card #oc-sheet .cc-sale-positive{color:#80dbac}
+#ot-order-card[data-console-view=calculator] #oc-sheet [data-cc-sale-group]{border:0;border-bottom:1px solid #3c3c3c;border-radius:0;margin:0;padding:14px 0 15px}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-sale-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:0;color:#eee;font-size:14px;font-variant-numeric:tabular-nums}
+#ot-order-card #oc-sheet .cc-sale-table :is(th,td){text-align:right;padding:10px 4px;overflow-wrap:anywhere;vertical-align:top}
+#ot-order-card #oc-sheet .cc-sale-table th:first-child{text-align:left;width:39%;font-weight:500}
+#ot-order-card #oc-sheet .cc-sale-table tr{border-bottom:1px solid #383838}
+#ot-order-card #oc-sheet .cc-sale-table td small{display:none}
+#ot-order-card #oc-sheet .cc-sale-kind{color:#bcbcbc}
+@media(max-width:480px){
+ #ot-order-card #oc-sheet .cc-sale-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #ot-order-card #oc-sheet .cc-sale-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:10px 0}
+ #ot-order-card #oc-sheet .cc-sale-table tbody th:first-child{grid-column:1/-1;width:auto;padding:0 0 7px;font-size:15px}
+ #ot-order-card #oc-sheet .cc-sale-table td{padding:3px 4px}
+ #ot-order-card #oc-sheet .cc-sale-table td:first-of-type{text-align:left}
+ #ot-order-card #oc-sheet .cc-sale-table td small{display:block;color:#bcbcbc;font-size:11px;margin-bottom:4px}
+ #ot-order-card #oc-sheet .cc-sale-table td[colspan]{grid-column:1/-1}
+}
 </style>
 <style id="ot-order-four-tabs">
 #ot-order-card .oc-dashboard #oc-console{display:block;padding:5px 0}
