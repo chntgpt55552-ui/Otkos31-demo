@@ -142,6 +142,7 @@ test('packaged TEST adds exactly one R04 after a same-version update and opens i
   await expect(added).toBeVisible();
   await added.click();
   // A repeat must preserve the order, including edits, not re-read fixture values.
+  await page.locator("#r06-expand").click();
   await page.locator('#ot-order-card').getByRole('button',{name:'Открыть КП №4',exact:true}).click();
   const quote=page.getByRole('dialog',{name:'Коммерческое предложение',exact:true});
   const row=quote.locator('[data-quote-draft] > details').filter({hasText:'Белые откосы'});
