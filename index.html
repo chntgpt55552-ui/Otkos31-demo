@@ -910,7 +910,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.13';
+window.otVersion = '127-preview31.50.14';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2754,6 +2754,40 @@ function otStageAccess(orderId,byId=new Map(database.orders.map(o=>[String(o.id)
  }
  return 'locked';
 }
+// A stepper edits the existing draft field only. Native keyboard entry and
+// the existing validators/confirmation remain the single posting path.
+function otProgressStepper(input,{floor=()=>0,integer=false,name}={}){
+ const controls=document.createElement('div');controls.className='ot-progress-stepper';
+ const button=(delta,text)=>{
+  const b=document.createElement('button');b.type='button';b.textContent=text;
+  b.dataset.progressStep=String(delta);return b;
+ };
+ const minus=button(-1,'−'),plus=button(1,'+');
+ input.before(controls);controls.append(minus,input,plus);
+ const bounds=()=>{
+  const lower=Number(floor()),upper=Number(input.max),value=input.value===''?lower:input.valueAsNumber;
+  const valid=!input.validity.badInput&&Number.isFinite(value)&&Number.isFinite(lower)&&Number.isFinite(upper)&&
+   lower<=upper&&value>=lower&&value<=upper&&(!integer||Number.isSafeInteger(value));
+  return {lower,upper,value,valid};
+ };
+ const sync=()=>{
+  const {lower,upper,value,valid}=bounds(),label=name||input.getAttribute('aria-label')||'Объём';
+  minus.setAttribute('aria-label','Уменьшить · '+label);plus.setAttribute('aria-label','Увеличить · '+label);
+  minus.disabled=!valid||value<=lower;plus.disabled=!valid||value>=upper;
+ };
+ const change=delta=>{
+  const {lower,upper,value,valid}=bounds();if(!valid)return;
+  // One unit per tap, with the exact fractional endpoint preserved. Direct
+  // entry still accepts fractional volume; counts never become fractional.
+  const raw=value+delta;
+  const next=raw<=lower?lower:raw>=upper?upper:Math.max(lower,Math.min(upper,Number(raw.toFixed(12))));
+  input.value=next===lower?'':String(next);
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  sync();
+ };
+ minus.onclick=()=>change(-1);plus.onclick=()=>change(1);
+ input.addEventListener('input',sync);sync();return sync;
+}
 // An entry here is a preview for *one* new period. Resolve quantities to
 // existing, unfinished opening IDs. Never infer IDs for a volume-only sale.
 function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
@@ -2775,7 +2809,7 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
  }else groups.set('volume',{label:work.name});
  for(const [key,{label,items}] of groups){
   const available=items?.filter(i=>!i.done);
-  const line=add(section,'label'),caption=add(line,'span');
+  const line=add(section,'div'),caption=add(line,'span');line.className='r04-fact-line';
   if(items)add(caption,'b',label);
   const planned=items?'План '+items.length+' шт. · '+fmt(+(items.length*items[0].qty).toFixed(6)):'За период,';
   const description=add(caption,'small',planned+' '+work.unit);
@@ -2790,6 +2824,7 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
   input.setAttribute('aria-label','Факт за период · '+label+' · '+unit);
   const done=items?items.length-available.length:item.performed;
   const total=items?.length??item.planned;
+  const syncCounter=otProgressStepper(input,{floor:()=>mode.cumulative?done:0,integer:!!items});
   fields.push({input,available,unit,done,total});
   mode.fields.push({input,apply(cumulative){
    input.min=String(cumulative?done:items?1:0);
@@ -2797,7 +2832,7 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
    input.placeholder=cumulative?'Всего':'Факт';
    input.setAttribute('aria-label',(cumulative?'Всего выполнено':'Факт за период')+' · '+label+' · '+unit);
    if(!items)description.textContent=cumulative?'Выполнено '+fmt(done)+' из '+fmt(total)+' '+unit:'За период, '+unit;
-   input.removeAttribute('aria-invalid');
+   input.removeAttribute('aria-invalid');syncCounter();
   }});
  }
  const result=add(section,'output');result.setAttribute('aria-live','polite');
@@ -7909,10 +7944,12 @@ function otStagePaymentFields(host,wage,refresh,balance){
 function otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening,draft}){
  const box=add('div');box.className='stage-openings';fields.before(box);
  const open=model.items.filter(i=>!i.done),picked=new Set();
- const line=add('div','',box);line.className='stage-fields';
- const number=add('input','',add('label','Сделано за период',line));
+ const line=add('div','',box);line.className='stage-fields stage-count-line';
+ const count=add('div','',line);add('span','Сделано за период',count);
+ const number=add('input','',count);
  number.setAttribute('aria-label','Количество проёмов');
  number.type='number';number.inputMode='numeric';number.min=1;number.step=1;number.max=open.length;number.placeholder='0 из '+open.length;
+ const syncCounter=otProgressStepper(number,{integer:true,name:'число выбранных окон'});
  const all=add('button','Все '+open.length,line);
  const list=add('details','',box),title=add('summary','',list);
  const grid=add('div','',list);grid.className='stage-grid';
@@ -7927,7 +7964,7 @@ function otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening,dra
   all.textContent=picked.size===open.length?'Сбросить':'Все '+open.length;
   for(const [b,item] of buttons)b.setAttribute('aria-pressed',String(picked.has(item.id)));
   qty.value=valid?String(Math.round(selected.reduce((n,i)=>n+i.qty,0)*1e6)/1e6):'';
-  refresh();
+  syncCounter();refresh();
  };
  for(const i of open){
   const button=add('button','№ '+i.no,grid);
@@ -7945,7 +7982,7 @@ function otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening,dra
  // must not accidentally substitute other openings.
  let preferred=initialOpening!=null?[initialOpening]:[];
  const take=()=>{
-  if(picked.size)preferred=[...picked];
+  if(picked.size)preferred=[...picked,...preferred.filter(id=>!picked.has(id))];
   picked.clear();
   const want=Number(number.value);
   if(number.validity.valid&&want>0){
@@ -8027,12 +8064,15 @@ const start=add('input','',add('label','Начало',interval)),end=add('input'
 start.type=end.type='date';end.value=today;
 start.onchange=end.onchange=()=>{period.textContent='Период · '+otStageDates({date:end.value,stageFromV1:start.value});};
 const fields=add('div');fields.className='stage-fields';
-const qty=add('input','',add('label','Объём, '+work.unit,fields));
+const qtyLabel=add('div','',fields);qtyLabel.className='stage-qty-label';add('span','Объём, '+work.unit,qtyLabel);
+const qty=add('input','',qtyLabel);
 qty.type='number';qty.inputMode='decimal';qty.setAttribute('aria-label','Объём работ за этап');
 qty.min='0';qty.max=remaining;qty.step='any';qty.value=selectedTarget?'':String(draft?.qty??remaining);
 const rate=add('input','',add('label','Тариф, ₽/'+(work.unit||'ед.'),fields));
 rate.setAttribute('aria-label','Тариф этапа');rate.type='number';rate.inputMode='decimal';rate.min='0';rate.step='any';
 const all=add('button','Полностью',fields),part=add('button','Частично',fields);
+let syncVolumeCounter;
+if(!model){fields.classList.add('stage-volume-fields');syncVolumeCounter=otProgressStepper(qty,{name:'объём этапа, '+work.unit});}
 all.onclick=()=>{qty.value=remaining;refresh();};
 part.onclick=()=>{qty.value='';qty.focus();refresh();};
 const crewRow=add('div');crewRow.className='stage-crew';
@@ -8115,6 +8155,7 @@ const syncPayment=amount=>{
  }catch{return ' · Проверьте сумму выплаты';}
 };
 const refresh=()=>{
+ syncVolumeCounter?.();
  syncDetails?.();
  syncUsage?.();
  refreshStock?.();
@@ -11476,9 +11517,19 @@ dialog#cc-editor :is(button,select,input):focus-visible{outline:2px solid #fff;o
 #ot-order-card #oc-progress[open] article small{color:#bbb}
 #ot-order-card #oc-progress[open] article :is([data-work-note],[data-error]){color:#ffc797}
 #ot-order-card #oc-progress[open] .r04-facts{display:grid;gap:7px;margin:9px 0}
-#oc-progress .r04-facts label{display:grid;grid-template-columns:minmax(0,1fr) clamp(78px,27%,110px);align-items:center;gap:8px;margin:0;color:#f5f5f5;font-weight:400;font-size:14px}
-#oc-progress .r04-facts label b{display:block;font-size:15px;font-weight:500;line-height:1.3}
+#oc-progress .r04-facts .r04-fact-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(148px,54%);align-items:center;gap:6px;margin:0;color:#f5f5f5;font-weight:400;font-size:14px}
+#oc-progress .r04-facts .r04-fact-line b{display:block;font-size:15px;font-weight:500;line-height:1.3}
 #oc-progress .r04-facts input{display:block;width:100%;min-width:0;box-sizing:border-box;border-radius:24px;padding:6px 9px;margin:0;min-height:44px;background:transparent;border:1px solid #5b5b5b;color:#fff;text-align:center;font-size:16px}
+.ot-progress-stepper{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:4px;min-width:0}
+:is(#oc-progress,dialog.ot-stage) .ot-progress-stepper button{box-sizing:border-box;width:44px;min-width:44px;height:44px;min-height:44px;margin:0;padding:0;border:1px solid #5b5b5b;border-radius:22px;background:transparent;color:inherit;font-size:22px;font-weight:500;line-height:1}
+:is(#oc-progress,dialog.ot-stage) .ot-progress-stepper button:disabled{opacity:.35}
+:is(#oc-progress,dialog.ot-stage) .ot-progress-stepper input{width:100%;min-width:0;text-align:center;padding-inline:3px;margin:0;appearance:textfield;-moz-appearance:textfield}
+.ot-progress-stepper input::-webkit-inner-spin-button,.ot-progress-stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+dialog.ot-stage .stage-count-line{grid-template-columns:minmax(0,1fr) minmax(70px,auto)}
+dialog.ot-stage .stage-count-line .ot-progress-stepper{margin-top:4px}
+dialog.ot-stage .stage-volume-fields .stage-qty-label,dialog.ot-stage .stage-volume-fields>label{grid-column:1/-1}
+dialog.ot-stage .stage-qty-label>span{display:block}
+dialog.ot-stage .stage-qty-label input{width:100%}
 #oc-progress .r04-facts input:focus{outline:2px solid #dcdcdc;outline-offset:1px}
 #oc-progress .r04-facts input[aria-invalid=true]{border-color:#ffc797}
 #oc-progress .r04-facts input::placeholder{color:#aaa}

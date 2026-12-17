@@ -275,3 +275,55 @@ test('Standalone journal ignores a draft left on a closed card and asks for the 
  await form.getByRole('button',{name:'Закрыть',exact:true}).tap();
  expect(await read(page)).toEqual(before);
 });
+
+test('Progress steppers edit type counts, exact opening choices and fractional metres without posting a draft',async({page})=>{
+ const {panel,white,other,form}=await open(page);
+ const before=await read(page);
+ const step=(input,delta)=>input.locator('..').locator('[data-progress-step="'+delta+'"]');
+ const a=fact(white).first(),b=fact(white).nth(1),metres=fact(other);
+ await expect(step(a,-1)).toBeDisabled();
+ await step(a,1).tap();await expect(a).toHaveValue('1');
+ await step(b,1).tap();await step(b,1).tap();await expect(b).toHaveValue('2');
+ await b.fill('3');await expect(step(b,1)).toBeDisabled();
+ await step(b,-1).tap();await expect(b).toHaveValue('2');
+ await expect(white.locator('output')).toContainText('№ 1, 3–4');
+ await expect(white.locator('output')).toContainText('14,5 п/м');
+ await metres.fill('1.25');await step(metres,1).tap();await expect(metres).toHaveValue('2.25');
+ await step(metres,1).tap();await expect(metres).toHaveValue('3');await expect(step(metres,1)).toBeDisabled();
+ await step(metres,-1).tap();await expect(metres).toHaveValue('2');
+ await metres.fill('0.25');await step(metres,-1).tap();await expect(metres).toHaveValue('');
+ await expect(step(metres,-1)).toBeDisabled();await metres.fill('1.25');
+ for(const width of [320,390,430]){
+  await page.setViewportSize({width,height:780});
+  expect(await panel.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ }
+ await stage(white);
+ const count=form.getByLabel('Количество проёмов'),quantity=form.getByLabel('Объём работ за этап');
+ await expect(count).toHaveValue('3');await expect(quantity).toHaveValue('14.5');
+ await step(count,-1).tap();await expect(count).toHaveValue('2');await expect(quantity).toHaveValue('10');
+ await step(count,1).tap();await expect(quantity).toHaveValue('14.5');
+ await expect(form.locator('.stage-grid button[aria-pressed=true]')).toHaveCount(3);
+ await expect(form.locator('.stage-grid [aria-label^="Проём 4 ·"]')).toHaveAttribute('aria-pressed','true');
+ await count.fill('5');await expect(step(count,1)).toBeDisabled();
+ await step(count,-1).tap();await expect(count).toHaveValue('4');
+ await count.fill('3');await expect(quantity).toHaveValue('14.5');
+ await page.setViewportSize({width:320,height:780});
+ expect(await form.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ expect(await read(page)).toEqual(before);
+ await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+ const post=form.getByRole('button',{name:'Подтвердить и начислить'});
+ page.once('dialog',d=>d.dismiss());await post.tap();expect(await read(page)).toEqual(before);
+ page.once('dialog',d=>d.accept());await post.tap();await expect(form).toHaveCount(0);
+ const after=await read(page);expect(after.journal).toHaveLength(before.journal.length+1);
+ expect(after.journal.at(-1)).toMatchObject({workId:'white',qty:14.5,openingNumbersV1:[1,3,4],amount:4350});
+ await expect(metres).toHaveValue('1.25');
+ await stage(other);await expect(quantity).toHaveValue('1.25');
+ await step(quantity,1).tap();await expect(quantity).toHaveValue('2.25');
+ await quantity.fill('0.25');await step(quantity,-1).tap();await expect(quantity).toHaveValue('');
+ await expect(step(quantity,-1)).toBeDisabled();await step(quantity,1).tap();await expect(quantity).toHaveValue('1');
+ await form.getByRole('button',{name:'Закрыть',exact:true}).tap();expect(await read(page)).toEqual(after);
+ page.once('dialog',d=>d.accept());await panel.getByRole('button',{name:'Накопительно'}).tap();
+ await step(a,1).tap();await expect(a).toHaveValue('2');
+ await step(a,-1).tap();await expect(a).toHaveValue('');await expect(step(a,-1)).toBeDisabled();
+ expect(await read(page)).toEqual(after);
+});
