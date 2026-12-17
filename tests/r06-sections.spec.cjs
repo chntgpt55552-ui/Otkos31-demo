@@ -109,3 +109,47 @@ test('R06 folding manual checks restores the four journal values without losing 
  await expect(draft).toHaveValue('420');
  expect(await read(page)).toEqual(before);
 });
+
+for(const nested of [false,true])test('R06 list and overview agree on physical progress with unequal rates, nested='+nested,async({page})=>{
+ const card=await start(page,360,(db,o)=>{
+  if(nested)db.orders.push({id:'side',name:'Секция',status:'В работе',parent:o.id});
+  db.journal=[
+   {id:'one',orderId:o.id,kind:'accrual',name:'Выполнено',qty:5,price:200,unit:'п/м',amount:1000,done:true},
+   {id:'two',orderId:nested?'side':o.id,kind:'accrual',name:'Остаток',qty:15,price:100,unit:'п/м',amount:1500,done:false}
+  ];
+ });
+ const before=await read(page);
+ await expect(card.locator('#r06-work-value')).toHaveText('25%');
+ await card.locator('#oc-back').click();
+ const row=page.locator('[data-orders-open="calc-ui-r04"]');
+ await expect(row.locator('.ot-progress-line small')).toHaveText('По метрам 25%');
+ await expect(row.locator('.ot-row-metrics')).toContainText(nested?'1 000 ₽':'2 500 ₽');
+ if(nested){
+  await page.locator('[data-orders-kids="calc-ui-r04"]').click();
+  await expect(row.locator('.ot-row-progress i')).toHaveAttribute('style','width:25%');
+ }
+ await row.click();
+ await card.locator('[data-r06-go=progress]').click();
+ await expect(card.locator('#r06-done')).toHaveText('5 / 20 п.м.');
+ expect(await read(page)).toEqual(before);
+});
+
+test('R06 directory shortcut and expanded group share one add action',async({page})=>{
+ const card=await start(page,360,()=>{});
+ const before=await read(page);
+ await card.locator('#oc-back').click();
+ await page.locator('#ot-module-nav [data-ux-more]').click();
+ await page.locator('[data-ux-target=directories]').click();
+ const fab=page.locator('#ot-module-season-fab');
+ await fab.click();
+ const picker=page.locator('dialog[open].oc-picker');
+ await expect(picker.locator('button')).toHaveText(['Категории','Контрагенты','Монтажники','Отмена']);
+ page.once('dialog',d=>d.accept('Учебный раздел'));
+ await picker.getByRole('button',{name:'Категории'}).click();
+ const categories=page.locator('[data-add-record="Категории"]');
+ await categories.click();
+ await expect(page.locator('#ot-module-page')).toContainText('Учебный раздел');
+ await fab.click();await expect(picker.getByRole('button',{name:'Категории'})).toHaveCount(1);
+ await picker.getByRole('button',{name:'Отмена'}).click();
+ expect(await read(page)).toEqual(before);
+});

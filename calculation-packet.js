@@ -585,6 +585,8 @@ function consolePanel(host,view,order,ctx){
    field.value=text;field.focus();field.select();
   }
  };
+ const copyPlan=(parent,key)=>button(parent,'Копировать план для Alzex',key,()=>
+  copy(planText(dossier(order,q,ctx)[6]),'План скопирован. Транзакции не созданы.'));
  if(view==='transactions'){
   if(!q){host.remove();return;}
   add(host,'summary','План для Alzex');
@@ -602,7 +604,7 @@ function consolePanel(host,view,order,ctx){
       const p=add(panel,'p');add(p,'span',title);add(p,'strong',value);
      }
     }
-    button(panel,'Копировать журнал','copy-plan',()=>copy(planText(doc),'План скопирован. Транзакции не созданы.'));
+    copyPlan(panel,'copy-plan');
     panel.append(status);
    }catch(error){warning(panel,error.message);}
   };
@@ -632,7 +634,7 @@ function consolePanel(host,view,order,ctx){
   download(new Blob([JSON.stringify(source||packet,null,2)],{type:'application/json'}),'Снимок — '+(source?order.fullReviewV1.sourceId:edition)+'.json');
   status.textContent='Исходный снимок выгружен без изменений.';
  });
- if(q)button(host,'Копировать план для Alzex','copy-alzex',()=>copy(planText(dossier(order,q,ctx)[6]),'План скопирован. Транзакции не созданы.'));
+ if(q)copyPlan(host,'copy-alzex');
  host.append(status);
 }
 root.OtCalcPacket={excel,consolePanel,mount,snapshot,report,previous,live,dossier,pdf,archive,customerGeometry,jointCustomerGeometry};
