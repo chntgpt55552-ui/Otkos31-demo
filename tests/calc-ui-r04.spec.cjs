@@ -152,13 +152,13 @@ test('packaged TEST adds exactly one R04 after a same-version update and opens i
   expect(JSON.parse(edited[0]).orders.at(-1).quoteDraftsV1.simple[0][2]).toBe(11.25);
   await context.setOffline(true);
   await page.goto(release.url);
-  await launcher(page).click();
+  await added.click();
   await expect(page.locator('#ot-order-card')).toContainText('Учебный расчёт R04');
   expect(await snapshot(page)).toEqual(edited);
   await page.locator('#oc-back').click();
   await expect(page.locator('#ot-order-card')).toBeHidden();
   await expect(added).toBeVisible();
-  await expect(launcher(page)).toBeVisible();
+  await expect(launcher(page)).toHaveCount(0);
   expect(await snapshot(page)).toEqual(edited);
   expect(errors).toEqual([]);
  }finally{
@@ -642,27 +642,41 @@ for(const width of [320,430]){
  });
 }
 
-test('packaged TEST: open the 23-opening example only on request, no finance entries or duplicate on reopen',async({page})=>{
+test('packaged TEST starts with only R04 and keeps it across reloads',async({page})=>{
  const release=await serveTest();
  try{
-  await page.setViewportSize({width:360,height:800});
-  await seed(page,JSON.stringify(baseline));
+  await page.setViewportSize({width:320,height:800});
   await page.goto(release.url);
-  await expect(page.locator('#ot-test-gallery')).toBeVisible();
+  await expect(page.locator('[data-orders-open]')).toHaveCount(1);
+  await expect(page.locator('#ot-test-gallery,#ot-test-add-r04')).toHaveCount(0);
   const before=await snapshot(page);
-  await page.locator('#ot-test-gallery').click();
-  await expect(page.locator('#oc-title')).toHaveText('Эскизы · 23 окна');
+  expect(JSON.parse(before[0])).toMatchObject({orders:[{...fixture.orders[0],testFixtureR04V1:true}],journal:[]});
+  await page.reload();
+  expect(await snapshot(page)).toEqual(before);
+  for(const view of ['calculator','progress','finance']){
+   await page.locator('[data-order-shortcut='+view+']').click();
+   await expect(page.locator('#ot-order-card')).toHaveAttribute('data-console-view',view);
+   await page.locator('#oc-back').click();
+  }
+  expect(await snapshot(page)).toEqual(before);
+ }finally{await release.close();}
+});
+
+test('packaged TEST replaces only unedited legacy examples and backs up the source',async({page})=>{
+ const release=await serveTest();
+ try{
+  await page.goto('http://127.0.0.1:8080/');
+  const original=JSON.parse((await snapshot(page))[0]);
+  expect(original.orders.some(o=>o.id==='hospital')).toBe(true);
+  original.orders.push({id:'mine',name:'Мой проект',parent:null,status:'В работе'});
+  const raw=JSON.stringify(original);
+  await seed(page,raw);
+  await page.goto(release.url);
   const after=await snapshot(page);
-  const added=JSON.parse(after[0]),initial=JSON.parse(before[0]);
-  expect(added.orders.slice(0,-1)).toEqual(initial.orders);
-  expect(added.orders.at(-1).openingKitV1.items).toHaveLength(23);
-  expect(added.journal).toEqual(initial.journal);
-  await page.locator('#oc-opening-kit').click();
-  await expect(page.locator('.kg-summary')).toContainText('95,06');
-  await page.getByRole('button',{name:'Назад к заказу',exact:true}).click();
-  await page.locator('#oc-back').click();
-  await page.locator('#ot-test-gallery').click();
-  await expect(page.locator('#oc-title')).toHaveText('Эскизы · 23 окна');
+  expect(JSON.parse(after[0]).orders.map(o=>o.id)).toEqual(['mine','calc-ui-r04']);
+  expect(JSON.parse(after[0]).journal).toEqual([]);
+  expect(await page.evaluate(k=>localStorage.getItem(k+'-before-single-demo-31524'),key)).toBe(raw);
+  await page.reload();
   expect(await snapshot(page)).toEqual(after);
  }finally{await release.close();}
 });
@@ -911,4 +925,52 @@ test('R06 packaged TEST updates actual 31.50.20, opens compact calculation offli
   expect(await db(page)).toEqual(before);
   expect(errors).toEqual([]);
  }finally{await context.setOffline(false);await release.close();}
+});
+
+test('Orders TEST updates 31.50.21, cleans stock examples once, works offline and rolls back',{tag:'@r04-release'},async({page,context})=>{
+ const release=await serveTest();
+ const old='0dd78ebb0be7fade01fd7464aad7e9ee37681de6';
+ try{
+  release.switchTo(old);
+  page.on('dialog',d=>d.accept());
+  await page.goto(release.url);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await page.locator('#ot-test-gallery').click();
+  await page.locator('#oc-back').click();
+  const prior=(await snapshot(page))[0];
+  expect(JSON.parse(prior).orders.some(o=>o.testGalleryV1)).toBe(true);
+  release.update();
+  await page.locator('#ot-update-button').click();
+  await expect(page.locator('#ot-test-build')).toHaveText('aaaaaaa',{timeout:30000});
+  await expect(page.locator('[data-orders-open="calc-ui-r04"]')).toBeVisible();
+  const after=(await snapshot(page))[0];
+  expect(JSON.parse(after).orders.map(o=>o.id)).toEqual(['calc-ui-r04']);
+  expect(await page.evaluate(k=>localStorage.getItem(k+'-before-single-demo-31524'),key)).toBe(prior);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('[data-orders-open]')).toHaveCount(1);
+  await page.locator('[data-quick-status=measure]').click();
+  await expect(page.locator('[data-orders-open]')).toHaveCount(0);
+  await page.locator('[data-quick-status=all]').click();
+  await expect(page.locator('[data-orders-open]')).toHaveCount(1);
+  await context.setOffline(false);
+  release.switchTo(old);
+  await page.locator('#ot-update-button').click();
+  await expect(page.locator('#ot-test-build')).toHaveText(old.slice(0,7),{timeout:30000});
+  expect((await snapshot(page))[0]).toBe(after);
+ }finally{await context.setOffline(false);await release.close();}
+});
+
+test('Orders TEST preserves edited demo rows, references and journal entries',async({page})=>{
+ const release=await serveTest();
+ try{
+  await page.goto('http://127.0.0.1:8080/');
+  const original=JSON.parse((await snapshot(page))[0]);
+  original.journal[0].price=981;
+  original.orders.push({id:'mine',name:'Проект',parent:'hospital',status:'В работе'});
+  const raw=JSON.stringify(original);
+  await seed(page,raw);
+  await page.goto(release.url);
+  expect((await snapshot(page))[0]).toBe(raw);
+ }finally{await release.close();}
 });

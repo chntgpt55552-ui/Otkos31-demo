@@ -109,6 +109,48 @@ body:has(#orders-screen:not([hidden])) #ot-module-nav [data-module=orders][aria-
  #orders-screen .ot-list-actions .ot-native-orders-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
  #orders-screen .ot-list-controls:not(:has(details[open])){grid-template-columns:minmax(175px,1.3fr) 1fr 1.4fr 1fr}
 }
+/* Orders workspace. Keep date, search and the shared filter controls mounted. */
+#orders-screen .az-body{max-width:880px;margin:auto;padding-inline:12px}
+#orders-screen .ot-original-header{display:contents}
+#orders-screen .az-body{display:grid;grid-template-columns:1fr auto;align-content:start;align-items:center}
+#orders-screen .az-body>*{grid-column:1/-1;min-width:0}
+#orders-screen .ot-list-heading{grid-column:1;grid-row:1;gap:7px;min-width:0}
+#orders-screen .ot-list-heading .ot-original-title{font-size:23px;letter-spacing:-.7px}
+#orders-screen .ot-list-actions{grid-column:2;grid-row:1;grid-template-columns:auto 46px;gap:7px;margin:6px 0}
+#orders-screen .ot-list-actions .ot-create-menu{border-radius:24px;padding-inline:7px!important}
+#orders-screen .ot-list-actions #ot-orders-import{border-radius:50%;border:1px solid #49504e}
+#orders-screen #ot-orders-import span{display:none}
+#orders-screen .ot-list-actions:has(details[open]){grid-column:1/-1;grid-row:2;grid-template-columns:1fr}
+#orders-screen .ot-list-actions:has(details[open]) #ot-orders-import{border-radius:14px}
+#orders-screen .ot-list-actions:has(details[open]) #ot-orders-import span{display:inline}
+#orders-screen #ot-v62-summary{grid-column:1/-1;background:linear-gradient(115deg,#20322f,#1a2325);border:1px solid #30403e;border-radius:19px;margin:4px 0 10px}
+#orders-screen #ot-v62-summary .ot-v62-box{padding:10px 12px}
+#orders-screen #ot-v62-summary .ot-v62-box:not(.wide) strong{font-size:clamp(17px,5.45vw,23px);letter-spacing:-.6px}
+#orders-screen #ot-v62-summary .wide{padding-block:8px;background:#ffffff05}
+#orders-screen #ot-v62-summary .wide strong{font-size:16px}
+#orders-screen #ot-v62-summary .ot-v62-note{font-size:11px;color:#b1bfbd}
+#orders-screen .ot-list-controls{gap:4px 8px;margin-bottom:1px}
+#orders-screen .ot-list-controls>.ot-independent-date,#orders-screen .ot-list-controls>.ot-independent-status:not([open]){background:none}
+#orders-screen .ot-list-controls>.ot-orders-search,#orders-screen .ot-list-controls>.ot-unified-filters{border-radius:15px}
+#orders-screen .orders-quick{display:flex;justify-content:space-between;margin:3px 0 5px;border-bottom:1px solid #313735}
+#orders-screen .orders-quick button{background:none;min-height:46px;color:#afb9b7;font:550 clamp(12px,3.55vw,15px) system-ui;padding:0 2px;border:0;border-bottom:3px solid transparent;flex:auto;border-radius:0}
+#orders-screen .orders-quick button[aria-pressed=true]{border-color:#e8bc78;color:#ffcf88}
+#orders-screen #orders-tree>.az-project,#orders-screen .ot-view-group>.az-project{border:1px solid #353d3c;background:#1a1f20;border-radius:17px;margin:8px 0 12px}
+#orders-screen #orders-tree .az-project-head{padding-block:4px;background:transparent}
+#orders-screen #orders-tree .az-project-title strong{font:650 16px/1.26 system-ui;letter-spacing:-.25px}
+#orders-screen #orders-tree .az-project-title small{margin-block:5px}
+#orders-screen #orders-tree .ot-row-metrics{font-size:13px;font-variant-numeric:tabular-nums}
+#orders-screen #orders-tree [data-orders-finance]{color:#e8bc78;font-size:23px}
+#orders-screen .orders-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:0 6px 3px;border-top:1px solid #343b3c}
+#orders-screen .orders-links button{border:0;background:transparent;color:#e8c691;min-height:46px;font:550 13px system-ui;padding:0 2px}
+#orders-screen .orders-links button:active,#orders-screen .orders-quick button:active{background:#ffffff10}
+#orders-screen #orders-tree .az-project .az-project{margin:0 0 0 5px;border-left:1px solid #425451}
+#orders-screen .ot-list-heading .ot-sample-order{flex-basis:100%;margin:0;text-align:left}
+@media(min-width:480px){
+ #orders-screen .ot-list-actions{grid-template-columns:auto auto}
+ #orders-screen #ot-orders-import span{display:inline}
+ #orders-screen .ot-list-actions #ot-orders-import{border-radius:25px;padding-inline:15px!important}
+}
 `;
   doc.head.append(style);
   return {installed:true,destroy:()=>style.remove()};
