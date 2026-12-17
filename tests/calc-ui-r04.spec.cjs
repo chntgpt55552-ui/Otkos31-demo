@@ -868,10 +868,10 @@ test('R04 calculator preserves decimal inputs and builds the latest preview only
  await expect(total).toHaveText('0,02 ₽');expect(await db(page)).toEqual(expected);
 });
 
-test('R06 packaged TEST updates actual 31.50.18, opens compact calculation offline, and rolls back schema 11',{tag:'@r04-release'},async({page,context})=>{
+test('R06 packaged TEST updates actual 31.50.20, opens compact calculation offline, and rolls back schema 11',{tag:'@r04-release'},async({page,context})=>{
  test.setTimeout(90000);
  const release=await serveTest();
- const old='d92f80d7872264e9f711697f8153141799fb0a34';
+ const old='b64702b5274800d1fff9f769728a1079cd1b7970';
  try{
   release.switchTo(old);
   const initial=structuredClone(fixture);initial.schemaVersion=11;
