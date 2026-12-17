@@ -29,7 +29,8 @@ async function openCalculator(page,width,prepare){
  expect(before.orders[0].quoteVersionsV1[0].total).toBe(2525);
  await chooseCardView(page,'calculator');
  const sheet=page.locator('#oc-sheet');
- const button=name=>sheet.getByRole('button',{name,exact:true});
+ const compact=await page.locator('#ot-order-card.r06').count();
+ const button=name=>sheet.getByRole('button',{name:compact&&name==='Сохранить изменения'?'Сохранить черновик':name,exact:true});
  const tab=async name=>{
   const head=sheet.getByRole('group',{name:'Разделы калькулятора'}).getByRole('button',{name,exact:true});
   if(await head.getAttribute('aria-expanded')!=='true')await head.click();
@@ -43,6 +44,15 @@ async function openCalculator(page,width,prepare){
  };
  const cost=id=>sheet.locator('[data-r05-field="'+id+'"]');
  const sale=(i,c)=>sheet.locator('[data-cc-field="quote-'+i+'-'+c+'"]');
+ // The compact card owns sale inputs only in КП. Detailed retains inline sales.
+ const editSale=async(i,c,value)=>{
+  if(compact){
+   await tab('КП');
+   const row=sheet.locator('[data-cc-sale-group]').nth(i).locator('.r06-sale-disclosure');
+   if(await row.getAttribute('open')===null)await row.locator('summary').click();
+  }
+  await sale(i,c).fill(value);
+ };
  const total=value=>expect(sheet.locator('[data-sale-metric=total]')).toHaveText(value);
  const fit=async()=>{
   expect(await page.locator('#ot-order-card').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
@@ -54,12 +64,12 @@ async function openCalculator(page,width,prepare){
     [{field:f.dataset.r05Field||f.dataset.ccField,left,right,width,height}];
   }))).toEqual([]);
  };
- return {sheet,before,errors,button,tab,cost,sale,total,fit};
+ return {sheet,before,errors,button,tab,cost,sale,editSale,total,fit};
 }
 
 for(const width of [320,390]){
  test('R05 saves plan costs and sales together without changing measurements, approved KP or payments at '+width,async({page})=>{
-  const {before,errors,sheet,button,tab,cost,sale,total,fit}=await openCalculator(page,width);
+  const {before,errors,sheet,button,tab,cost,sale,editSale,total,fit}=await openCalculator(page,width);
   const qty=cost('materials-3-2'),price=cost('materials-3-3'),wage=cost('labour-0-3');
   const save=button('Сохранить изменения'),cancel=button('Отменить правки');
   await tab('Материалы');
@@ -74,7 +84,7 @@ for(const width of [320,390]){
   await expect(sale(0,2)).toHaveValue('2');
   await expect(sale(0,3)).toHaveValue('350');
   await total('2 750,00 ₽');
-  await sale(0,3).fill('375,5');
+  await editSale(0,3,'375,5');
   await expect(price).toHaveValue('200,25');
   await tab('Монтаж');
   await expect(sheet.locator('[data-cc-sale-group="labour"]').filter({has:page.locator('[data-r05-field="labour-0-3"]')})).toHaveCount(1);
@@ -82,7 +92,7 @@ for(const width of [320,390]){
   await expect(wage).toHaveValue('40');
   await wage.fill('50');
   await expect(sale(1,3)).toHaveValue('200');
-  await sale(1,3).fill('210');
+  await editSale(1,3,'210');
   await expect(wage).toHaveValue('50');
   await fit();
   await tab('КП');
@@ -124,21 +134,21 @@ for(const width of [320,390]){
  });
 
  test('R05 switches independent KP drafts, cancels and saves exactly the edited rows at '+width,async({page})=>{
-  const {before,errors,button,tab,sale,total,fit}=await openCalculator(page,width);
+  const {before,errors,button,tab,sale,editSale,total,fit}=await openCalculator(page,width);
   await tab('КП');
   const simple=button('Простое'),extended=button('Расширенное');
   // An invalid edit must remain visible until it is fixed or cancelled.
-  await sale(0,3).fill('-1');
+  await editSale(0,3,'-1');
   await simple.click();
   await expect(extended).toHaveAttribute('aria-pressed','true');
   await expect(sale(0,3)).toHaveValue('-1');
   await expect(button('Сохранить изменения')).toBeDisabled();
-  await sale(0,3).fill('400');
+  await editSale(0,3,'400');
   await total('2 850,00 ₽');
   await simple.click();
   await total('2 525,00 ₽');
   await expect(sale(0,2)).toHaveValue('10,25');
-  await sale(0,3).fill('200');
+  await editSale(0,3,'200');
   await total('3 550,00 ₽');
   await fit();
   await extended.click();
@@ -150,10 +160,10 @@ for(const width of [320,390]){
   await total('2 750,00 ₽');
   await simple.click();
   await expect(sale(0,3)).toHaveValue('100');
-  await sale(0,3).fill('110');
+  await editSale(0,3,'110');
   await extended.click();
   await expect(sale(0,3)).toHaveValue('350');
-  await sale(0,2).fill('4');
+  await editSale(0,2,'4');
   await simple.click();
   await total('2 627,50 ₽');
   await button('Сохранить изменения').click();
@@ -174,7 +184,7 @@ for(const width of [320,390]){
 }
 
 test('R05 ambiguous costs and sales stay separate and keep their original row indexes',async({page})=>{
- const {sheet,errors,tab,before,button,cost,sale}=await openCalculator(page,320,order=>{
+ const {sheet,errors,tab,before,button,cost,sale,editSale}=await openCalculator(page,320,order=>{
   order.importedCostsV1.push(['Сэндвич учебный','лист',4,92]);
   order.quoteDraftsV1.extended.push(['Монтаж белых откосов','п.м.',3,90]);
   order.quoteDraftsV1.categories.extended.push('work');
@@ -185,7 +195,7 @@ test('R05 ambiguous costs and sales stay separate and keep their original row in
  await expect(cost('materials-3-2')).toHaveValue('1');
  await expect(sale(0,2)).toHaveValue('2');
  await tab('Монтаж');
- await sale(2,3).fill('95');
+ await editSale(2,3,'95');
  await expect(sale(1,3)).toHaveValue('200');
  await expect(cost('labour-0-3')).toHaveValue('40');
  await button('Сохранить изменения').click();
@@ -197,7 +207,7 @@ test('R05 ambiguous costs and sales stay separate and keep their original row in
 });
 
 test('R05 links equal quantities only by explicit selection and never changes the approved proposal',async({page})=>{
- const {sheet,tab,sale,cost,before,button,errors}=await openCalculator(page,320,o=>{o.quoteDraftsV1.extended[0][2]=1;});
+ const {sheet,tab,sale,editSale,cost,before,button,errors}=await openCalculator(page,320,o=>{o.quoteDraftsV1.extended[0][2]=1;});
  await tab('Материалы');
  const link=sheet.getByRole('checkbox',{name:'Одинаковый объём в плане и КП'});
  await expect(link).not.toBeChecked();
@@ -206,7 +216,8 @@ test('R05 links equal quantities only by explicit selection and never changes th
  await expect(sale(0,2)).toHaveValue('1');
  await link.check();
  await expect(sale(0,2)).toHaveValue('2');
- await sale(0,2).fill('3');
+ await editSale(0,2,'3');
+ await tab('Материалы');
  await expect(plan).toHaveValue('3');
  await plan.fill('4');
  await expect(sale(0,2)).toHaveValue('4');

@@ -46,7 +46,7 @@ test('На телефоне норма справочника управляет
  const entry=name=>sheet.locator('.r05-entry').filter({has:page.locator('.r05-heading span',{hasText:name})});
  const fields=name=>entry(name).locator('[data-r05-field^="materials-"]');
  const foam=entry('Пена'),qty=fields('Пена').first(),price=fields('Пена').last();
- const save=sheet.getByRole('button',{name:'Сохранить изменения',exact:true});
+ const save=sheet.getByRole('button',{name:await page.locator('#ot-order-card.r06').count()?'Сохранить черновик':'Сохранить изменения',exact:true});
  await materials();
  await expect(qty).toHaveValue('2');
  await expect(foam).toContainText('Средневзвешенная цена склада');
@@ -57,7 +57,7 @@ test('На телефоне норма справочника управляет
  await expect(fields('Подоконник Учебная основа').first()).toHaveValue('2,5');
  await expect(fields('Подоконник Учебная основа').last()).toHaveValue('');
  await qty.fill('5');
- await expect(foam).toContainText('дефицит 2 баллон');
+ await expect(foam.locator('.r05-stock')).not.toContainText(/дефицит/i);
  await expect(foam.locator('.r06-deficit')).toHaveText('Дефицит 2 баллон');
  await expect(foam.locator('.r06-deficit')).toHaveCSS('color','rgb(255, 133, 133)');
  await foam.locator(':scope > summary').click();

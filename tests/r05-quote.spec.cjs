@@ -18,7 +18,8 @@ async function setup(page,draft,width=390){
  await chooseCardView(page,'calculator');
  const sheet=page.locator('#oc-sheet');
  const tab=name=>sheet.getByRole('group',{name:'Разделы калькулятора'}).getByRole('button',{name,exact:true});
- const action=name=>sheet.getByRole('button',{name,exact:true});
+ const compact=await page.locator('#ot-order-card.r06').count();
+ const action=name=>sheet.getByRole('button',{name:compact&&name==='Сохранить изменения'?'Сохранить черновик':name,exact:true});
  const terms=sheet.locator('.r05-quote-terms');
  const amount=terms.getByRole('textbox',{name:'Предоплата',exact:true});
  await tab('КП').click();
@@ -43,6 +44,8 @@ test('R05 payment condition is an exact commercial percentage, never a journal o
  await amount.fill('10005,01');await expect(action('Сохранить изменения')).toBeDisabled();
  await amount.fill('1000,001');await expect(action('Сохранить изменения')).toBeDisabled();
  await amount.fill('5000');await expect(action('Сохранить изменения')).toBeEnabled();
+ const closed=sheet.locator('.r06-sale-disclosure:not([open])>summary:visible');
+ if(await closed.count())await closed.first().click();
  await sheet.locator('[data-cc-field="quote-0-3"]').fill('100');
  await expect(action('Сохранить изменения')).toBeDisabled();
  await action('Отменить правки').click();
@@ -54,6 +57,7 @@ test('R05 payment condition is an exact commercial percentage, never a journal o
  expect(await db(page)).toEqual(expected);
  await page.reload();await tab('КП').click();
  await expect(amount).toHaveValue('4,1');
+ if(await closed.count())await closed.first().click();
  await sheet.locator('[data-cc-field="quote-0-3"]').fill('2000');
  await expect(terms).toContainText('820 ₽');
  await action('КП для клиента').click();

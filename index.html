@@ -685,7 +685,7 @@ dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);ma
  <button data-r06-go="docs"><span>Документы</span><b>КП и PDF</b></button>
  <details id="r06-pass"><summary><span>Данные заказа</span><b>Карточка</b></summary><div id="r06-address"></div></details>
 </section>
-<button id="r06-money-tools" type="button" aria-expanded="false">Платежи и аналитика</button>
+<button id="r06-money-tools" type="button" aria-expanded="false" aria-controls="oc-cash-panel oc-full">Платежи и аналитика</button>
 <div id="oc-tab-content" role="tabpanel" aria-labelledby="oc-tab-overview">
 <style>
 #oc-sheet :is(.cc-report,.vc-wages) table{border-collapse:collapse;font-size:12px;width:100%;table-layout:fixed;margin:14px 0;font-variant-numeric:tabular-nums}
@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.25';
+window.otVersion = '127-preview31.50.26';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2321,6 +2321,7 @@ const otConsoleSections={measure:'measure',materials:'costs',costs:'costs',quote
 // One set of editors and transaction handlers for both densities.
 const otBrief=()=>ocMode!=='full';
 const otBriefSlots=new Map();
+const otFinanceAnalysis=$('oc-console').querySelector('[data-view=analysis]');
 function otPlaceControl(node,host){
  if(!node)return;
  if(host){
@@ -2341,6 +2342,8 @@ function otBriefView(view){
   delete card.dataset.payments;
  }
  card.classList.toggle('r06',brief);
+ const save=$('oc-sheet').querySelector('.r06-save');
+ if(save)save.textContent=brief&&view==='calculator'?'Сохранить черновик':'Сохранить изменения';
  $('r06-expand').textContent=brief?'Подробнее':'Свернуть';
  $('r06-expand').setAttribute('aria-expanded',String(!brief));
  const labels=brief?['Обзор','Расчёт','Ход работ','Финансы']:['Заказ','Расчёт','Работы','Деньги'];
@@ -2349,6 +2352,11 @@ function otBriefView(view){
  });
  const summary=$('oc-summary');
  summary.after($('r06-main'),$('r06-money-tools'));
+ if(brief&&view==='finance'&&$('oc-cash-panel'))$('r06-money-tools').after($('oc-cash-panel'));
+ for(const hint of $('oc-info').querySelectorAll('[data-brief-hint]'))
+  hint.textContent=brief?hint.dataset.briefHint:hint.dataset.fullHint;
+ const volume=$('oc-volume');
+ if(!volume.hidden)volume.textContent=(brief?'Окна и размеры':'Замеры')+' · '+$('r06-measure').textContent;
  for(const label of summary.querySelectorAll('button>small:first-child')){
   if(!label.dataset.original)label.dataset.original=label.textContent;
   label.textContent=brief?label.dataset.original.replace(' ›',''):label.dataset.original;
@@ -2438,6 +2446,8 @@ otCalcMore.parentElement.addEventListener('keydown',event=>{
  otExpandCalcTools(false);otCalcMore.focus();
 });
 function otSelectCardTab(tab,view){
+ // Return the shared report button before rebuilding the current payment panel.
+ otPlaceControl(otFinanceAnalysis,null);
  const card=$('ot-order-card');
  view??=card.dataset.cardTab===tab?card.dataset.consoleView:null;
  view??=tab==='finance'?'transactions':tab;
@@ -2525,8 +2535,8 @@ function otOpenConsoleView(view){
  otSelectCardTab(pane,view);
 }
 const otCardTabs=$('ot-order-card');
-$('oc-console').addEventListener('click',event=>{
- const button=event.target.closest('button[data-view]');
+otCardTabs.addEventListener('click',event=>{
+ const button=event.target.closest('#oc-console button[data-view],#oc-cash-panel button[data-view=analysis]');
  if(!button||button.dataset.ocTab||!otNavigation.active('card')||!otAllowCardTransition())return;
  const card=$('ot-order-card'),view=button.dataset.view;
  if(view==='cut'||view==='pricing'){
@@ -3474,6 +3484,8 @@ function otR04Finance(view){
  if(view==='finance'){
   const host=add($('oc-full'),'section',null,'oc-r04-money');
   host.id='oc-cash-panel';$('oc-summary').before(host);
+  const compact=otBrief();
+  if(compact)otPlaceControl(otFinanceAnalysis,host);
   window.otCalculationCard.checkPanel({host,order,add});
   const ids=new Map(database.orders.map(o=>[String(o.id),o]));
   const root=otSettlementProject(String(order.id),ids);
@@ -3483,24 +3495,26 @@ function otR04Finance(view){
   const project=financialSummary(entries,database.orders);
   const gross=otTotalCents(entries.filter(t=>t.kind==='payment'&&txSettled(t)))/100;
   const blocked=otClosedOrderInPath(order.id,ids);
-  add(host,'h2','Финансы');
-  if(root!==String(order.id))add(host,'small','Расчёты с заказчиком по проекту «'+name+'»');
-  field(host,'Получено от заказчика, ₽',amount(gross),blocked?null:()=>{
-   editor=otPaymentDraft(root);
-   openTransaction();
-  },blocked?null:'Внести оплату');
+  if(!compact)add(host,'h2','Финансы');
+  const projectScope=root!==String(order.id);
+  if(projectScope)add(host,'small','Расчёты с заказчиком по проекту «'+name+'»');
+  const pay=()=>{editor=otPaymentDraft(root);openTransaction();};
+  // Keep the gross receipt when it differs from the order's net metric or scope.
+  if(!compact||projectScope||project.customerRefunds)
+   field(host,'Получено от заказчика, ₽',amount(gross),blocked?null:pay,blocked?null:'Внести оплату');
+  else if(!blocked)button(host,'Внести оплату',pay);
   const refund=!blocked&&otOrderOperationOptions(root,'customerRefund').length;
   if(refund||project.customerRefunds)field(host,'Возвращено заказчику, ₽',amount(project.customerRefunds),refund?()=>{
    otOpenOrderOperation(root,null,'customerRefund');
   }:null,refund?'Вернуть':null);
-  if(project.customerRefunds)pair(host,'Чистые поступления',amount(project.received));
-  pair(host,'Мне должны по начислениям',amount(project.receivable));
+  if(project.customerRefunds&&(!compact||projectScope))pair(host,'Чистые поступления',amount(project.received));
+  if(!compact)pair(host,'Мне должны по начислениям',amount(project.receivable));
   add(host,'hr');
-  if(root!==String(order.id))add(host,'small','По подпроекту «'+order.name+'»');
+  if(projectScope)add(host,'small','По подпроекту «'+order.name+'»');
   const wages=tx.filter(t=>t.kind==='salaryPlan'&&!otStageWageBudget(t));
   const recipient=wages.length&&wages.every(t=>t.brigadeId)?'бригаде':'за работы';
   const debtView=otDebtView(tx,summary),crewReview=debtView.review;
-  pair(host,crewReview.length?'Я должен · требуется сверка':summary.salaryOwed>0&&!summary.unpaidOther?'Я должен '+recipient:'Я должен',
+  if(!compact)pair(host,crewReview.length?'Я должен · требуется сверка':summary.salaryOwed>0&&!summary.unpaidOther?'Я должен '+recipient:'Я должен',
    amount(debtView.obligations));
   otRenderHistoricalReview(host,order,crewReview,'crew');
   const unlinked=new Set(window.OtOrderFinanceBreakdown.unlinkedStages(tx));
@@ -3745,7 +3759,7 @@ function showOrderCard({id}, captureScroll = true){
  let savedPricing=null, pricingError='';
  try{savedPricing=model.savedPricingPreview(o,planCents);}
  catch(error){pricingError=error.message;}
- const volume=$('oc-volume');volume.textContent=measureSummary?'Замеры · '+measureSummary:'';volume.hidden=!measureSummary;
+ const volume=$('oc-volume');volume.hidden=!measureSummary;volume.textContent='';
  const kitLink=$('oc-opening-kit'),sills=o.importedSillsV1||[];
  kitLink.hidden=!!o.archived;
  kitLink.textContent='Эскизы и комплектация';
@@ -3848,9 +3862,15 @@ function showOrderCard({id}, captureScroll = true){
  const confirmedBudget=tx.find(t=>t.constructorBudgetV1&&String(t.orderId)===String(o.id))?.constructorBudgetV1;
  const planSummary=$('oc-profit');
  $('r06-count').textContent=children.length+' '+({one:'подпроект',few:'подпроекта',many:'подпроектов'}[new Intl.PluralRules('ru').select(children.length)]||'подпроектов');
- $('r06-measure').textContent=measureSummary||(o.archived?'Просмотр':'Ввести замеры');
- $('r06-address').textContent=address.textContent;
- $('r06-address').hidden=!address.textContent;
+ $('r06-measure').textContent=measureSummary||(o.archived?'Просмотр':'Нет замеров');
+ const projectHint=$('oc-info').querySelector('[data-pass-group=object]>summary small');
+ if(projectHint){
+  projectHint.dataset.fullHint=projectHint.textContent;
+  projectHint.dataset.briefHint=[parent?.name,o.category].filter(Boolean).join(' · ');
+ }
+ const contact=$('r06-address');
+ contact.textContent=[o.address!==$('r06-caption').textContent?o.address:null,party,o.phone].filter(Boolean).join(' · ');
+ contact.hidden=!contact.textContent;
  function renderPlan({cost,planned,profit,margin,revenue,draft,incomplete,dirty,measured,linear,materials,labour}){
   // The committed budget excludes fees. Never attach a draft commission to it.
   const fixed=confirmedBudget&&!dirty;
@@ -12014,7 +12034,8 @@ dialog[data-order-cut].r04-cut-brief .cut-index{margin-top:14px}
 #ot-order-card .oc-r04-money .r04-check button{margin:8px 0;justify-content:center}
 #ot-order-card .oc-r04-money .r04-manual>.r04-check~*,
 #ot-order-card #oc-cash-panel.r04-manual>.r04-check~*,
-#ot-order-card:has(#oc-cash-panel.r04-manual) :is(#oc-summary,#oc-full,.oc-quick),
+#ot-order-card:not(.r06):has(#oc-cash-panel.r04-manual) :is(#oc-summary,#oc-full,.oc-quick),
+#ot-order-card.r06[data-payments=open]:has(#oc-cash-panel.r04-manual) :is(#oc-summary,#oc-full,.oc-quick),
 #ot-order-card #oc-supply:has(.r04-manual)>small{display:none!important}
 #ot-order-card #oc-supply td{overflow-wrap:anywhere}
 #ot-order-card #oc-sheet :is(.r04-trip-price,.r04-trip-toggle){display:none}
@@ -12303,6 +12324,10 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06 #r06-main #r06-work-bar{width:98px;height:4px;margin:4px 0 0}
 #ot-order-card.r06 #r06-main :is(.r06-more,#r06-child-list) button{background:none;border:0;color:#edc482;min-height:46px;font-size:14px;overflow-wrap:anywhere}
 #ot-order-card.r06 #r06-address{padding:8px;overflow-wrap:anywhere}
+#ot-order-card.r06 #r06-windows[open] #r06-measure,#ot-order-card.r06 #r06-pass [data-brief-hint]:empty{display:none}
+#ot-order-card.r06 #r06-windows .r06-more{display:grid;grid-template-columns:1fr 1fr}
+#ot-order-card.r06 #r06-windows .r06-more button{text-align:left;padding:0}
+#ot-order-card.r06 #oc-cash-panel [data-view=analysis]{display:block;background:none;color:#edc482;border:0;border-bottom:1px solid var(--line);width:100%;min-height:44px;text-align:left;font:inherit;margin:0 0 8px}
 #ot-order-card.r06:not([data-console-view=overview]) #r06-back{display:block!important;margin-top:8px}
 #ot-order-card.r06:is([data-console-view=progress],[data-console-view=finance],[data-console-view=calculator]) #r06-heading{display:flex!important;align-items:center;justify-content:space-between;min-height:52px;font:600 17px system-ui}
 #ot-order-card.r06 #r06-heading>span{font-size:14px;color:var(--muted)}
@@ -12318,7 +12343,8 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06[data-console-view=finance] #oc-summary .oc-stat b{font-size:15px;margin-left:auto}
 #ot-order-card.r06[data-console-view=finance] #oc-summary .oc-stat small:first-child{color:#edf1f0;font-size:15px;font-weight:550}
 #ot-order-card.r06[data-console-view=finance] #r06-money-tools{display:block!important}
-#ot-order-card.r06[data-console-view=finance]:not([data-payments=open]) :is(#oc-cash-panel,#oc-full,.oc-quick,[data-oc-tools=finance]){display:none!important}
+#ot-order-card.r06[data-console-view=finance] [data-oc-tools=finance],
+#ot-order-card.r06[data-console-view=finance]:not([data-payments=open]) :is(#oc-cash-panel,#oc-full,.oc-quick){display:none!important}
 #ot-order-card.r06[data-console-view=calculator] #oc-sheet .vc-hub:has(>.cc-calculator-tabs:not([hidden])){padding-inline:0;background:none}
 #ot-order-card.r06[data-console-view=calculator] #oc-sheet .cc-calculator-tabs button[data-r06-section]{min-height:52px;font-size:15px}
 #ot-order-card.r06[data-console-view=calculator] #oc-sheet [data-r06-section=pricing] strong{color:var(--green)}
@@ -12355,4 +12381,42 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06[data-console-view=finance] #r06-money-tools{color:var(--muted);font-size:13px;border-bottom:1px solid var(--line);width:100%;text-align:left}
 #ot-order-card.r06[data-console-view=finance] #r06-money-tools:after{content:'⌄';float:right}
 #ot-order-card.r06[data-console-view=finance][data-payments=open] #r06-money-tools:after{content:'⌃'}
+</style>
+<style id="r06-plan-details">
+/* Only the quote shows sale lines. Keep shared inputs in place so changing
+   sections cannot lose an edit or change a plan/quote quantity link. */
+#ot-order-card #oc-sheet :is(.r06-to-quote,.r06-quote-head,.r06-price-panel,.r06-compare){display:none}
+#ot-order-card.r06 #oc-sheet .r05-more .r06-form-name{display:none}
+#ot-order-card.r06 #oc-sheet .r05-more .r06-compare{display:block}
+#ot-order-card.r06 #oc-sheet .r05-more>summary{min-height:44px;align-items:center}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet:is([data-calculator-part=materials],[data-calculator-part=labour]) [data-cc-sale-group]:not(:has(>.r05-entry)),
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]>:not(.r05-entry),
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .r06-column-head[hidden]{display:none!important}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .r06-to-quote{display:block;color:#e7bc78;background:none;border:0;text-align:left;min-height:44px;padding:0}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=quote] .r06-quote-head{display:grid}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=quote] [data-cc-sale-group]{padding:0;margin:0;border:0;background:none;border-radius:0;border-bottom:1px solid var(--line)}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=quote] .r06-sale-disclosure{display:block;border:none;background:none;padding:0;margin:0}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .r06-sale-disclosure>summary{cursor:pointer;font-weight:400;padding:7px 0}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .r06-sale-disclosure[open]>summary{color:#e7bc78}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=quote] [data-cc-sale-group]:has(.r06-sale-disclosure:not([open]))>:not(.r06-sale-disclosure),
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=quote] :is(.r06-quote-prefix,[data-cc-sale-group]>.cc-pair,.cc-sale-preview,.r04-quote-total strong,[data-oc-route=pricing],.r05-quote-terms>.r05-q-line:first-child){display:none!important}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .cc-fields{padding-bottom:10px}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .r05-quote-terms{background:transparent;padding:0 0 12px;border:0;border-radius:0;border-bottom:1px solid var(--line);margin:10px 0 0}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .r05-q-client{background:none;color:#e7bc78;border:1px solid var(--line)}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .r05-price{display:none}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .r06-price-panel{display:block}
+#ot-order-card.r06 #oc-sheet .r06-price-line{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+#ot-order-card.r06 #oc-sheet .r06-price-line strong{max-width:49%;overflow-wrap:anywhere;text-align:right;font-weight:600}
+#ot-order-card.r06 #oc-sheet .r06-price-panel .r05-grid:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
+#ot-order-card.r06 #oc-sheet .r06-price-panel .r05-grid[hidden]{display:none}
+#ot-order-card.r06 #oc-sheet .r06-price-panel .r05-grid input{margin-top:6px;min-height:46px}
+#ot-order-card.r06 #oc-sheet .r06-price-panel small{display:block;margin:10px 0;font-size:12px;line-height:1.45}
+#ot-order-card.r06 #oc-sheet .r06-price-panel .positive{color:var(--green)}
+#ot-order-card.r06 #oc-sheet .r06-price-panel .negative{color:#ff8b8b}
+#ot-order-card.r06 #oc-sheet .r06-price-panel .r05-grid+.r06-price-line{color:#e7bc78}
+#ot-order-card.r06 #oc-sheet .cc-sale-empty button{display:block;width:100%;margin-top:8px;background:none;border:1px solid var(--line);color:#e7bc78;min-height:46px}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .cc-actions{background:#202425;border:1px solid var(--line)}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .cc-controls button{font:500 14px/1.2 system-ui;min-height:48px;white-space:normal;border-radius:10px;padding:8px}
+#ot-order-card.r06[data-console-view=calculator] #oc-sheet .cc-controls .r06-save{background:#e7bc78;color:#141717;border:0;font-weight:600}
+#ot-order-card.r06 #r06-heading,#ot-order-card.r06 #r06-work-stats{margin-inline:14px}
 </style>

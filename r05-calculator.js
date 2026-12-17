@@ -1,6 +1,102 @@
 // R05 shares the calculation card's working copy, validators and single explicit Save.
 (function(root){
 'use strict';
+// The compact panel edits the existing scenario book. It never writes a sale
+// price or a payment. Recalculate against the same working costs as the card.
+function pricePanel({top,order,editable,activeMode,el,refresh,rub,num}){
+ const model=root.OtOrderPlanning;
+ const book=order.pricingScenarioV1;
+ const terms=model.terms(order.calculationV1?.terms??order.importedTermsV1);
+ const states=new Map();
+ const box=el(top,'section',null,'r06-price-panel');
+ const line=label=>{
+  const row=el(box,'div',null,'r06-price-line');
+  el(row,'span',label);
+  return el(row,'strong','—');
+ };
+ const cost=line('Затраты с доставкой'),fee=line('Комиссия по КП'),vat=line('НДС в цене');
+ const profit=line('Плановая прибыль');
+ const fields=el(box,'div',null,'r05-grid');
+ const input=label=>{
+  const field=el(el(fields,'label',label),'input');
+  field.inputMode='decimal';field.autocomplete='off';field.placeholder='—';
+  return field;
+ };
+ const rate=input('Комиссия, %'),goal=input('Целевая маржа, %');
+ const result=line('Рекомендуемая цена');
+ const hint=el(box,'small','');hint.setAttribute('role','status');
+ const mode=()=>activeMode()||book?.activeMode||'simple';
+ function state(){
+  const key=mode();
+  if(!states.has(key)){
+   const saved=book?.[key],draft=order.quoteDraftsV1??order.quoteVersionsV1?.at(-1);
+   const fee=saved?.fee??draft?.fee??terms.fee;
+   const split=model.commissionRates(saved?.commissionRowsV1??draft?.commissionRowsV1??terms.commissionRowsV1,fee);
+   const basis=order.quoteDraftsV1?draft.pricingVolumeV1?.[key]:draft?.pricingVolumeV1;
+   const initial={fee:model.quoteDecimal(fee),target:saved?.method==='margin'?model.quoteDecimal(saved.value):''};
+   states.set(key,{...initial,initial,saved,split,vat:saved?.vat??draft?.vat??terms.vat,basis});
+  }
+  return states.get(key);
+ }
+ for(const [field,key] of [[rate,'fee'],[goal,'target']]){
+  field.oninput=()=>{state()[key]=field.value;refresh();};
+ }
+ const changed=s=>s.fee!==s.initial.fee||s.target!==s.initial.target;
+ const dirty=()=>[...states.values()].some(changed);
+ function percent(value){
+  if(!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(value.trim()))throw Error('Проверьте комиссию и целевую маржу.');
+  return Number(value.trim().replace(',','.'));
+ }
+ function calculate(s,cents){
+  if(!s.target.trim())throw Error('Укажите целевую маржу для подбора цены.');
+  const fee=percent(s.fee),value=percent(s.target);
+  const record={metres:s.basis?.metres??null,openings:s.basis?.openings??null,...s.saved,
+   method:'margin',value,fee,vat:s.vat};
+  if(s.split&&!record.commissionRowsV1)record.commissionRowsV1=s.split;
+  const after=model.quotePricePreview(cents,record,{mode:'margin',value});
+  return {after,record};
+ }
+ function update(p){
+  const current=state(),fixed=current.saved?.method==='manual';
+  const quoteValid=p.hasQuote&&Number.isFinite(p.revenue);
+  const cents=p.incomplete?null:p.costCents??null;
+  cost.textContent=rub(cents==null?null:cents/100);
+  fee.textContent=rub(p.fee);
+  vat.parentElement.hidden=!p.vat;
+  vat.textContent=rub(p.vat);
+  profit.textContent=rub(p.incomplete?null:p.profit);
+  profit.className=p.profit<0?'negative':'positive';
+  if(rate.value!==current.fee)rate.value=current.fee;
+  if(goal.value!==current.target)goal.value=current.target;
+  fields.hidden=fixed||!editable||((cents==null||!quoteValid)&&!changed(current));
+  rate.readOnly=!!current.split;
+  result.parentElement.firstChild.textContent=fixed?'Договорная цена':'Рекомендуемая цена';
+  result.textContent=fixed?rub(current.saved.value):'—';
+  hint.className='';
+  hint.textContent=cents==null?'Уточните затраты для подбора цены.':!p.hasQuote?'Укажите позиции КП.':
+   fixed?'Договорная цена сохранена.':(current.split?'Разбивка комиссии сохранена. ':'')+
+    (current.vat?'НДС '+num(current.vat)+' %. ':'')+'Подбор не меняет цены в КП.';
+  let next;
+  for(const [key,s] of states){
+   if(!changed(s)&&(s!==current||!s.target||cents==null))continue;
+   try{
+    const {after,record}=calculate(s,cents);
+    if(current===s)result.textContent=rub(after.revenue);
+    if(changed(s)){
+     next??={...book,activeMode:mode()};
+     next[key]=record;
+     if(!changed(current))next.activeMode=key;
+    }
+   }catch(e){
+    hint.className='negative';
+    hint.textContent=(current===s?'':key==='simple'?'Простое КП. ':'Расширенное КП. ')+e.message;
+    if(changed(s))throw Error(hint.textContent);
+   }
+  }
+  return next;
+ }
+ return {update,dirty};
+}
 function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups,missing,
  editable,imported,variant,variantFor,el,button,procure,rub,num,pct,refresh,activeMode}){
  if(!saleSummary||!salePreview)return;
@@ -22,8 +118,12 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
  const cell=title=>{const box=el(bottom,'div');el(box,'small',title);return el(box,'b');};
  const materials=cell('Материалы'),wages=cell('Зарплата'),margin=cell('Маржа');
  const breakdown=el(top,'details',null,'r05-more');
- const title=el(breakdown,'summary');title.append(saleSummary.label);
+ const title=el(breakdown,'summary');title.append(saleSummary.label,top.querySelector('.r06-compare'));
  breakdown.append(columns);
+ const pricing=pricePanel({top,order,editable,activeMode,el,refresh,rub,num});
+ const quoteHeader=el(quote.body,'div',null,'r06-column-head r06-quote-head');
+ quote.body.querySelector('.r05-quote-mode')?.after(quoteHeader);
+ for(const label of ['Позиция','Кол-во','Цена','Сумма'])el(quoteHeader,'span',label);
  const primary=new Map(fields.filter(f=>f.kind!=='quote').map(f=>[f.input.dataset.ccField,f]));
  // Rebuild unmodified norms only for an existing individual correction.
  const defaults=new Map();
@@ -49,7 +149,8 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    const materials=part==='materials';
    const header=el(quote.body,'div',null,'r06-column-head');
    header.dataset.r05Part=part;quote.body.prepend(header);nodes.push(header);
-   for(const label of ['Название','Кол-во','Цена','Сумма'])el(header,'span',label);
+   for(const label of [materials?'Название':'Работа','Кол-во',materials?'Цена':'Ставка','Сумма'])el(header,'span',label);
+   header.hidden=!rows.length;
    const counts=new Map();
    for(const r of rows){
     const k=key(r.name,r.unit);counts.set(k,(counts.get(k)??0)+1);
@@ -116,7 +217,16 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
     }
     entry.basis=el(body,'small');
     if(materials)entry.stock=el(body,'small',null,'r05-stock');
-    if(sale)entry.delta=el(body,'small');
+    if(sale){
+     entry.delta=el(body,'small');
+     const go=button(body,'К позиции КП',()=>{
+      host.querySelector('[data-r06-section=quote]').click();
+      sale.compact.open=true;
+      sale.compact.querySelector('summary').focus({preventScroll:true});
+      sale.item.scrollIntoView({block:'center'});
+     });
+     go.className='r06-to-quote';
+    }
    }
    if(materials&&rows.length&&editable)procure(section(part,'r05-request'));
   }
@@ -162,7 +272,8 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
     line.textContent=a.available==null?a.reason:(combined?.n>1?'По всем строкам · ':'')+[
      (a.direct?'По заказу ':'На складе ')+show(a.available),
      a.consumed?'выдано '+show(a.consumed):'',a.incoming?'ожидается '+show(a.incoming):'',
-     a.deficit==null?'':a.deficit>0?'дефицит '+show(a.deficit):'хватает'
+     a.deficit===0?'хватает':'',
+     a.supplier?'Поставщик · '+a.supplier:''
     ].filter(Boolean).join(' · ');
    }
    entry.quantity.textContent=qty==null?'—':root.OtOrderPlanning.quoteDecimal(qty)+' '+r.unit;
@@ -199,7 +310,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
   }
  }
  build();
- return {build,clear,sync,summary,hasGroup:part=>!!items[part]?.length};
+ return {build,clear,sync,summary,pricing,hasGroup:part=>!!items[part]?.length};
 }
 root.OtR05Calculator={mount};
 })(globalThis);

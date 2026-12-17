@@ -186,7 +186,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  function gate(){
   for(const f of fields)if(f.kind!=='quote')f.input.readOnly=!allow.checked;
   const b=materials.body.querySelector('[data-edit-list]');
-  const dirty=quoteSettingsChanged()||fields.some(f=>f.resetNorm||f.input.value!==f.input.defaultValue);
+  const dirty=quoteSettingsChanged()||calculator?.pricing.dirty()||fields.some(f=>f.resetNorm||f.input.value!==f.input.defaultValue);
   if(b)b.disabled=!allow.checked||dirty;
   for(const link of host.querySelectorAll('button[data-oc-route],button[data-console-open],button[data-r05-procure]'))link.disabled=dirty;
   onDirty?.(dirty);
@@ -219,6 +219,8 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   const summary=el(hub,'section',null,'cc-sale-summary');
   summary.hidden=true;summary.setAttribute('aria-label','Итоги коммерческого предложения');
   const label=el(summary,'small','КП');
+  label.className='r06-form-name';
+  el(summary,'small',offer?'Сравнить с '+version:'Состав КП','r06-compare');
   const total=el(summary,'strong','—','cc-sale-total');total.dataset.saleMetric='total';
   const columns=el(summary,'div',null,'cc-sale-columns');
   const cell=(title,key)=>{
@@ -246,8 +248,16 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    if(priceLaunch)priceLaunch.hidden=part!=='pricing';
    hub.dataset.r06Part=part;
    if(part==='quote')renderSaleRows();
-   saleEmpty.hidden=part==='quote'||part==='pricing'||calculator?.hasGroup(part)||saleItems.some(r=>part==='labour'?r.group==='labour':r.group!=='labour');
-   saleEmpty.textContent=part==='labour'?'Нет отдельных продажных позиций монтажа.':'Нет отдельных продажных позиций материалов и доставки.';
+   const compact=!!host.closest?.('.r06');
+   saleEmpty.hidden=!['labour','materials'].includes(part)||calculator?.hasGroup(part)||
+    (!compact&&saleItems.some(r=>part==='labour'?r.group==='labour':r.group!=='labour'));
+   saleEmpty.replaceChildren();
+   if(!saleEmpty.hidden){
+    saleEmpty.textContent=part==='labour'?'Нет работ в плане.':'Нет материалов в плане.';
+    if(editable&&compact){
+     openEditor(saleEmpty,'Ввести замеры','addWindow').disabled=host.dataset.dirty==='true';
+    }
+   }
   }
   for(const [id,title] of [['materials','Материалы'],['labour','Монтаж'],['quote','КП'],['pricing','Подбор цены']]){
    if(id==='pricing'&&!priceLaunch)continue;
@@ -298,7 +308,8 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    const compact=el(item,'details',null,'r06-sale-disclosure');
    const head=el(compact,'summary',null,'r05-heading');
    head.setAttribute('aria-label',name+' · продажа');
-   el(head,'span','КП: '+name,'r06-name');
+   const saleName=el(head,'span',null,'r06-name');
+   el(saleName,'span','КП: ','r06-quote-prefix');saleName.append(name);
    const qtyValue=el(head,'span',null,'r06-qty');
    const priceValue=el(head,'span',null,'r06-price-unit');
    const sumValue=el(head,'strong',null,'r06-amount');
@@ -512,6 +523,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  const buttons=el(actions,'div',null,'cc-controls');
  const cancel=el(buttons,'button','Отменить правки');
  const apply=el(buttons,'button','Сохранить изменения');
+ apply.className='r06-save';
  for(const b of [cancel,apply])b.type='button';
  cancel.onclick=reset;
  // Export the same in-memory draft the owner is looking at, never a second journal.
@@ -597,6 +609,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   if(priceHint)priceHint.textContent='Проверить расчёт';
   const changed=fields.filter(f=>f.resetNorm||f.input.value!==f.input.defaultValue);
   if(quoteSettingsChanged())changed.push({kind:'quote'});
+  if(calculator?.pricing.dirty())changed.push({kind:'pricing'});
   actions.hidden=!changed.length;
   const draftActive=ownDraft||changed.some(f=>f.kind==='quote');
   restore.hidden=!changed.some(f=>f.kind==='quote');
@@ -708,6 +721,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    for(const [id,subtotal] of Object.entries(subtotals))subtotal.textContent=panels[id].value.textContent;
    if(!q||cost===null)warning.textContent=!q&&cost===null?'Начните с замеров или добавьте позиции КП.':!q?'Без КП прибыль и комиссии не рассчитаны.':'Без сметы прибыль не рассчитана.';
    Object.assign(preview,{revenue:income??null,cost,planned:details.full??null,profit:profit??null,margin:result?.margin??null,
+    costCents:current?.total,fee:result?.fee,vat:result?.vat,hasQuote:!!q,
     measured:details.measured,linear:details.linear,materials:by('materials'),labour:by('labour')});
    if(partial){
     warning.textContent='Расчёт неполный · укажите закупочные цены в материалах.';
@@ -737,6 +751,18 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    preview.incomplete=true;
   }
   calculator?.summary(preview);
+  if(calculator){
+   try{
+    const scenario=calculator.pricing.update(preview);
+    if(changes&&scenario){
+     changes.pricingScenarioV1=scenario;
+     note.textContent='Цена подбора не переносится в КП автоматически.';
+    }
+   }catch(e){
+    if(changes)note.textContent=e.message;
+    changes=null;apply.disabled=true;
+   }
+  }
   if(saleSummary){
    const values={materials:rub(preview.materials),labour:rub(preview.labour),quote:rub(preview.revenue),pricing:preview.margin==null?'—':'Маржа '+pct(preview.margin)};
    for(const [id,node] of saleSummary.partValues)node.textContent=values[id];
