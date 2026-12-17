@@ -132,3 +132,19 @@ test('No bound directory items preserves existing measured totals and known lega
  assert.equal(variant.costs.find(r=>r.costKey==='material:foam').price,700);
  assert.equal(variant.missingMaterials,undefined);
 });
+
+test('Existing imported lamination keeps its material tag and historical price alongside the order purchase',()=>{
+ const film=material('film','Ламинация цветных деталей','м²','lamination');
+ const order={id:'a',importedCostsV1:[[film.name,film.unit,2,350]],
+  importedMaterialRowsV1:[{name:film.name,unit:film.unit}]};
+ const before=structuredClone(order);
+ const {ctx}=harness([film],[stock(film,400)]);
+ const plan=ctx.OtOrderPlanning.productionCostSource({order});
+ assert.equal(plan.total,70000);
+ assert.equal(plan.rows[0].category,'materials');
+ const direct=ctx.OtR05Materials.snapshot(order).lookup(plan.rows[0]);
+ assert.equal(direct.direct,true);
+ assert.equal(direct.price,null);
+ assert.equal(direct.deficit,2);
+ assert.deepEqual(order,before);
+});
