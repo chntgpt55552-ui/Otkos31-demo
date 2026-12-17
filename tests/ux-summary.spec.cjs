@@ -323,7 +323,7 @@ test('Order console opens the same editable sections and work journal without mu
  await expect(console.getByRole('tab')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
  await expect(console.getByRole('button')).toHaveCount(0);
  await chooseCardView(page,'materials');
- await expect(console.getByRole('button')).toHaveCount(9);
+ await expect(console.getByRole('button')).toHaveText(['Калькулятор','Материалы','Ещё']);
  await expect(card.locator('[data-cost-group=materials]')).toHaveJSProperty('open',true);
  await expect(card.locator('[data-cc-field=materials-3-3]')).toBeVisible();
  await card.locator('#oc-tab-overview').click();
@@ -355,13 +355,23 @@ for(const width of [320,390,430]){
   const choose=async name=>{
    const role=['Заказ','Расчёт','Работы','Деньги'].includes(name)?'tab':'button';
    const b=nav.getByRole(role,{name,exact:true});
+   if(role==='button'&&await b.count()===0)await nav.locator('#oc-calc-more').click();
    await b.click();
    await expect(b).toHaveAttribute('aria-current','true');
    await expect(nav.locator('[aria-current=true]')).toHaveCount(1);
    expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
   };
   await choose('Расчёт');
-  await expect(nav.getByRole('button')).toHaveCount(9);
+  const more=nav.getByRole('button',{name:'Ещё',exact:true});
+  await expect(nav.getByRole('button')).toHaveText(['Калькулятор','Закупки','Ещё']);
+  await expect(nav.locator('[data-oc-tools=calculation] [data-view]')).toHaveCount(9);
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded','true');
+  await expect(nav.getByRole('button')).toHaveCount(10);
+  await checkTargets();
+  await more.press('Escape');
+  await expect(more).toHaveAttribute('aria-expanded','false');
+  await expect(more).toBeFocused();
   await expect(nav.getByRole('button',{name:'Транзакции',exact:true})).toBeHidden();
   await checkTargets();
   await choose('Замеры');
@@ -422,6 +432,7 @@ test('Console keeps the active section across PDF, cutting and reload without du
  await page.reload();
  await expect(supplier).toBeVisible();
  const cut=nav.getByText('Раскрой',{exact:true});
+ await nav.locator('#oc-calc-more').click();
  await cut.click();
  await expect(page).toHaveURL(/order-calc-ui-r04\/cutting$/);
  await page.goBack();
@@ -474,7 +485,7 @@ for(const width of [320,390,430]){
   const impact=card.locator('[data-price-impact]');
   await expect(launch).toContainText('2 444,44 ₽');
   await change();
-  await expect(impact).toContainText('Цель 45 % · 2 666,67 ₽ · +141,67 ₽ к КП');
+  await expect(impact).toContainText('Цель 45 % · 2 666,67 ₽ · +141,67 ₽ к КП №4');
   await expect(card.locator('.cc-actions')).toContainText('прибыль 1 072,50 ₽ · маржа 42,48 %');
   await expect(launch).toBeDisabled();
   await expect(card.locator('[data-cc=revenue]')).toHaveText('2 525 ₽');
@@ -526,4 +537,18 @@ test('Price editor refreshes a stale cost before accepting a new goal',async({pa
  expect(writes).toHaveLength(1);
  expect(Object.keys(writes[0])).toEqual(['pricingScenarioV1']);
  expect(writes[0].pricingScenarioV1.simple).toMatchObject({method:'margin',value:45});
+});
+
+test('Target price distinguishes the working draft and the frozen quote',async({page})=>{
+ const card=await open(page,320,o=>{
+  o.pricingScenarioV1={activeMode:'simple',simple:{method:'margin',value:45,fee:10,vat:0,metres:15,openings:2}};
+  o.quoteDraftsV1.simple[0][3]=200;
+ });
+ const before=await read(page);
+ await chooseCardView(page,'materials');
+ await card.getByLabel('Разрешить корректировку затрат').check();
+ await card.locator('[data-cc-field=materials-3-3]').fill('280');
+ await expect(card.locator('[data-price-impact]')).toHaveText('Цель 45 % · 2 666,67 ₽ · -883,33 ₽ к черновику · +141,67 ₽ к КП №4');
+ await card.getByRole('button',{name:'Отменить правки'}).click();
+ expect(await read(page)).toEqual(before);
 });
