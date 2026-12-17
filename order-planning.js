@@ -442,13 +442,25 @@ function quotePricePreview(cost,config,scenario,shared=root.OtOrderShared){
  return finance(revenue,cost,config,shared);
 }
 
-function savedPricingPreview(order,cost,shared=root.OtOrderShared){
+// A saved goal follows cost. A fixed price stays fixed. Neither rewrites sales rows.
+function savedPriceResult(order,cost,shared=root.OtOrderShared){
  const book=order.pricingScenarioV1,mode=book?.activeMode;
  if(!['simple','extended'].includes(mode)||!book[mode])return null;
- const {method,value,fee,vat,metres,openings}=book[mode];
+ const {method,value,fee,vat}=book[mode];
  const config={...terms(order.calculationV1?.terms??order.importedTermsV1),fee,vat};
  const after=quotePricePreview(cost,config,{mode:method,value},shared);
- const draft=order.quoteDraftsV1;
+ return {after,mode,method,value};
+}
+
+function savedPricingPreview(order,cost,shared=root.OtOrderShared){
+ const result=savedPriceResult(order,cost,shared);
+ if(!result)return null;
+ const {after,mode}=result;
+ // Match the pricing editor. An explicitly empty draft must stay empty.
+ const last=order.quoteVersionsV1?.at(-1);
+ const draft=order.quoteDraftsV1??(last?.mode===mode?quoteDraftFromVersion(last):null);
+ const basis=draft?.pricingVolumeV1?.[mode];
+ const {vat,metres=basis?.metres,openings=basis?.openings}=order.pricingScenarioV1[mode];
  let offer={mode,rows:[]};
  if(draft?.[mode]?.length){
   try{offer=quote(draft[mode],{mode,vat},shared);}catch{/* Incomplete sales rows cannot supply a paid volume. */}
@@ -1003,5 +1015,5 @@ function adjustmentPreview(lines,rules){
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
 root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
-Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
+Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPriceResult,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);
