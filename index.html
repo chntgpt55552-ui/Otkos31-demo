@@ -913,7 +913,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.20';
+window.otVersion = '127-preview31.50.21';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -11947,4 +11947,55 @@ dialog.r05-q-dialog{box-sizing:border-box;background:#1a1c1d;color:white;border:
 dialog.r05-q-dialog::backdrop{background:#000a}
 .r05-q-dialog .r05-q-line button{width:auto;color:#acd0ed}
 .r05-q-dialog .r05-q-document{background:white;color:#1b2731;padding:14px;border-radius:10px;margin:10px 0;white-space:pre-wrap;user-select:text;-webkit-user-select:text;font:15px/1.5 system-ui,sans-serif}
+</style>
+
+<style id="ot-r06-compact">
+/* R06 — compact horizontal disclosure rows. No separate working copy. */
+#ot-order-card[data-console-view=calculator] #oc-sheet .vc-hub:has(>.cc-calculator-tabs:not([hidden])){display:flex;flex-direction:column;gap:0;padding:0 10px}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-calculator-tabs:not([hidden]){display:contents}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-sale-summary{display:none!important}
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=quote] .cc-sale-summary:not([hidden]),#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .cc-sale-summary:not([hidden]){display:block!important;background:transparent;border:0;padding:4px 0;margin:0}
+#ot-order-card #oc-sheet[data-calculator-part=quote] .cc-sale-summary{order:6}
+#ot-order-card #oc-sheet[data-calculator-part=pricing] .cc-sale-summary{order:8}
+#ot-order-card #oc-sheet[data-calculator-part=quote] .cc-sale-summary .r05-price,#ot-order-card #oc-sheet[data-calculator-part=quote] .cc-sale-summary .r05-bar,#ot-order-card #oc-sheet[data-calculator-part=pricing] .cc-sale-summary .r05-bar,#ot-order-card #oc-sheet[data-calculator-part=pricing] .cc-sale-summary .r05-price>div:first-child{display:none}
+#ot-order-card #oc-sheet[data-calculator-part=pricing] .cc-sale-summary .r05-price{display:block}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-calculator-tabs button[data-r06-section]{display:flex;align-items:center;justify-content:space-between;gap:6px;border:0;border-bottom:1px solid #3c4243;border-radius:0;background:transparent;color:#f2f4f3;text-align:left;min-height:48px;padding:8px 0;font-size:15px;white-space:normal}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-calculator-tabs button[data-r06-section] strong{font-size:14px;text-align:right;margin-left:auto;max-width:49%;overflow-wrap:anywhere;color:#f2f4f3}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-calculator-tabs button[data-r06-section]::after{content:'›';font-size:18px;color:#aab8b8;margin-left:4px}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-calculator-tabs button[data-r06-section][aria-expanded=true]{color:#e5b970;background:transparent;box-shadow:none}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-calculator-tabs button[data-r06-section][aria-expanded=true]::after{transform:rotate(90deg)}
+#ot-order-card #oc-sheet [data-r06-section=materials]{order:1}
+#ot-order-card #oc-sheet [data-r06-section=labour]{order:3}
+#ot-order-card #oc-sheet [data-r06-section=quote]{order:5}
+#ot-order-card #oc-sheet [data-r06-section=pricing]{order:7}
+#ot-order-card #oc-sheet [data-r06-part=materials]>[data-calc-section=quote]{order:2}
+#ot-order-card #oc-sheet [data-r06-part=labour]>[data-calc-section=quote]{order:4}
+#ot-order-card #oc-sheet [data-r06-part=quote]>[data-calc-section=quote]{order:6}
+#ot-order-card[data-console-view=calculator] #oc-sheet .cc-price-launch{order:8}
+#ot-order-card[data-console-view=calculator] #oc-sheet .r05-breakdown{display:none}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) .r05-more{display:none}
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] [data-cc-sale-group]{display:none!important}
+#ot-order-card[data-console-view=calculator] #oc-sheet .r05-entry{margin:0;padding:0;background:transparent;border:0;border-bottom:1px solid #3b4142;border-radius:0}
+#ot-order-card #oc-sheet .r05-entry>.r05-heading{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.66fr) minmax(0,.9fr) minmax(0,1.02fr);gap:4px;align-items:center;min-height:48px;padding:7px 0;font-size:12px;line-height:1.26;overflow-wrap:anywhere;font-weight:400;cursor:pointer}
+#ot-order-card #oc-sheet .r05-heading>*{min-width:0;text-align:right}
+#ot-order-card #oc-sheet .r05-heading>.r06-name{text-align:left;font-size:13px;font-weight:550}
+#ot-order-card #oc-sheet .r05-heading>.r06-amount{font-weight:650;color:#f2f4f3}
+#ot-order-card #oc-sheet .r05-heading .r06-deficit:not([hidden]),#ot-order-card #oc-sheet .r05-entry .r05-low{color:#ff8585;font-size:11px;font-weight:650;margin:3px 0 0}
+#ot-order-card #oc-sheet .r05-entry[open]>.r05-heading{color:#e5b970}
+#ot-order-card #oc-sheet .r06-row-detail{padding:5px 0 10px}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]:has(>.r05-entry){display:flex;flex-direction:column;padding:0;border:0;margin:0;background:transparent;border-radius:0}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]>.r05-entry{order:-1}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]:has(>.r05-entry:not([open]))>:not(.r05-entry){display:none!important}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]:has(>.r05-entry)>.cc-pair{display:none!important}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]:has(>.r05-entry[open])>.cc-fields{padding:4px 0 12px;border-bottom:1px solid #3b4142}
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=pricing] .cc-price-launch:not([hidden]){display:flex!important;margin:6px 0 10px}
+#ot-order-card #oc-sheet .r06-sale-disclosure{display:none}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]:not(:has(>.r05-entry))>.r06-sale-disclosure{display:block;order:-1}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]:not(:has(>.r05-entry)){padding:0;margin:0;background:transparent;border-radius:0;border:0;border-bottom:1px solid #3b4142}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]:not(:has(>.r05-entry)):has(>.r06-sale-disclosure:not([open]))>:not(.r06-sale-disclosure){display:none!important}
+#ot-order-card[data-console-view=calculator] #oc-sheet:not([data-calculator-part=quote]) [data-cc-sale-group]:not(:has(>.r05-entry))>.cc-pair{display:none!important}
+#ot-order-card #oc-sheet .r06-sale-disclosure>.r05-heading,#ot-order-card #oc-sheet .r06-column-head{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.66fr) minmax(0,.9fr) minmax(0,1.02fr);gap:4px;align-items:center;font-size:12px;line-height:1.26;overflow-wrap:anywhere;min-height:48px}
+#ot-order-card #oc-sheet .r06-column-head{min-height:0;color:#b9c3c4;font-size:11px;padding:4px 0;border-bottom:1px solid #3b4142}
+#ot-order-card #oc-sheet .r06-column-head>span:not(:first-child){text-align:right}
+#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=materials] .r06-column-head[data-r05-part=materials],#ot-order-card[data-console-view=calculator] #oc-sheet[data-calculator-part=labour] .r06-column-head[data-r05-part=labour]{display:grid!important}
 </style>

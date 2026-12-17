@@ -141,15 +141,18 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  const measure=section(hub,'measure','Замеры','M3 16L16 3l5 5L8 21z M7 12l3 3m0-6 2 2m1-5 3 3');
  measure.label.textContent='Замеры и раскрой';
  measure.value=el(measure.label,'small');
- let priceHint;
+ let priceHint,priceLaunch;
  if(integratedMeasurements){
   hub.append(measure.d,costs.d);
   if(editable){
-   const price=openEditor(hub,'','pricing');
+   const price=priceLaunch=openEditor(hub,'','pricing');
    price.className='cc-price-launch';
    el(price,'span','Цена и маржа');
    priceHint=el(price,'small','Сравнить варианты');
    priceHint.style.overflowWrap='anywhere';
+  }else{
+   priceLaunch=el(hub,'div',null,'cc-price-launch');
+   el(priceLaunch,'span','Подбор цены недоступен для закрытого заказа');
   }
   hub.append(quote.d);
  }
@@ -209,7 +212,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    gate();
   }
  };
- // All three calculator tabs share the same sale inputs. КП shows every
+ // All four compact calculator sections share the same sale inputs. КП shows every
  // group in its original order, with a separate on-demand document preview.
  let saleSummary=null,salePreview=null,saleTable=null,saleEmpty=null,pendingRows=null;
  if(integratedMeasurements){
@@ -230,27 +233,36 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   const nav=el(hub,'div',null,'cc-calculator-tabs');
   nav.hidden=true;nav.setAttribute('role','group');nav.setAttribute('aria-label','Разделы калькулятора');
   hub.prepend(summary,nav);
-  const tabs=new Map();
-  function show(part){
-   if(!tabs.has(part))part='materials';
+  const tabs=new Map(), partValues=new Map();
+  function show(part,toggle=false){
+   if(!tabs.has(part)||toggle&&host.dataset.calculatorPart===part)part='';
    host.dataset.calculatorPart=part;
-   for(const [key,b] of tabs)b.setAttribute('aria-pressed',String(key===part));
-   for(const d of mainSections.values())d.hidden=d!==quote.d;
-   select('КП');
+   for(const [key,b] of tabs){
+    b.setAttribute('aria-pressed',String(key===part));
+    b.setAttribute('aria-expanded',String(key===part));
+   }
+   for(const d of mainSections.values())d.hidden=d!==quote.d||!part||part==='pricing';
+   if(part&&part!=='pricing')select('КП');
+   if(priceLaunch)priceLaunch.hidden=part!=='pricing';
+   hub.dataset.r06Part=part;
    if(part==='quote')renderSaleRows();
-   saleEmpty.hidden=part==='quote'||calculator?.hasGroup(part)||saleItems.some(r=>part==='labour'?r.group==='labour':r.group!=='labour');
+   saleEmpty.hidden=part==='quote'||part==='pricing'||calculator?.hasGroup(part)||saleItems.some(r=>part==='labour'?r.group==='labour':r.group!=='labour');
    saleEmpty.textContent=part==='labour'?'Нет отдельных продажных позиций монтажа.':'Нет отдельных продажных позиций материалов и доставки.';
   }
-  for(const [id,title] of [['materials','Материалы'],['labour','Монтаж'],['quote','КП']])
-   tabs.set(id,button(nav,title,()=>show(id)));
+  for(const [id,title] of [['materials','Материалы'],['labour','Монтаж'],['quote','КП'],['pricing','Подбор цены']]){
+   if(id==='pricing'&&!priceLaunch)continue;
+   const b=button(nav,'',()=>show(id,true));
+   b.dataset.r06Section=id;b.setAttribute('aria-label',title);b.setAttribute('aria-expanded','false');
+   el(b,'span',title);partValues.set(id,el(b,'strong','—'));tabs.set(id,b);
+  }
   host.calculatorShow=active=>{
    nav.hidden=summary.hidden=!active;
+   if(!active&&priceLaunch)priceLaunch.hidden=false;
    if(active){
-    const onlyLabour=saleItems.length&&saleItems.every(r=>r.group==='labour');
-    show(host.dataset.calculatorPart||(onlyLabour?'labour':'materials'));
+    show(host.dataset.calculatorPart??'');
    }
   };
-  saleSummary={summary,label,total,materials,labour,other,approved,delta};
+  saleSummary={summary,label,total,materials,labour,other,approved,delta,partValues};
   saleEmpty=el(quote.body,'p',null,'cc-sale-empty');saleEmpty.hidden=true;
  }
  const saleItems=[];
@@ -282,7 +294,15 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   lineSums.push({sum,row});
   if(kind==='quote'&&saleSummary){
    const group=otCalculationCard.commercialGroup(row,draft?.categories?.[draft.mode]?.[index],draft?.mode??offer?.mode);
-   item.dataset.ccSaleGroup=group;saleItems.push({row,group,item,index});
+   item.dataset.ccSaleGroup=group;
+   const compact=el(item,'details',null,'r06-sale-disclosure');
+   const head=el(compact,'summary',null,'r05-heading');
+   head.setAttribute('aria-label',name+' · продажа');
+   el(head,'span','КП: '+name,'r06-name');
+   const qtyValue=el(head,'span',null,'r06-qty');
+   const priceValue=el(head,'span',null,'r06-price-unit');
+   const sumValue=el(head,'strong',null,'r06-amount');
+   saleItems.push({row,group,item,index,compact,qtyValue,priceValue,sumValue});
    if(group==='other')el(item,'small','Без категории / прочее','cc-sale-kind');
   }
   if(!canWrite&&price==null){el(item,'small',num(qty)+' '+unit+' · нет цены');return;}
@@ -636,6 +656,12 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   let q=null,quoteError=null;
   try{quoteTools?.check();q=hasDraft?model.draftQuote(work):offer;}catch(e){quoteError=e;}
   refreshCommercial(q,draftActive);
+  for(const entry of saleItems){
+   const [,unit,qty,price]=entry.row;
+   entry.qtyValue.textContent=Number.isFinite(qty)?saleNum(qty)+' '+unit:'—';
+   entry.priceValue.textContent=Number.isFinite(price)?saleNum(price)+' ₽':'—';
+   try{entry.sumValue.textContent=rub(window.OtOrderShared.lineCents(qty,price)/100);}catch{entry.sumValue.textContent='—';}
+  }
   quoteTools?.update(q);
   calculator?.sync(q);
   try{
@@ -711,6 +737,10 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    preview.incomplete=true;
   }
   calculator?.summary(preview);
+  if(saleSummary){
+   const values={materials:rub(preview.materials),labour:rub(preview.labour),quote:rub(preview.revenue),pricing:preview.margin==null?'—':'Маржа '+pct(preview.margin)};
+   for(const [id,node] of saleSummary.partValues)node.textContent=values[id];
+  }
   onSummary?.(preview);
  }
  if(editable){

@@ -39,7 +39,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
   nodes.length=links.length=0;
  }
  function section(part,cls,sale){
-  const node=el(sale?.item??quote.body,'div',null,cls);
+  const node=el(sale?.item??quote.body,cls.startsWith('r05-entry')?'details':'div',null,cls);
   node.dataset.r05Part=part;
   if(!sale)quote.body.insertBefore(node,salePreview);
   nodes.push(node);return node;
@@ -47,6 +47,9 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
  function build(){
   for(const [part,rows] of Object.entries(items)){
    const materials=part==='materials';
+   const header=el(quote.body,'div',null,'r06-column-head');
+   header.dataset.r05Part=part;quote.body.prepend(header);nodes.push(header);
+   for(const label of ['Название','Кол-во','Цена','Сумма'])el(header,'span',label);
    const counts=new Map();
    for(const r of rows){
     const k=key(r.name,r.unit);counts.set(k,(counts.get(k)??0)+1);
@@ -58,11 +61,17 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
      saleItems.filter(s=>s.group===part&&key(...s.row)===k):[];
     const sale=candidates.length===1?candidates[0]:null;
     const node=section(part,'r05-entry'+(sale?' r05-linked':''),sale);
-    const heading=el(node,'div',null,'r05-heading');
-    el(heading,'span',sale?(materials?'Закупка по плану':'Зарплата по плану'):r.name);
-    const amount=el(heading,'strong');
-    const grid=el(node,'div',null,'r05-grid');
-    const entry={r,materials,sale,amount,inputs:[]};links.push(entry);
+    const heading=el(node,'summary',null,'r05-heading');
+    const name=el(heading,'span',r.name,'r06-name');
+    const quantity=el(heading,'span',null,'r06-qty');
+    const unitPrice=el(heading,'span',null,'r06-price-unit');
+    const amount=el(heading,'strong',null,'r06-amount');
+    const deficit=el(name,'small',null,'r06-deficit');deficit.hidden=true;
+    heading.setAttribute('aria-label',r.name);
+    const body=el(node,'div',null,'r06-row-detail');
+    el(body,'small',materials?'Плановая закупка / расход':'Плановая зарплата');
+    const grid=el(body,'div',null,'r05-grid');
+    const entry={r,materials,sale,amount,quantity,unitPrice,deficit,inputs:[]};links.push(entry);
     for(const [col,label,value] of [[2,(materials?'В плане, ':'Объём, ')+r.unit,r.qty],
      [3,(materials?'Закупка':'Монтажнику')+', ₽/'+r.unit,r.price]]){
      const id=part+'-'+r.id+'-'+col,field=primary.get(id);
@@ -77,7 +86,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
      const base=defaults.get(field.key),allowReset=base&&Object.hasOwn(order.normCostOverridesV1.changes[field.key]??{},prop);
      let reset;
      if(allowReset){
-      reset=button(node,col===2?'Вернуть количество по норме':'Вернуть цену из расчёта',()=>{
+      reset=button(body,col===2?'Вернуть количество по норме':'Вернуть цену из расчёта',()=>{
        field.resetNorm=!field.resetNorm;
        field.input.value=field.resetNorm?(base[prop]==null?'':root.OtOrderPlanning.quoteDecimal(base[prop])):field.input.defaultValue;
        refresh();
@@ -89,7 +98,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
     const plan=entry.inputs.find(i=>i.field.col===2);
     const sold=sale?.item.querySelector('[data-cc-field="quote-'+sale.index+'-2"]');
     if(plan&&sold&&plan.field.input.value===sold.value){
-     const label=el(node,'label',null,'r05-link');
+     const label=el(body,'label',null,'r05-link');
      const same=el(label,'input');same.type='checkbox';
      el(label,'span','Одинаковый объём в плане и КП');
      same.onchange=()=>{
@@ -105,9 +114,9 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
      entry.unbind=()=>sold.removeEventListener('input',copyToPlan,true);
      entry.pair={plan,sold,same};
     }
-    entry.basis=el(node,'small');
-    if(materials)entry.stock=el(node,'small',null,'r05-stock');
-    if(sale)entry.delta=el(node,'small');
+    entry.basis=el(body,'small');
+    if(materials)entry.stock=el(body,'small',null,'r05-stock');
+    if(sale)entry.delta=el(body,'small');
    }
    if(materials&&rows.length&&editable)procure(section(part,'r05-request'));
   }
@@ -156,6 +165,11 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
      a.deficit==null?'':a.deficit>0?'дефицит '+show(a.deficit):'хватает'
     ].filter(Boolean).join(' · ');
    }
+   entry.quantity.textContent=qty==null?'—':root.OtOrderPlanning.quoteDecimal(qty)+' '+r.unit;
+   entry.unitPrice.textContent=price==null?'—':rub(price);
+   const shortage=materials&&a?.deficit>0;
+   entry.deficit.hidden=!shortage;
+   entry.deficit.textContent=shortage?'Дефицит '+num(a.deficit)+' '+r.unit:'';
    amount.textContent='—';
    if(sale)entry.delta.textContent='';
    if(price==null||qty==null)continue;

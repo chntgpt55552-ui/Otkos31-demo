@@ -42,7 +42,7 @@ test('На телефоне норма справочника управляет
  await page.locator('[data-orders-open="calc-ui-r04"]').click();
  await chooseCardView(page,'calculator');
  const sheet=page.locator('#oc-sheet');
- const materials=()=>sheet.getByRole('group',{name:'Разделы калькулятора'}).getByRole('button',{name:'Материалы',exact:true}).click();
+ const materials=async()=>{const head=sheet.getByRole('group',{name:'Разделы калькулятора'}).getByRole('button',{name:'Материалы',exact:true});if(await head.getAttribute('aria-expanded')!=='true')await head.click();const row=foam.locator(':scope > summary');if(await foam.getAttribute('open')===null)await row.click();};
  const entry=name=>sheet.locator('.r05-entry').filter({has:page.locator('.r05-heading span',{hasText:name})});
  const fields=name=>entry(name).locator('[data-r05-field^="materials-"]');
  const foam=entry('Пена'),qty=fields('Пена').first(),price=fields('Пена').last();
@@ -58,6 +58,11 @@ test('На телефоне норма справочника управляет
  await expect(fields('Подоконник Учебная основа').last()).toHaveValue('');
  await qty.fill('5');
  await expect(foam).toContainText('дефицит 2 баллон');
+ await expect(foam.locator('.r06-deficit')).toHaveText('Дефицит 2 баллон');
+ await expect(foam.locator('.r06-deficit')).toHaveCSS('color','rgb(255, 133, 133)');
+ await foam.locator(':scope > summary').click();
+ await expect(qty).toBeHidden();
+ await expect(foam.locator('.r06-deficit')).toBeVisible();
  await save.click();
  const changed=await snapshot(page);
  expect(changed.orders[0].normCostOverridesV1.changes).toEqual({'material:foam':{qty:5}});

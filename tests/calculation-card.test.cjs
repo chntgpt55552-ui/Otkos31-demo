@@ -62,8 +62,12 @@ test('commercial calculator uses one quote panel and keeps its selected tab',()=
  assert.equal(nav.hidden,true);
  host.calculatorShow(true);
  assert.equal(nav.hidden,false);
- assert.equal(quote.open,true);
+ assert.equal(quote.hidden,true);
  assert.equal(costs.hidden,true);
+ assert.equal(host.dataset.calculatorPart,'');
+ assert.equal(nav.children.length,4);
+ nav.children[0].onclick();
+ assert.equal(quote.open,true);
  assert.equal(host.dataset.calculatorPart,'materials');
  nav.children[1].onclick();
  assert.equal(host.dataset.calculatorPart,'labour');
@@ -80,6 +84,12 @@ test('commercial calculator uses one quote panel and keeps its selected tab',()=
  host.calculatorShow(true);
  assert.equal(host.dataset.calculatorPart,'quote');
  assert.equal(nodes.length,count);
+ nav.children[3].onclick();
+ assert.equal(host.dataset.calculatorPart,'pricing');
+ assert.equal(quote.hidden,true);
+ nav.children[3].onclick();
+ assert.equal(host.dataset.calculatorPart,'');
+ assert.equal(quote.hidden,true);
 });
 test('commercial display grouping respects explicit categories and keeps unknown amounts separate',()=>{
  const {host}=render(null,true);

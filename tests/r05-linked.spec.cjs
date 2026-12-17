@@ -30,7 +30,11 @@ async function openCalculator(page,width,prepare){
  await chooseCardView(page,'calculator');
  const sheet=page.locator('#oc-sheet');
  const button=name=>sheet.getByRole('button',{name,exact:true});
- const tab=name=>sheet.getByRole('group',{name:'Разделы калькулятора'}).getByRole('button',{name,exact:true}).click();
+ const tab=async name=>{
+  const head=sheet.getByRole('group',{name:'Разделы калькулятора'}).getByRole('button',{name,exact:true});
+  if(await head.getAttribute('aria-expanded')!=='true')await head.click();
+  if(name!=='КП')for(const summary of await sheet.locator('details.r05-entry:not([open])>summary:visible,details.r06-sale-disclosure:not([open])>summary:visible').all())await summary.click();
+ };
  const cost=id=>sheet.locator('[data-r05-field="'+id+'"]');
  const sale=(i,c)=>sheet.locator('[data-cc-field="quote-'+i+'-'+c+'"]');
  const total=value=>expect(sheet.locator('[data-sale-metric=total]')).toHaveText(value);
@@ -209,5 +213,35 @@ test('R05 links equal quantities only by explicit selection and never changes th
  expect(saved.orders[0].quoteDraftsV1.extended[0][2]).toBe(4);
  expect(saved.orders[0].importedCostsV1[3][2]).toBe(5);
  expect(saved.journal).toEqual(before.journal);
+ expect(errors).toEqual([]);
+});
+
+for(const width of [320,390])test('R06: compact sections and four-field rows open without changing the order at '+width,async({page})=>{
+ const {sheet,before,errors}=await openCalculator(page,width);
+ const heads=sheet.locator('[data-r06-section]');
+ await expect(heads).toHaveCount(4);
+ await expect(sheet.locator('[data-r06-section][aria-expanded=true]')).toHaveCount(0);
+ await expect(sheet.locator('input[data-r05-field]:visible,input[data-cc-field]:visible')).toHaveCount(0);
+ const materials=sheet.locator('[data-r06-section=materials]');
+ await materials.click();
+ await expect(materials).toHaveAttribute('aria-expanded','true');
+ const rows=sheet.locator('details.r05-entry>summary:visible');
+ expect(await rows.count()).toBeGreaterThan(0);
+ await expect(rows.first().locator(':scope > *')).toHaveCount(4);
+ await expect(sheet.locator('.r06-column-head[data-r05-part=materials]')).toBeVisible();
+ await expect(sheet.locator('input[data-r05-field]:visible')).toHaveCount(0);
+ await rows.first().click();
+ expect(await sheet.locator('input[data-r05-field]:visible').count()).toBeGreaterThan(0);
+ await rows.first().click();
+ await expect(sheet.locator('input[data-r05-field]:visible')).toHaveCount(0);
+ await materials.click();await expect(rows).toHaveCount(0);
+ await sheet.locator('[data-r06-section=labour]').click();
+ expect(await rows.count()).toBeGreaterThan(0);
+ await sheet.locator('[data-r06-section=quote]').click();
+ await expect(sheet.locator('input[data-r05-field]:visible')).toHaveCount(0);
+ await sheet.locator('[data-r06-section=pricing]').click();
+ await expect(sheet.locator('.cc-price-launch')).toBeVisible();
+ expect(await page.locator('#ot-order-card').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ expect(await snapshot(page)).toEqual(before);
  expect(errors).toEqual([]);
 });
