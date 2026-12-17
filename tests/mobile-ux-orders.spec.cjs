@@ -131,7 +131,10 @@ test('full review saved quote keeps customer terms and source cutting map in sev
  // Capture the real card's read-only packet adapter, including its stock and journal readers.
  await page.evaluate(()=>{
   const render=window.otCalculationCard;
-  window.otCalculationCard=(host,args)=>{window.fullReviewPacketContext=args;return render(host,args);};
+  window.otCalculationCard=new Proxy(render,{apply(target,self,args){
+   window.fullReviewPacketContext=args[1];
+   return Reflect.apply(target,self,args);
+  }});
  });
  await page.locator('[data-orders-open="'+order.id+'"]').click();
  const card=page.locator('#ot-order-card');

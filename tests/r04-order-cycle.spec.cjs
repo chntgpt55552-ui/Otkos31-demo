@@ -68,7 +68,10 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
  await payment(4000,'Аванс');
  await section('Работы');
  for(let i=1;i<=2;i++){
-  await panel.locator('[data-progress-fact]').first().fill('1');
+  await expect(panel.getByRole('button',{name:'Конструкции',exact:true})).toHaveAttribute('aria-pressed','true');
+  const fact=panel.locator('[data-progress-fact]').first();
+  await expect(fact).toHaveAttribute('min','1');
+  await fact.fill('1');
   await tap('Отметить этап');
   if(i===1){
    await form.getByLabel('Название бригады').fill('Учебная');

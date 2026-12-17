@@ -913,7 +913,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.22';
+window.otVersion = '127-preview31.50.23';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -3636,7 +3636,8 @@ function showOrderCard({id}, captureScroll = true){
  const workModels=[...window.OtOrderFinanceBreakdown.workProgress(tx)].map(([work,item])=>({work,item,model:window.OtOpeningProgress.read(database,work)}));
  const projection=unit=>window.otCalculationCard.progressProjection(workModels,unit);
  const initial=projection('constructions');
- if(!sameCard||!workProgress.dataset.progressUnit)workProgress.dataset.progressUnit=initial.known?'constructions':'metres';
+ if(!hasWork)delete workProgress.dataset.progressUnit;
+ else if(!sameCard||!workProgress.dataset.progressUnit)workProgress.dataset.progressUnit=initial.known?'constructions':'metres';
  delete workProgress.changeProgressUnit;
  const selector=document.createElement('div');selector.className='r06-progress-units';
  selector.setAttribute('role','group');selector.setAttribute('aria-label','Единица хода работ');
