@@ -99,3 +99,24 @@ test('commercial display grouping respects explicit categories and keeps unknown
   [['Материалы','шт.'],'extra','extended','other'],
  ])assert.equal(group(row,tag,mode),expected);
 });
+
+test('commercial quantities and unit prices reconcile in both PDF tables, clipboard and Excel',()=>{
+ const ctx={structuredClone};
+ for(const file of ['order-planning-shared','order-planning','calculation-packet'])
+  vm.runInNewContext(fs.readFileSync(require.resolve('../'+file+'.js'),'utf8'),ctx);
+ const model=ctx.OtOrderPlanning,packet=ctx.OtCalcPacket;
+ const rows=[['Ламинация учебная','м²',1.2345,200],['Отделка','шт.',100,11.115],['Материал','шт.',100000,1e-7]];
+ const q={...model.quote(rows,{mode:'extended',version:1,project:'Пример',vat:0}),fee:0};
+ const order={name:'Пример',quoteVersionsV1:[q]},before=JSON.stringify(order);
+ assert.equal(q.total,1358.41);
+ const docs=packet.dossier(order,q,{});
+ for(const doc of docs.slice(0,2)){
+  const lines=doc.blocks.find(b=>b.title==='Состав предложения').rows;
+  assert.deepEqual(structuredClone(lines).map(r=>r.slice(2)),[
+   ['1,2345','200,00 ₽','246,90 ₽'],['100','11,115 ₽','1 111,50 ₽'],['100 000','0,0000001 ₽','0,01 ₽'],
+  ]);
+ }
+ assert.match(model.customerQuoteText(q),/100000 шт\. × 0,0000001 ₽ = 0,01 ₽/);
+ assert.match(packet.excel(order,q,order.name,'КП'),/100000\t0,0000001\t0,01/);
+ assert.equal(JSON.stringify(order),before);
+});

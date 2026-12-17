@@ -9,6 +9,11 @@ const rate=(a,b)=>a!=null&&b>0?money(a/b):'—';
 const titles=['КП заказчику','Задание бухгалтеру','Закупка расходников','Задание на ламинацию','Монтаж и раскрой','Аналитика руководителю','План для переноса в Alzex'];
 const sum=(list,fn)=>list.reduce((s,r)=>s+fn(r),0);
 const amount=r=>root.OtOrderShared.lineCents(r[2],r[3]);
+function commercialLine([name,unit,qty,price]){
+ const [whole,fraction='']=model.quoteDecimal(price,true).split(',');
+ return [name,unit,model.quoteDecimal(qty,true),whole+','+fraction.padEnd(2,'0')+' ₽',
+  money(root.OtOrderShared.lineCents(qty,price)/100)];
+}
 function reviewInfo(order){
  const saved=order.fullReviewV1;
  if(!saved)return null;
@@ -233,7 +238,7 @@ function dossier(order,q,ctx){
   if(i===1)note(i,'Основание — сохранённое КП №'+q.version+'. Проверить реквизиты, договор и аванс перед выставлением счёта. Это задание, счёт не выставлен.');
   if(i===1)note(i,'Заказчик — '+(s.customer||'не указан'));
   if(i===1&&s.reviewOrderNote)note(i,s.reviewOrderNote);
-  table(i,'Состав предложения',['Наименование','Ед.','Кол-во','Цена','Сумма'],q.rows.map(a=>[a[0],a[1],fmt(a[2]),money(a[3]),money(amount(a)/100)]));
+  table(i,'Состав предложения',['Наименование','Ед.','Кол-во','Цена','Сумма'],q.rows.map(commercialLine));
   note(i,'Итого   '+money(q.total)+'     ·     '+(q.vat?'В том числе НДС '+fmt(q.vat)+' %   '+money(r.result.vat):'НДС 0 %'));
   if(i===0){
    const conditions=model.customerConditionLines(validated);
@@ -499,7 +504,7 @@ function planText(doc){
 function excel(order,q,title,edition){
    // Keep untrusted labels in a single text cell, including leading spreadsheet operators.
    const cell=value=>String(value).replace(/[\r\n\t]/g,' ').replace(/^(?=\s*[=+@-])/,"'");
-   const numeric=value=>String(value).replace('.',',');
+   const numeric=value=>model.quoteDecimal(value);
    const offer=model.quote(q.rows,q);
    if(offer.total!==q.total)throw Error('Сумма КП не совпадает с позициями');
    const data=[[cell(title),edition],['Наименование','Ед.','Кол-во','Цена, ₽','Сумма, ₽'],

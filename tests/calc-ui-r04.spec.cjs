@@ -743,3 +743,43 @@ for(const width of [320,390,430]){
   expect(await db(page)).toEqual(after);
  });
 }
+
+test('R04 calculator preserves decimal inputs and builds the latest preview only when opened',async({page})=>{
+ const data=structuredClone(fixture);
+ data.orders[0].quoteDraftsV1={mode:'extended',simple:[],extended:[['Материал','шт.',100000,1]],
+  categories:{extended:['material']},vat:0,fee:0};
+ await seed(page,JSON.stringify(data));
+ await page.setViewportSize({width:320,height:780});await page.goto(home);
+ await page.locator('[data-orders-open="calc-ui-r04"]').click();
+ await chooseCardView(page,'calculator');
+ const sheet=page.locator('#oc-sheet'),price=sheet.locator('[data-cc-field=quote-0-3]');
+ const tab=name=>sheet.getByRole('group',{name:'Разделы калькулятора'}).getByRole('button',{name,exact:true});
+ const table=sheet.locator('.cc-sale-table tbody'),total=sheet.locator('[data-sale-metric=total]');
+ const save=sheet.getByRole('button',{name:'Сохранить изменения',exact:true});
+ const before=await db(page);
+ const calls=await price.evaluate(input=>{
+  const model=window.OtOrderPlanning,original=model.draftQuote;
+  let count=0;
+  model.draftQuote=(...args)=>{count++;return original(...args);};
+  try{input.value='0,0000001';input.dispatchEvent(new Event('input',{bubbles:true}));}
+  finally{model.draftQuote=original;}
+  return count;
+ });
+ expect(calls).toBe(1);
+ await expect(total).toHaveText('0,01 ₽');
+ await expect(table.locator('tr')).toHaveCount(0);
+ await tab('КП').click();await expect(table).toContainText('0,0000001');
+ await tab('Материалы').click();await price.fill('');
+ await expect(save).toBeDisabled();await tab('КП').click();
+ await expect(table).toContainText('Проверьте количество и цены');
+ await tab('Материалы').click();await price.fill('0,0000002');
+ await tab('КП').click();await expect(table).toContainText('0,0000002');
+ await expect(table).toContainText('0,02 ₽');
+ expect(await db(page)).toEqual(before);
+ await save.click();await tab('Материалы').click();
+ const expected=structuredClone(before);expected.orders[0].quoteDraftsV1.extended[0][3]=2e-7;
+ expect(await db(page)).toEqual(expected);
+ await page.reload();await tab('Материалы').click();
+ await expect(price).toHaveValue('0,0000002');await expect(price).toHaveAttribute('aria-invalid','false');
+ await expect(total).toHaveText('0,02 ₽');expect(await db(page)).toEqual(expected);
+});

@@ -265,8 +265,15 @@ function quote(rows,options,shared=root.OtOrderShared){
  const total=sumCents(copy.map(a=>({amount:shared.lineCents(a[2],a[3])})))/100;
  return {rows:copy,project,version,mode,vat,total,...customerConditions(options)};
 }
+// Decimal inputs and commercial factors must round-trip without exponent notation.
+// Only line amounts are rounded to kopecks by the existing calculation engine.
+const inputDecimal=new Intl.NumberFormat('ru-RU',{useGrouping:false,maximumSignificantDigits:17});
+const displayDecimal=new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:17});
+function quoteDecimal(n,grouped=false){
+ return Number.isFinite(n)?(grouped?displayDecimal:inputDecimal).format(n):'—';
+}
 function customerQuoteText(q,shared=root.OtOrderShared){
- const decimal=n=>String(n).replace('.',',');
+ const decimal=quoteDecimal;
  const amount=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
  const lines=['Коммерческое предложение',q.project+' · версия '+q.version,
   ...q.rows.map(([name,unit,qty,price])=>name+' · '+decimal(qty)+' '+unit+' × '+decimal(price)+' ₽ = '+amount(shared.lineCents(qty,price)/100)+' ₽')];
@@ -996,5 +1003,5 @@ function adjustmentPreview(lines,rules){
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
 root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
-Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview,manualMaterialsPreview,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
+Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);

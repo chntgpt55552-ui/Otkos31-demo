@@ -8,8 +8,10 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   parent.append(node);return node;
  };
  const num=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3});
- const saleNum=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:20});
- const rub=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{minimumFractionDigits:Number.isInteger(n)?0:2,maximumFractionDigits:2})+' ₽':'—';
+ const saleNum=n=>model.quoteDecimal(n,true);
+ const kopecks=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const money=n=>Number.isFinite(n)?kopecks.format(n)+' ₽':'—';
+ const rub=n=>Number.isInteger(n)?saleNum(n)+' ₽':money(n);
  const pct=n=>Number.isFinite(n)?num(Math.round(n*100)/100)+' %':'—';
  const metric=(parent,label)=>{
   const line=el(parent,'div',null,'cc-pair');
@@ -205,7 +207,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  };
  // The commercial calculator uses the original sale inputs, not purchase
  // prices or payroll. Its third tab is a read-only projection of the same draft.
- let saleSummary=null,saleTable=null,saleEmpty=null;
+ let saleSummary=null,saleTable=null,saleEmpty=null,pendingRows=null;
  if(integratedMeasurements){
   const summary=el(hub,'section',null,'cc-sale-summary');
   summary.hidden=true;summary.setAttribute('aria-label','Итоги коммерческого предложения');
@@ -231,6 +233,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    for(const [key,b] of tabs)b.setAttribute('aria-pressed',String(key===part));
    for(const d of mainSections.values())d.hidden=d!==quote.d;
    select('КП');
+   if(part==='quote')renderSaleRows();
    saleEmpty.hidden=part==='quote'||saleItems.some(r=>part==='labour'?r.group==='labour':r.group!=='labour');
    saleEmpty.textContent=part==='labour'?'Нет отдельных продажных позиций монтажа.':'Нет отдельных продажных позиций материалов и доставки.';
   }
@@ -240,7 +243,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    nav.hidden=summary.hidden=!active;
    if(active)show(host.dataset.calculatorPart||'materials');
   };
-  saleSummary={label,total,materials,labour,other,approved,delta};
+  saleSummary={summary,label,total,materials,labour,other,approved,delta};
   saleEmpty=el(quote.body,'p',null,'cc-sale-empty');saleEmpty.hidden=true;
   saleTable=el(quote.body,'table',null,'cc-sale-table');
   saleTable.setAttribute('aria-label','Позиции коммерческого предложения');
@@ -307,7 +310,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
     el(wrap,'span',label,'r04-unit-price');
    }
    const input=el(wrap,'input');
-   input.inputMode='decimal';input.value=String(row[col]).replace('.',',');
+   input.inputMode='decimal';input.value=Number.isFinite(row[col])?model.quoteDecimal(row[col]):String(row[col]).replace('.',',');
    input.dataset.ccField=kind+'-'+index+'-'+col;
    input.setAttribute('aria-label',(kind==='labour'&&col===3?'Ставка, ₽/'+unit:label)+' · '+name);
    if(singleTrip&&col===3)input.dataset.unitLabel=input.getAttribute('aria-label');
@@ -392,7 +395,6 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  let physical=spec;
  try{physical=packet.measure();}catch{}
  function summary(q,r,by,source){
-  const money=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽':'—';
   const f=r.result;
   planned.textContent=q?rub(r.full):costTotal.textContent;
   costBasis.textContent=f?.fee?'В том числе комиссия '+rub(f.fee):'Без комиссий';
@@ -443,39 +445,44 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   return lines.join('\n');
  };
  let changes=null;
+ function renderSaleRows(){
+  if(!pendingRows)return;
+  for(const [name,unit,qty,price] of pendingRows){
+   const tr=el(saleTable,'tr');
+   el(tr,'th',name).setAttribute('scope','row');
+   const cents=window.OtOrderShared.lineCents(qty,price);
+   for(const [caption,value] of [['Количество',saleNum(qty)+' '+unit],['Цена, ₽',saleNum(price)],['Сумма, ₽',money(cents/100)]]){
+    const td=el(tr,'td');el(td,'small',caption);el(td,'span',value);
+   }
+  }
+  pendingRows=null;
+ }
  function refreshCommercial(q,draftActive){
   if(!saleSummary)return;
-  const {label,total,materials,labour,other,approved,delta}=saleSummary;
-  const commercialMoney=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽':'—';
+  const {summary,label,total,materials,labour,other,approved,delta}=saleSummary;
   const mode=q?.mode??draft?.mode??offer?.mode;
   label.textContent=(mode==='extended'?'Расширенное коммерческое предложение':mode==='simple'?'Простое коммерческое предложение':'Коммерческое предложение')+(draftActive?' · черновик':'');
-  total.textContent=commercialMoney(q?.total);
+  total.textContent=money(q?.total);
   materials.caption.textContent='Материалы и доставка';
   labour.caption.textContent=q?.mode==='simple'?'Работы / комплексы':'Монтаж';
   other.node.hidden=!saleItems.some(r=>r.group==='other');
-  approved.value.textContent=commercialMoney(offer?.total);
+  approved.value.textContent=money(offer?.total);
   const difference=q&&offer?Math.round((q.total-offer.total)*100)/100:null;
-  delta.value.textContent=(difference>0?'+':'')+commercialMoney(difference);
+  delta.value.textContent=(difference>0?'+':'')+money(difference);
   delta.value.className=difference>0?'cc-sale-positive':difference<0?'cc-red':'';
   for(const c of [materials,labour,other])c.value.textContent='—';
+  // Keep the totals live, but build the preview only for the visible КП tab.
+  pendingRows=q?.rows??null;
   saleTable.replaceChildren();
   if(!q){
    const tr=el(saleTable,'tr'),td=el(tr,'td',hasDraft?'Проверьте количество и цены.':'Добавьте позиции КП.');
    td.setAttribute('colspan','4');return;
   }
   const sums={materials:0,labour:0,other:0};
-  for(const [i,row] of q.rows.entries()){
-   const [name,unit,qty,price]=row;
-   const group=saleItems[i].group;
-   const cents=window.OtOrderShared.lineCents(qty,price);
-   sums[group]+=cents;
-   const tr=el(saleTable,'tr');
-   el(tr,'th',name).setAttribute('scope','row');
-   for(const [caption,value] of [['Количество',saleNum(qty)+' '+unit],['Цена, ₽',saleNum(price)],['Сумма, ₽',commercialMoney(cents/100)]]){
-    const td=el(tr,'td');el(td,'small',caption);el(td,'span',value);
-   }
-  }
-  for(const [key,cell] of Object.entries({materials,labour,other}))cell.value.textContent=commercialMoney(sums[key]/100);
+  for(const [i,[,,qty,price]] of q.rows.entries())
+   sums[saleItems[i].group]+=window.OtOrderShared.lineCents(qty,price);
+  for(const [key,cell] of Object.entries({materials,labour,other}))cell.value.textContent=money(sums[key]/100);
+  if(!summary.hidden&&host.dataset.calculatorPart==='quote')renderSaleRows();
  }
  function refresh(){
   changes=null;apply.disabled=true;
@@ -528,15 +535,15 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   report.replaceChildren();calcCopy.disabled=true;
   for(const b of host.querySelectorAll('[data-edit-list]'))b.disabled=!!changed.length;
   gate();
-  let commercial=null;
-  try{commercial=hasDraft?model.draftQuote(work):offer;}catch{}
-  refreshCommercial(commercial,draftActive);
+  let q=null,quoteError=null;
+  try{q=hasDraft?model.draftQuote(work):offer;}catch(e){quoteError=e;}
+  refreshCommercial(q,draftActive);
   try{
    for(const {sum,row} of lineSums){
     try{sum.textContent=rub(window.OtOrderShared.lineCents(row[2],row[3])/100);}catch{sum.textContent='—';}
    }
    if(error)throw Error(error);
-   const q=hasDraft?model.draftQuote(work):offer;
+   if(quoteError)throw quoteError;
    // No quote means no profit or sale rates. Keep cost, source warnings and actions.
    stats.hidden=perUnit.hidden=!q;
    basis.hidden=!q&&!changed.length&&!incompleteCost;
