@@ -518,7 +518,7 @@ test('Price editor refreshes a stale cost before accepting a new goal',async({pa
  await page.evaluate(()=>{window.priceFixture.order.importedCostsV1[3][3]=280;});
  const save=dialog.getByText('Сохранить расчёт',{exact:true});
  await save.click();
- await expect(dialog).toContainText('Себестоимость изменилась');
+ await expect(dialog.getByRole('status').filter({hasText:'Затраты изменились.'})).toBeVisible();
  await expect(price).toHaveValue('2666.67');
  expect(await page.evaluate(()=>window.priceFixture.writes)).toEqual([]);
  await save.click();

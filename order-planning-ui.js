@@ -1261,7 +1261,7 @@ function open(ctx,initial){
    if(shown&&cost!==shown.cost&&d.open&&draft.mode===mode){
     // Keep the user's goal, but require a new confirmation against current costs.
     select('pricing');
-    throw Error('Себестоимость изменилась. Проверьте обновлённый расчёт перед сохранением.');
+    throw Error('Затраты изменились. Проверьте обновлённый расчёт перед подтверждением.');
    }
    if(!shown||proposal(cost).key!==shown.key)throw Error('Затраты или условия изменились. Повторите подбор.');
    const {after,record}=shown;
