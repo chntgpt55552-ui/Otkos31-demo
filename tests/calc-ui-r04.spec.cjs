@@ -867,3 +867,48 @@ test('R04 calculator preserves decimal inputs and builds the latest preview only
  await expect(price).toHaveValue('0,0000002');await expect(price).toHaveAttribute('aria-invalid','false');
  await expect(total).toHaveText('0,02 ₽');expect(await db(page)).toEqual(expected);
 });
+
+test('R06 packaged TEST updates actual 31.50.18, opens compact calculation offline, and rolls back schema 11',{tag:'@r04-release'},async({page,context})=>{
+ test.setTimeout(90000);
+ const release=await serveTest();
+ const old='d92f80d7872264e9f711697f8153141799fb0a34';
+ try{
+  release.switchTo(old);
+  const initial=structuredClone(fixture);initial.schemaVersion=11;
+  await seed(page,JSON.stringify(initial));
+  page.on('dialog',dialog=>dialog.accept());
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.setViewportSize({width:390,height:800});
+  await page.goto(release.url);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await expect(page.locator('#ot-test-build')).toHaveText(old.slice(0,7));
+  const before=await db(page);
+  release.update();
+  await page.locator('#ot-update-button').click();
+  await expect(page.locator('#ot-test-build')).toHaveText('aaaaaaa',{timeout:30000});
+  expect(await db(page)).toEqual(before);
+  await context.setOffline(true);
+  await page.goto(release.url);
+  await page.locator('[data-orders-open="calc-ui-r04"]').click();
+  await chooseCardView(page,'calculator');
+  const sheet=page.locator('#oc-sheet');
+  await expect(sheet.locator('[data-r06-section]')).toHaveCount(4);
+  await sheet.locator('[data-r06-section=materials]').click();
+  const row=sheet.locator('details.r05-entry>summary:visible').first();
+  await expect(row.locator(':scope > *')).toHaveCount(4);
+  await row.click();
+  await expect(sheet.locator('details.r05-entry[open]:visible')).toHaveCount(1);
+  expect(await db(page)).toEqual(before);
+  await context.setOffline(false);
+  await page.goto(release.url);
+  release.switchTo(old);
+  await page.locator('#ot-update-button').click();
+  await expect(page.locator('#ot-test-build')).toHaveText(old.slice(0,7),{timeout:30000});
+  expect(await db(page)).toEqual(before);
+  await context.setOffline(true);
+  await page.goto(release.url);
+  await expect(page.locator('[data-orders-open="calc-ui-r04"]')).toBeVisible();
+  expect(await db(page)).toEqual(before);
+  expect(errors).toEqual([]);
+ }finally{await context.setOffline(false);await release.close();}
+});
