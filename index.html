@@ -910,7 +910,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.10';
+window.otVersion = '127-preview31.50.11';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2863,16 +2863,8 @@ function otRenderWorkRows(host,order,tx,refresh){
  host.classList.add('oc-work-list');
  host.replaceChildren();
  const mode=window.otCalculationCard.factMode(host,add);
- const missing=finance.unlinkedStages(tx);
- if(missing.length){
-  const review=add(host,'details');review.dataset.stageReview='';review.open=true;
-  add(review,'summary','Сверьте в «Транзакциях» · без связи с работой: '+missing.length);
-  for(const t of missing){
-   const owner=byId.get(String(t.orderId));
-   add(review,'small',[owner!==order&&owner?.name,otStageDates(t),t.name,t.person,
-    'Начислено '+money(otLineCents(t)/100),'ID '+t.id].filter(Boolean).join(' · '));
-  }
- }
+ otRenderHistoricalReview(host,order,finance.unlinkedStages(tx),'stage',true);
+ otRenderHistoricalReview(host,order,otCrewPaymentsForReview(tx),'crew');
  if(!progress.size)add(host,'p','Виды работ не добавлены');
  // Keep completed work in its original relative order below the actionable rows.
  for(const [work,item] of [...progress].sort((a,b)=>Number(a[1].complete)-Number(b[1].complete))){
@@ -3261,9 +3253,9 @@ function otR04Finance(view){
   const crewReview=otCrewPaymentsForReview(tx);
   pair(host,crewReview.length?'Я должен · требуется сверка':summary.salaryOwed>0&&!summary.unpaidOther?'Я должен '+recipient:'Я должен',
    crewReview.length?'—':amount(summary.obligations));
-  if(crewReview.length)add(host,'small',otCrewReviewMessage+' · '+crewReview.length+' · «Транзакции»');
+  otRenderHistoricalReview(host,order,crewReview,'crew');
   const unlinked=new Set(window.OtOrderFinanceBreakdown.unlinkedStages(tx));
-  if(unlinked.size)add(host,'small','Без связи с работой: '+unlinked.size+' · сверить в «Транзакциях»');
+  otRenderHistoricalReview(host,order,[...unlinked],'stage');
   if(summary.salaryOwed>0){
    const stages=wages.filter(t=>!unlinked.has(t)&&window.OtOrderFinanceBreakdown.isStageWage(t)&&t.done&&t.brigadeId&&
     otDateValid(t.date)&&otStageAccess(t.orderId,ids)!=='locked'&&otStageBalance(t,database.journal).available>0);
@@ -3431,6 +3423,7 @@ function showOrderCard({id}, captureScroll = true){
 
  const {tx,summary,hasWork,actualProfit}=otCardJournalFacts(o);
  const {accrued,performed,received,cashIncome,customerRefunds,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,salaryOwed,receivable,actualMargin,afterPayouts,finalMargin}=summary;
+ const debtNeedsReview=otCrewPaymentsForReview(tx).length>0;
  const childOrder=o.parent!=null&&o.parent!=='';
  const projectDebt=childOrder?financialSummary(otReceivableScope(o.id).entries,database.orders):summary;
  const fmt=n=>n==null?'—':money(n);
@@ -3464,11 +3457,11 @@ function showOrderCard({id}, captureScroll = true){
   [hasWork?'contract':'quote',hasWork?(children.length?'Начислено по проекту':'Начислено'):'Цена по КП',hasWork?accrued:approvedPrice,'#eee',!hasWork&&approvedPrice!==null?'Начислений нет':''],
   ['payments','Получено',hasWork||hasPayment?received:null,'#65d59a'],
   ['receivable','Мне должны',hasWork||projectDebt.accrued>0?projectDebt.receivable:null,'#e6ad55',childOrder?'По проекту целиком':''],
-  ['obligations','Я должен',tx.length?summary.obligations:null,'#ed7777'],
+  ['obligations','Я должен',tx.length&&!debtNeedsReview?summary.obligations:null,'#ed7777',debtNeedsReview?'Требуется сверка':''],
  ];
- $('oc-summary').innerHTML=blocks.map(([key,label,n,color,note])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b>'+(note?'<small>'+safe(note)+'</small>':'')+'</button>').join('');
+ $('oc-summary').innerHTML=blocks.map(([key,label,n,color,note])=>'<button class="oc-stat oc-fin-link" data-oc-fin="'+key+'"'+(key==='obligations'&&debtNeedsReview?' data-crew-review':'')+'><small>'+label+' ›</small><b style="color:'+color+'">'+fmt(n)+'</b>'+(note?'<small>'+safe(note)+'</small>':'')+'</button>').join('');
  $('oc-drill').hidden=true;
- const attention=[summary.obligations>0?['obligations','Обязательства: '+fmt(summary.obligations)]:null,summary.currentProfit===null?['profit','Проверьте этапы работ и себестоимость']:null].filter(Boolean);
+ const attention=[debtNeedsReview?['crew-review','Обязательства: требуется сверка']:summary.obligations>0?['obligations','Обязательства: '+fmt(summary.obligations)]:null,summary.currentProfit===null?['profit','Проверьте этапы работ и себестоимость']:null].filter(Boolean);
  $('oc-attention').hidden=!attention.length;$('oc-attention').innerHTML=attention.length?'<details><summary>Требует внимания · '+attention.length+'</summary>'+attention.map(([key,label])=>'<button class="oc-tree-all" data-oc-route="filter:'+key+'">'+safe(label)+' ›</button>').join('')+'</details>':'';
 
  const progress=performed!==null&&accrued>0?Math.max(0,Math.min(100,Math.round(performed/accrued*100))):null;
@@ -3714,12 +3707,12 @@ function showOrderCard({id}, captureScroll = true){
  }catch(e){const warning=document.createElement('div');warning.className='oc-muted';warning.textContent='Раздельный прогноз требует проверки журнала';$('oc-full').append(warning);}
  const statHtml=([label,n,color])=>'<div class="oc-stat"><small>'+label+'</small><b style="color:'+color+'">'+fmt(n)+'</b></div>';
  $('oc-stats').innerHTML=[['Приходы',cashIncome,'#65d59a'],['Расходы',expensesPaid,'#ed7777'],['Из них закупки на склад',warehousePurchasesPaid,'#ed7777'],['Денежный остаток',actualMargin,actualMargin>=0?'#65d59a':'#ed7777']].map(statHtml).join('');
- $('oc-extra-stats').innerHTML=[['После моих выплат',afterPayouts,'#e6ad55'],['Прогноз прибыли',finalMargin,'#e6ad55'],['Выполнено работ',performed,'#ddd'],['Стоимость заказов',accrued,'#e6ad55'],['Долг заказчиков',receivable,'#ddd'],['Зарплата начислена',salaryAccrued,'#ddd'],['Зарплата выплачена',salaryPaid,'#ed7777'],['Остаток зарплаты',salaryOwed,'#e6ad55']].map(statHtml).join('');
+ $('oc-extra-stats').innerHTML=[['После моих выплат',debtNeedsReview?null:afterPayouts,'#e6ad55'],['Прогноз прибыли',finalMargin,'#e6ad55'],['Выполнено работ',performed,'#ddd'],['Стоимость заказов',accrued,'#e6ad55'],['Долг заказчиков',receivable,'#ddd'],['Зарплата начислена',salaryAccrued,'#ddd'],['Зарплата выплачена',salaryPaid,'#ed7777'],['Остаток зарплаты',debtNeedsReview?null:salaryOwed,'#e6ad55']].map(statHtml).join('');
 
  const accRow=(label,n,tone='')=>'<div class="ot-acc-row"><span>'+label+'</span><strong class="'+tone+'">'+fmt(n)+'</strong></div>';
  $('oc-acc-payments').innerHTML=accRow('Стоимость заказов',accrued)+accRow('Получено',received,'green')+accRow('Остаток к получению',receivable);
- $('oc-acc-salary').innerHTML=accRow('Начислено',salaryAccrued)+accRow('Выплачено',salaryPaid,'red')+accRow('Остаток к выплате',salaryOwed);
- $('oc-acc-margin').innerHTML=accRow('Денежный остаток',actualMargin,actualMargin>=0?'green':'red')+accRow('После моих выплат',afterPayouts)+accRow('Прогноз прибыли',finalMargin)+accRow('Выполнено работ',performed);
+ $('oc-acc-salary').innerHTML=accRow('Начислено',salaryAccrued)+accRow('Выплачено',salaryPaid,'red')+accRow('Остаток к выплате',debtNeedsReview?null:salaryOwed);
+ $('oc-acc-margin').innerHTML=accRow('Денежный остаток',actualMargin,actualMargin>=0?'green':'red')+accRow('После моих выплат',debtNeedsReview?null:afterPayouts)+accRow('Прогноз прибыли',finalMargin)+accRow('Выполнено работ',performed);
  const management=$('oc-info');
  const types=management.querySelector('[data-pass-group="windowTypes"]');
  const tiles=$('oc-tiles');
@@ -4845,6 +4838,7 @@ function otCardBranch(entries,key){
 }
 $('ot-order-card').addEventListener('click',e=>{
  const button=e.target.closest('[data-oc-fin]');if(!button)return;
+ if(button.hasAttribute('data-crew-review')){otShowCardCrewReview();return;}
  if(button.dataset.ocFin==='quote'){
   const card=$('ot-order-card');
   if(otAllowCardTransition())otNavigation.open('cardProduction',{id:activeOrder,route:'kp',tab:card.dataset.cardTab,position:card.scrollTop,source:'metric'});
@@ -6015,6 +6009,7 @@ $('ot-order-card').addEventListener('click',e=>{
   if(group){group.open=!group.open;b.setAttribute('aria-expanded',String(group.open));return;}
  }
  if(route.startsWith('passport:')){otOpenPassportSection(route.slice(9));return;}
+ if(route==='filter:crew-review'){otShowCardCrewReview();return;}
  if(route.startsWith('filter:')){loadOrder(activeOrder,'card',route.slice(7),b);return;}
  if(route.startsWith('ledger:')){loadOrder(route.slice(7),'card','finance',b);return;}
  if(route.startsWith('child:')){
@@ -6479,6 +6474,42 @@ function brigadeCommonBalance(g){
  return {due:Math.max(0,outstanding-g.commonAdvance),advance:Math.max(0,g.commonAdvance-outstanding)};
 }
 const otCrewReviewMessage='Сверьте общую выплату одноимённым бригадам или распределение связанных выплат';
+// A historical receipt is evidence, not a proposed allocation. Present the
+// same immutable records in Works and Finance, irrespective of journal dates.
+function otRenderHistoricalReview(host,order,rows,kind,expanded=false){
+ if(!rows.length)return;
+ const add=(parent,tag,text='')=>{
+  const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+ };
+ const review=add(host,'details');review.className='oc-history-review';review.open=expanded;
+ const stage=kind==='stage';
+ if(stage)review.dataset.stageReview='';else review.dataset.crewPaymentReview='';
+ add(review,'summary',stage?'Без связи с работой: '+rows.length:'Выплаты требуют сверки · '+rows.length);
+ add(review,'small',stage?'Сверьте начисление в «Транзакциях».':otCrewReviewMessage);
+ const byId=new Map(database.orders.map(o=>[String(o.id),o]));
+ for(const t of rows){
+  const owner=byId.get(String(t.orderId));
+  const entry=add(review,'div');entry.dataset.reviewEntry=String(t.id);
+  add(entry,'strong',[owner?.name||order.name,stage?(t.name||'Начисление'):(t.brigadePayTo||t.person||'Получатель не указан')].join(' · '));
+  add(entry,'small',[otStageDates(t),stage?t.person:t.name,(stage?'Начислено ':'Выплачено ')+money(otLineCents(t)/100),
+   t.account?'Счёт '+t.account:null,'ID '+t.id].filter(Boolean).join(' · '));
+  const links=[otHasId(t.workId)?'Работа ID '+t.workId:null,otHasId(t.brigadeId)?'Бригада ID '+t.brigadeId:null,
+   otHasId(t.stageWageIdV1)?'Начисление ID '+t.stageWageIdV1:null,otHasId(t.stageId)?'Этап ID '+t.stageId:null].filter(Boolean);
+  if(!stage&&!otHasId(t.stageWageIdV1))links.push('Без связи с этапом');
+  if(links.length)add(entry,'small',links.join(' · '));
+ }
+ add(review,'small','История не изменяется. Связи и суммы не распределяются автоматически.');
+ return review;
+}
+function otShowCardCrewReview(){
+ if(!otNavigation.active('card')||!otAllowCardTransition())return;
+ otOpenConsoleView('finance');
+ const review=$('oc-cash-panel')?.querySelector('[data-crew-payment-review]');
+ if(!review)return;
+ review.open=true;
+ review.querySelector('summary').focus({preventScroll:true});
+ review.scrollIntoView({block:'center'});
+}
 function otCrewPaymentsForReview(rows){
  const finance=globalThis.OtOrderFinanceBreakdown,scope=finance.crewPaymentIdentity(rows);
  const payments=rows.filter(t=>t.kind==='salaryPay'&&txSettled(t)&&otLineCents(t)>0&&scope.conflict(t));
@@ -11459,6 +11490,10 @@ dialog.oc-picker.ot-stage.r04-stage footer button{font-size:14px;padding:6px 4px
 #ot-order-card .oc-r04-money :is(label,.oc-r04-field>span,.oc-r04-result span){display:block;font-size:14px;color:#bebebe}
 #ot-order-card .oc-r04-money h2{margin:0 0 12px;font-size:21px}
 #ot-order-card .oc-r04-money small{display:block;font-size:13px;color:#b8b8b8;margin:8px 0}
+:is(#ot-order-card,dialog.oc-picker) .oc-history-review{margin:8px 0;border:1px solid #525252;border-radius:10px;padding:0 10px 8px;overflow-wrap:anywhere;min-width:0}
+:is(#ot-order-card,dialog.oc-picker) .oc-history-review>summary{min-height:44px;padding:11px 0;box-sizing:border-box;cursor:pointer;color:#e5b970}
+:is(#ot-order-card,dialog.oc-picker) .oc-history-review>[data-review-entry]{border-top:1px solid #454545;padding:9px 0}
+:is(#ot-order-card,dialog.oc-picker) .oc-history-review small{display:block;font-size:13px;color:#b8b8b8;margin:5px 0}
 #ot-order-card .oc-r04-money hr{height:1px;border:none;background:#373737;margin:16px 0}
 #ot-order-card .oc-r04-money .oc-r04-pair{display:flex;justify-content:space-between;align-items:baseline;color:#c3c3c3;gap:6px;margin:10px 0}
 #ot-order-card .oc-r04-money .oc-r04-pair strong{color:#fff;text-align:right;font-size:16px;font-weight:550;min-width:30%}

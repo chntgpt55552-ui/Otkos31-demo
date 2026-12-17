@@ -1160,3 +1160,81 @@ test('replacement crew payments survive restore and reject the schema-10 reader 
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('DEV-006 exact 31.50.10 to 31.50.9 and new candidate rollback preserve the schema 11 journal',async({browser})=>{
+ test.setTimeout(75000);
+ const refs=[
+  ['31.50.9','f455dc0f981a2a28b756a158f749844b8c4ebe88'],
+  ['31.50.10','7503df60a353d7603e56beda68b82f2ef744ab8d']
+ ];
+ const versions=refs.map(([v,sha])=>{
+  const assets=load(name=>execFileSync('git',['show',sha+':'+name],{cwd:root}));
+  expect(String(assets.get('index.html'))).toContain("window.otVersion = '127-preview"+v+"';");
+  return {assets,version:'127-preview'+v};
+ });
+ const [old,previous]=versions;
+ const candidate={assets:load(name=>readFileSync(join(root,name))),version:newVersion};
+ const workScope='/Otkos31-demo/';
+ let served=previous.assets;
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(workScope)?path.slice(workScope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});
+  res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
+ const page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+workScope;
+ const order={id:'exact-rollback',name:'Учебный заказ',parent:null,status:'В работе'};
+ const brigade={id:'exact-crew',name:'Учебная',members:['Учебный монтажник']};
+ const work={id:'exact-work',orderId:order.id,kind:'accrual',name:'Откосы',amount:2000,qty:2,unit:'п/м',
+  price:1000,done:false,date:'2026-01-03',wageRecipient:'Бригада: '+brigade.name,brigadeMembers:brigade.members,
+  brigadeSplitMode:'equal',wageRateOverride:200};
+ const initial={schemaVersion:11,devProjectsV1:true,orders:[order],journal:[work]};
+ const raw=()=>page.evaluate(k=>localStorage.getItem(k),key);
+ const version=async value=>{
+  await expect(page.locator('#ot-release-label span')).toHaveText('v'+value);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ };
+ const toggle=async target=>{
+  served=target.assets;
+  const pending=page.waitForEvent('dialog'),click=page.locator('#ot-update-button').click();
+  const dialog=await pending;
+  expect(dialog.type()).toBe('confirm');expect(dialog.message()).toContain('Применить обновление');
+  await dialog.accept();await click;await version(target.version);
+ };
+ try{
+  await page.addInitScript(({key,initial,brigade,origin})=>{
+   if(location.origin!==origin||localStorage.getItem(key)!==null)return;
+   localStorage.setItem(key,JSON.stringify(initial));
+   localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({brigadesV1:[brigade]}));
+  },{key,initial,brigade,origin:new URL(url).origin});
+  await page.goto(url);await version(previous.version);
+  const original=await raw();expect(JSON.parse(original)).toEqual(initial);
+  await toggle(old);expect(await raw()).toBe(original);
+  await toggle(candidate);expect(await raw()).toBe(original);
+  await page.evaluate(({work,brigade})=>{
+   const plan=window.OtBrigadeWork.allocate({work,assignments:[{brigadeId:brigade.id,qty:2}],brigadeIds:[brigade.id]});
+   window.otCommitBrigadeStage({plan,work,brigade,rate:200,event:{
+    id:'exact-stage',workId:work.id,brigadeId:brigade.id,qty:1,date:'2026-01-03'
+   },payment:{account:window.otAccountRegistry.options()[0].id,amount:50}});
+  },{work,brigade});
+  const saved=await raw(),db=JSON.parse(saved);
+  expect(db.schemaVersion).toBe(11);
+  expect(db.journal.filter(t=>t.kind==='salaryPlan'&&t.stageId)).toHaveLength(1);
+  expect(db.journal.filter(t=>t.kind==='salaryPay')).toMatchObject([{amount:50}]);
+  await toggle(previous);
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+  expect(await page.evaluate(id=>window.otFinancialSummary(id),order.id)).toMatchObject({performed:1000,salaryAccrued:200,salaryPaid:50,salaryOwed:150,currentProfit:800});
+  await context.setOffline(true);await page.reload();await version(previous.version);
+  expect(await raw()).toBe(saved);
+  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(db);
+  await context.setOffline(false);await toggle(candidate);
+  expect(await raw()).toBe(saved);
+ }finally{
+  await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+ }
+});
