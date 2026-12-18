@@ -561,18 +561,23 @@ function open(ctx,initial){
   const summary=el('p','',group),total=el('strong','',group),list=el('div','',group);
   const review=el('div','',group);review.dataset.costSaveReview='';
   let base=null, prior=null;
+  const automatic=new Map();
   function calculated(){return model.applyMeasuredCostOverrides(base,working);}
   function refresh(){
    review.replaceChildren();
+   const covered=model.coveredMaterials(base,working.added);
+   for(const [row,detail] of automatic)detail.hidden=covered.get(model.planKeys.identity(row.name,row.unit))===row;
    try{const c=calculated();total.textContent=c.missingMaterials?.length?'Укажите цены материалов':'Итого: '+rub(c.total/100);}
    catch(e){total.textContent=e.message;}
   }
   function draw(){
    list.replaceChildren();
+   automatic.clear();
    if(!base)return;
    for(const baseRow of [...base.costs,...(base.missingMaterials??[])]){
     const key=baseRow.costKey;
     const detail=fold(list,'');detail.dataset.costRow='';
+    automatic.set(baseRow,detail);
     const title=detail.querySelector('summary');
     el('strong',baseRow.name,title);
     const amounts=el('small','',title);
@@ -1634,7 +1639,9 @@ function open(ctx,initial){
   },list);
   button('Добавить материалы из выбранного раскроя',()=>{
    const {plan,variant}=measuredPlan();
-   addRows(plan.variants[variant.index].costs.filter(a=>a.category==='Материалы').map(a=>[a.name,a.unit,a.qty,a.sale]),'material');
+   const base=plan.variants[variant.index];
+   const covered=new Set(model.coveredMaterials(base,current().normCostOverridesV1?.added).values());
+   addRows(base.costs.filter(a=>a.category==='Материалы'&&!covered.has(a)).map(a=>[a.name,a.unit,a.qty,a.sale]),'material');
    render();
   },list);
   button('+ Транспорт',()=>{addRows([['Транспорт','усл.',1,0]],'transport');render();},list);

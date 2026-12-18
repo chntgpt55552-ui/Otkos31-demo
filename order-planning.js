@@ -142,6 +142,28 @@ function isInternalMeterWork(row){
  return group==='labour'||group==='unassigned';
 }
 
+// Keep the journal's existing identity (including its serialized keys).
+// This comparison is for plan rows only, not stock unit conversions.
+const planKeys=(()=>{
+ const key=v=>String(v??'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim().replace(/\s+/g,' ');
+ const unit=v=>key(v).replace(/[./\s]/g,'').replace(/^(?:пм|мп|погм|метр|погонныйметр)$/,'м');
+ const identity=(name,u)=>JSON.stringify([key(name),unit(u)]);
+ return {key,unit,identity};
+})();
+
+// Match on the current draft. The base must retain every norm so removing
+// or renaming an added row immediately restores the original price or gap.
+function coveredMaterials(variant,added=[]){
+ const keys=new Set(added.filter(a=>a?.category==='Материалы').map(a=>planKeys.identity(a.name,a.unit)));
+ const covered=new Map();
+ if(keys.size)for(const r of [...variant.costs,...(variant.missingMaterials??[])]){
+  if(!/^(?:measured|catalog):/.test(r.costKey))continue;
+  const id=planKeys.identity(r.name,r.unit);
+  if(keys.has(id))covered.set(id,r);
+ }
+ return covered;
+}
+
 function applyMeasuredCostOverrides(variant,overrides,shared=root.OtOrderShared){
  if(overrides==null)return variant;
  const record=v=>v!=null&&typeof v==='object'&&!Array.isArray(v);
@@ -157,7 +179,9 @@ function applyMeasuredCostOverrides(variant,overrides,shared=root.OtOrderShared)
  }
  // A missing material or group can reappear when a measurement or format is restored.
  // Ignore its stored override until its own stable key is present again.
- const costs=variant.costs.map(row=>{
+ const covered=coveredMaterials(variant,added);
+ const keep=row=>covered.get(planKeys.identity(row.name,row.unit))!==row;
+ const costs=variant.costs.filter(keep).map(row=>{
   if(!Object.hasOwn(changes,row.costKey))return row;
   const {qty=row.qty,price=row.price}=changes[row.costKey];
   return {...row,qty,price,amount:shared.lineCents(qty,price),
@@ -165,6 +189,7 @@ function applyMeasuredCostOverrides(variant,overrides,shared=root.OtOrderShared)
  });
  const pending=[];
  for(const row of variant.missingMaterials??[]){
+  if(!keep(row))continue;
   const {qty=row.qty,price=row.price}=changes[row.costKey]??{};
   if(qty===0)continue;
   if(price==null){pending.push({...row,qty});continue;}
@@ -180,7 +205,13 @@ function applyMeasuredCostOverrides(variant,overrides,shared=root.OtOrderShared)
   if(!['Материалы','Зарплата','Прочие расходы'].includes(category))throw Error('Выберите категорию ручной позиции');
   if(isInternalMeterWork(entry))throw Error('Метраж работы меняется только в замерах. Ставку укажите в строке монтажа по замерам.');
   number(qty,'количество ручной позиции');number(price,'цена ручной позиции');
-  costs.push({costKey:'added:'+entry.id,qtyLocked:false,name:name.trim(),unit:unit.trim(),category,qty,price,amount:shared.lineCents(qty,price)});
+  const match=category==='Материалы'&&covered.get(planKeys.identity(name,unit));
+  // Preserve the draft as typed. Only a matched directory row supplies a
+  // stock ID and its native unit. A manual price never becomes a receipt.
+  const link=match?.materialId!=null?{materialId:match.materialId,name:match.name,unit:match.unit,
+   usageRole:match.usageRole,...(match.direct?{direct:true}:{})}:{};
+  costs.push({costKey:'added:'+entry.id,qtyLocked:false,name:name.trim(),unit:unit.trim(),category,qty,price,
+   amount:shared.lineCents(qty,price),...(match?{priceSource:'manual',...link}:{})});
  }
  const next={...variant,costs,panel:costs.find(r=>r.costKey?.startsWith('panel:'))?.amount??null,total:sumCents(costs)};
  if(pending.length)next.missingMaterials=pending;else delete next.missingMaterials;
@@ -1040,6 +1071,6 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+root.OtOrderPlanning={planKeys,coveredMaterials,validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
 Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPriceResult,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);

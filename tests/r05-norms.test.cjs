@@ -297,3 +297,85 @@ test('A manually added material covers its measured line once, a separate expens
  added[0].category='Прочие расходы';
  assert.equal(read().incomplete,true);
 });
+
+test('A measured sill and a manual line in equivalent metres create a single material plan on confirmation and replay',()=>{
+ const sill=material('sill','Подоконник ПВХ','п.м.','sill');
+ const purchase={id:1,kind:'purchase',orderId:42,materialId:sill.id,price:200,qty:3,unit:sill.unit};
+ const journal=[purchase];
+ const {ctx,calc,source}=harness([sill],[stock(sill,650)],journal);
+ for(const file of ['order-finance-breakdown.js','constructor-journal.js'])
+  runInNewContext(readFileSync(file,'utf8'),ctx);
+ const spec={rows:[],parts:[]};
+ const sills=ctx.OtOrderPlanning.validateSills([['Группа 1','ПВХ',1500,300,2]]);
+ const added=[{id:'manual',name:sill.name,unit:'м',qty:3,price:200,category:'Материалы'}];
+ const order={id:42,name:'Пример',status:'Просчёт',normCostOverridesV1:{added},
+  quoteDraftsV1:{mode:'simple',vat:0,simple:[['Монтаж подоконников','п.м.',3,800]]}};
+ const before=structuredClone({order,journal});
+ const costs=()=>source(calc(order,{spec,sills}).variant);
+ const build=()=>ctx.OtConstructorJournal.build({db:{orders:[order],journal},order,
+  cost:costs(),catalog:[sill],date:'2026-12-18'});
+ const plan=build();
+ assert.equal(plan.needs.length,1);
+ assert.equal(plan.needs[0].materialId,sill.id);
+ assert.equal(plan.needs[0].qty,3);
+ assert.equal(plan.needs[0].amount,600);
+ assert.equal(plan.works[0].constructorBudgetV1.cost,60000);
+ assert.equal(plan.total,2400);
+ assert.deepEqual({order,journal},before);
+ journal.splice(0,journal.length,...plan.journal);
+ order.status='В работе';
+ const confirmed=structuredClone(journal);
+ assert.equal(build(),null);
+ assert.deepEqual(structuredClone(journal),confirmed);
+ assert.equal(journal.filter(t=>t.kind==='materialPlan').length,1);
+});
+
+test('Manual sill cost resolves only the matching decor, category and dimension without a purchase',()=>{
+ const {ctx,calc,source}=harness();
+ const spec={rows:[],parts:[]};
+ const sills=ctx.OtOrderPlanning.validateSills([['Группа 1','ПВХ',1500,300,2]]);
+ const row={id:'manual',name:'Подоконник ПВХ',unit:'м',qty:3,price:205,category:'Материалы'};
+ const read=change=>source(calc({id:42,normCostOverridesV1:{added:[{...row,...change}]}},{spec,sills}).variant);
+ for(const unit of ['м','п.м.','м/п','пог. м','метр','погонный метр']){
+  const cost=read({unit});
+  assert.equal(cost.incomplete,undefined,unit);
+  assert.equal(cost.total,61500);
+  assert.equal(cost.rows.length,1);
+ }
+ assert.equal(read({name:'  ПОДОКОННИК   ПВХ '}).incomplete,undefined);
+ for(const change of [{unit:'м²'},{unit:'шт.'},{name:'Подоконник Декор'},{category:'Прочие расходы'}]){
+  const cost=read(change);
+  assert.equal(cost.incomplete,true);
+  assert.equal(cost.missingMaterials.length,1);
+  assert.equal(cost.missingMaterials[0].qty,3);
+ }
+});
+
+test('Manual override keeps the directory unit and only the incoming quantity for this order, without changing either source',()=>{
+ const sill=material('sill','Подоконник ПВХ','п.м.','sill');
+ const purchase={id:1,kind:'purchase',orderId:42,materialId:sill.id,price:200,qty:1,unit:sill.unit};
+ const journal=[purchase,{...purchase,id:2,qty:20,orderId:99,price:100}];
+ const {ctx,calc,source}=harness([sill],[stock(sill,600)],journal);
+ const spec={rows:[],parts:[]};
+ const sills=ctx.OtOrderPlanning.validateSills([['Группа 1','ПВХ',1500,300,2]]);
+ const added=[{id:'one',name:'Подоконник   ПВХ',unit:'м',qty:3,price:205,category:'Материалы'}];
+ const order={id:42,normCostOverridesV1:{added}};
+ const before=structuredClone({order,journal});
+ const {plan,variant}=calc(order,{spec,sills});
+ const {rows,total}=source(variant);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].costKey,'added:one');
+ assert.equal(rows[0].priceSource,'manual');
+ assert.equal(rows[0].unit,sill.unit);
+ assert.equal(rows[0].materialId,sill.id);
+ assert.equal(total,61500);
+ const info=ctx.OtR05Materials.snapshot(order).lookup(rows[0]);
+ assert.equal(info.direct,true);
+ assert.equal(info.incoming,1);
+ assert.equal(info.deficit,2);
+ const restored=ctx.OtOrderPlanning.applyMeasuredCostOverrides(plan.variants[0],{added:[]});
+ assert.equal(restored.costs.length,1);
+ assert.equal(restored.total,60000);
+ assert.equal(restored.costs[0].priceSource,'order');
+ assert.deepEqual({order,journal},before);
+});

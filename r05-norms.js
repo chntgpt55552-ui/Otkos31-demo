@@ -88,7 +88,7 @@ function terms(saved,ctx){
 // Start with the measurement. Walking only active rules silently loses a
 // finish or decor when the directory is incomplete. An unmatched row has
 // no material ID or stock price and stays editable in the normal estimate.
-function directDemand(plan,ctx,added){
+function directDemand(plan,ctx){
  const {keys,extra,sills}=ctx;
  const matches=new Map(),demand=new Map();
  for(const m of extra)if(m.usageNormV1.role==='sill'){
@@ -118,8 +118,6 @@ function directDemand(plan,ctx,added){
  for(const d of demand.values()){
   d.qty=round(d.qty);
   if(!Number.isFinite(d.qty)||d.qty<=0)throw Error('Проверьте количество материала «'+d.name+'»');
-  // A separately entered material is already a manual estimate line.
-  if(added.some(e=>e.category==='Материалы'&&byName(e.name)===byName(d.name)&&unit(e.unit)===unit(d.unit)))continue;
   rows.push(d);
  }
  return rows;
@@ -127,11 +125,9 @@ function directDemand(plan,ctx,added){
 function apply(plan,ctx,shared){
  if(!ctx)return plan;
  const {keys,extra,snapshot,order}=ctx;
- const overrides=order.normCostOverridesV1?.added??[];
- const manual=m=>overrides.some(e=>byName(e.name)===byName(m.name)&&unit(e.unit)===unit(m.unit));
  const measure={windows:plan.count,area:plan.area,metres:plan.meters};
- const extras=directDemand(plan,ctx,overrides);
- const optional=extra.filter(m=>!direct(m.usageNormV1.role)&&!manual(m)).map(m=>({
+ const extras=directDemand(plan,ctx);
+ const optional=extra.filter(m=>!direct(m.usageNormV1.role)).map(m=>({
   m,costKey:'catalog:'+JSON.stringify(m.id),qty:round(m.usageNormV1.value*measure[m.usageNormV1.role])
  })).filter(row=>row.qty>0);
  extras.push(...optional);

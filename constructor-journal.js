@@ -1,11 +1,9 @@
 // Plan a single explicit order confirmation. No reads from storage or writes here.
 (function(root){
 'use strict';
-const key=v=>String(v??'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim().replace(/\s+/g,' ');
-const unit=v=>key(v).replace(/[./\s]/g,'').replace(/^(?:пм|мп|погм|метр|погонныйметр)$/,'м');
+const {key,unit,identity}=root.OtOrderPlanning.planKeys;
 const same=(a,b)=>String(a)===String(b);
 const cents=(qty,price)=>root.OtOrderShared.lineCents(qty,price);
-const identity=(name,u)=>JSON.stringify([key(name),unit(u)]);
 const source='Конструктор заказа';
 function centre(name){
  const n=key(name);
