@@ -8941,9 +8941,11 @@ post.onclick=()=>{try{
  const plan=window.OtBrigadeWork.allocate({work:{...fresh,qty:work.qty},assignments:[...assignments].map(([brigadeId,qty])=>({brigadeId,qty})),brigadeIds:[...assignments.keys()]});
  const materials=[];
  const usage=stockInputs.flatMap(({s,input,name})=>{
-  if(!input.value||readNumber(input)===0)return [];
+  if(!input.value)return [];
   const q=readNumber(input);
-  if(!Number.isFinite(q)||q<0||q>s.qty)throw Error('Проверьте количество материала');
+  if(!Number.isFinite(q)||q<0||q>s.qty)
+   throw Error('Проверьте расход материала «'+name+'». Доступно '+fmt(s.qty)+' '+s.unit+'.');
+  if(q===0)return [];
   materials.push(name+' · '+fmt(q)+' '+s.unit+' ('+s.place+')');
   return [{materialId:s.materialId,unit:s.unit,qty:q,prepared:s.prepared,source:s.source}];
  });
