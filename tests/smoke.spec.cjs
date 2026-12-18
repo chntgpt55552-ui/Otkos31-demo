@@ -354,7 +354,7 @@ test('original transaction status opens partial execution dialog without posting
  await expect(dialog).toContainText('Подтверждение исполнения');
  await expect(dialog).toContainText('Бригада');
  await dialog.getByRole('button',{name:'Частично',exact:true}).click();
- await expect(dialog.locator('input[type=number]').first()).toHaveValue('');
+ await expect(dialog.getByLabel('Объём работ за этап')).toHaveValue('');
  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
  expect(await page.evaluate(id=>window.otStockJournal().find(t=>t.id===id).done,work.id)).toBeFalsy();
 });
@@ -372,8 +372,8 @@ test('partial execution posts wage and persists after reload',async({page})=>{
  await page.locator('#az-status-menu [data-status="confirmed"]').click();
  const dialog=page.locator('dialog[open]');
  await dialog.locator('select').selectOption('test-crew');
- await dialog.locator('input[type=number]').nth(0).fill(String(work.qty/2));
- await dialog.locator('input[type=number]').nth(1).fill('300');
+ await dialog.getByLabel('Объём работ за этап').fill(String(work.qty/2));
+ await dialog.getByLabel('Тариф этапа').fill('300');
  page.on('dialog',async d=>{if(d.type()==='confirm')await d.accept();else await d.dismiss();});
  await dialog.getByRole('button',{name:'Подтвердить и начислить'}).click();
  await expect(dialog).toHaveCount(0);
@@ -398,8 +398,8 @@ test('control order: partial wage survives repeated reload without duplication',
  await page.locator('#az-status-menu [data-status="confirmed"]').click();
  const dialog=page.locator('dialog[open]');
  await dialog.locator('select').selectOption('test-crew');
- await dialog.locator('input[type=number]').nth(0).fill(String(work.qty/2));
- await dialog.locator('input[type=number]').nth(1).fill('300');
+ await dialog.getByLabel('Объём работ за этап').fill(String(work.qty/2));
+ await dialog.getByLabel('Тариф этапа').fill('300');
  page.on('dialog',async d=>{if(d.type()==='confirm')await d.accept();else await d.dismiss();});
  await dialog.getByRole('button',{name:'Подтвердить и начислить'}).click();
  await expect(dialog).toHaveCount(0);
@@ -449,8 +449,8 @@ async function openCatalogueStage(page){
  await page.locator('#az-status-menu [data-status="confirmed"]').click();
  const form=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
  await form.locator('select').selectOption(stageCrew.id);
- await form.locator('input[type=number]').nth(0).fill('2');
- await form.locator('input[type=number]').nth(1).fill('200');
+ await form.getByLabel('Объём работ за этап').fill('2');
+ await form.getByLabel('Тариф этапа').fill('200');
  await form.getByLabel(/У бригады:/).fill('2');
  return {form,stock};
 }
@@ -2739,8 +2739,8 @@ test('first WORK candidate: one order preserves the salary budget through stage 
   await modal.locator('#az-status-menu [data-status="confirmed"]').click();
   const stage=page.locator('dialog[open]').filter({hasText:'Подтверждение исполнения'});
   await stage.locator('select').selectOption(brigade.id);
-  await stage.locator('input[type=number]').nth(0).fill(String(qty));
-  await stage.locator('input[type=number]').nth(1).fill(String(rate));
+  await stage.getByLabel('Объём работ за этап').fill(String(qty));
+  await stage.getByLabel('Тариф этапа').fill(String(rate));
   await stage.getByLabel(/У бригады:/).fill(String(qty));
   page.once('dialog',d=>d.accept());
   await stage.getByRole('button',{name:'Подтвердить и начислить'}).click();

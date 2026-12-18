@@ -9,7 +9,7 @@ const html=fs.readFileSync('index.html','utf8');
 const scripts=Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi),m=>m[1]);
 const shared=scripts.find(s=>s.includes('const otWarehouseKinds ='));
 const stock=scripts.find(s=>s.includes('function otPostedStock(t)'));
-const ctx=vm.createContext({});ctx.window=ctx;
+const ctx=vm.createContext({otLedgerAccounts:['Наличные']});ctx.window=ctx;
 for(const file of ['decimal-money.js','cutting-stock.js','r05-materials.js'])
  vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
 vm.runInContext(shared.slice(shared.indexOf('const otCashKinds ='),shared.indexOf('function txStatusText(t)'))+
@@ -55,4 +55,31 @@ test('a previous mixed custody conflict is not silently repaired or enlarged by 
  assert.equal(report(old).issues.length,0);
  assert.doesNotThrow(()=>freeze(old,next));
  assert.equal(JSON.stringify(old),before);
+});
+
+test('sole order is frozen as of the movement, not the end of the journal',()=>{
+ const first=receipt('pa','a'),last={...receipt('pb','b'),stockReceivedOn:'2026-01-05'};
+ const old=[first,last],next=structuredClone([...old,move(undefined)]);
+ freeze(old,next);
+ assert.equal(next.at(-1).orderMoveV1,'a');
+ assert.deepEqual(next.slice(0,2),old);
+ const named=structuredClone(next);
+ named[1].stockReceivedOn='2026-01-01';
+ assert.equal(report(named).directStock.get(m.id).get('a').locations[site],1);
+});
+test('late receipt cannot silently reassign an old transfer or touch existing history',()=>{
+ const legacy=move(undefined);delete legacy.orderMoveV1;
+ const old=[receipt('pa','a'),legacy],before=structuredClone(old);
+ assert.throws(()=>freeze(old,structuredClone([...old,{...receipt('pb','b'),account:'Наличные'}])),/принадлежность/);
+ assert.deepEqual(old,before);
+});
+test('unassigned direct inventory stays explicitly unassigned on transfer and reversal',()=>{
+ const old=[receipt('pa',null)],next=structuredClone([...old,move(undefined)]);
+ freeze(old,next);
+ const posted=next.at(-1);
+ assert.equal(posted.orderMoveV1,null);
+ const back=ctx.otReverseMove(posted,next,'2026-01-07','Возврат','back',[m]);
+ assert.equal(back.orderMoveV1,null);
+ const restored=freeze(next,structuredClone([...next,back])).after;
+ assert.equal(restored.directStock.get(m.id).get(null).locations[loc],2);
 });

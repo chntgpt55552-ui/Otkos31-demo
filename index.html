@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.34';
+window.otVersion = '127-preview31.50.35';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -3008,7 +3008,7 @@ function otProgressStepper(input,{floor=()=>0,integer=false,step=()=>1,name}={})
  const minus=button(-1,'−'),plus=button(1,'+');
  input.before(controls);controls.append(minus,input,plus);
  const bounds=()=>{
-  const lower=Number(floor()),upper=Number(input.max),value=input.value===''?lower:input.valueAsNumber;
+  const lower=Number(floor()),upper=Number(input.max),value=input.value===''?lower:window.otCalculationCard.progressNumber(input);
   const valid=!input.validity.badInput&&Number.isFinite(value)&&Number.isFinite(lower)&&Number.isFinite(upper)&&
    lower<=upper&&value>=lower&&value<=upper&&(!(typeof integer==='function'?integer():integer)||Number.isSafeInteger(value));
   return {lower,upper,value,valid};
@@ -3070,7 +3070,7 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
   if(available&&!available.length){describe();mode.unitUpdates.push(describe);add(line,'span','Готово').className='r04-done';continue;}
   const input=add(line,'input');
   input.dataset.progressFact=JSON.stringify([String(owner.id),String(work.id),key]);
-  input.type='number';input.autocomplete='off';
+  input.type='text';input.autocomplete='off';
   const field={input,available,unit:selectedUnit(),done:current,total,factor:factor()};
   fields.push(field);
   const syncCounter=otProgressStepper(input,{floor:()=>mode.cumulative?Number((current*factor()).toFixed(12)):0,
@@ -8209,6 +8209,9 @@ otResetCardPayment();
 if(!editor){document.getElementById('az-modal-content').innerHTML='';return}
 const t=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):null;
 const draft=editor.draft||{};const val=(id,fallback)=>draft[id]??fallback;
+// Use one local instant for both fields, including across month boundaries.
+const now=new Date();
+const localDay=now.toLocaleDateString('sv-SE'),localTime=now.toTimeString().slice(0,5);
 const kind=t?.kind||editor.kind||'payment';if(t&&t.kind==='salaryPlan'&&t.name==='Премия')editor.bonusMode=true;const names={payment:'Аванс заказчика',salaryPay:'Выплата зарплаты',purchase:'Закупка материала',stockOut:'Списание материала',expense:'Дополнительный расход',accrual:'Продажа работ',salaryPlan:'Начисление зарплаты',transfer:'Перевод между счетами'};
 const mode=kind==='payment'||kind==='accrual'?'income':kind==='transfer'?'transfer':'expense';
 document.querySelectorAll('#az-modal [data-txtype]').forEach(b=>b.classList.toggle('active',b.dataset.txtype===mode));
@@ -8233,7 +8236,7 @@ ${kind==='salaryPlan'?'<div class="az-muted" style="padding:0 12px 8px">Начи
 <div class="az-quantity-toggle"><span>Количество и цена</span><button type="button" id="az-toggle-quantity" aria-expanded="${quantityShown}">${quantityShown?'⌃':'⌄'}</button></div>
 <div id="az-quantity-fields" ${quantityShown?'':'hidden'}><div class="az-form-columns">${field('Количество',input('az-qty',qty,'number'))}${field('Цена, ₽',input('az-price',price,'number'))}</div>
 ${field('Единица измерения',`<select id="az-unit">${[...new Set(['шт','лист','баллон','п/м','м²','кг','л',...(window.otMaterialCore?.read().items.flatMap(m=>window.otMaterialCore.units(m).map(u=>u.name))||[])])].map(u=>`<option ${(t?.unit||(kind==='accrual'?'п/м':'шт'))===u?'selected':''}>${escape(u)}</option>`).join('')}</select>`)}</div>
-<div class="az-form-columns">${field('Дата',input('az-date',t?.date||new Date().toISOString().slice(0,10),'date'))}${field('Время',input('az-time',t?.time||'14:29','time'))}</div>
+<div class="az-form-columns">${field('Дата',input('az-date',val('az-date',t?.date||localDay),'date'))}${field('Время',input('az-time',val('az-time',t?.time||localTime),'time'))}</div>
 </div>
 <div class="az-form-card">${otSelectRow('Категория','az-category',['Коттеджи','Квартиры','Объектовки','Коммерческие объекты',...database.journal.map(x=>x.category)],val('az-category',t?.category||'Коттеджи'),'category')}
 ${otSelectRow(kind==='payment'?'Фактический плательщик':'Контрагент','az-counterparty',database.journal.map(x=>x.counterparty),val('az-counterparty',t?.counterparty||''),'counterparty')}
@@ -8434,7 +8437,7 @@ function otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening,dra
  const count=add('div','',line);add('span','Сделано за период',count);
  const number=add('input','',count);
  number.setAttribute('aria-label','Количество проёмов');
- number.type='number';number.inputMode='numeric';number.min=1;number.step=1;number.max=open.length;number.placeholder='0 из '+open.length;
+ number.type='text';number.inputMode='numeric';number.min=1;number.step=1;number.max=open.length;number.placeholder='0 из '+open.length;
  const syncCounter=otProgressStepper(number,{integer:true,name:'число выбранных окон'});
  const all=add('button','Все '+open.length,line);
  const list=add('details','',box),title=add('summary','',list);
@@ -8443,7 +8446,7 @@ function otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening,dra
  const chosen=()=>open.filter(i=>picked.has(i.id));
  const update=()=>{
   const selected=chosen();
-  const valid=selected.length>0&&Number(number.value)===selected.length;
+  const valid=selected.length>0&&window.otCalculationCard.progressNumber(number)===selected.length;
   title.textContent=valid?'№ '+otStageNumbers(selected.map(i=>i.no)):
    number.value?'Укажите от 1 до '+open.length:'Выбрать по номерам';
   if(valid)add('span',' · Останется '+(open.length-selected.length)+' из '+model.total,title).className='stage-left';
@@ -8470,8 +8473,8 @@ function otStagePicker({add,model,fields,qty,work,fmt,refresh,initialOpening,dra
  const take=()=>{
   if(picked.size)preferred=[...picked,...preferred.filter(id=>!picked.has(id))];
   picked.clear();
-  const want=Number(number.value);
-  if(number.validity.valid&&want>0){
+  const want=window.otCalculationCard.progressNumber(number);
+  if(Number.isSafeInteger(want)&&want>0&&want<=open.length){
    for(const id of preferred.slice(0,want))picked.add(id);
    for(const i of open){if(picked.size>=want)break;picked.add(i.id);}
   }
@@ -8551,11 +8554,12 @@ start.type=end.type='date';end.value=today;
 start.onchange=end.onchange=()=>{period.textContent='Период · '+otStageDates({date:end.value,stageFromV1:start.value});};
 const fields=add('div');fields.className='stage-fields';
 const qtyLabel=add('div','',fields);qtyLabel.className='stage-qty-label';add('span','Объём, '+work.unit,qtyLabel);
+const readNumber=window.otCalculationCard.progressNumber;
 const qty=add('input','',qtyLabel);
-qty.type='number';qty.inputMode='decimal';qty.setAttribute('aria-label','Объём работ за этап');
+qty.type='text';qty.inputMode='decimal';qty.setAttribute('aria-label','Объём работ за этап');
 qty.min='0';qty.max=remaining;qty.step='any';qty.value=selectedTarget?'':String(draft?.qty??remaining);
 const rate=add('input','',add('label','Тариф, ₽/'+(work.unit||'ед.'),fields));
-rate.setAttribute('aria-label','Тариф этапа');rate.type='number';rate.inputMode='decimal';rate.min='0';rate.step='any';
+rate.setAttribute('aria-label','Тариф этапа');rate.type='text';rate.inputMode='decimal';rate.min='0';rate.step='any';
 const all=add('button','Полностью',fields),part=add('button','Частично',fields);
 let syncVolumeCounter;
 if(!model){fields.classList.add('stage-volume-fields');syncVolumeCounter=otProgressStepper(qty,{name:'объём этапа, '+work.unit});}
@@ -8619,7 +8623,7 @@ if(reversedStage)add('small','После сторно прежняя зарпл�
 let syncDetails,syncUsage,refreshStock,paid,payAmount,account,payFields,manualPay=false;
 const readPayment=amount=>{
  if(!paid?.checked)return null;
- const value=Number(payAmount?.value);
+ const value=payAmount?readNumber(payAmount):NaN;
  if(!Number.isFinite(amount)||!payAmount?.value||!payAmount.validity.valid||!account?.value||
     !Number.isFinite(value)||value<=0||otExactCents(value)>otExactCents(amount))
   throw Error('Укажите сумму выплаты в пределах начисления и счёт выплаты.');
@@ -8629,7 +8633,7 @@ const syncPayment=amount=>{
  if(!paid?.checked||!payAmount)return '';
  payAmount.max=Number.isFinite(amount)?String(amount):'0';
  if(!manualPay)payAmount.value=amount>0?String(amount):'';
- const value=Number(payAmount.value);
+ const value=readNumber(payAmount);
  if(!Number.isFinite(amount)||!payAmount.value||!payAmount.validity.valid||value<=0)
   return ' · Проверьте сумму выплаты';
  try{
@@ -8645,7 +8649,7 @@ const refresh=()=>{
  syncDetails?.();
  syncUsage?.();
  refreshStock?.();
- const n=Number(qty.value),p=Number(rate.value);
+ const n=readNumber(qty),p=readNumber(rate);
  const valid=qty.value&&rate.value&&n>0&&n<=remaining+1e-8&&p>=0&&Number.isFinite(n*p);
  let amount;
  if(valid)try{amount=otScaled(2,n,p)/100;}catch(error){preview.textContent=error.message;return;}
@@ -8686,8 +8690,8 @@ const stockInputs=[];
 const identified=[];
 refreshStock=()=>{
  for(const {s,input,left} of stockInputs){
-  const used=Number(input.value);
-  left.hidden=!input.validity.valid||!Number.isFinite(used)||used<=0;
+  const used=readNumber(input);
+  left.hidden=!Number.isFinite(used)||used<=0||used>s.qty;
   if(!left.hidden)left.textContent='После списания: '+fmt(otStageRemaining(s.qty,used))+' '+s.unit;
  }
 };
@@ -8773,7 +8777,7 @@ const showStock=()=>{
   const name=s.place+': '+m.name+' — доступно '+fmt(s.qty)+' '+s.unit;
   const label=add('label',name,parent);
   const input=add('input','',label);
-  input.type='number';input.inputMode='decimal';input.min='0';input.max=String(s.qty);input.step='any';input.placeholder='0';
+  input.type='text';input.inputMode='decimal';input.min='0';input.max=String(s.qty);input.step='any';input.placeholder='0';
   const left=add('output','',label);left.hidden=true;left.setAttribute('aria-hidden','true');
   const key=JSON.stringify([s.location,s.materialId,s.unit,s.prepared]);
   const old=previous.get(key);
@@ -8814,9 +8818,9 @@ syncUsage=(force=false)=>{
  for(const {input} of stockInputs)if(input.hasAttribute('data-suggested')){
   input.value='';delete input.dataset.suggested;
  }
- if(!(Number(qty.value)>0)){estimateNotice.textContent='Укажите объём для расчёта расхода.';return;}
+ if(!(readNumber(qty)>0)){estimateNotice.textContent='Укажите объём для расчёта расхода.';return;}
  try{
-  const proposed=window.OtMaterialUsagePlan.propose({work,completed:done,quantity:Number(qty.value),specification,actual:database.journal});
+  const proposed=window.OtMaterialUsagePlan.propose({work,completed:done,quantity:readNumber(qty),specification,actual:database.journal});
   if(!proposed.length){estimateNotice.textContent='Нет расчётного расхода для этого этапа.';return;}
   const missing=[];
   for(const p of proposed){
@@ -8849,7 +8853,7 @@ crew.addEventListener('change',()=>{
  // Custody belongs to the selected crew ID. A typed actual amount
  // cannot silently disappear or be reassigned to the replacement crew.
  const discarded=stockInputs.filter(({s,input})=>s.source==='brigade'&&
-  input.hasAttribute('data-manual')&&(input.validity.badInput||input.value!==''&&Number(input.value)!==0));
+  input.hasAttribute('data-manual')&&(input.validity.badInput||input.value!==''&&readNumber(input)!==0));
  if(discarded.length){
   const lines=discarded.map(({name,s,input})=>name+' · '+(input.validity.badInput?'некорректный ввод':input.value+' '+s.unit));
   const title=crews.find(x=>x.id===previousCrew)?.name||'Прежняя бригада';
@@ -8874,7 +8878,7 @@ paid.onchange=()=>{
   payLabel.after(payFields);
   payAmount=add('input','',add('label','Сумма выплаты, ₽',payFields));
   payAmount.setAttribute('aria-label','Сумма выплаты');
-  payAmount.type='number';payAmount.inputMode='decimal';payAmount.min='0.01';payAmount.step='0.01';
+  payAmount.type='text';payAmount.inputMode='decimal';payAmount.min='0.01';payAmount.step='0.01';
   payAmount.oninput=()=>{manualPay=true;refresh();};
   account=otStageAccount(add('label','Счёт выплаты',payFields));
   add('small','Остаток начисления показан без распределения общих авансов.',payFields).className='stage-payment-note';
@@ -8892,9 +8896,9 @@ if(fromCardProgress){
  footer.before(copy,status);
  copy.onclick=async()=>{
   try{
-   const volume=Number(qty.value),price=Number(rate.value);
-   if(!qty.value||!qty.validity.valid||volume<=0||volume>remaining+1e-8)throw Error('Проверьте объём за период.');
-   if(!rate.validity.valid)throw Error('Проверьте тариф.');
+   const volume=readNumber(qty),price=readNumber(rate);
+   if(!qty.value||!Number.isFinite(volume)||volume<=0||volume>remaining+1e-8)throw Error('Проверьте объём за период.');
+   if(rate.value&&!Number.isFinite(price))throw Error('Проверьте тариф.');
    const payment=readPayment(rate.value?otScaled(2,volume,price)/100:NaN);
    if(!otDateValid(end.value)||start.value&&(!otDateValid(start.value)||start.value>end.value))throw Error('Проверьте период.');
    const selected=pick?window.OtOpeningProgress.select(database,source,pick()):null;
@@ -8905,8 +8909,8 @@ if(fromCardProgress){
    if(crew.value)lines.push(crew.selectedOptions[0].text);
    if(rate.value)lines.push('Тариф '+money(price)+' за '+work.unit);
    for(const {input,name,s} of stockInputs){
-    if(!input.validity.valid)throw Error('Проверьте расход материала.');
-    if(Number(input.value)>0)lines.push(name+' · '+fmt(Number(input.value))+' '+s.unit+' · '+s.place);
+    if(input.value&&(!Number.isFinite(readNumber(input))||readNumber(input)>s.qty))throw Error('Проверьте расход материала.');
+    if(readNumber(input)>0)lines.push(name+' · '+fmt(readNumber(input))+' '+s.unit+' · '+s.place);
    }
    for(const x of identified)if(x.input.checked)lines.push(x.caption);
    lines.push('Начисление '+amount,payment?'Выплата '+money(payment.amount)+' · остаток начисления '+money((otScaled(2,volume,price)-otExactCents(payment.amount))/100):'Без выплаты');
@@ -8917,7 +8921,7 @@ if(fromCardProgress){
 }
 post.onclick=()=>{try{
  if(!d.open||post.disabled)return;
- const n=Number(qty.value),p=Number(rate.value);
+ const n=readNumber(qty),p=readNumber(rate);
  if(!qty.value||!rate.value||!Number.isFinite(n)||n<=0||n>remaining+1e-8||!Number.isFinite(p)||p<0)
   throw Error(pick&&!qty.value?'Выберите выполненные проёмы.':'Проверьте объём и тариф');
  const brigade=otActiveStageBrigade(crew.value),openingIds=pick?.();
@@ -8937,9 +8941,8 @@ post.onclick=()=>{try{
  const plan=window.OtBrigadeWork.allocate({work:{...fresh,qty:work.qty},assignments:[...assignments].map(([brigadeId,qty])=>({brigadeId,qty})),brigadeIds:[...assignments.keys()]});
  const materials=[];
  const usage=stockInputs.flatMap(({s,input,name})=>{
-  if(!input.validity.valid)throw Error('Проверьте расход: '+name);
-  if(!input.value||Number(input.value)===0)return [];
-  const q=Number(input.value);
+  if(!input.value||readNumber(input)===0)return [];
+  const q=readNumber(input);
   if(!Number.isFinite(q)||q<0||q>s.qty)throw Error('Проверьте количество материала');
   materials.push(name+' · '+fmt(q)+' '+s.unit+' ('+s.place+')');
   return [{materialId:s.materialId,unit:s.unit,qty:q,prepared:s.prepared,source:s.source}];
@@ -10362,6 +10365,30 @@ function otBackupSummary({database,cuttingLedger}) {
  if(cuttingLedger)counts.push('карт раскроя — '+(cuttingLedger.cuts?.length??0));
  return counts.join(', ')+'.';
 }
+// Reject inconsistent imports before the preview and before any local
+// replacement. Do not apply stricter import rules while reading live data.
+function otValidateBackupAmounts(entries){
+ for(const t of entries){
+  if(t.date!=null&&t.date!==''&&!otDateValid(t.date))
+   throw Error('Некорректная дата операции: '+t.id);
+  const wage=t.done===true&&window.OtOrderFinanceBreakdown.isStageWage(t);
+  const payment=t.kind==='payment'&&otSettled(t);
+  if(!wage&&!payment)continue;
+  const hasAmount=t.amount!=null&&t.amount!=='';
+  const terms=t.qty!=null&&t.qty!==''&&t.price!=null&&t.price!=='';
+  if(!hasAmount&&!terms)throw Error('Нет суммы операции: '+t.id);
+  const cents=hasAmount?otExactCents(t.amount):otLineCents(t);
+  if(cents<0||payment&&cents===0)throw Error('Некорректная сумма операции: '+t.id);
+  // Older payments may only contain an amount. For a stage use the
+  // historical rate on that entry, never the current directory tariff.
+  if(!terms)continue;
+  const calculated=otScaled(2,t.qty,t.price);
+  const legacy=Math.round(Number(t.qty)*Number(t.price)*100);
+  if(!(Number(t.qty)>0)||Number(t.price)<0||
+     (wage?cents!==calculated&&cents!==legacy:Math.abs(cents-legacy)>1))
+   throw Error((wage?'Начисление за этап':'Платёж')+' не соответствует количеству и цене: '+t.id);
+ }
+}
 function otPrepareBackup(payload) {
  if (payload?.format !== 'otkos31-backup' || ![1,2,3].includes(payload.version) || !valid(payload.database)) {
   throw Error('Это не резервная копия ОТКОС31 или структура данных повреждена');
@@ -10392,6 +10419,7 @@ function otPrepareBackup(payload) {
   window.OtCutJournal.validateBackupLedger(current,db.journal,db.orders);
  }
  window.OtOrderFinanceBreakdown.validateBackupStages(db.journal);
+ otValidateBackupAmounts(db.journal);
  const issues = window.otJournalIntegrity(db);
  if(!issues.length)window.otBrigadeAccounting.checkReplacementStages(db.journal);
  const materials = window.otMaterialCore.fromDirectories(directories);
@@ -10755,12 +10783,16 @@ function otDirectOwner(t) {
 
 // A transfer changes custody, never the order or the cost. Old transfers
 // without a known owner only prove a lower bound at either location.
+function otSoleMoveOwner(owners,location) {
+ const entries=[...owners].filter(([,v])=>v.locations[location]>0);
+ return entries.length===1?entries[0][0]:undefined;
+}
 function otDirectTransfer(owners,t,q,balance,posting) {
  const from=t.location||'Основной склад',to=t.toLocation;
  const entries=[...owners].filter(([,v])=>v.locations[from]>0);
  const selected=t.orderMoveV1!==undefined?t.orderMoveV1:t.preparedOrderId??t.siteOrderId;
- const target=selected===undefined?undefined:selected===null?null:String(selected);
- const single=target!==undefined?owners.get(target):entries.length===1?entries[0][1]:null;
+ const target=selected===undefined?otSoleMoveOwner(owners,from):selected===null?null:String(selected);
+ const single=owners.get(target);
  const transfer=(v,n)=>{
   const qty=v.locations[from]||0;
   v.locations[from]=otQtyEqual(qty,n)?0:qty-n;
@@ -10768,13 +10800,13 @@ function otDirectTransfer(owners,t,q,balance,posting) {
  };
  if(single&&!otQtyExceeds(q,single.locations[from]||0)){
   transfer(single,q);
-  return;
+  return target;
  }
+ if(posting||t.orderMoveV1!==undefined)throw Error('Проверьте заказ перемещения и его остаток в выбранном месте');
  if(target===undefined&&otQtyEqual(q,balance)){
   for(const [,v] of entries)transfer(v,v.locations[from]);
   return;
  }
- if(posting||t.orderMoveV1!==undefined)throw Error('Проверьте заказ перемещения и его остаток в выбранном месте');
  for(const [,v] of entries){
   const n=v.locations[from];
   v.locations[from]=Math.max(0,n-q);
@@ -10782,11 +10814,11 @@ function otDirectTransfer(owners,t,q,balance,posting) {
  }
 }
 
-function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new Set(),newMoves = new Set()} = {}) {
+function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new Set(),newMoves = new Set(),pendingMoves = new Set()} = {}) {
  const rows = new Map(), issues = [], costs = new Map(), returnedToStock = new Map(), undated = new Set();
  const directStock = otDirectStockIndex(journal,materials);
  // Keep legacy custody discrepancies as diagnostics, not replay errors.
- const directLocationShortfalls = new Map();
+ const directLocationShortfalls = new Map(), directMoveOwners = new Map();
  const purchases = new Map(), claims = new Map();
  const ids = new Set();
  const sorted = journal.flatMap(entry=>{
@@ -10800,8 +10832,16 @@ function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new
   });
  }).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
  for (const {entry:t,date,part} of sorted) {
-  if (!otPostedStock(t) && !otSupplierKinds.has(t.kind)) continue;
   const id = String(t.id);
+  if (!otPostedStock(t) && !otSupplierKinds.has(t.kind)) {
+   // A pending transfer reserves nothing. Capture an unambiguous owner at
+   // the transfer date, before a later delivery changes the selection.
+   if(pendingMoves.has(id)){
+    const owners=directStock.get(otStockMaterial(t,materials)?.id);
+    if(owners)directMoveOwners.set(id,otSoleMoveOwner(owners,t.location));
+   }
+   continue;
+  }
   try {
    if (!otHasId(t.id) || (ids.has(id)&&!(part?.before>0&&purchases.get(id)?.entry===t)))
     throw Error('Повтор или отсутствие ID складской операции');
@@ -10868,7 +10908,17 @@ function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new
     const full = otQtyEqual(q, r.qty);
     if (t.kind === 'stockMove') {
      if (!otText(t.toLocation) || t.toLocation === loc) throw Error('Место назначения');
-     if(owners)otDirectTransfer(owners,t,q,balance,newMoves.has(id));
+     if(owners){
+      const posting=newMoves.has(id);
+      // A correction must draw on the original order, even when only
+      // another order has stock at the destination on the correction date.
+      if(t.correctionOf!=null&&(posting||t.orderMoveV1!==undefined)){
+       const original=directMoveOwners.get(String(t.correctionOf));
+       if(original===undefined||original!==t.orderMoveV1)
+        throw Error('Сверьте заказ исходного перемещения');
+      }
+      directMoveOwners.set(id,otDirectTransfer(owners,t,q,balance,posting));
+     }
      r.locations[t.toLocation] = (r.locations[t.toLocation] || 0) + q;
     } else {
      // Existing costs are immutable, including old pooled issues. Mark
@@ -10927,7 +10977,7 @@ function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new
  }
  return {
   rows:[...rows.values()].map(({cents, ...r}) => ({...r, value:cents / 100, average:r.qty ? cents / 100 / r.qty : 0})),
-  issues, costs, purchases, claims, directStock, directLocationShortfalls,
+  issues, costs, purchases, claims, directStock, directLocationShortfalls, directMoveOwners,
  };
 }
 
@@ -10983,7 +11033,16 @@ function otReverseMove(original,journal,date,reason,id,materials){
  if(journal.some(t=>String(t.correctionOf??'')===String(original.id)))throw Error('Перемещение уже исправлено');
  if(!otDateValid(date)||date<original.date||!String(reason||'').trim())throw Error('Укажите причину и дату не ранее исходной');
  const t={...original,id,date,location:original.toLocation,toLocation:original.location,correctionOf:original.id,comment:String(reason).trim(),amount:0,price:0,paid:false,done:true};
- const before=new Set(otStockReport(journal,materials).issues);const added=otStockReport([...journal,t],materials).issues.filter(x=>!before.has(x));if(added.length)throw Error(added.join('; '));return t;
+ const history=otStockReport(journal,materials),key=String(original.id);
+ if(history.directMoveOwners.has(key)){
+  const owner=history.directMoveOwners.get(key);
+  if(owner===undefined)throw Error('Нельзя однозначно определить заказ исходного перемещения');
+  t.orderMoveV1=owner;
+ }
+ const before=new Set(history.issues);
+ const added=otStockReport([...journal,t],materials).issues.filter(x=>!before.has(x));
+ if(added.length)throw Error(added.join('; '));
+ return t;
 }
 
 function otValidateStockInput(t, materials) {
@@ -11018,7 +11077,7 @@ function otRecoverStockCosts(journal, report, eligible = () => true) {
 
 function otFreezeStockCosts(journal, previous, materials) {
  const prior = new Map(previous.map(t => [String(t.id), t]));
- const unfrozen = new Set(),newIssues=new Set(),newMoves=new Set();
+ const unfrozen = new Set(),newIssues=new Set(),newMoves=new Set(),pendingMoves=new Set();
  let postedStockChanged = false;
  let mayUseRemnants = false;
  for (const t of journal) {
@@ -11029,7 +11088,7 @@ function otFreezeStockCosts(journal, previous, materials) {
    postedStockChanged ||= otPostedStock(t);
    mayUseRemnants ||= otPostedStock(t) && ['stockMove','stockOut'].includes(t.kind);
    if (t.kind === 'stockOut' && t.done) {delete t.stockCost;newIssues.add(id);}
-   if (t.kind === 'stockMove' && t.done)newMoves.add(id);
+   if (t.kind === 'stockMove') (t.done?newMoves:pendingMoves).add(id);
   }
   if(t.kind==='purchase'&&!otSameData(t.stockReceiptsV1,old?.stockReceiptsV1))postedStockChanged=true;
   if (otSupplierKinds.has(t.kind) && !old) {
@@ -11037,16 +11096,30 @@ function otFreezeStockCosts(journal, previous, materials) {
    if (t.kind === 'supplierReturn' || t.kind === 'purchaseReversal') {unfrozen.add(id);mayUseRemnants=true;}
   }
  }
- const report = otStockReport(journal, materials, {unfrozen,newIssues,newMoves});
+ const report = otStockReport(journal, materials, {unfrozen,newIssues,newMoves,pendingMoves});
  if (report.issues.length && postedStockChanged) throw Error(report.issues.slice(0,5).join(', '));
  const historic = otStockReport(previous, materials);
- // A backdated transfer must not consume the stock needed at the original
- // location of a later immutable legacy withdrawal (even if later returned).
- // Do not block unrelated operations solely because an old backup already
- // contains ambiguous custody. Reject only a newly introduced or worse gap.
- if(newMoves.size)for(const [id,gap] of report.directLocationShortfalls){
-  if(otQtyExceeds(gap,historic.directLocationShortfalls.get(id)||0))
-   throw Error('Сверьте дату и заказ перемещения: нарушен остаток ранее проведённого списания или возврата поставщику ('+id+')');
+ // Compare custody at each historical posting, not just the closing
+ // balance. A full return later in the journal can conceal a temporary gap.
+ if(postedStockChanged){
+  for(const [id,gap] of report.directLocationShortfalls){
+   if(!otQtyExceeds(gap,historic.directLocationShortfalls.get(id)||0))continue;
+   if(newMoves.size)throw Error('Сверьте дату и заказ перемещения: нарушен остаток ранее проведённого списания или возврата поставщику ('+id+')');
+   throw Error('Сверьте остаток заказа и даты ранее проведённых списаний ('+id+')');
+  }
+  for(const [id,owner] of historic.directMoveOwners){
+   if(owner!==undefined&&report.directMoveOwners.get(id)!==owner)
+    throw Error('Сверьте дату и заказ перемещения: изменится принадлежность материала ('+id+')');
+  }
+ }
+ // Freeze only new, uniquely attributable transfers. null is explicitly
+ // unassigned stock, undefined means unknown. Never rewrite older entries.
+ for(const t of journal){
+  const id=String(t.id);
+  if(!newMoves.has(id)&&!pendingMoves.has(id))continue;
+  const owner=report.directMoveOwners.get(id);
+  if(owner!==undefined&&t.orderMoveV1===undefined&&t.preparedOrderId==null&&t.siteOrderId==null)
+   t.orderMoveV1=owner;
  }
  for(const t of journal)if(newIssues.has(String(t.id))||unfrozen.has(String(t.id))){
   const owners=report.directStock.get(otStockMaterial(t,materials)?.id);

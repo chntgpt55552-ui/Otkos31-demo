@@ -1024,13 +1024,21 @@ window.otCalculationCard.progressProjection=function(rows,unit){
  if(!meter){plan=items.size;done=[...items.values()].filter(Boolean).length;}
  return {plan,done,remaining:Math.max(0,plan-done),known,unknown,percent:plan>0?Math.min(100,Math.max(0,done/plan*100)):null};
 };
+// Read the actual text. Number inputs can silently discard a decimal
+// comma before the input event, turning e.g. 2,5 into 25.
+window.otCalculationCard.progressNumber=function(input){
+ const text=input.value.trim();
+ if(!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(text))return NaN;
+ const value=Number(text.replace(',','.'));
+ return Number.isFinite(value)?value:NaN;
+};
 window.otCalculationCard.progressDelta=function(fields,cumulative,fmt,remaining,difference){
   const ids=[];let volume=null;
   let entered=null;
   for(const field of fields){
    const {input,available,unit,done,total}=field;
    const factor=available?(field.factor??1):1;
-   const shown=input.valueAsNumber,raw=shown/factor;
+   const shown=window.otCalculationCard.progressNumber(input),raw=shown/factor;
    const rounded=available?Math.round(raw):raw;
    // For a linked group, the user may enter metres only if the reading
    // represents an exact integer number of the group's measured instances.

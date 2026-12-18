@@ -167,3 +167,54 @@ for(const restored of [false,true])test('Backdated transfer cannot displace lega
  expect((await read(page)).find(x=>x.id==='old')).toEqual(old);
  expect(await stock(page)).toMatchObject({issues:[],rows:[{qty:restored?4:2,value:restored?400:200}]});
 });
+
+const singleMove=(done=true)=>({id:'sole',kind:'stockMove',orderId:null,location,toLocation:'object:a',qty:1,
+ date:'2026-01-05',materialId:sill.id,materialBaseUnit:sill.unit,unit:sill.unit,name:sill.name,
+ materialFactor:1,paid:false,done,amount:0,price:0});
+const laterDelivery=()=>purchase(sill,'pb','b',2,300,{date:'2026-01-04',stockReceivedOn:'2026-01-04'});
+for(const pending of [false,true])test('P0 single-owner transfer survives a late receipt'+(pending?' while pending':''),async({page})=>{
+ await open(page,sill,[purchase(sill,'pa','a',2,100)]);
+ await page.evaluate(t=>window.otAddStockMove(t),singleMove(!pending));
+ await page.reload();
+ expect((await read(page)).find(t=>t.id==='sole')).toMatchObject({orderMoveV1:'a'});
+ await page.evaluate(t=>window.otAddStockPurchase(t),laterDelivery());
+ if(pending)await page.evaluate(()=>window.otConfirmStockMove('sole'));
+ await page.reload();
+ const actual=await page.evaluate(()=>{
+  const r=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items);
+  return [...r.directStock.get('sill')].map(([id,v])=>[id,v.locations]);
+ });
+ expect(actual).toEqual([['a',{[location]:1,'object:a':1}],['b',{[location]:2}]]);
+ expect(await stock(page)).toMatchObject({issues:[],rows:[{qty:4,value:800}]});
+ await page.evaluate(()=>window.otReverseStockMove('sole','2026-01-06','Возврат А'));
+ expect((await read(page)).find(t=>t.correctionOf==='sole')).toMatchObject({orderMoveV1:'a'});
+});
+test('P0 reversal cannot borrow a second order’s stock, including a legacy move',async({page})=>{
+ const original=singleMove();
+ await open(page,sill,[purchase(sill,'pa','a',2,100),original]);
+ const use=(id,orderId,date)=>page.evaluate(input=>window.otPostStockOut(input),
+  {id,orderId,date,materialId:sill.id,unit:sill.unit,qty:1,location:'object:a'});
+ await use('used-a','a','2026-01-06');
+ await page.evaluate(t=>window.otAddStockPurchase(t),purchase(sill,'pb','b',2,300,{date:'2026-01-07',stockReceivedOn:'2026-01-07'}));
+ await page.evaluate(t=>window.otAddStockMove(t),{...original,id:'b-move',orderMoveV1:'b',date:'2026-01-08'});
+ const before=await read(page);
+ await expect(page.evaluate(()=>window.otReverseStockMove('sole','2026-01-09','Отмена А'))).rejects.toThrow(/заказ|остаток/i);
+ await page.reload();expect(await read(page)).toEqual(before);
+ await use('used-b','b','2026-01-09');
+ expect((await read(page)).find(t=>t.id==='used-b')).toMatchObject({stockCost:300});
+ expect((await read(page)).find(t=>t.id==='sole')).toEqual(original);
+});
+test('P0 no backdated issue, supplier return or reversal may consume an earlier legacy issue after its full return',async({page})=>{
+ const old={...legacyIssue(100),qty:2,amount:200,stockCost:200,date:'2026-01-05'};
+ const {stockCost,...base}=old;
+ await open(page,sill,[purchase(sill,'pa','a',2,100,{done:true,paid:true}),purchase(sill,'pb','b',2,100),old,
+  {...base,id:'returned',kind:'stockReturn',returnOf:'old',amount:-200,date:'2026-01-06',comment:'Возврат'}]);
+ const before=await read(page),when='2026-01-04';
+ await expect(post(page,sill,'early','a',1,when)).rejects.toThrow(/Сверьте остаток заказа/);
+ const terms={purchaseId:'pa',date:when,location,reason:'Проверка'};
+ await expect(page.evaluate(i=>window.otReturnToSupplier(i),{...terms,id:'back',qty:1,unit:sill.unit})).rejects.toThrow(/Сверьте остаток заказа/);
+ await expect(page.evaluate(i=>window.otReversePurchase(i),{...terms,id:'reverse',paymentId:'money'})).rejects.toThrow(/Сверьте остаток заказа/);
+ expect(await read(page)).toEqual(before);
+ await page.reload();expect(await read(page)).toEqual(before);
+ await post(page,sill,'after-return','a',1,'2026-01-07');
+});
