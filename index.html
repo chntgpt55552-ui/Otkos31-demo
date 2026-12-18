@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.33';
+window.otVersion = '127-preview31.50.34';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -10785,6 +10785,8 @@ function otDirectTransfer(owners,t,q,balance,posting) {
 function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new Set(),newMoves = new Set()} = {}) {
  const rows = new Map(), issues = [], costs = new Map(), returnedToStock = new Map(), undated = new Set();
  const directStock = otDirectStockIndex(journal,materials);
+ // Keep legacy custody discrepancies as diagnostics, not replay errors.
+ const directLocationShortfalls = new Map();
  const purchases = new Map(), claims = new Map();
  const ids = new Set();
  const sorted = journal.flatMap(entry=>{
@@ -10905,6 +10907,8 @@ function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new
      // reconcile the discrepancy without changing the historical entry.
      if(own&&!scoped&&(otQtyExceeds(q,own.qty)||cost!==otProrate(own.cents,q,own.qty)))
       own.conflicts.add(id);
+     if(own&&!scoped&&otQtyExceeds(q,own.locations[loc]||0))
+      directLocationShortfalls.set(id,q-(own.locations[loc]||0));
      adjustOwner(-q,-cost);
      r.qty = full ? 0 : r.qty - q;
      r.cents -= cost;
@@ -10923,7 +10927,7 @@ function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new
  }
  return {
   rows:[...rows.values()].map(({cents, ...r}) => ({...r, value:cents / 100, average:r.qty ? cents / 100 / r.qty : 0})),
-  issues, costs, purchases, claims, directStock,
+  issues, costs, purchases, claims, directStock, directLocationShortfalls,
  };
 }
 
@@ -11035,6 +11039,15 @@ function otFreezeStockCosts(journal, previous, materials) {
  }
  const report = otStockReport(journal, materials, {unfrozen,newIssues,newMoves});
  if (report.issues.length && postedStockChanged) throw Error(report.issues.slice(0,5).join(', '));
+ const historic = otStockReport(previous, materials);
+ // A backdated transfer must not consume the stock needed at the original
+ // location of a later immutable legacy withdrawal (even if later returned).
+ // Do not block unrelated operations solely because an old backup already
+ // contains ambiguous custody. Reject only a newly introduced or worse gap.
+ if(newMoves.size)for(const [id,gap] of report.directLocationShortfalls){
+  if(otQtyExceeds(gap,historic.directLocationShortfalls.get(id)||0))
+   throw Error('Сверьте дату и заказ перемещения: нарушен остаток ранее проведённого списания или возврата поставщику ('+id+')');
+ }
  for(const t of journal)if(newIssues.has(String(t.id))||unfrozen.has(String(t.id))){
   const owners=report.directStock.get(otStockMaterial(t,materials)?.id);
   if(!owners)continue;
@@ -11051,7 +11064,6 @@ function otFreezeStockCosts(journal, previous, materials) {
   claim.entry.stockCost = claim.cost / 100;
   claim.entry.valuationDifference = (claim.credit - claim.cost) / 100;
  }
- const historic = otStockReport(previous, materials);
  const eligible = t => {
   if (!prior.get(String(t.id))?.done) return true;
   if(report.directStock.has(otStockMaterial(t,materials)?.id))return false;

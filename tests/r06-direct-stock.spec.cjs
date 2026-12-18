@@ -149,3 +149,21 @@ test('Backdating a new issue cannot displace an immutable earlier posting from t
  await expect(post(page,sill,'early','a',1)).rejects.toThrow(/Сверьте остаток заказа/);
  expect(await read(page)).toEqual(before);
 });
+for(const restored of [false,true])test('Backdated transfer cannot displace legacy address consumption'+(restored?' after a later return':''),async({page})=>{
+ const old={...legacyIssue(100),qty:2,amount:200,stockCost:200,date:'2026-01-05'};
+ const history=[purchase(sill,'pa','a',2,100),purchase(sill,'pb','b',2,100),old];
+ if(restored){const {stockCost,...base}=old;history.push({...base,id:'returned',kind:'stockReturn',returnOf:'old',
+  amount:-200,date:'2026-01-06',comment:'Возврат'});}
+ await open(page,sill,history);
+ const move={id:'move',kind:'stockMove',orderId:null,orderMoveV1:'a',location,toLocation:'object:a',qty:1,
+  date:'2026-01-04',materialId:sill.id,materialBaseUnit:sill.unit,unit:sill.unit,name:sill.name,
+  materialFactor:1,paid:false,done:true,amount:0,price:0};
+ const before=await read(page);
+ await expect(page.evaluate(t=>window.otAddStockMove(t),move)).rejects.toThrow(/Сверьте дату и заказ перемещения/);
+ expect(await read(page)).toEqual(before);
+ await page.reload();
+ expect(await read(page)).toEqual(before);
+ await page.evaluate(t=>window.otAddStockMove(t),{...move,orderMoveV1:'b',toLocation:'object:b'});
+ expect((await read(page)).find(x=>x.id==='old')).toEqual(old);
+ expect(await stock(page)).toMatchObject({issues:[],rows:[{qty:restored?4:2,value:restored?400:200}]});
+});
