@@ -304,7 +304,7 @@ test('full review import uses one preview, keeps physical measurements and prese
  await expect(card.locator('#oc-add-window')).toBeDisabled();
  await expect(card.locator('#oc-window-constructor')).toBeDisabled();
  await card.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
- await card.getByRole('tab',{name:'Заказ',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await expect(snapshot).toBeHidden();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await disclose(snapshot);
@@ -383,7 +383,7 @@ for(const width of [320,430,1024]){
   const before=await page.evaluate(()=>window.otDatabaseSnapshot());
   const quick=card.locator('#oc-add-window');
   const construct=card.getByRole('button',{name:'Замеры и эскизы',exact:true});
-  await expect(card.getByRole('tab')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
+  await expect(card.getByRole('tab')).toHaveText(['Обзор','Расчёт','Ход работ','Финансы']);
   await expect(quick).toBeInViewport({ratio:1});
   await expect(card.getByRole('button',{name:'Открыть расчёт',exact:true})).toHaveCount(0);
   await expect(card.locator('.oc-measure-line #oc-add-window')).toHaveAccessibleName('Добавить окно');
@@ -404,7 +404,9 @@ for(const width of [320,430,1024]){
   await editor.getByRole('button',{name:'Контур пальцем'}).click();
   await expect(editor.locator('svg.wm-contour')).toBeVisible();
   expect(await editor.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
-  await page.goBack();await expect(construct).toBeFocused();
+  await page.goBack();
+  await editor.getByRole('alertdialog').getByText('Выйти без сохранения').click();
+  await expect(construct).toBeFocused();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(card.getByRole('tab',{name:'Расчёт',exact:true})).toHaveAttribute('aria-selected','true');
   expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(before);
@@ -430,7 +432,7 @@ test('UX empty measurements have one primary entry and passport expands inside t
  await expect(editor.getByRole('button',{name:'Сохранить замеры',exact:true})).toBeVisible();
  await expect(editor.getByLabel('Высота, мм',{exact:true})).toBeVisible();
  await page.goBack();
- await card.getByRole('tab',{name:'Заказ',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await card.locator('#oc-management > summary').click();
  const object=card.locator('#oc-info > [data-pass-group="object"]');
  const heading=object.locator('summary .oc-section-name');
@@ -474,10 +476,10 @@ for(const width of [320,375,390,430,1024]){
   await page.locator('[data-orders-open]').first().click();
   const card=page.locator('#ot-order-card');
   const tabs=card.getByRole('tab');
-  await expect(tabs).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
+  await expect(tabs).toHaveText(['Обзор','Расчёт','Ход работ','Финансы']);
   await expect(tabs.first()).toHaveAttribute('aria-selected','true');
   await expect(card.locator('#oc-management')).toBeVisible();
-  for(const [tab,section] of [['Расчёт','#oc-sheet .cc-head'],['Работы','#oc-progress'],['Деньги','#oc-cash-panel'],['Заказ','#oc-management']]){
+  for(const [tab,section] of [['Расчёт','#oc-sheet .cc-head'],['Ход работ','#oc-progress'],['Финансы','#oc-cash-panel'],['Обзор','#oc-management']]){
    const button=card.getByRole('tab',{name:tab,exact:true});
    await button.click();
    await expect(button).toHaveAttribute('aria-selected','true');
@@ -1034,7 +1036,7 @@ for(const [title,fields,source,price,before,after] of [
  ['missing cost',{quoteDraftsV1:previewDraft,importedCostsV1:[]},'черновик КП',9000,null,null],
 ])test('DEV-003 manual materials preview resolves '+title+' via constructor',async({page})=>{
  const card=await openManualPreviewOrder(page,fields,390);
- await card.getByRole('tab',{name:'Заказ',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await openOrderConstructor(page);
  const step=page.locator('#ot-project-constructor');
  await step.getByRole('combobox',{name:'Этап конструктора'}).selectOption('cut');
@@ -1073,15 +1075,15 @@ for(const width of [320,360,375,390,412,430,1024]){
   await expect(summary.locator('button[data-oc-fin]')).toHaveCount(4);
   expect(totals).toMatch(/Начислено|Цена по КП/);
   for(const label of ['Получено','Мне должны','Я должен'])expect(totals).toContain(label);
-  for(const name of ['Расчёт','Работы','Деньги','Заказ']){
+  for(const name of ['Расчёт','Ход работ','Финансы','Обзор']){
    const tab=card.getByRole('tab',{name,exact:true});
    await tab.click();
-   if(name==='Деньги')await openCardFinance(page);
+   if(name==='Финансы')await openCardFinance(page);
    await expect(tab).toHaveAttribute('aria-selected','true');
    expect(await card.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
    expect(await summary.textContent()).toBe(totals);
-   if(name==='Расчёт'||name==='Работы')await expect(summary).toBeHidden();
+   if(name==='Расчёт'||name==='Ход работ')await expect(summary).toBeHidden();
    else {
     await expect(summary).toBeVisible();
     for(const metric of await summary.locator('button[data-oc-fin]').all()){
@@ -1211,8 +1213,14 @@ for(const width of [320,390,430]){
   const measure=page.getByRole('dialog',{name:'Окна и размеры',exact:true});
   await expect(measure).toBeVisible();
   await expect(page).toHaveURL(/#order-ux03-production\/measurements$/);
-  await measure.getByLabel('Длина детали, мм',{exact:true}).fill('700');
-  await measure.getByRole('button',{name:'Вставить замеры из чата',exact:true}).click();
+  const length=measure.getByLabel('Длина детали, мм',{exact:true});
+  await length.fill('700');
+  const paste=measure.getByRole('button',{name:'Вставить замеры из чата',exact:true});
+  page.once('dialog',d=>d.dismiss());
+  await paste.click();
+  await expect(length).toHaveValue('700');
+  page.once('dialog',d=>d.accept());
+  await paste.click();
   const imported=page.getByRole('dialog',{name:'Импорт замеров',exact:true});
   await expect(imported).toBeVisible();
   await expect(measure).toBeHidden();
@@ -1321,26 +1329,26 @@ for(const width of [320,390,1024]){
    await expect(tab(parent)).toHaveAttribute('aria-selected','true');
    expect(await card.evaluate(el=>el.scrollTop)).toBe(position);
   }
-  await visit(card.locator('#oc-volume'),'Окна и размеры','Заказ',true);
+  await visit(card.locator('#oc-volume'),'Окна и размеры','Обзор',true);
   await card.locator('#oc-plan-link').click();
   await expect(tab('Расчёт')).toHaveAttribute('aria-selected','true');
   await expect(card.locator('[data-calc-costs]>summary')).toBeFocused();
   await expect(card.locator('[data-calc-costs]')).toHaveAttribute('open','');
-  await tab('Заказ').click();
+  await tab('Обзор').click();
   const documents=card.locator('[data-oc-section="docs"] [data-oc-route="docs"]');
-  await visit(documents,'Предпросмотр PDF','Заказ',true);
+  await visit(documents,'Предпросмотр PDF','Обзор',true);
   await tab('Расчёт').click();
   const measure=await calculationSection(page,'measure');
   await visit(measure.locator('[data-oc-route=plan]'),'Листы и затраты','Расчёт',true);
   const docs=await calculationSection(page,'docs');
   await visit(docs.locator('[data-oc-route=docs]'),'Предпросмотр PDF','Расчёт',false);
-  await tab('Заказ').click();
+  await tab('Обзор').click();
   const wizard=card.locator('[data-oc-route="constructor"]');
   await openOrderConstructor(page);
   await card.getByRole('button',{name:/^Далее ·/}).click();
   await page.goBack();
   await expect(wizard).toBeFocused();
-  await expect(tab('Заказ')).toHaveAttribute('aria-selected','true');
+  await expect(tab('Обзор')).toHaveAttribute('aria-selected','true');
   await openCardFinance(page);
   const details=card.locator('#oc-full .oc-finance-details');
   await expect(details.getByText(/Зарплата начислена/)).toBeHidden();
@@ -1397,6 +1405,7 @@ test('first window previews measured length, preserves draft on advanced entry a
  await expect(editor.locator('.wm-type[open]').last()).toHaveAttribute('data-geometry-mode','advanced');
  await expect(editor.getByLabel('Длина детали, мм',{exact:true}).first()).toHaveValue('1500');
  await page.goBack();
+ await editor.getByRole('alertdialog').getByText('Выйти без сохранения').click();
  await expect(start).toBeFocused();
  expect(await read()).toEqual(before);
  await start.click();
@@ -1439,7 +1448,8 @@ test('consecutive windows show the order total and close without saving an unfin
  await more.click();await height.fill('700');
  await d.getByRole('button',{name:'Другая форма или разные глубины'}).click();
  await expect(d.getByLabel('Длина детали, мм',{exact:true}).filter({visible:true}).first()).toHaveValue('700');
- await page.goBack();await expect(d).toHaveCount(0);
+ await page.goBack();
+ await d.getByRole('alertdialog').getByText('Выйти без сохранения').click();await expect(d).toHaveCount(0);
  await page.reload();
  await expect(page.locator('#oc-volume')).toContainText('7 п.м.');
  const data=await page.evaluate(()=>window.otDatabaseSnapshot());
@@ -1468,7 +1478,8 @@ test('resume measurements from the overview without changing the saved catalog o
  await expect(dlg.getByRole('heading')).toHaveText('Окно 2');
  await expect(dlg.getByRole('status')).toHaveText('Сохранено в заказе · 2,4 п.м.');
  await dlg.getByLabel('Высота, мм',{exact:true}).fill('1200');
- await page.goBack();await expect(add).toBeFocused();
+ await page.goBack();
+ await dlg.getByRole('alertdialog').getByText('Выйти без сохранения').click();await expect(add).toBeFocused();
  expect(await read()).toEqual(before);
  await add.click();
  for(const [label,value] of [['Высота, мм','1200'],['Ширина, мм','1000'],['Глубина откоса, мм','200']])
@@ -1701,7 +1712,7 @@ test('measurement-driven costs preserve manual resource and wage edits while cus
  const before=(await read()).orders[0];
  expect(before.quoteVersionsV1[0]).toMatchObject({total:9500,rows:[['Работы по договору','п.м.',10,950]]});
  await planning.getByRole('button',{name:'Закрыть',exact:true}).click();
- await card.getByRole('tab',{name:'Заказ',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await card.getByRole('button',{name:'Добавить окно',exact:true}).click();
  await saveWindow('1000','5');
  await expect(card.locator('#oc-volume')).toContainText('19 п.м.');
@@ -1782,7 +1793,7 @@ test('historical imported labour uses measured metres only after linking and kee
  await dialog.getByRole('button',{name:'Сохранить плановые затраты',exact:true}).click();
  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
  await expect(costs).toHaveText(/3\s400 ₽/);
- await card.getByRole('tab',{name:'Заказ',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await card.getByRole('button',{name:'Добавить окно',exact:true}).click();
  const windowEditor=page.getByRole('dialog',{name:'Окна и размеры'});
  for(const [label,value] of [['Высота, мм','1000'],['Ширина, мм','1000'],['Глубина откоса, мм','200']]){
@@ -1975,6 +1986,7 @@ test('XPS r8 edits arc and segment settings in a detached window copy',async({pa
  await copy.click();
  await editor.getByLabel('Подъём дуги',{exact:true}).first().fill('150');
  await editor.getByRole('button',{name:'Отмена',exact:true}).click();
+ await editor.getByRole('alertdialog').getByText('Выйти без сохранения').click();
  expect(await read()).toEqual(fixture);
  await copy.click();
  await editor.getByLabel('Название типа',{exact:true}).fill('Копия арки');
@@ -3161,7 +3173,7 @@ test('client PDF optionally prints versioned dimensions and sketches for both qu
  const card=page.locator('#ot-order-card'),planning=page.locator('dialog[data-order-planning][open]');
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const open=async()=>{await page.goto('http://127.0.0.1:8080/');await page.locator('[data-orders-open="'+id+'"]').click();};
- const docs=async()=>{await card.getByRole('tab',{name:'Заказ',exact:true}).click();await card.locator('[data-oc-section=docs] [data-oc-route=docs]').click();};
+ const docs=async()=>{await card.getByRole('tab',{name:'Обзор',exact:true}).click();await card.locator('[data-oc-section=docs] [data-oc-route=docs]').click();};
  const render=async()=>{
   await page.evaluate(()=>window.geometryPDF={lines:[],sketches:0});
   await planning.getByRole('button',{name:'Открыть предпросмотр',exact:true}).click();
@@ -3176,7 +3188,7 @@ test('client PDF optionally prints versioned dimensions and sketches for both qu
  const frozen=(await read()).orders[0].calcPacketsV1.at(-1);
  expect(frozen.spec.rows[0]).toMatchObject({name:'Учебное окно А',width:1280,height:1460});
  await planning.getByRole('button',{name:'Закрыть',exact:true}).click();
- await card.getByRole('tab',{name:'Заказ',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await card.getByRole('button',{name:'Добавить окно',exact:true}).click();
  const measurement=page.getByRole('dialog',{name:'Окна и размеры'});
  await measurement.getByLabel('Высота, мм',{exact:true}).fill('1777');
@@ -3256,7 +3268,7 @@ test('manual customer conditions are frozen per quote version without operationa
   await (await quoteEditorButton(page)).click();
  };
  const docs=async()=>{
-  await card.getByRole('tab',{name:'Заказ',exact:true}).click();
+  await card.getByRole('tab',{name:'Обзор',exact:true}).click();
   await card.locator('[data-oc-section=docs] [data-oc-route=docs]').click();
  };
  const original='Аванс после согласования заявки.\nОстаток после приёмки.';

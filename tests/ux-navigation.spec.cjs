@@ -17,7 +17,7 @@ async function start(page,width,withDraft=true){
  const card=page.locator('#ot-order-card');
  const tab=name=>card.getByRole('tab',{name,exact:true});
  const openWizard=async()=>{
-  await tab('Заказ').click();
+  await tab('Обзор').click();
   const management=card.locator('#oc-management');
   if(!await management.evaluate(d=>d.open))await management.locator(':scope > summary').click();
   await card.locator('#oc-constructor').click();
@@ -29,7 +29,7 @@ async function start(page,width,withDraft=true){
 for(const width of [320,430,1024]){
  test('Shared sill editor restores its own card or constructor origin at '+width+'px',async({page})=>{
   const {card,tab,openWizard,wizard,before}=await start(page,width);
-  await expect(card.getByRole('tab')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
+  await expect(card.getByRole('tab')).toHaveText(['Обзор','Расчёт','Ход работ','Финансы']);
   await tab('Расчёт').click();
   const measure=card.locator('[data-calc-section="measure"]');
   await measure.locator(':scope > summary').click();
@@ -100,12 +100,12 @@ test('Saved card routes from the previous console select the right primary tab w
  const {card,tab,before}=await start(page,320);
  const nav=card.locator('#oc-console');
  for(const [route,view,section] of [
-  [{pane:'finance'},'transactions','Деньги'],
-  [{pane:'finance',consoleView:'finance'},'finance','Деньги'],
-  [{consoleView:'analysis'},'analysis','Деньги'],
-  [{consoleView:'progress'},'progress','Работы'],
+  [{pane:'finance'},'transactions','Финансы'],
+  [{pane:'finance',consoleView:'finance'},'finance','Финансы'],
+  [{consoleView:'analysis'},'analysis','Финансы'],
+  [{consoleView:'progress'},'progress','Ход работ'],
   [{consoleView:'quote'},'quote','Расчёт'],
-  [{},'overview','Заказ'],
+  [{},'overview','Обзор'],
  ]){
   await page.evaluate(route=>{
    const key='otkos31RoutesV1261';
@@ -153,25 +153,25 @@ for(const width of [320,390,430]){
  test('Money restores its journal and folds it back without duplicate estimate actions or database changes at '+width,async({page})=>{
   const {card,tab,before}=await start(page,width,false);
   const disclosure=card.getByRole('button',{name:'Транзакции',exact:true});
-  await expect(card.getByRole('tab')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
+  await expect(card.getByRole('tab')).toHaveText(['Обзор','Расчёт','Ход работ','Финансы']);
   await expect(disclosure).toBeHidden();
-  await tab('Деньги').click();
+  await tab('Финансы').click();
   await expect(disclosure).toHaveAttribute('aria-expanded','false');
   await expect(card.getByRole('button',{name:'Открыть расчёт',exact:true})).toHaveCount(0);
   await disclosure.click();
   await expect(card.locator('#az-app.az-inline')).toBeVisible();
   await expect(disclosure).toHaveAttribute('aria-expanded','true');
   await page.reload();
-  await expect(tab('Деньги')).toHaveAttribute('aria-selected','true');
+  await expect(tab('Финансы')).toHaveAttribute('aria-selected','true');
   await expect(disclosure).toHaveAttribute('aria-expanded','true');
   await expect(card.locator('#az-app.az-inline')).toBeVisible();
   await disclosure.click();
   await expect(disclosure).toHaveAttribute('aria-expanded','false');
-  await expect(tab('Деньги')).toHaveAttribute('aria-selected','true');
+  await expect(tab('Финансы')).toHaveAttribute('aria-selected','true');
   await expect(card.locator('#oc-cash-panel')).toBeVisible();
   await expect(page.locator('#az-app')).toBeHidden();
-  await tab('Заказ').click();
-  await expect(tab('Заказ')).toHaveAttribute('aria-selected','true');
+  await tab('Обзор').click();
+  await expect(tab('Обзор')).toHaveAttribute('aria-selected','true');
   await expect(card.locator('#oc-management')).toBeVisible();
   await expect(page.locator('#az-app')).toBeHidden();
   await expect(card.locator('#oc-add-window')).toBeInViewport();

@@ -709,7 +709,7 @@ test('saving target margin before sales rows survives reopening and reload, whil
  await page.reload();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
  await expect(card.locator('[data-oc-quote-history] [data-saved-pricing]')).toContainText(/32\s496,03/);
- await card.getByRole('tab',{name:'Заказ',exact:true}).click();
+ await card.getByRole('tab',{name:'Обзор',exact:true}).click();
  await expect(card.locator('#oc-profit')).not.toContainText(/32\s496,03/);
  await expect(card.locator('[data-oc-quote-history]')).toBeHidden();
  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();

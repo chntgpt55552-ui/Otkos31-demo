@@ -178,7 +178,7 @@ window.OtR05Quote=(()=>{
     advance.textContent=rub(deposit/100);balance.textContent=rub((cents-deposit)/100);
    }
   }
-  return {check,dirty,reset,update};
+  return {check,dirty,reset,update,terms};
  }
  return {mount};
 })();

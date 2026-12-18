@@ -94,3 +94,41 @@ test('R05 linked simple presentation is read-only and preserves existing handwri
  await expect(action('Расширенное')).toHaveAttribute('aria-pressed','true');
  expect(await db(page)).toEqual(before);
 });
+
+test('R05 switching quote form keeps all rows above payment terms',async({page})=>{
+ const {sheet,action,terms,before}=await setup(page,{
+  extended:[['Материалы','шт.',2,2200],['Установка','м',8,300]]
+ },320);
+ for(const [title,count] of [['Расширенное',2],['Простое',3]]){
+  await action(title).click();
+  await expect(sheet.locator('[data-cc-sale-group]')).toHaveCount(count);
+  await expect(terms).toBeVisible();
+  await expect(sheet.locator('.r05-quote-terms ~ [data-cc-sale-group]')).toHaveCount(0);
+ }
+ expect(await db(page)).toEqual(before);
+});
+
+test('R05 browser Back, Escape and Close dismiss only the customer quote before the card',async({page})=>{
+ const {action,amount,before}=await setup(page,{},360);
+ const preview=page.getByRole('dialog',{name:'КП для клиента'});
+ const card=page.locator('#ot-order-card');
+ for(const method of ['Back','Escape','Close','Back with draft']){
+  if(method==='Back with draft')await amount.fill('15');
+  await action('КП для клиента').click();
+  await expect(preview).toBeVisible();
+  if(method==='Escape')await page.keyboard.press('Escape');
+  else if(method==='Close')await preview.getByRole('button',{name:'Закрыть'}).click();
+  else await page.goBack();
+  await expect(preview).toBeHidden();
+  await expect(amount).toBeVisible();
+  await expect(card.locator('#oc-notice')).toBeHidden();
+ }
+ await expect(amount).toHaveValue('15');
+ await page.goBack();
+ await expect(card.locator('#oc-notice')).toBeVisible();
+ await expect(amount).toHaveValue('15');
+ await action('Отменить правки').click();
+ await page.goBack();
+ await expect(card).toBeHidden();
+ expect(await db(page)).toEqual(before);
+});

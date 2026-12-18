@@ -73,9 +73,12 @@ function pricePanel({top,order,editable,activeMode,el,refresh,rub,num}){
   result.parentElement.firstChild.textContent=fixed?'Договорная цена':'Рекомендуемая цена';
   result.textContent=fixed?rub(current.saved.value):'—';
   hint.className='';
+  const tax=quoteValid&&p.quoteVat!==current.vat?
+   'НДС в КП '+num(p.quoteVat)+' %, в подборе '+num(current.vat)+' %. ':
+   current.vat?'НДС '+num(current.vat)+' %. ':'';
   hint.textContent=cents==null?'Уточните затраты для подбора цены.':!p.hasQuote?'Укажите позиции КП.':
-   fixed?'Договорная цена сохранена.':(current.split?'Разбивка комиссии сохранена. ':'')+
-    (current.vat?'НДС '+num(current.vat)+' %. ':'')+'Подбор не меняет цены в КП.';
+   fixed?tax+'Договорная цена сохранена.':(current.split?'Разбивка комиссии сохранена. ':'')+
+    tax+'Подбор не меняет цены в КП.';
   let next;
   for(const [key,s] of states){
    if(!changed(s)&&(s!==current||!s.target||cents==null))continue;
@@ -101,6 +104,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
  editable,imported,variant,variantFor,el,button,procure,rub,num,pct,refresh,activeMode}){
  if(!saleSummary||!salePreview)return;
  const stock=root.OtR05Materials?.snapshot(order);
+ const baseUnits=new Map(stock?.items.map(m=>[m.id,m.unit]));
  const nodes=[],links=[];
  const text=x=>String(x).trim().toLowerCase().replace(/\s+/g,' ');
  const key=(name,unit)=>JSON.stringify([text(name),text(unit)]);
@@ -242,7 +246,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    entry.info=info;
    if(!info?.materialId||!info.unitFactor)continue;
    const acc=totals.get(info.materialId)??{n:0,demand:0};
-   acc.n++;acc.demand+=qty/info.unitFactor;totals.set(info.materialId,acc);
+   acc.n++;acc.last=entry;acc.demand+=qty/info.unitFactor;totals.set(info.materialId,acc);
   }
   for(const entry of links){
    const {r,materials,amount,inputs,sale}=entry;
@@ -259,7 +263,10 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    }
    if(entry.pair&&entry.pair.plan.field.input.value!==entry.pair.sold.value)entry.pair.same.checked=false;
    const combined=totals.get(entry.info?.materialId);
-   const a=combined?.n>1?stock.lookup({...r,qty:combined.demand*entry.info.unitFactor}):entry.info;
+   // Report one total in the base unit, on the last row for this material.
+   const grouped=combined?.n>1;
+   const unit=grouped?baseUnits.get(entry.info.materialId):r.unit;
+   const a=grouped?stock.lookup({...r,unit,qty:combined.demand}):entry.info;
    const source=inputs.some(i=>i.field.col===3&&i.field.resetNorm)?a?.source:r.priceSource;
    const label=price==null?'Нужна цена':manual?'Цена вручную':imported?'Цена из сметы':
     ({warehouse:'Средневзвешенная цена склада',order:'Закупка по заказу',manual:'Цена вручную',catalog:'Расценка сметы'})[source]??'Цена сметы';
@@ -268,8 +275,8 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    if(a){
     const line=entry.stock;
     line.classList.toggle('r05-low',a.deficit>0);
-    const show=n=>num(n)+' '+r.unit;
-    line.textContent=a.available==null?a.reason:(combined?.n>1?'По всем строкам · ':'')+[
+    const show=n=>num(n)+' '+unit;
+    line.textContent=a.available==null?a.reason:(grouped?'По всем строкам · ':'')+[
      (a.direct?'По заказу ':'На складе ')+show(a.available),
      a.consumed?'выдано '+show(a.consumed):'',a.incoming?'ожидается '+show(a.incoming):'',
      a.deficit===0?'хватает':'',
@@ -278,9 +285,9 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    }
    entry.quantity.textContent=qty==null?'—':root.OtOrderPlanning.quoteDecimal(qty)+' '+r.unit;
    entry.unitPrice.textContent=price==null?'—':rub(price);
-   const shortage=materials&&a?.deficit>0;
+   const shortage=materials&&a?.deficit>0&&(!grouped||combined.last===entry);
    entry.deficit.hidden=!shortage;
-   entry.deficit.textContent=shortage?'Дефицит '+num(a.deficit)+' '+r.unit:'';
+   entry.deficit.textContent=shortage?(grouped?'Общий дефицит ':'Дефицит ')+num(a.deficit)+' '+unit:'';
    amount.textContent='—';
    if(sale)entry.delta.textContent='';
    if(price==null||qty==null)continue;

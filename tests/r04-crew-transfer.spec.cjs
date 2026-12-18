@@ -182,7 +182,7 @@ test('P0 crew switch protects typed custody, then two crews settle a real purcha
   }
  };
  await change('Исполнено'); await change('Закрыто',true);
- await page.locator('#oc-console').getByRole('tab',{name:'Деньги',exact:true}).tap();
+ await page.locator('#oc-console').getByRole('tab',{name:'Финансы',exact:true}).tap();
  await page.locator('#oc-cash-panel [data-pay-stage]').tap();
  const progress=page.locator('#oc-progress');
  await expect(progress.getByLabel('Сумма выплаты').filter({visible:true})).toHaveValue('200');
@@ -190,7 +190,7 @@ test('P0 crew switch protects typed custody, then two crews settle a real purcha
  page.once('dialog',d=>d.accept());
  await progress.getByRole('button',{name:'Записать выплату'}).filter({visible:true}).tap();
  await change('Закрыто',true);
- await page.locator('#oc-console').getByRole('tab',{name:'Деньги',exact:true}).tap();
+ await page.locator('#oc-console').getByRole('tab',{name:'Финансы',exact:true}).tap();
  await page.getByRole('button',{name:/Внести оплату/}).tap();
  const modal=page.locator('#az-modal');
  await modal.locator('#az-use-balance').tap();

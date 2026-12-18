@@ -23,7 +23,7 @@ test('R04 overview moves a single validated status control and protects the pass
  await note.fill('Вторая запись');
  await card.getByRole('tab',{name:'Расчёт',exact:true}).tap();
  await expect(card.locator('#oc-note-message')).toContainText('Сохраните');
- await expect(card.getByRole('tab',{selected:true})).toHaveText('Заказ');
+ await expect(card.getByRole('tab',{selected:true})).toHaveText('Обзор');
  await expect(note).toBeVisible();
  await card.locator('#oc-note-cancel').tap();
  await expect(note).toHaveValue('Первая запись');

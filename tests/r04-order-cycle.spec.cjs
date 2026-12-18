@@ -21,9 +21,8 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
  const read=()=>page.evaluate(()=>window.otDatabaseSnapshot());
  const tap=(name,root=page)=>root.getByRole('button',{name,exact:true}).tap();
  const section=async name=>{
-  const label=compact?({'Деньги':'Финансы','Работы':'Ход работ'}[name]||name):name;
-  await page.locator('#oc-console').getByRole('tab',{name:label,exact:true}).tap();
-  if(compact&&name==='Деньги'&&await page.locator('#r06-money-tools').getAttribute('aria-expanded')==='false')
+  await page.locator('#oc-console').getByRole('tab',{name,exact:true}).tap();
+  if(compact&&name==='Финансы'&&await page.locator('#r06-money-tools').getAttribute('aria-expanded')==='false')
    await page.locator('#r06-money-tools').tap();
  };
  const panel=page.locator('#oc-progress'),form=page.locator('dialog.ot-stage');
@@ -33,7 +32,7 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
   await d.accept(text);
  });
  const payment=async(amount,purpose)=>{
-  await section('Деньги');
+  await section('Финансы');
   await page.getByRole('button',{name:/Внести оплату/}).tap();
   if(purpose==='Аванс')await modal.locator('#az-amount').fill(String(amount));
   else await modal.locator('#az-use-balance').tap();
@@ -73,7 +72,7 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
  await tap('Передать в работу');
  await expect(page.locator('#oc-plan-link small')).toHaveText('Себестоимость по плану');
  await payment(4000,'Аванс');
- await section('Работы');
+ await section('Ход работ');
  for(let i=1;i<=2;i++){
   await expect(panel.getByRole('button',{name:'Конструкции',exact:true})).toHaveAttribute('aria-pressed','true');
   const fact=panel.locator('[data-progress-fact]').first();
@@ -147,10 +146,10 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
  await expect(costs.locator('b')).toHaveText('4 920,00 ₽');
  await expect(page.locator('#oc-forecast-link b')).toHaveText('5 080,00 ₽');
  await expect(page.locator('#oc-plan-basis')).toHaveText('Факт по журналу');
- if(compact)await section('Деньги');else await costs.tap();
+ if(compact)await section('Финансы');else await costs.tap();
  await expect(page.locator('#oc-console-finance')).toHaveAttribute('aria-selected','true');
  await change('Закрыто',true);
- await section('Деньги');
+ await section('Финансы');
  await page.locator('#oc-cash-panel [data-pay-stage]').tap();
  await expect(panel.getByLabel('Сумма выплаты')).toHaveValue(partial?'999.75':'1500');
  await panel.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});

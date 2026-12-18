@@ -320,7 +320,7 @@ test('Order console opens the same editable sections and work journal without mu
  const card=await open(page,320,()=>{});
  const before=await read(page);
  const console=card.locator('#oc-console');
- await expect(console.getByRole('tab')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
+ await expect(console.getByRole('tab')).toHaveText(['Обзор','Расчёт','Ход работ','Финансы']);
  await expect(console.getByRole('button')).toHaveCount(0);
  await chooseCardView(page,'materials');
  await expect(console.getByRole('button')).toHaveText(['Калькулятор','Материалы','Ещё']);
@@ -345,15 +345,15 @@ for(const width of [320,390,430]){
   const plan=card.locator('#oc-profit'),nav=card.locator('#oc-console');
   await expect(plan.locator('.oc-metric small')).toHaveText(['Стоимость заказа','Плановая прибыль','Себестоимость','Маржа до налогов']);
   await expect(plan.locator('.oc-metric b')).toHaveText(['2 525,00 ₽','1 172,50 ₽','1 352,50 ₽','46,44 %']);
-  await expect(nav.getByRole('tab')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
-  await expect(nav.getByRole('tab',{selected:true})).toHaveText('Заказ');
+  await expect(nav.getByRole('tab')).toHaveText(['Обзор','Расчёт','Ход работ','Финансы']);
+  await expect(nav.getByRole('tab',{selected:true})).toHaveText('Обзор');
   await expect(nav.getByRole('button')).toHaveCount(0);
   const checkTargets=async()=>expect(await nav.locator('button:visible').evaluateAll(buttons=>buttons.every(b=>
    b.getBoundingClientRect().height>=48&&b.scrollWidth<=b.clientWidth+1))).toBe(true);
   await checkTargets();
   expect(await card.evaluate(c=>c.querySelector('#oc-profit').getBoundingClientRect().bottom<=c.querySelector('#oc-console').getBoundingClientRect().top)).toBe(true);
   const choose=async name=>{
-   const role=['Заказ','Расчёт','Работы','Деньги'].includes(name)?'tab':'button';
+   const role=['Обзор','Расчёт','Ход работ','Финансы'].includes(name)?'tab':'button';
    const b=nav.getByRole(role,{name,exact:true});
    if(role==='button'&&await b.count()===0)await nav.locator('#oc-calc-more').click();
    await b.click();
@@ -384,7 +384,7 @@ for(const width of [320,390,430]){
   await field.fill('200');
   await expect(plan.locator('#oc-plan-link b')).toHaveText('1 372,50 ₽');
   await expect(plan.locator('#oc-forecast-link b')).toHaveText('1 152,50 ₽');
-  await nav.getByRole('tab',{name:'Деньги',exact:true}).click();
+  await nav.getByRole('tab',{name:'Финансы',exact:true}).click();
   await expect(card.locator('#oc-notice')).toBeVisible();
   await expect(nav.getByRole('tab',{selected:true})).toHaveText('Расчёт');
   await expect(nav.locator('[aria-current=true]')).toHaveText('Материалы');
@@ -401,20 +401,20 @@ for(const width of [320,390,430]){
   await expect(card.locator('[data-cc-field=quote-0-3]')).toBeVisible();
   await choose('Документы');
   await expect(card.locator('[data-calc-section=docs] [data-oc-route=docs]')).toBeVisible();
-  await choose('Работы');
+  await choose('Ход работ');
   await expect(card.locator('#oc-progress')).toHaveJSProperty('open',true);
   await expect(nav.getByRole('button')).toHaveCount(0);
-  await choose('Деньги');
+  await choose('Финансы');
   await expect(nav.getByRole('button')).toHaveCount(2);
   await checkTargets();
   await choose('Аналитика');
-  await expect(nav.getByRole('tab',{selected:true})).toHaveText('Деньги');
+  await expect(nav.getByRole('tab',{selected:true})).toHaveText('Финансы');
   await expect(card.locator('.cc-report')).toBeVisible();
-  await choose('Деньги');
+  await choose('Финансы');
   await expect(card.locator('#oc-full')).toBeVisible();
   await choose('Транзакции');
   await expect(card.locator('#az-app.az-inline')).toBeVisible();
-  await choose('Заказ');
+  await choose('Обзор');
   await expect(card.locator('#az-app')).toHaveCount(0);
   expect(await read(page)).toEqual(before);
  });
@@ -438,9 +438,9 @@ test('Console keeps the active section across PDF, cutting and reload without du
  await page.goBack();
  await expect(cut).toBeFocused();
  await expect(supplier).toBeVisible();
- await nav.getByRole('tab',{name:'Деньги',exact:true}).click();
+ await nav.getByRole('tab',{name:'Финансы',exact:true}).click();
  await page.reload();
- await expect(nav.getByRole('tab',{name:'Деньги',exact:true})).toHaveAttribute('aria-current','true');
+ await expect(nav.getByRole('tab',{name:'Финансы',exact:true})).toHaveAttribute('aria-current','true');
  await expect(card.locator('#az-app')).toHaveCount(0);
  await nav.getByText('Транзакции',{exact:true}).click();
  await expect(card.locator('#az-app')).toBeVisible();

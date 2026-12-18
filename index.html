@@ -645,10 +645,10 @@ dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);ma
  <div id="oc-plan-basis"></div>
  <nav id="oc-console" aria-label="Разделы заказа">
   <div class="oc-tabs" role="tablist" aria-label="Карточка заказа">
-   <button type="button" role="tab" id="oc-tab-overview" data-oc-tab="overview" data-view="overview" aria-controls="oc-tab-content"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-8H9v8H3Z"/></svg>Заказ</button>
+   <button type="button" role="tab" id="oc-tab-overview" data-oc-tab="overview" data-view="overview" aria-controls="oc-tab-content"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-8H9v8H3Z"/></svg>Обзор</button>
    <button type="button" role="tab" id="oc-tab-calculation" data-oc-tab="calculation" data-view="calculation" aria-controls="oc-tab-content"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 7h8M8 12h.2m3.8 0h.2m3.8 0h.2M8 17h.2m3.8 0h.2m3.8 0h.2"/></svg>Расчёт</button>
-   <button type="button" role="tab" id="oc-console-progress" data-oc-tab="progress" data-view="progress" aria-controls="oc-tab-content"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12M3 11h7M3 17h4m4-2 3 3 7-9"/></svg>Работы</button>
-   <button type="button" role="tab" id="oc-console-finance" data-oc-tab="finance" data-view="finance" aria-controls="oc-tab-content"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V3L5 6q-2 .4-2 2v10q0 2 2 2h16V7H4m17 4h-5a2 2 0 0 0 0 5h5"/></svg>Деньги</button>
+   <button type="button" role="tab" id="oc-console-progress" data-oc-tab="progress" data-view="progress" aria-controls="oc-tab-content"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12M3 11h7M3 17h4m4-2 3 3 7-9"/></svg>Ход работ</button>
+   <button type="button" role="tab" id="oc-console-finance" data-oc-tab="finance" data-view="finance" aria-controls="oc-tab-content"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 7V3L5 6q-2 .4-2 2v10q0 2 2 2h16V7H4m17 4h-5a2 2 0 0 0 0 5h5"/></svg>Финансы</button>
   </div>
   <div class="oc-actions" data-oc-tools="calculation" role="group" aria-label="Инструменты расчёта" hidden>
    <button type="button" data-view="calculator">Калькулятор</button>
@@ -675,7 +675,7 @@ dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);ma
 <div>Выполнено / план <b id="r06-done"></b></div><div>Осталось <b id="r06-left"></b></div>
 <small id="r06-partial">Только работы с известной единицей</small></div>
 <section id="r06-main" aria-label="Сводка заказа">
- <button data-r06-go="progress"><span>Ход работ<progress id="r06-work-bar" max="100" aria-label="Выполнение"></progress></span><b id="r06-work-value"></b></button>
+ <button data-r06-go="progress"><span>Ход работ<small id="r06-work-scope"></small><progress id="r06-work-bar" max="100" aria-label="Выполнение"></progress></span><b id="r06-work-value"></b></button>
  <button data-r06-go="calculator"><span>Расчёт<small id="r06-basis"></small></span><b id="r06-result"></b></button>
  <button data-r06-go="materials"><span>Материалы</span><b id="r06-stock"></b></button>
  <details id="r06-windows"><summary><span>Замеры и раскрой</span><b id="r06-measure"></b></summary>
@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.28';
+window.otVersion = '127-preview31.50.29';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -990,6 +990,7 @@ const otNavigation = (() => {
   const child=screen==='card'&&top?.screen==='card'&&data.parentCard===String(top.id)&&String(data.id)!==String(top.id);
   const source=screen==='finance'&&top?.screen==='finance'&&data.journalReturn?.id===String(top.id)&&String(data.id)!==String(top.id);
   if (screen === top?.screen && !replace && !child && !source) return;
+  if(controllers.get(top?.screen)?.canOpen?.(screen,child)===false)return;
   const previous = current;
   const next = [...(replace ? current.slice(0, -1) : current), {screen, ...data}];
   try {
@@ -1003,7 +1004,10 @@ const otNavigation = (() => {
 
  function back(screen) {
   if (pendingBack || current.at(-1)?.screen !== screen) return Promise.resolve();
-  if (localHistory) { display(current.slice(0, -1)); return Promise.resolve(); }
+  if (localHistory) {
+   if(screen!=='card'||controllers.get(screen).canLeave())display(current.slice(0,-1));
+   return Promise.resolve();
+  }
   const done = new Promise(resolve => { pendingBack = resolve; });
   history.back();
   return done;
@@ -2290,6 +2294,13 @@ function otBindOrderNote(order){
  };
  update();
 }
+// A tab switch keeps live work inputs. A subproject, debt view or Back
+// replaces the card, so ask before dropping even an incomplete numeric edit.
+function otConfirmProgressLeave(){
+ const fields=$('oc-progress').querySelectorAll('[data-progress-fact]');
+ return !Array.from(fields).some(input=>input.value!==''||input.validity.badInput)||
+  confirm('Объём работ ещё не проведён. Выйти и сбросить введённые значения?');
+}
 function otAllowCardTransition(){
  if(!$('oc-note-buttons').hidden){
   $('oc-note-message').textContent='Сохраните или отмените примечание перед переходом.';
@@ -2346,10 +2357,6 @@ function otBriefView(view){
  if(save)save.textContent=brief&&view==='calculator'?'Сохранить черновик':'Сохранить изменения';
  $('r06-expand').textContent=brief?'Подробнее':'Свернуть';
  $('r06-expand').setAttribute('aria-expanded',String(!brief));
- const labels=brief?['Обзор','Расчёт','Ход работ','Финансы']:['Заказ','Расчёт','Работы','Деньги'];
- card.querySelectorAll('#oc-console [role=tab]').forEach((tab,i)=>{
-  if(tab.lastChild.textContent!==labels[i])tab.lastChild.textContent=labels[i];
- });
  const summary=$('oc-summary');
  summary.after($('r06-main'),$('r06-money-tools'));
  if(brief&&view==='finance'&&$('oc-cash-panel'))$('r06-money-tools').after($('oc-cash-panel'));
@@ -2835,10 +2842,24 @@ function otWorkModels(tx,db){
  return [...window.OtOrderFinanceBreakdown.workProgress(tx)].map(([work,item])=>
   ({work,item,model:window.OtOpeningProgress.read(db,work)}));
 }
+// The list and the overview use the most complete physical measure. A
+// reader can still enter individual openings without changing that scope.
 function otWorkDefault(models){
- const openings=window.otCalculationCard.progressProjection(models,'constructions');
- return openings.known?{unit:'constructions',value:openings}:
-  {unit:'metres',value:window.otCalculationCard.progressProjection(models,'metres')};
+ const project=window.otCalculationCard.progressProjection;
+ const openings=project(models,'constructions');
+ const metres=project(models,'metres');
+ const byCount=openings.percent!==null&&(metres.percent===null||openings.unknown<=metres.unknown);
+ return {unit:byCount?'constructions':'metres',value:byCount?openings:metres,openings,metres};
+}
+function otWorkPercent(p){
+ if(p.percent===null)return '—';
+ if(!p.remaining)return '100%';
+ if(p.percent>99.9)return '>99,9%';
+ if(p.percent>0&&p.percent<0.1)return '<0,1%';
+ return (p.percent>99||p.percent<1?p.percent.toLocaleString('ru-RU',{maximumFractionDigits:1}):Math.round(p.percent))+'%';
+}
+function otWorkScope(unit,p){
+ return (p.unknown?'Частично · ':'')+(unit==='constructions'?'По конструкциям':'По метрам');
 }
 function otCardJournalFacts(o){
  const tx=otScopedEntries(database.orders,database.journal,o.id,true);
@@ -2985,6 +3006,7 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
   const line=add(section,'div'),caption=add(line,'span');line.className='r04-fact-line';
   if(items)add(caption,'b',label);
   const description=add(caption,'small');
+  if(groups.size===1)description.className='r06-row-duplicate';
   const current=items?items.length-available.length:item.performed;
   const total=items?.length??item.planned;
   const calc=window.otCalculationCard;
@@ -3112,7 +3134,7 @@ function otRenderWorkRows(host,order,tx,refresh){
  for(const [work,item] of [...progress].sort((a,b)=>Number(a[1].complete)-Number(b[1].complete))){
   const owner=byId.get(String(work.orderId)),key=finance.workKey(work.orderId,work.id);
   const row=add(host,'article');row.dataset.workId=String(work.id);
-  if(owner!==order)add(row,'small',owner?.name||'Подпроект');
+  if(owner!==order)add(row,'small',owner?.name||'Подпроект').className='r06-row-duplicate';
   add(row,'strong',work.name||'Работа');
   const note=text=>{add(row,'small',text).dataset.workNote='';};
   if(!owner||!work.id||duplicates.has(String(work.id))||!item.valid||!Number.isFinite(item.planned)||
@@ -3133,6 +3155,7 @@ function otRenderWorkRows(host,order,tx,refresh){
    const refreshValue=()=>{
     const byCount=model&&mode.unit==='constructions';
     value.textContent=byCount?model.completed+' / '+model.total+' шт.':fmt(item.performed)+' / '+fmt(item.planned)+' '+work.unit;
+    if(remaining>0)add(value,'small','Осталось '+(byCount?(model.total-model.completed)+' шт.':fmt(remaining)+' '+work.unit));
    };
    refreshValue();mode.unitUpdates.push(refreshValue);
    toggle.setAttribute('aria-expanded','false');
@@ -3141,6 +3164,7 @@ function otRenderWorkRows(host,order,tx,refresh){
   if(model?.blocked)note(model.blocked);
   else if(model){
    const line=add(row,'small','Конструкции · '+model.completed+' из '+model.total+' · осталось '+(model.total-model.completed));
+   line.className='r06-row-duplicate';
    const update=()=>{line.hidden=!!panel&&mode.unit==='metres'&&window.otCalculationCard.isLinearWorkUnit(work.unit);};
    mode.unitUpdates.push(update);update();
   }
@@ -3148,6 +3172,7 @@ function otRenderWorkRows(host,order,tx,refresh){
    const volume=add(row,'div',item.adjusted&&item.planned===0?'Работа отменена':
     'Выполнено '+fmt(item.performed)+' из '+fmt(item.planned)+' '+work.unit);
    if(item.complete)volume.dataset.workComplete='';
+   if(item.planned>0)volume.className='r06-row-duplicate';
    if(model&&!model.blocked){
     const update=()=>{volume.hidden=!!panel&&mode.unit==='constructions';};mode.unitUpdates.push(update);update();
    }
@@ -3157,6 +3182,7 @@ function otRenderWorkRows(host,order,tx,refresh){
   const full=!item.complete&&item.performed>=item.planned;
   if(full)note('Весь объём учтён. Сверьте статус работы в «Транзакциях».');
   const balance=!item.complete&&!full?add(row,'small','Осталось '+fmt(remaining)+' '+work.unit):null;
+  if(balance)balance.className='r06-row-duplicate';
   if(panel&&balance&&model&&!model.blocked){
    const byMetres=document.createElement('span'),byCount=document.createElement('span');
    byMetres.textContent=balance.textContent;byCount.textContent='Осталось '+(model.total-model.completed)+' шт.';
@@ -3792,16 +3818,18 @@ function showOrderCard({id}, captureScroll = true){
  if(!sameCard)workProgress.open=false;
  const heading=document.createElement('summary');
  const workModels=otWorkModels(tx,database);
- const projection=unit=>window.otCalculationCard.progressProjection(workModels,unit);
- const initial=otWorkDefault(workModels);
+ const summaryWork=otWorkDefault(workModels);
+ const projection=unit=>unit==='constructions'?summaryWork.openings:summaryWork.metres;
  if(!hasWork)delete workProgress.dataset.progressUnit;
- else if(!sameCard||!workProgress.dataset.progressUnit)workProgress.dataset.progressUnit=initial.unit;
+ else if(!sameCard||!workProgress.dataset.progressUnit||projection(workProgress.dataset.progressUnit).percent===null)
+  workProgress.dataset.progressUnit=summaryWork.openings.percent!==null?'constructions':summaryWork.unit;
  delete workProgress.changeProgressUnit;
  const selector=document.createElement('div');selector.className='r06-progress-units';
  selector.setAttribute('role','group');selector.setAttribute('aria-label','Единица хода работ');
  const figures=document.createElement('div');figures.className='r06-progress-figures';
  const controls=[['constructions','Конструкции'],['metres','Погонные метры']].map(([unit,label])=>{
   const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.progressUnit=unit;
+  button.disabled=projection(unit).percent===null;
   button.onclick=()=>{
    if(!otAllowCardTransition()||workProgress.dataset.progressUnit===unit)return;
    if(workProgress.changeProgressUnit?.(unit)===false)return;
@@ -3823,18 +3851,21 @@ function showOrderCard({id}, captureScroll = true){
   }
   heading.append(label);
   const known=p.known&&p.percent!==null;
-  const percent=known?Math.round(p.percent)+'%':'—';
-  $('r06-work-value').textContent=hasWork?percent:workPreview.plan?'План':'Нет этапов';
-  $('r06-work-bar').hidden=!known;
-  $('r06-work-bar').value=known?p.percent:0;
-  $('r06-percent').textContent=percent;
+  const overview=summaryWork.value;
+  $('r06-work-value').textContent=hasWork?otWorkPercent(overview):workPreview.plan?'План':'Нет этапов';
+  $('r06-work-bar').hidden=overview.percent===null;
+  $('r06-work-bar').value=overview.percent??0;
+  $('r06-work-scope').textContent=overview.percent===null?'':otWorkScope(summaryWork.unit,overview);
+  $('r06-percent').textContent=(known&&p.unknown?(unit==='metres'?'Метры · ':'Конструкции · '):'')+otWorkPercent(p);
   $('r06-bar').hidden=!known;
   $('r06-bar').value=known?p.percent:0;
   $('r06-done').textContent=known?numbers(p.done)+' / '+numbers(p.plan)+' '+suffix:'—';
   $('r06-left').textContent=known?numbers(p.remaining)+' '+suffix:'—';
   $('r06-work-stats').hidden=!hasWork;
-  $('r06-work-value').title=known?suffix:'';
-  $('r06-partial').hidden=!p.unknown;
+  const scope=p.unknown?(known?'Вне расчёта '+p.unknown+' из '+workModels.length+' видов работ':'Нет общего объёма')+
+   (known&&unit!==summaryWork.unit?' · '+otWorkScope(summaryWork.unit,overview)+' '+otWorkPercent(overview):''):'';
+  $('r06-partial').hidden=!scope;
+  $('r06-partial').textContent=scope;
   figures.replaceChildren();
   if(hasWork){
    for(const [name,value] of [['План',p.plan],['Выполнено',p.done],['Осталось',p.remaining]]){
@@ -3844,7 +3875,7 @@ function showOrderCard({id}, captureScroll = true){
    }
    if(p.unknown){
     const note=document.createElement('small');note.className='r06-progress-unknown';
-    note.textContent='Только работы с известной единицей; остальные — в своём объёме.';figures.append(note);
+    note.textContent=scope;figures.append(note);
    }
   }
   for(const button of controls)button.setAttribute('aria-pressed',String(button.dataset.progressUnit===unit));
@@ -4646,7 +4677,13 @@ $('ot-order-card').addEventListener('change',e=>{if(e.target.id==='oc-same')try{
 function closeOrderCard(){ otOrderPhotoView?.destroy();otOrderPhotoView=null;const root=$('ot-order-card');root.querySelectorAll('.ot-section-card').forEach(n=>n.remove());root.classList.remove('ot-section-open');root.classList.remove('open');$('orders-screen').hidden=false;renderOrders();window.scrollTo(0,ordersScroll) }
 const knownOrderRoute = ({id}) => database.orders.some(o => String(o.id) === String(id));
 otNavigation.register('card', {
- canLeave: otAllowCardTransition,
+ canOpen(screen,child){return !(child||screen==='finance')||otConfirmProgressLeave();},
+ canLeave(){
+  // The client preview belongs to the in-memory draft, not a separate saved route.
+  const top=[...document.querySelectorAll('dialog[open]')].at(-1);
+  if(top?.classList.contains('r05-q-dialog')){top.close();return false;}
+  return otAllowCardTransition()&&otConfirmProgressLeave();
+ },
  valid: knownOrderRoute,
  hash: ({id}) => 'order-' + encodeURIComponent(id),
  show(layer){
@@ -5371,14 +5408,16 @@ function otQuickWindowEditor(order,initialKind,initialShape){
   }catch(error){preview.textContent=error.message;}
  };
  const hasInput=()=>height.value||width.value||depth.value||quantity.value!=='1'||kit.hasInput();
- const protect=window.OtOpeningKit.canEdit(database,order);
- close.onclick=otProtectMeasurementDraft(dialog,()=>protect&&(hasInput()||kit.changed()));
+ const canEditKit=window.OtOpeningKit.canEdit(database,order);
+ // A locked opening kit still permits entering measurements. Protect that draft independently.
+ const hasDraft=()=>hasInput()||kit.changed();
+ close.onclick=otProtectMeasurementDraft(dialog,hasDraft);
  const guardExit=dialog.otCanLeave;
  dialog.otCanLeave=()=>kit.collapse()?false:guardExit();
- const alternateShape=add('button',protect?'Детали':'Форма и глубины',kit.switcher);
+ const alternateShape=add('button',canEditKit?'Детали':'Форма и глубины',kit.switcher);
  alternateShape.className='wm-shape';alternateShape.type='button';
- alternateShape.setAttribute('aria-label',protect?'Вид детали':'Другая форма или разные глубины');
- if(protect)window.OtKitUI.icon(alternateShape,'M4 7H12M17 7H28M4 20H18M23 20H28M12 4H17V10H12ZM18 17H23V23H18Z');
+ alternateShape.setAttribute('aria-label',canEditKit?'Вид детали':'Другая форма или разные глубины');
+ if(canEditKit)window.OtKitUI.icon(alternateShape,'M4 7H12M17 7H28M4 20H18M23 20H28M12 4H17V10H12ZM18 17H23V23H18Z');
  alternateShape.onclick=()=>{
   try{
    const current=checkedOrder();
@@ -5390,17 +5429,17 @@ function otQuickWindowEditor(order,initialKind,initialShape){
      let next=addMeasuredWindowType(database,active.id,row);
      if(needed||active.openingKitV1)next=window.OtOpeningKit.add(next,active.id,row.id,row.count,size,choice,defaults);
      commitMeasurement(next);
-    },{mountOpeningDetails:kit.mountAdvanced,hasOpeningDraft:()=>hasInput()||kit.changed(),sideDrafts:kit.otherSides()});
+    },{mountOpeningDetails:kit.mountAdvanced,hasOpeningDraft:hasDraft,sideDrafts:kit.otherSides()});
     if(!advanced?.open)throw Error('Не удалось открыть редактор формы.');
     dialog.close();
    }else{
     const seed=hasInput()||savedRows.length?[{...draft(),mode:'advanced'}]:[];
-    dialog.close();otOpenProductionEditor('windows',seed);
+    dialog.close();otOpenProductionEditor('windows',seed,undefined,{hasOpeningDraft:hasDraft});
    }
   }catch(error){preview.textContent=error.message;}
  };
  add('button','Вставить замеры из чата').onclick=()=>{
-  if((hasInput()||kit.changed())&&!confirm('Перейти к вставке и сбросить введённые размеры?'))return;
+  if(hasDraft()&&!confirm('Перейти к вставке и сбросить введённые размеры?'))return;
   dialog.close();otOpenOrderPlanning('import');
  };
  windowTitle=nextName();if(windowTitle==='Окно 1')windowTitle='Первое окно';
@@ -5747,7 +5786,7 @@ if(route==='windows'){
  if(!copying){
   const paste=add('button','Из чата',head);
   paste.setAttribute('aria-label','Вставить замеры из чата');
-  paste.onclick=()=>{if(guard&&JSON.stringify(rows)!==originalRows&&!confirm('Перейти к вставке и сбросить правки замеров?'))return;d.close();otOpenOrderPlanning('import')};
+  paste.onclick=()=>{if(hasDraft()&&!confirm('Перейти к вставке и сбросить правки замеров?'))return;d.close();otOpenOrderPlanning('import')};
  }
  let newShape='rectangle',newTypeBar,shortcuts;
  if(!copying&&!initialRows?.length&&!o.archived){
@@ -6338,8 +6377,8 @@ if(route==='windows'){
  };
  d.onclose=()=>d.remove();document.body.append(d);render();
  const originalRows=JSON.stringify(rows);
- const guard=window.OtOpeningKit.canEdit(database,o);
- cancel.onclick=otProtectMeasurementDraft(d,()=>guard&&(options.hasOpeningDraft?.()||JSON.stringify(rows)!==originalRows));
+ const hasDraft=()=>options.hasOpeningDraft?.()||JSON.stringify(rows)!==originalRows;
+ cancel.onclick=otProtectMeasurementDraft(d,hasDraft);
  if(newTypeBar){
   const leave=d.otCanLeave;
   d.otCanLeave=()=>newTypeBar.collapse()?false:leave();
@@ -7340,13 +7379,15 @@ function otOrderRowMetrics(own,order,models){
  const price=hasWork?f.accrued:otOrderApprovedPrice(order);
  const rows=models??otWorkModels(own,database);
  const progress=rows.length?otWorkDefault(rows):null;
- const p=progress?.value.percent==null?null:Math.round(progress.value.percent);
- const label=(progress?.value.unknown?'Частично · ':'')+(progress?.unit==='constructions'?'По конструкциям':'По метрам');
+ const p=progress?.value.percent??null;
+ const label=p===null?'':escape(otWorkScope(progress.unit,progress.value)+' '+otWorkPercent(progress.value));
  const data=[];
  if(price!=null)data.push('<span>'+(hasWork?'Начислено ':'Цена по КП ')+escape(money(price))+'</span>');
  if(hasWork||paid)data.push('<span class="az-green">Получено '+money(f.received)+'</span>');
+ if(data.length&&rows.some(({work})=>String(work.orderId)!==String(order.id)))
+  data.unshift('<span style="width:100%">Суммы без подпроектов</span>');
  return (data.length?'<span class="ot-row-metrics">'+data.join('')+'</span>':'')+
-  (p===null?'':'<span class="ot-progress-line"><span class="ot-row-progress" aria-label="'+label+' '+p+'%"><i style="width:'+p+'%"></i></span><small>'+label+' '+p+'%</small></span>');
+  (p===null?'':'<span class="ot-progress-line"><span class="ot-row-progress" aria-label="'+label+'"><i style="width:'+p+'%"></i></span><small>'+label+'</small></span>');
 }
 const otOperationPlural=new Intl.PluralRules('ru');
 function otOperationsCount(n){
@@ -7780,6 +7821,7 @@ otNavigation.register('warehouseTransaction',{
  const readLocation=move?otStockLocationPicker(location,'Место хранения',false,t.location):()=>location.value;
  const readDestination=move?otStockLocationPicker(destination,'Куда',true,t.toLocation):()=>destination.value;
  if(t.kind==='transfer')field('Счёт назначения',t.destination);const select=(label,value,options)=>{const input=field(label,value);const s=document.createElement('select');for(const [v,n] of options)s.add(new Option(n,v));if(!options.some(([v])=>v===value))s.add(new Option(value||'Выберите',value||''));s.value=value||'';input.replaceWith(s);return s;};const supplier=t.kind==='purchase'&&editable?select('Поставщик',t.counterparty,otDirectoryValues('counterparty',(otReadDirectories().partyProfiles||[]).map(p=>p.name)).filter(n=>!otRefArchived(otReadDirectories(),'counterparty',n)).map(n=>[n,n])):null;const account=t.kind==='purchase'&&editable?select('Счёт оплаты',t.account,window.otAccountRegistry.options().map(x=>[x.id,x.name])):null;if(!supplier&&t.counterparty)field('Контрагент',t.counterparty);if(account){const oldRow=account.parentElement;source.replaceWith(account);oldRow.remove();}const discount=t.kind==='purchase'?field('Скидка',t.discountValue||0,editable,'number'):null;const mode=discount&&editable?select('Тип скидки',t.discountMode||'percent',[['percent','%'],['fixed','₽']]):null;group();const note=field('Комментарий',t.comment,changeTerms);
+ const msg=document.createElement('p');msg.className='az-muted';
  let receipt, payment, receiptDate, receiptQty;
  const receiptId=purchase?crypto.randomUUID():undefined;
  if(purchase){
@@ -7797,23 +7839,47 @@ otNavigation.register('warehouseTransaction',{
    for(const part of t.stockReceiptsV1)field(part.date,part.qty+' '+t.unit);
   }
   if(!received){
-   receiptQty=field('Количество к получению','',pending,'number');
+   // Only a genuinely empty field means the full remainder. Number inputs
+   // lose unfinished tokens (e.g. "-" and "1e") and may drop a decimal comma.
+   receiptQty=field('Количество к получению','',pending);
+   receiptQty.inputMode='decimal';
    receiptQty.setAttribute('aria-label','Количество к получению');
+   receiptQty.setAttribute('aria-describedby','ot-receipt-error');
+   receiptQty.oninput=()=>{
+    receiptQty.removeAttribute('aria-invalid');
+    msg.textContent='';
+   };
    receiptQty.placeholder='Весь остаток: '+otPendingQuantity(t)+' '+t.unit;
   }
   receipt.onchange=()=>{
    receiptDate.parentElement.hidden=!receipt.checked;
-   if(receiptQty)receiptQty.parentElement.hidden=!receipt.checked;
+   if(receiptQty){
+    receiptQty.parentElement.hidden=!receipt.checked;
+    if(!receipt.checked&&receiptQty.hasAttribute('aria-invalid'))receiptQty.oninput();
+   }
   };
   receipt.onchange();
  }
  let confirmed=false;status.onclick=()=>{confirmed=!confirmed;status.textContent=confirmed?'✓':'?';status.classList.toggle('pending',!confirmed);caption.textContent=txStatusText({...t,done:confirmed,paid:confirmed});};
- const msg=document.createElement('p');msg.className='az-muted';body.append(msg);const patch=()=>({...(changeTerms?{comment:note.value}:{}),...(editable?{qty:Number(qty.value),date:date.value,location:readLocation(),...(destination?{toLocation:readDestination()}:{}),...(price?{price:Number(price.value),discountValue:Number(discount.value),discountMode:mode.value,counterparty:supplier.value,account:account.value}:{})}:{})});if(price&&editable){const recalc=()=>{try{total.value=window.otPurchaseAmount(Number(qty.value),Number(price.value),Number(discount.value),mode.value).amount;msg.textContent=''}catch(e){msg.textContent=e.message}};qty.oninput=price.oninput=discount.oninput=mode.onchange=recalc;}
- const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='az-fab';b.setAttribute('aria-label',label);b.textContent='✓';b.onclick=()=>{try{fn()}catch(e){msg.textContent=e.message}};body.append(b);return b;};
+ body.append(msg);const patch=()=>({...(changeTerms?{comment:note.value}:{}),...(editable?{qty:Number(qty.value),date:date.value,location:readLocation(),...(destination?{toLocation:readDestination()}:{}),...(price?{price:Number(price.value),discountValue:Number(discount.value),discountMode:mode.value,counterparty:supplier.value,account:account.value}:{})}:{})});if(price&&editable){const recalc=()=>{try{total.value=window.otPurchaseAmount(Number(qty.value),Number(price.value),Number(discount.value),mode.value).amount;msg.textContent=''}catch(e){msg.textContent=e.message}};qty.oninput=price.oninput=discount.oninput=mode.onchange=recalc;}
+ const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='az-fab';b.setAttribute('aria-label',label);b.textContent='✓';b.onclick=()=>{try{fn()}catch(e){
+  msg.textContent=e.message;
+  if(receiptQty)msg.scrollIntoView({block:'center'});
+ }};body.append(b);return b;};
+ if(receiptQty){msg.id='ot-receipt-error';msg.setAttribute('role','alert');msg.style.color='#ff8585';}
  $('az-modal-save-top').hidden=!pending;if(pending){button('Сохранить',()=>{const receive=purchase&&!received&&receipt.checked;
+ let receiveQty;
+ if(receive&&receiptQty.value!==''){
+  const raw=receiptQty.value.trim();
+  if(!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(raw)){
+   receiptQty.setAttribute('aria-invalid','true');
+   receiptQty.focus();
+   throw Error('Укажите количество к получению числом или очистите поле для всего остатка.');
+  }
+  receiveQty=Number(raw.replace(',','.'));
+ }
  window.otEditWarehouseEntry(t.id,patch(),purchase?{receive,pay:!paid&&payment.checked,
-  ...(receive?{receiveOn:receiptDate.value,receiptId,expectedReceived:receivedQty,
-   ...(receiptQty?.value?{receiveQty:Number(receiptQty.value)}:{})}:{})}:confirmed);
+  ...(receive?{receiveOn:receiptDate.value,receiptId,expectedReceived:receivedQty,receiveQty}:{})}:confirmed);
  closeTransaction()}).id='ot-warehouse-save';}
  },
  hide(){warehouseCardActive=false;$('az-modal').querySelectorAll('[data-txtype]').forEach(b=>b.disabled=false);$('az-modal').classList.remove('az-visible');$('az-modal').querySelector('.az-modal-tabs').hidden=false;$('az-modal-save-top').hidden=false;}
@@ -12126,7 +12192,7 @@ dialog[data-order-cut].r04-cut-brief .cut-index{margin-top:14px}
 <style id="ot-order-four-tabs">
 #ot-order-card .oc-dashboard #oc-console{display:block;padding:5px 0}
 #ot-order-card .oc-dashboard #oc-console .oc-tabs{position:static;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:0;margin:0;border:none;background:none}
-#ot-order-card .oc-dashboard #oc-console .oc-tabs button{grid-column:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;border-radius:12px;padding:7px 1px;min-height:56px;font-size:clamp(13px,3.55vw,16px);color:#bec3c5;background:none}
+#ot-order-card .oc-dashboard #oc-console .oc-tabs button{grid-column:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;border-radius:12px;padding:7px 1px;min-height:56px;font-size:clamp(12px,3.5vw,15px);line-height:1.15;color:#bec3c5;background:none}
 #ot-order-card .oc-dashboard #oc-console .oc-tabs button[aria-selected=true]{background:#313438!important;color:#fff!important;font-weight:600}
 #ot-order-card .oc-tabs svg{height:19px;width:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #ot-order-card .oc-dashboard #oc-console .oc-actions{display:flex;gap:5px;flex-wrap:wrap;border-top:1px solid var(--r04-line);margin-top:5px;padding:8px 0 3px}
@@ -12396,7 +12462,14 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06 #oc-summary .oc-stat:first-child small:nth-of-type(2){font-size:11px}
 #ot-order-card.r06 #oc-progress .r06-progress-units button{background:none;color:#b9c9c4;border-color:#37403f}
 #ot-order-card.r06 #oc-progress .r06-progress-units button[aria-pressed=true]{color:#edc482;border-color:#edc482}
-#ot-order-card.r06 #oc-progress .r04-fact-mode:not(:has(~ article .r06-work-row[aria-expanded=true])):has(~ article .r06-work-row){display:none}
+#ot-order-card.r06 #oc-progress .r04-fact-mode:not(:has(~ article .r06-work-row[aria-expanded=true] ~ .r04-facts [data-progress-fact])){display:none}
+#ot-order-card.r06 #oc-progress article:has(>.r06-work-row) .r06-row-duplicate,
+#ot-order-card.r06 #oc-progress .r06-work-row[aria-expanded=false] small,
+#ot-order-card.r06 #r06-main #r06-work-scope:empty{display:none!important}
+#ot-order-card.r06 #oc-progress article:has(>.r06-work-row) footer button{grid-column:2}
+#ot-order-card.r06 #oc-progress .r06-work-row small{font-weight:400;font-size:12px}
+#ot-order-card #oc-progress .r06-progress-units button:disabled{opacity:.5}
+#ot-order-card.r06 #r06-partial:not([hidden]){display:block;color:#edc482;margin-block:8px}
 #ot-order-card.r06 #r06-main .oc-summary-link,#ot-order-card.r06 #r06-main #oc-photos>summary{min-height:44px;background:transparent;color:#edc482;border:0;text-align:left;width:100%;font-size:14px}
 #ot-order-card.r06 #r06-main #oc-photos>summary{display:flex;align-items:center}
 #ot-order-card:not(.r06) #r06-caption,#r06-caption:empty{display:none}
@@ -12412,7 +12485,7 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06 #r06-heading #r06-plan{font-weight:400}
 #ot-order-card.r06 #r06-heading #r06-journal{color:var(--muted)}
 #ot-order-card.r06 #oc-progress .r06-progress-units{margin:12px 0 0}
-#ot-order-card.r06 #oc-progress .r06-work-row b{white-space:normal}
+#ot-order-card.r06 #oc-progress .r06-work-row b{white-space:normal;flex-shrink:0}
 #ot-order-card.r06 #r06-main #oc-order-note{box-sizing:border-box;max-width:100%}
 #ot-order-card.r06 #r06-caption{overflow-wrap:anywhere}
 #ot-order-card.r06[data-console-view=finance] #r06-money-tools{color:var(--muted);font-size:13px;border-bottom:1px solid var(--line);width:100%;text-align:left}

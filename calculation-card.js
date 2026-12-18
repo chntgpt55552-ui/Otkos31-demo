@@ -390,7 +390,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
     f.input.defaultValue=f.input.value;f.input.addEventListener('input',()=>{f.resetNorm=false;refresh();});
    }
   }
-  for(const {item} of saleItems)quote.body.insertBefore(item,salePreview);
+  for(const {item} of saleItems)quote.body.insertBefore(item,quoteTools?.terms??salePreview);
   calculator?.build();refresh();
  }
  const restore=button(quote.body,'Восстановить КП',()=>{
@@ -722,7 +722,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    for(const [id,subtotal] of Object.entries(subtotals))subtotal.textContent=panels[id].value.textContent;
    if(!q||cost===null)warning.textContent=!q&&cost===null?'Начните с замеров или добавьте позиции КП.':!q?'Без КП прибыль и комиссии не рассчитаны.':'Без сметы прибыль не рассчитана.';
    Object.assign(preview,{revenue:income??null,cost,planned:details.full??null,profit:profit??null,margin:result?.margin??null,
-    costCents:current?.total,fee:result?.fee,vat:result?.vat,hasQuote:!!q,
+    costCents:current?.total,fee:result?.fee,vat:result?.vat,quoteVat:q?.vat??0,hasQuote:!!q,
     measured:details.measured,linear:details.linear,materials:by('materials'),labour:by('labour')});
    if(partial){
     warning.textContent='Расчёт неполный · укажите закупочные цены в материалах.';
@@ -787,7 +787,11 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  for(const f of fields){f.input.defaultValue=f.input.value;f.input.addEventListener('input',()=>{f.resetNorm=false;refresh();});}
  apply.onclick=()=>{
   refresh();if(!changes||apply.disabled)return;
-  try{save(changes);}catch(error){note.textContent=error.message;}
+  try{save(changes);}catch(error){
+   delete note.dataset.priceEcho;
+   note.textContent=error.message;
+   note.scrollIntoView({block:'nearest'});
+  }
  };
  refresh();
 };

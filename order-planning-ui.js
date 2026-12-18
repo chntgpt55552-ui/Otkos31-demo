@@ -1869,7 +1869,8 @@ function open(ctx,initial){
      discount:a.discount/100,total:a.total/100,vat:0};
    }
    const saved=savedVersion();
-   if(saved)return saved;
+   // Older versions may have no project label. Keep the saved snapshot immutable.
+   if(saved)return String(saved.project??'').trim()?saved:{...saved,project:o.name};
    if(version.value!=='draft')throw Error('Выберите версию КП.');
    const offer=model.draftQuote({...o,quoteDraftsV1:{...draft,fee:draft.fee??cfg.fee}});
    if(!offer)throw Error('Добавьте позиции КП');

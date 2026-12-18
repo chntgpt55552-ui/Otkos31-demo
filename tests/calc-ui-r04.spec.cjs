@@ -440,7 +440,7 @@ test('Compact card: draft spans collapsed sections, cost lock, fee allocation, r
  await expect(card.locator('[data-edit-list=quote]')).toBeDisabled();
  const calculation=page.locator('#oc-tab-calculation');
  for(const leave of [
-  ()=>page.getByRole('tab',{name:'Деньги',exact:true}).click(),
+  ()=>page.getByRole('tab',{name:'Финансы',exact:true}).click(),
   ()=>page.locator('#oc-tab-overview').click(),
   ()=>calculation.press('ArrowRight'),
   ()=>page.locator('#oc-back').click(),
@@ -467,7 +467,7 @@ test('Compact card: draft spans collapsed sections, cost lock, fee allocation, r
  await expect(card.locator('.cc-bar i')).toHaveCount(6);
  await expect(card.locator('.vc-legend')).toContainText('183,75');
  await expect(card.locator('.vc-nav')).toHaveCount(0);
- await expect(page.locator('#ot-order-card [role=tab]')).toHaveText(['Заказ','Расчёт','Работы','Деньги']);
+ await expect(page.locator('#ot-order-card [role=tab]')).toHaveText(['Обзор','Расчёт','Ход работ','Финансы']);
  expect(await card.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
  await openSection(card,'quote');
  await card.getByText('Восстановить КП',{exact:true}).click();
@@ -759,7 +759,7 @@ for(const width of [320,390,430]){
   await expand('Монтаж');
   await expect(field(3,2)).toHaveValue('12,25');
   await expect(field(3,3)).toHaveValue('120');
-  await nav.getByRole('tab',{name:'Деньги',exact:true}).click();
+  await nav.getByRole('tab',{name:'Финансы',exact:true}).click();
   await expect(card.locator('#oc-notice')).toBeVisible();
   expect(await card.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
   await sheet.getByRole('button',{name:'Сохранить изменения',exact:true}).click();

@@ -22,8 +22,9 @@ async function open(page, orders, id='root', schemaVersion=1){
  return page.getByRole('dialog',{name:'Окна и размеры',exact:true});
 }
 
-async function cancel(page,editor,before){
+async function cancel(page,editor,before,dirty=false){
  await editor.getByRole('button',{name:'Отмена',exact:true}).click();
+ if(dirty)await editor.getByRole('alertdialog').getByText('Выйти без сохранения').click();
  await expect(editor).toHaveCount(0);
  await expect(page.locator('#oc-volume')).toBeFocused();
  expect(await snapshot(page)).toEqual(before);
@@ -69,7 +70,7 @@ test.describe('Measurement totals and editor actions',()=>{
   await first.blur();
   await expect(first).toBeVisible();
   expect(await snapshot(page)).toEqual(saved);
-  await cancel(page,editor,saved);
+  await cancel(page,editor,saved,true);
   await expect(volume).toContainText('3 окна · 12,6 п.м.');
  });
 
@@ -92,7 +93,7 @@ test.describe('Measurement totals and editor actions',()=>{
   await expect.poll(()=>added.evaluate(el=>el.contains(document.activeElement))).toBe(true);
   await expect(added.locator(':scope > summary')).toBeInViewport();
   await actions();
-  await cancel(page,editor,before);
+  await cancel(page,editor,before,true);
  });
 });
 

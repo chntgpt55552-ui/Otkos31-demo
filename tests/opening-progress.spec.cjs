@@ -330,7 +330,7 @@ test('mixed review: subprojects, advance, returned piece, grouped report, paid w
  await byButton(stocks,'Вернуть в резерв').tap();
  await byButton(stocks,'Выдать в заказ').tap();
  await page.keyboard.press('Escape');
- await page.getByRole('tab',{name:'Заказ',exact:true}).tap();
+ await page.getByRole('tab',{name:'Обзор',exact:true}).tap();
  const panel=page.locator('#oc-progress');
  await disclose(panel);
  const row=panel.locator('[data-work-id="review-mount-work"]');

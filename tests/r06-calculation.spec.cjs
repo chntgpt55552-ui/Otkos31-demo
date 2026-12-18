@@ -136,3 +136,45 @@ test('R06 saved and live price appear once, including inline feedback',async({pa
  await show('pricing');await once('2 200 ₽');
  expect(await read(page)).toEqual(before);
 });
+
+for(const [failure,message] of [['conflict','База изменилась в другой вкладке'],['quota','Память заполнена']]){
+ test('R06 pricing shows save failures without discarding the draft — '+failure,async({page})=>{
+  const {card,sheet,show,goal,save,before}=await start(page,360);
+  await card.locator('[data-r06-go=calculator]').click();await show('pricing');
+  await goal.fill('45');
+  const key='otkos31_orders_alzex_one_journal_v1';
+  await page.evaluate(([failure,key])=>{
+   if(failure==='conflict'){
+    const other=JSON.parse(localStorage.getItem(key));
+    other.orders[0].name='Сохранено в соседней вкладке';
+    localStorage.setItem(key,JSON.stringify(other));
+   }else{
+    Storage.prototype.setItem=()=>{throw new DOMException('Память заполнена','QuotaExceededError');};
+   }
+  },[failure,key]);
+  const stored=()=>page.evaluate(k=>localStorage.getItem(k),key);
+  const old=await stored();
+  await save.click();
+  const feedback=sheet.locator('.cc-actions .cc-note');
+  await expect(feedback).toBeVisible();
+  await expect(feedback).toContainText(message);
+  await expect(goal).toHaveValue('45');
+  expect(await stored()).toEqual(old);
+  expect(await read(page)).toEqual(before);
+ });
+}
+
+test('R06 labels differing VAT rates for the actual quote and independent recommendation',async({page})=>{
+ const {card,show,price,goal,before}=await start(page,320,o=>{
+  o.quoteDraftsV1.vat=20;
+  o.pricingScenarioV1={activeMode:'simple',simple:{method:'margin',value:45,fee:10,vat:0}};
+ });
+ await card.locator('[data-r06-go=calculator]').click();await show('pricing');
+ await expect(price).toContainText('НДС в КП 20 %, в подборе 0 %');
+ await expect(price).toContainText('420,83 ₽');
+ await expect(price).toContainText('2 444,44 ₽');
+ await goal.fill('40');
+ await expect(price).toContainText('НДС в КП 20 %, в подборе 0 %');
+ await expect(price).toContainText('2 200 ₽');
+ expect(await read(page)).toEqual(before);
+});
