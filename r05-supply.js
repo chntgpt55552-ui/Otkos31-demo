@@ -106,6 +106,77 @@ const parse=input=>{
  const raw=input.value.trim().replace(',','.');
  return /^(?:\d+\.?\d*|\.\d+)$/.test(raw)?Number(raw):NaN;
 };
+// Directory creation is a separate confirmation. Do not equate products
+// by similar spelling, alternate units or a missing historical ID.
+function linkControls({order,rows,fresh,onSaved}){
+ let snapshot;
+ try{snapshot=needsFor(order,rows);}catch{return;}
+ const {items,unlinked,d}=snapshot;
+ if(!unlinked.length)return;
+ const expected=JSON.stringify(d);
+ const normalize=root.OtOrderPlanning.planKeys.key;
+ const groups=new Map();
+ for(const r of rows){
+  if(!(r.qty>0)||!unlinked.includes(r.name))continue;
+  const key=normalize(r.name);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(r);
+ }
+ return parent=>{
+  const control=el(parent,'button','Связать со складом · '+unlinked.length,'cc-link r05-procure');
+  control.type='button';control.dataset.stockLink='';
+  control.onclick=()=>show(control);
+ };
+ function show(control){
+  const dialog=document.createElement('dialog');
+  dialog.className='oc-picker r05-supply';dialog.setAttribute('aria-label','Связь со складом');
+  document.body.append(dialog);
+  let saved=false;
+  dialog.onclose=()=>{dialog.remove();if(saved)onSaved?.();};
+  el(dialog,'h3','Связь со складом');
+  el(dialog,'small','Проверьте названия и единицы. Выбранные позиции добавятся в общий справочник без прихода и оплаты.');
+  const choices=[];
+  for(const [key,group] of groups){
+   const {name,unit}=group[0];
+   const existing=items.find(m=>normalize(m.name)===key);
+   const conflict=group.some(r=>r.name!==name||r.unit!==unit||r.materialId!=null);
+   const special=group.some(r=>root.OtR05Materials.directMaterial(r));
+   if(existing||conflict||special||!key||!unit?.trim()||unit==='сумма'){
+    const why=existing&&root.otDirectoryAPI.archived(d,'material',existing.id)?'в архиве':
+      special?'проверьте норму и декор для закупки под заказ':'сверьте название и единицу в справочнике';
+    el(dialog,'p',name+' · '+unit+' — '+why+'.');
+    continue;
+   }
+   const label=el(dialog,'label',null,'r05-include');
+   const input=el(label,'input');input.type='checkbox';input.checked=true;
+   label.append(name+' · '+unit);
+   choices.push({input,name,unit});
+  }
+  if(choices.length){
+   el(dialog,'small','До приёмки средневзвешенной цены нет. Для расчёта примите закупку или укажите цену вручную. Сохранённое КП не изменится.');
+   if(order.status==='В работе')el(dialog,'small','Для уже переданного заказа проверьте и подтвердите обновление плана в ходе работ. Проведённые этапы не меняются.');
+  }
+  const error=el(dialog,'output');error.setAttribute('role','alert');
+  if(choices.length){
+   const save=el(dialog,'button','Добавить в справочник','r05-submit');
+   dialog.onchange=()=>{save.disabled=!choices.some(x=>x.input.checked);};
+   save.onclick=()=>{
+    if(saved)return;
+    try{
+     if(!control.isConnected||control.disabled||!root.otCalculationCard.editable(order)||fresh&&!fresh())
+      throw Error('Заказ изменился. Откройте расчёт заново.');
+     root.otMaterialCore.addMaterials(choices.filter(x=>x.input.checked),expected);
+     saved=true;dialog.close();
+    }catch(e){error.textContent=e.message;}
+   };
+  }
+  if(choices.length<groups.size)el(dialog,'button','Открыть справочник').onclick=()=>{
+   dialog.close();root.otOpenMaterials();
+  };
+  el(dialog,'button','Отмена').onclick=()=>dialog.close();
+  dialog.showModal();
+ }
+}
 function open({order,rows,fresh,onSaved}){
  const dialog=document.createElement('dialog');
  dialog.className='oc-picker r05-supply';dialog.setAttribute('aria-label','Закупка по дефициту');
@@ -130,7 +201,25 @@ function open({order,rows,fresh,onSaved}){
    const party=field(dialog,'Поставщик','select');
    party.add(new Option('Выберите поставщика',''));
    for(const name of parties)party.add(new Option(name,name));
-   if(!parties.length)el(dialog,'small','Сначала добавьте поставщика в справочник контрагентов.');
+   // Use the same counterparty editor as the warehouse. Selecting a
+   // supplier must not silently turn the customer into a supplier.
+   el(dialog,'button','+ Поставщик').onclick=()=>{
+    try{
+     check();
+     const name=root.prompt('Название поставщика')?.trim();
+     if(!name)return;
+     const directory=root.otDirectoryAPI;
+     if(directory.archived(directory.read(),'counterparty',name))throw Error('Сначала восстановите контрагента из архива.');
+     const choose=selected=>{
+      if(!dialog.open)return;
+      if(![...party.options].some(o=>o.value===selected))party.add(new Option(selected,selected));
+      party.value=selected;party.onchange();
+     };
+     const existing=suppliers(directory.read()).find(v=>v.trim().toLowerCase()===name.toLowerCase());
+     if(existing)choose(existing);
+     else directory.editParty(name,()=>choose(name));
+    }catch(error){msg.textContent=error.message;}
+   };
    const options=el(dialog,'details');
    el(options,'summary','Счёт и место хранения');
    const account=field(options,'Счёт оплаты','select');
@@ -211,5 +300,5 @@ function open({order,rows,fresh,onSaved}){
  }catch(e){el(dialog,'p',e.message);cancel(dialog,'Закрыть');}
  dialog.showModal();
 }
-root.OtR05Supply={open,append,needsFor};
+root.OtR05Supply={open,append,needsFor,linkControls};
 })(window);

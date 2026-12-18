@@ -105,6 +105,8 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
  if(!saleSummary||!salePreview)return;
  const stock=root.OtR05Materials?.snapshot(order);
  const baseUnits=new Map(stock?.items.map(m=>[m.id,m.unit]));
+ const directory=root.otDirectoryAPI?.read();
+ const archived=new Set(stock?.items.filter(m=>directory&&root.otDirectoryAPI.archived(directory,'material',m.id)).map(m=>m.id));
  const nodes=[],links=[];
  const text=x=>String(x).trim().toLowerCase().replace(/\s+/g,' ');
  const key=(name,unit)=>JSON.stringify([text(name),text(unit)]);
@@ -286,9 +288,12 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    }
    entry.quantity.textContent=qty==null?'—':root.OtOrderPlanning.quoteDecimal(qty)+' '+r.unit;
    entry.unitPrice.textContent=price==null?'—':rub(price);
-   const shortage=materials&&a?.deficit>0&&(!grouped||combined.last===entry);
-   entry.deficit.hidden=!shortage;
-   entry.deficit.textContent=shortage?(grouped?'Общий дефицит ':'Дефицит ')+num(a.deficit)+' '+unit:'';
+   const inactive=archived.has(a?.materialId);
+   const shortage=materials&&!inactive&&a?.deficit>0&&(!grouped||combined.last===entry);
+   const unlinked=materials&&qty>0&&a&&(!a.materialId||inactive);
+   entry.deficit.hidden=!shortage&&!unlinked;
+   entry.deficit.textContent=shortage?(grouped?'Общий дефицит ':'Дефицит ')+num(a.deficit)+' '+unit:
+    inactive?'В архиве':unlinked?'Нет связи':'';
    amount.textContent='—';
    if(sale)entry.delta.textContent='';
    if(price==null||qty==null)continue;

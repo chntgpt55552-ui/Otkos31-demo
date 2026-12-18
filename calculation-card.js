@@ -189,7 +189,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   const b=materials.body.querySelector('[data-edit-list]');
   const dirty=quoteSettingsChanged()||calculator?.pricing.dirty()||fields.some(f=>f.resetNorm||f.input.value!==f.input.defaultValue);
   if(b)b.disabled=!allow.checked||dirty;
-  for(const link of host.querySelectorAll('button[data-oc-route],button[data-console-open],button[data-r05-procure]'))link.disabled=dirty;
+  for(const link of host.querySelectorAll('button[data-oc-route],button[data-console-open],button[data-r05-procure],button[data-stock-link]'))link.disabled=dirty;
   onDirty?.(dirty);
  }
  allow.onchange=gate;
@@ -435,8 +435,12 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  const groups=displayGroups(source);
  const missing=source?.missingMaterials??[];
  const materialRows=[...groups.materials,...missing];
+ const linkMaterials=editable&&materialRows.length?window.OtR05Supply?.linkControls({
+  order,rows:materialRows,fresh:packet?.fresh,onSaved:reset
+ }):null;
  const procure=parent=>{
   if(!materialRows.length||!editable||!window.OtR05Supply)return;
+  linkMaterials?.(parent);
   const b=button(parent,'Закупка по дефициту',()=>window.OtR05Supply.open({
    order,rows:materialRows,fresh:packet?.fresh,onSaved:reset
   }));
