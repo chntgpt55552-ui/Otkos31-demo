@@ -1248,3 +1248,59 @@ test('DEV-006 exact 31.50.14–17 and candidate rollback preserve the schema 11 
   await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('DEV-006 order-specific expense survives offline and blocks a pooled-stock rollback',async({browser})=>{
+ test.setTimeout(60000);
+ const base='82dc21ec9e1c84d55deda6d984c8581ec52a3d28';
+ const old=load(name=>execFileSync('git',['show',base+':'+name],{cwd:root,maxBuffer:4*1024*1024}));
+ const current=load(name=>readFileSync(join(root,name)));
+ let served=current;
+ const server=createServer((req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  const name=path.startsWith(scope)?path.slice(scope.length)||'index.html':'';
+  if(!served.has(name)){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':types[name.split('.').at(-1)],'cache-control':'no-store'});res.end(served.get(name));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const context=await browser.newContext(),page=await context.newPage();
+ const url='http://127.0.0.1:'+server.address().port+scope;
+ const read=()=>page.evaluate(k=>localStorage.getItem(k),key);
+ try{
+  await page.addInitScript(key=>{
+   if(localStorage.getItem(key)!=null)return;
+   const m={id:'s',name:'Подоконник ПВХ',unit:'м²'},date='2026-01-03';
+   const orders=['a','b'].map(id=>({id,name:'Заказ '+id,date,status:'В работе',parent:null}));
+   const journal=orders.map(({id},index)=>{
+    const price=index?300:100;
+    return {id:'p'+id,kind:'purchase',orderId:null,procurementOrderIdV1:id,materialId:m.id,unit:m.unit,name:m.name,
+     qty:2,price,amount:2*price,done:false,paid:false,stockReceived:true,stockReceivedOn:date,account:'Наличные',
+     location:'Основной склад',counterparty:'Учебный поставщик',date};
+   });
+   localStorage.setItem('otkos31_tx_directories_v1',JSON.stringify({materialsV1:[m]}));
+   localStorage.setItem(key,JSON.stringify({schemaVersion:11,devProjectsV1:true,orders,journal}));
+  },key);
+  await page.goto(url);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  const initial=JSON.parse(await read());
+  expect(initial.schemaVersion).toBe(11);
+  await page.evaluate(()=>window.otPostStockOut({id:'s1',orderId:'a',materialId:'s',qty:2,unit:'м²',
+   location:'Основной склад',date:'2026-01-03'}));
+  const raw=await read(),db=JSON.parse(raw);
+  expect(db.schemaVersion).toBe(12);
+  expect(db.journal.slice(0,2)).toEqual(initial.journal);
+  expect(db.journal.at(-1)).toMatchObject({orderStockCostV1:true,stockCost:200});
+  expect(await page.evaluate(raw=>window.otUpdateDataSchema(raw),raw)).toBe(12);
+  await context.setOffline(true);await page.reload();
+  expect(await read()).toBe(raw);
+  expect(await page.evaluate(()=>window.otDatabaseSnapshot())).toEqual(db);
+  await context.setOffline(false);
+  served=old;
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update();});
+  await expect.poll(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting)).toBe(true);
+  const prompt=page.waitForEvent('dialog',{timeout:5000}),click=page.locator('#ot-update-button').click(),dialog=await prompt;
+  expect(dialog.message()).toMatch(/несовместим.*схем/i);await dialog.dismiss();await click;
+  expect(await read()).toBe(raw);
+  expect(await page.evaluate(()=>window.otVersion)).toBe(newVersion);
+ }finally{
+  await context.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+ }
+});

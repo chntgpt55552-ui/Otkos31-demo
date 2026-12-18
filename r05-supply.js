@@ -80,7 +80,7 @@ function append({order,rows,request,journal}){
   const {qty,price}=line;
   const amount=validate(n,qty,price,discountValue,discountMode);
   const t={id:crypto.randomUUID(),kind:'purchase',group:'Закупка материалов',article:'Основные материалы',
-    procurementOrderIdV1:String(order.id),qty,unit:n.unit,price,...amount,discountMode,discountValue,
+    procurementOrderIdV1:String(order.id),...(n.direct?{direct:true}:{}),qty,unit:n.unit,price,...amount,discountMode,discountValue,
     account,location:location.trim(),counterparty:supplier,date,done:false,paid:false,origin:'Заявка'};
   return Object.assign(t,root.otMaterialCore.bind(t,n.id,null));
  });
@@ -128,11 +128,12 @@ function linkControls({order,rows,fresh,onSaved}){
   control.onclick=()=>show(control);
  };
  function show(control){
+  if(!control.isConnected||control.disabled||!root.otSupplyCardActive(order.id))return;
   const dialog=document.createElement('dialog');
   dialog.className='oc-picker r05-supply';dialog.setAttribute('aria-label','Связь со складом');
   document.body.append(dialog);
   let saved=false;
-  dialog.onclose=()=>{dialog.remove();if(saved)onSaved?.();};
+  dialog.onclose=()=>{dialog.remove();if(saved&&root.otSupplyCardActive(order.id))onSaved?.();};
   el(dialog,'h3','Связь со складом');
   el(dialog,'small','Проверьте названия и единицы. Выбранные позиции добавятся в общий справочник без прихода и оплаты.');
   const choices=[];
@@ -161,9 +162,9 @@ function linkControls({order,rows,fresh,onSaved}){
    const save=el(dialog,'button','Добавить в справочник','r05-submit');
    dialog.onchange=()=>{save.disabled=!choices.some(x=>x.input.checked);};
    save.onclick=()=>{
-    if(saved)return;
+    if(saved||!dialog.open||!dialog.isConnected)return;
     try{
-     if(!control.isConnected||control.disabled||!root.otCalculationCard.editable(order)||fresh&&!fresh())
+     if(!root.otSupplyCardActive(order.id)||!control.isConnected||control.disabled||!root.otCalculationCard.editable(order)||fresh&&!fresh())
       throw Error('Заказ изменился. Откройте расчёт заново.');
      root.otMaterialCore.addMaterials(choices.filter(x=>x.input.checked),expected);
      saved=true;dialog.close();
@@ -178,16 +179,18 @@ function linkControls({order,rows,fresh,onSaved}){
  }
 }
 function open({order,rows,fresh,onSaved}){
+ if(!root.otSupplyCardActive(order.id))return;
  const dialog=document.createElement('dialog');
  dialog.className='oc-picker r05-supply';dialog.setAttribute('aria-label','Закупка по дефициту');
  document.body.append(dialog);
  let completed=false;
- dialog.onclose=()=>{dialog.remove();if(completed)onSaved?.();};
+ dialog.onclose=()=>{dialog.remove();if(completed&&root.otSupplyCardActive(order.id))onSaved?.();};
  const close=()=>dialog.close();
  const cancel=(node,label)=>{el(node,'button',label).onclick=close;};
  el(dialog,'h3','Закупка по дефициту');
  const check=()=>{
-  if(!root.otCalculationCard.editable(order)||fresh&&!fresh())throw Error('Откройте актуальную карточку заказа.');
+  if(!dialog.isConnected||!root.otSupplyCardActive(order.id)||!root.otCalculationCard.editable(order)||fresh&&!fresh())
+   throw Error('Откройте актуальную карточку заказа.');
  };
  try{
   check();
@@ -204,6 +207,7 @@ function open({order,rows,fresh,onSaved}){
    // Use the same counterparty editor as the warehouse. Selecting a
    // supplier must not silently turn the customer into a supplier.
    el(dialog,'button','+ Поставщик').onclick=()=>{
+    if(!dialog.open)return;
     try{
      check();
      const name=root.prompt('Название поставщика')?.trim();
@@ -266,7 +270,11 @@ function open({order,rows,fresh,onSaved}){
     const text=['Заявка поставщику '+request.supplier,...copyLines,total.textContent].join('\n');
     return {request,text};
    };
+   // Opening the same supplier again must not replace prices already entered.
+   let pricedFor=party.value;
    party.onchange=()=>{
+    if(pricedFor===party.value){refresh();return;}
+    pricedFor=party.value;
     for(const {n,price} of inputs){
      const o=offer(d,party.value,n.id,n.unit);
      price.value=o?String(o.price).replace('.',','):'';
@@ -275,6 +283,7 @@ function open({order,rows,fresh,onSaved}){
    };
    dialog.addEventListener('input',refresh);
    save.onclick=()=>{
+    if(!dialog.open)return;
     const draft=refresh();if(!draft)return;
     const {request,text}=draft;
     save.disabled=true;

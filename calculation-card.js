@@ -433,8 +433,10 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   return rows;
  }
  const groups=displayGroups(source);
- const missing=source?.missingMaterials??[];
- const materialRows=[...groups.materials,...missing];
+ const unpriced=source?.missingMaterials??[];
+ const materialRows=[...groups.materials,...unpriced];
+ // Zero overrides remain editable but are absent from procurement and totals.
+ const missing=[...unpriced,...(variant?.excludedMaterials??[])];
  const linkMaterials=editable&&materialRows.length?window.OtR05Supply?.linkControls({
   order,rows:materialRows,fresh:packet?.fresh,onSaved:reset
  }):null;
@@ -462,7 +464,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   const panel=panels[id];
   if(integratedMeasurements&&id==='materials'&&rows.some(row=>row.qty>0))
    openEditor(materials.body,'Заявка поставщику','supply');
-  if(!rows.length){
+  if(!rows.length&&!(id==='materials'&&missing.length)){
    if(['extras','transport','unassigned'].includes(id)){panel.d.remove();continue;}
    el(panel.body,'small','Нет позиций');
   }
@@ -473,16 +475,16 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    const locked=normal?.qtyLocked||(raw&&model.importedMetreWork(raw,order.importedMaterialRowsV1));
    const row=[r.name,r.unit,r.qty,r.price];
    position(panel.body,row,id,r.id,editable&&!!(raw||normal?.costKey),locked);
-   for(const f of fields)if(f.row===row){f.target=raw;f.key=normal?.costKey;}
+   for(const f of fields)if(f.row===row){f.target=raw;f.key=normal?.costKey;f.normRow=normal;}
   }
  }
  // A material without a price still participates in demand and supplier selection.
  for(const [i,r] of missing.entries()){
-  const row=[r.name,r.unit,r.qty,null];
+  const row=[r.name,r.unit,r.qty,r.price];
   position(materials.body,row,'materials','missing'+i,editable,false);
   for(const f of fields)if(f.row===row){
-   f.key=r.costKey;f.missing=true;
-   if(f.col===3){f.input.value='';f.input.placeholder='Цена заказа';}
+   f.key=r.costKey;f.normRow=r;f.missing=r.price==null;
+   if(f.col===3&&f.missing){f.input.value='';f.input.placeholder='Цена заказа';}
   }
  }
  const indicators=['Оплачиваемый объём КП, п.м.','По замерам с подоконниками, п.м.','Цена за п.м. КП','Затраты на п.м. замера','Маржа','План по '+version+' при сохранённых затратах','Отклонение от плана'].map(l=>metric(analysis.body,l));
@@ -620,12 +622,8 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   restore.hidden=!changed.some(f=>f.kind==='quote');
   let error=sourceError;
   if(variant)work.normCostOverridesV1=structuredClone(order.normCostOverridesV1??{});
-  for(const {input,row,target,col,name,key,missing:unset,resetNorm} of fields){
-   if(resetNorm&&key){
-    const changes=work.normCostOverridesV1.changes;
-    delete changes[key][col===2?'qty':'price'];
-    if(!Object.keys(changes[key]).length)delete changes[key];
-   }
+  for(const {input,row,target,col,name,key,normRow,missing:unset,resetNorm} of fields){
+   if(resetNorm&&key)model.setNormOverride(work.normCostOverridesV1,normRow,col===2?'qty':'price',undefined);
    if((unset||resetNorm)&&col===3&&!input.value.trim()){
     row[col]=null;input.setAttribute('aria-invalid','false');continue;
    }
@@ -640,10 +638,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
     const overrides=work.normCostOverridesV1;
     const field=col===2?'qty':'price';
     if(key.startsWith('added:'))overrides.added.find(r=>r.id===key.slice(6))[field]=v;
-    else{
-     overrides.changes??={};
-     overrides.changes[key]={...overrides.changes[key],[field]:v};
-    }
+    else model.setNormOverride(overrides,normRow,field,v);
    }
   }
   for(const n of [amount,...totals,...rates,...indicators,...Object.values(subtotals),...Object.values(panels).map(p=>p.value)])n.textContent='—';
@@ -684,7 +679,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   calculator?.sync(q);
   try{
    for(const {sum,row} of lineSums){
-    if(row[3]==null){sum.textContent='Нужна цена';continue;}
+    if(row[3]==null){sum.textContent=row[2]===0?'Исключено из плана':'Нужна цена';continue;}
     try{sum.textContent=rub(window.OtOrderShared.lineCents(row[2],row[3])/100);}catch{sum.textContent='—';}
    }
    if(error)throw Error(error);

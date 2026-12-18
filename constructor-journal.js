@@ -2,6 +2,8 @@
 (function(root){
 'use strict';
 const {key,unit,identity}=root.OtOrderPlanning.planKeys;
+if(typeof module!=='undefined'&&module.exports&&!root.OtMaterialUsagePlan)require('./material-usage-plan.js');
+const basis=t=>root.OtMaterialUsagePlan.stockBasis(t);
 const same=(a,b)=>String(a)===String(b);
 const cents=(qty,price)=>root.OtOrderShared.lineCents(qty,price);
 const source='Конструктор заказа';
@@ -56,6 +58,21 @@ function scope(db,order){
     ids.has(String(t.orderId))&&!same(t.orderId,order.id)||
     parents.has(String(t.orderId)))))
   throw Error('Работы уже учтены в другой части проекта. Проверьте состав общего КП.');
+}
+// A secondary unit identifies stock only through one explicit conversion
+// in the selected material. Never infer a pack size from the product name.
+function stockLink(row,catalog){
+ const matches=catalog.filter(m=>row.materialId!=null?same(m.id,row.materialId):key(m.name)===key(row.name));
+ if(matches.length!==1||!matches[0].id)return {};
+ const m=matches[0];
+ const units=m.units??[{name:m.unit,factor:1},...(m.alt&&m.alt!==m.unit?[{name:m.alt,factor:m.factor}]:[])];
+ const exact=units.filter(u=>u.name===row.unit);
+ const choices=exact.length?exact:units.filter(u=>unit(u.name)===unit(row.unit));
+ const factor=choices[0]?.factor;
+ if(choices.length!==1||!Number.isFinite(factor)||factor<=0)return {};
+ const role=row.usageRole??m.usageNormV1?.role;
+ return {materialId:m.id,...(m.unit===row.unit&&factor===1?{}:{materialFactor:factor,materialBaseUnit:m.unit}),
+  ...(role?{usageRole:role}:{}),...(row.direct||role==='sill'||role==='lamination'?{direct:true}:{})};
 }
 function build({db,order,date,cost,legacy,catalog=[],person='По расчёту'}){
  if(!db.orders.includes(order)||order.archived||!['Новый замер','Просчёт','Согласование','В работе'].includes(order.status))
@@ -138,9 +155,8 @@ function build({db,order,date,cost,legacy,catalog=[],person='По расчёту
  const needs=[];
  for(const a of materials){
   if(own.some(t=>t.kind==='stockOut'&&!t.done&&identity(t.name,t.unit)===identity(a.name,a.unit)))continue;
-  const matches=catalog.filter(m=>identity(m.name,m.unit)===identity(a.name,a.unit));
   needs.push(add('materialPlan',a.name,a.unit,a.qty,a.price,{group:'Склад',article:'Потребность',
-   ...(matches.length===1?{materialId:matches[0].id}:{})}));
+   ...(a.usageRole?{usageRole:a.usageRole}:{}),...(a.direct===true?{direct:true}:{}),...stockLink(a,catalog)}));
  }
  // Save the confirmed cost basis once. The estimate itself is never an expense.
  const previous=own.filter(t=>t.constructorPlanV1);
@@ -153,7 +169,7 @@ function build({db,order,date,cost,legacy,catalog=[],person='По расчёту
   stock:groups.find(g=>g.id==='materials').total??0,
   count:rows.length
  };
- const fields=t=>[t.id,t.kind,t.orderId,t.name,t.qty,t.unit,t.price,t.amount,t.workId,t.materialId,t.person,t.wageRateOverride,t.financeCentre,t.constructorBudgetV1];
+ const fields=t=>[t.id,t.kind,t.orderId,t.name,t.qty,t.unit,t.price,t.amount,t.workId,t.materialId,t.materialBaseUnit,t.materialFactor,t.person,t.wageRateOverride,t.financeCentre,t.constructorBudgetV1];
  const equivalent=(a,b)=>JSON.stringify(fields(a))===JSON.stringify(fields(b));
  const byId=new Map(rows.map(t=>[String(t.id),t]));
  if(old.size)throw Error('В новом расчёте отсутствуют прежние позиции. Используйте корректировку заказа.');
@@ -174,21 +190,20 @@ function build({db,order,date,cost,legacy,catalog=[],person='По расчёту
 // the visible date range. Never count the same issuance for two plan rows.
 function progress(journal){
  const states=new Map(),finance=root.OtOrderFinanceBreakdown,amounts=new Map();
- const k=t=>JSON.stringify([String(t.orderId),String(t.materialId),unit(t.unit)]);
+ const k=t=>JSON.stringify([String(t.orderId),String(t.materialId),unit(basis(t).unit)]);
  const byId=new Map(journal.map(t=>[String(t.id),t]));
  const works=finance.workProgress(journal);
  for(const [w,p] of works)if(p.valid&&p.performed!=null)states.set(w,{qty:p.performed,total:p.planned,complete:p.complete});
- for(const t of journal){
-  if(finance.isStageWageBudget(t))states.set(t,states.get(byId.get(String(t.workId))));
-  if(!t.done||!['stockOut','stockReturn'].includes(t.kind))continue;
-  const issue=t.kind==='stockReturn'?byId.get(String(t.returnOf)):t;
-  if(!issue?.materialId||!same(issue.orderId,t.orderId)||!Number.isFinite(t.qty))continue;
-  const sign=t.kind==='stockReturn'?-1:1;
-  amounts.set(k(issue),(amounts.get(k(issue))??0)+sign*Math.abs(t.qty));
+ for(const t of journal)if(finance.isStageWageBudget(t))states.set(t,states.get(byId.get(String(t.workId))));
+ for(const [issue,b] of root.OtMaterialUsagePlan.issueBalances(journal)){
+  if(!issue.materialId||b.error||!Number.isFinite(b.net)||b.net<=0)continue;
+  amounts.set(k(issue),(amounts.get(k(issue))??0)+b.net/basis(issue).factor);
  }
  for(const t of journal)if(t.kind==='materialPlan'){
-  const qty=t.materialId?Math.max(0,Math.min(t.qty,amounts.get(k(t))??0)):0;
-  if(t.materialId)amounts.set(k(t),(amounts.get(k(t))??0)-qty);
+  const plan=basis(t),remaining=t.materialId?amounts.get(k(t))??0:0;
+  const used=Math.min(plan.qty,remaining);
+  if(t.materialId)amounts.set(k(t),remaining-used);
+  const qty=used===plan.qty?t.qty:used*plan.factor;
   states.set(t,{qty,total:t.qty,complete:t.qty-qty<1e-8});
  }
  return states;
@@ -212,7 +227,7 @@ function forecast(entries,{planned,salaryAll,stockUsed,stockExpected,extraAll,ta
  let applied=0;
  if(stockUsed){
   if(entries.some(t=>t.kind==='stockOut'&&t.done&&b.stock&&(!t.materialId||
-     !needs.some(n=>same(n.materialId,t.materialId)&&unit(n.unit)===unit(t.unit)))))return null;
+     !needs.some(n=>same(n.materialId,t.materialId)&&unit(basis(n).unit)===unit(basis(t).unit)))))return null;
   const states=progress(entries);
   for(const n of needs)applied+=Math.round(cents(1,n.amount)*states.get(n).qty/n.qty);
  }
@@ -227,15 +242,15 @@ function expenseFacts(journal,orderId){
  if(!plan.length)return null;
  const lines=new Map();
  function line(t){
-  const k=t.materialId?JSON.stringify([String(t.materialId),unit(t.unit)]):t;
-  if(!lines.has(k))lines.set(k,{name:t.name,unit:t.unit,linked:!!t.materialId,planned:0,actual:0,returned:0});
+  const u=basis(t).unit,k=t.materialId?JSON.stringify([String(t.materialId),unit(u)]):t;
+  if(!lines.has(k))lines.set(k,{name:t.name,unit:u,linked:!!t.materialId,planned:0,actual:0,returned:0});
   return lines.get(k);
  }
- for(const t of plan)line(t).planned+=Number(t.qty);
+ for(const t of plan)line(t).planned+=Number(basis(t).qty);
  for(const [t,b] of root.OtMaterialUsagePlan.issueBalances(own)){
   const row=line(t);
   if(b.error||!Number.isFinite(b.net)||b.net<0)row.unknown=true;
-  else {row.actual+=b.net;row.returned+=b.returned;}
+  else {const {factor}=basis(t);row.actual+=b.net/factor;row.returned+=b.returned/factor;}
  }
  const rows=[...lines.values()];
  const posted=own.filter(t=>['stockOut','stockReturn'].includes(t.kind)&&t.done===true);

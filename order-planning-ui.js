@@ -553,7 +553,7 @@ function open(ctx,initial){
  function normativeEditor(parent,onSaved){
   const group=fold(parent,'Внутренняя смета по нормам',true);group.dataset.normativeCosts='';
   const revision=()=>JSON.stringify([ctx.measure(),current().calculationV1,current().normCostOverridesV1,
-   current().importedCostsV1,ctx.inheritedNorms?.(),ctx.cuttingSettings?.()]);
+   current().importedCostsV1,ctx.inheritedNorms?.(),ctx.cuttingSettings?.(),root.otStorage?.getItem('otkos31_tx_directories_v1')]);
   let original;
   const assertCurrent=()=>{if(original!==revision())throw Error('Замеры или сохранённая смета изменились. Откройте расчёт заново.');};
   const working=structuredClone(current().normCostOverridesV1??{});
@@ -581,9 +581,15 @@ function open(ctx,initial){
     const title=detail.querySelector('summary');
     el('strong',baseRow.name,title);
     const amounts=el('small','',title);
-    const value=field=>Object.hasOwn(working.changes[key]??{},field)?working.changes[key][field]:baseRow[field];
+    const warning=el('small','',title);
+    const state=()=>model.normOverrideState(working,baseRow);
+    const value=field=>state()!=='stale'&&Object.hasOwn(working.changes[key]??{},field)?working.changes[key][field]:baseRow[field];
     const show=()=>{
+     warning.textContent=state()==='stale'?'Товар или единица изменились. Прежняя поправка не применена.':
+      state()==='legacy'?'Старая поправка без привязки. Сверьте товар и единицу.':'';
+     warning.hidden=!warning.textContent;
      const qty=value('qty'),price=value('price');
+     if(qty===0){amounts.textContent='Исключено из плана';return;}
      amounts.textContent='Проверьте количество и цену';
      if(!Number.isFinite(qty)||qty<0||!Number.isFinite(price)||price<0)return;
      try{amounts.textContent=qty+' '+baseRow.unit+' × '+rub(price)+' = '+rub(shared.lineCents(qty,price)/100);}
@@ -596,13 +602,14 @@ function open(ctx,initial){
      }
      f.oninput=()=>{
       const n=f.value===''?null:Number(f.value);
-      const change=working.changes[key]??={};
-      if(n===baseRow[field])delete change[field];else change[field]=n;
-      if(!Object.keys(change).length)delete working.changes[key];
+      model.setNormOverride(working,baseRow,field,n===baseRow[field]?undefined:n);
       show();refresh();
      };
     }
-    button('Вернуть по норме',()=>{delete working.changes[key];draw();},detail);
+    button('Вернуть по норме',()=>{
+     for(const field of ['qty','price'])model.setNormOverride(working,baseRow,field,undefined);
+     draw();
+    },detail);
     show();
    }
    for(const item of working.added){

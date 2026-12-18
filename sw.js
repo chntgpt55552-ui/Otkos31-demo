@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.32-b35372366751ef86';
+const CACHE='otkos31-demo-v127-preview31.50.33-24337fc2bac71810';
 const ASSETS=[
  [
   "./",
-  "sha256-nK03/M8v4ekgmNiodna2qkLA8dqY5pVflhuLqQk9zfQ="
+  "sha256-KiW5sa5D4uuQ68nHP6w7Q5qZlLrzvEfD/gnzWSz0acE="
  ],
  [
   "icon-512.png",
@@ -78,7 +78,7 @@ const ASSETS=[
  ],
  [
   "material-usage-plan.js",
-  "sha256-McNqnU9F+V+NjMHhupQf8OXloXX/za7JINBKNCEjK2I="
+  "sha256-KAFWe3gvJphHIYlbalCXMTpSv+9gf3KcfLuNUjUAbo4="
  ],
  [
   "brigade-card.js",
@@ -146,11 +146,11 @@ const ASSETS=[
  ],
  [
   "order-planning.js",
-  "sha256-pahTDL+44QJSBdliMr3YXc7s66dya4pglfd47yf0Gqs="
+  "sha256-qpRX9r2YJsNQcrcindR/SxZaV4NN06rsudFIacbKIa0="
  ],
  [
   "r05-materials.js",
-  "sha256-nUnfOgF2OtGyUETOHFLfzPEiGf9WjsdPaE2dUzNvLl8="
+  "sha256-NbG2y8PPkQgJq+KT+4E2gi6KGF7Z+xGC1vSzqVVN/9w="
  ],
  [
   "r05-norms.js",
@@ -158,7 +158,7 @@ const ASSETS=[
  ],
  [
   "r05-supply.js",
-  "sha256-f0e0alTl+gFtefboq4VvIBP6tGr9vdXBkYzzS14Nksw="
+  "sha256-fIE53nNVRwyUO9PC/nmzaa3QfDovWENbilWWLjJDLA0="
  ],
  [
   "r05-quote.js",
@@ -166,15 +166,15 @@ const ASSETS=[
  ],
  [
   "r05-calculator.js",
-  "sha256-oKql3nQOSvfw4XD4yZ/oIk+wsQqPcc4Jdt1tpegcwLM="
+  "sha256-TiIt1GDcNeOrApxi+ZAVM53keMDnfaUy03Qqao8YHzA="
  ],
  [
   "order-planning-ui.js",
-  "sha256-ukoR8h/9CCQw3ii4FOOlJPl+98jPSnS/LjKK+cDjS6w="
+  "sha256-kH1BGheXY/O9q4eTEEicibo1eRUujtjDadcTXSgMRiM="
  ],
  [
   "calculation-packet.js",
-  "sha256-XgsSfPnhWJfJYo48AIJzab/qBBO60LXuiekhgXeU0MQ="
+  "sha256-5osOuVGkWrRJ3cz26DMq1/MMbzZXW1pkRmXlKCgHBYI="
  ],
  [
   "window-sketch-document.js",
@@ -190,7 +190,7 @@ const ASSETS=[
  ],
  [
   "calculation-card.js",
-  "sha256-V6cr3WHgDo790RvinWYA27WxAQzduBYlCsSus+/RVxk="
+  "sha256-Ir0NYfD26ItJqwNVw+admI5w6XKnckjlwHVrvPmFOCg="
  ],
  [
   "order-photos.js",
@@ -214,7 +214,7 @@ const ASSETS=[
  ],
  [
   "constructor-journal.js",
-  "sha256-3uXRvRFrZAbjyaC+EjbPQdN862yrxKb/0MFfZhzPVYc="
+  "sha256-EQJYskO6uY1Lu9IuOSoK4E7IflRrhm5D2YqFcEQOUcU="
  ],
  [
   "ua-measurements.js",
@@ -308,7 +308,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',e=>{
- if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:11});
+ if(e.data==='OT_QUERY_DATA_SCHEMA')e.ports[0]?.postMessage({schema:12});
  if(e.data==='ACTIVATE_UPDATE')e.waitUntil(self.skipWaiting());
 });
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

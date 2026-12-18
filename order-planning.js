@@ -164,11 +164,45 @@ function coveredMaterials(variant,added=[]){
  return covered;
 }
 
+// A consumption rule (e.g. material:foam) can be reassigned to another
+// product. Its key alone does not identify a unit of purchase.
+function normOverrideState(overrides,row){
+ const key=row.costKey;
+ if(row.category!=='Материалы'||!overrides?.changes?.[key])return '';
+ const basis=overrides.materialBasisV1?.[key];
+ // Older orders did not record the product. Keep their saved values intact
+ // until the user can check them, without guessing from a journal amount.
+ if(basis===undefined)return 'legacy';
+ if(!basis||planKeys.unit(basis.unit)!==planKeys.unit(row.unit))return 'stale';
+ const same=basis.materialId!=null?basis.materialId===row.materialId:planKeys.key(basis.name)===planKeys.key(row.name);
+ return same?'':'stale';
+}
+function setNormOverride(overrides,row,field,value){
+ const key=row.costKey;
+ const changes=overrides.changes??={};
+ // Editing only one field must not restore the other from the old product.
+ const next=normOverrideState(overrides,row)==='stale'?{}:{...changes[key]};
+ if(value===undefined)delete next[field];else next[field]=value;
+ if(!Object.keys(next).length){
+  delete changes[key];
+  if(overrides.materialBasisV1){
+   delete overrides.materialBasisV1[key];
+   if(!Object.keys(overrides.materialBasisV1).length)delete overrides.materialBasisV1;
+  }
+  return;
+ }
+ changes[key]=next;
+ if(row.category==='Материалы'){
+  const basis=overrides.materialBasisV1??={};
+  basis[key]={materialId:row.materialId??null,name:row.name,unit:row.unit};
+ }
+}
 function applyMeasuredCostOverrides(variant,overrides,shared=root.OtOrderShared){
  if(overrides==null)return variant;
  const record=v=>v!=null&&typeof v==='object'&&!Array.isArray(v);
  const changes=overrides.changes??{},added=overrides.added??[];
- if(!record(overrides)||!record(changes)||!Array.isArray(added)||added.length>300)throw Error('Проверьте ручные поправки к нормативной смете');
+ if(!record(overrides)||!record(changes)||!Array.isArray(added)||added.length>300||
+    (overrides.materialBasisV1!=null&&!record(overrides.materialBasisV1)))throw Error('Проверьте ручные поправки к нормативной смете');
  for(const [key,change] of Object.entries(changes)){
   if(!record(change)||Object.keys(change).some(k=>!['qty','price'].includes(k)))throw Error('Недопустимая поправка к строке затрат');
   if(Object.hasOwn(change,'qty')){
@@ -182,16 +216,19 @@ function applyMeasuredCostOverrides(variant,overrides,shared=root.OtOrderShared)
  const covered=coveredMaterials(variant,added);
  const keep=row=>covered.get(planKeys.identity(row.name,row.unit))!==row;
  const costs=variant.costs.filter(keep).map(row=>{
-  if(!Object.hasOwn(changes,row.costKey))return row;
+  if(!Object.hasOwn(changes,row.costKey)||normOverrideState(overrides,row)==='stale')return row;
   const {qty=row.qty,price=row.price}=changes[row.costKey];
   return {...row,qty,price,amount:shared.lineCents(qty,price),
    ...(row.priceSource&&Object.hasOwn(changes[row.costKey],'price')?{priceSource:'manual'}:{})};
  });
- const pending=[];
+ const pending=[],excluded=[];
  for(const row of variant.missingMaterials??[]){
   if(!keep(row))continue;
-  const {qty=row.qty,price=row.price}=changes[row.costKey]??{};
-  if(qty===0)continue;
+  const change=normOverrideState(overrides,row)==='stale'?{}:changes[row.costKey]??{};
+  const {qty=row.qty,price=row.price}=change;
+  // Keep the correction reachable in the editor without creating demand,
+  // requiring a purchase price, or inventing a zero price for the journal.
+  if(qty===0){excluded.push({...row,qty,price});continue;}
   if(price==null){pending.push({...row,qty});continue;}
   const item={...row,qty,price,amount:shared.lineCents(qty,price),priceSource:'manual'};
   if(row.costKey.startsWith('panel:'))costs.unshift(item);else costs.push(item);
@@ -215,6 +252,7 @@ function applyMeasuredCostOverrides(variant,overrides,shared=root.OtOrderShared)
  }
  const next={...variant,costs,panel:costs.find(r=>r.costKey?.startsWith('panel:'))?.amount??null,total:sumCents(costs)};
  if(pending.length)next.missingMaterials=pending;else delete next.missingMaterials;
+ if(excluded.length)next.excludedMaterials=excluded;else delete next.excludedMaterials;
  return next;
 }
 
@@ -1072,5 +1110,5 @@ function adjustmentPreview(lines,rules){
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
 root.OtOrderPlanning={planKeys,coveredMaterials,validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
-Object.assign(root.OtOrderPlanning,{importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPriceResult,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
+Object.assign(root.OtOrderPlanning,{normOverrideState,setNormOverride,importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPriceResult,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);

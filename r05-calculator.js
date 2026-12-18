@@ -168,7 +168,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
      saleItems.filter(s=>s.group===part&&key(...s.row)===k):[];
     const sale=candidates.length===1?candidates[0]:null;
     const node=section(part,'r05-entry'+(sale?' r05-linked':''),sale);
-    if(materials&&r.price==null)node.dataset.missingPrice=r.costKey;
+    if(materials&&r.price==null&&r.qty>0)node.dataset.missingPrice=r.costKey;
     const heading=el(node,'summary',null,'r05-heading');
     const name=el(heading,'span',r.name,'r06-name');
     const quantity=el(heading,'span',null,'r06-qty');
@@ -180,6 +180,13 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
     el(body,'small',materials?'Плановая закупка / расход':'Плановая зарплата');
     const grid=el(body,'div',null,'r05-grid');
     const entry={r,materials,sale,amount,quantity,unitPrice,deficit,inputs:[]};links.push(entry);
+    const original=defaults.get(r.costKey);
+    const state=original&&root.OtOrderPlanning.normOverrideState(order.normCostOverridesV1,original);
+    if(state){
+     entry.review=el(name,'small','Сверьте поправку','r05-low');
+     entry.reviewText=el(body,'small',state==='stale'?'Товар или единица изменились. Прежняя поправка не применена.':
+      'Старая поправка без привязки. Сверьте товар и единицу.');
+    }
     for(const [col,label,value] of [[2,(materials?'В плане, ':'Объём, ')+r.unit,r.qty],
      [3,(materials?'Закупка':'Монтажнику')+', ₽/'+r.unit,r.price]]){
      const id=part+'-'+r.id+'-'+col,field=primary.get(id);
@@ -191,17 +198,17 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
      input.placeholder=field.input.placeholder||'—';
      input.oninput=()=>{field.resetNorm=false;field.input.value=input.value;refresh();};
      const prop=col===2?'qty':'price';
-     const base=defaults.get(field.key),allowReset=base&&Object.hasOwn(order.normCostOverridesV1.changes[field.key]??{},prop);
+     const base=defaults.get(field.key),allowReset=base&&(state==='stale'?col===2:Object.hasOwn(order.normCostOverridesV1.changes[field.key]??{},prop));
      let reset;
      if(allowReset){
-      reset=button(body,col===2?'Вернуть количество по норме':'Вернуть цену из расчёта',()=>{
+      reset=button(body,state==='stale'?'Убрать прежнюю поправку':col===2?'Вернуть количество по норме':'Вернуть цену из расчёта',()=>{
        field.resetNorm=!field.resetNorm;
        field.input.value=field.resetNorm?(base[prop]==null?'':root.OtOrderPlanning.quoteDecimal(base[prop])):field.input.defaultValue;
        refresh();
       });
       reset.className='r05-reset';reset.dataset.label=reset.textContent;
      }
-     entry.inputs.push({field,input,reset});
+     entry.inputs.push({field,input,reset,stale:state==='stale'});
     }
     const plan=entry.inputs.find(i=>i.field.col===2);
     const sold=sale?.item.querySelector('[data-cc-field="quote-'+sale.index+'-2"]');
@@ -254,13 +261,16 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
   for(const entry of links){
    const {r,materials,amount,inputs,sale}=entry;
    let qty=r.qty,price=r.price,manual=false,corrected=false;
-   for(const {field,input,reset} of inputs){
+   for(const {field,input,reset,stale} of inputs){
     const orig=field.input;
     if(input.value!==orig.value)input.value=orig.value;
     const bad=orig.getAttribute('aria-invalid')==='true';
     input.setAttribute('aria-invalid',String(bad));
-    if(reset)reset.textContent=field.resetNorm?'Отменить возврат':reset.dataset.label;
-    const override=!field.resetNorm&&(orig.value!==orig.defaultValue||!!reset);
+    if(reset){
+     reset.textContent=field.resetNorm?'Отменить возврат':reset.dataset.label;
+     if(stale)reset.hidden=inputs.some(i=>i.field.input.value!==i.field.input.defaultValue);
+    }
+    const override=!field.resetNorm&&(orig.value!==orig.defaultValue||!!reset&&!stale);
     if(field.col===2){qty=bad?null:field.row[2];corrected=override;}
     else{price=bad?null:field.row[3];manual=override;}
    }
@@ -271,7 +281,8 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    const unit=grouped?baseUnits.get(entry.info.materialId):r.unit;
    const a=grouped?stock.lookup({...r,unit,qty:combined.demand}):entry.info;
    const source=inputs.some(i=>i.field.col===3&&i.field.resetNorm)?a?.source:r.priceSource;
-   const label=price==null?'Нужна цена':manual?'Цена вручную':imported?'Цена из сметы':
+   if(entry.review)entry.review.hidden=entry.reviewText.hidden=inputs.some(i=>i.field.resetNorm||i.field.input.value!==i.field.input.defaultValue);
+   const label=qty===0?'Исключено из плана':price==null?'Нужна цена':manual?'Цена вручную':imported?'Цена из сметы':
     ({warehouse:'Средневзвешенная цена склада',order:'Закупка по заказу',manual:'Цена вручную',catalog:'Расценка сметы'})[source]??'Цена сметы';
    entry.basis.textContent=materials?[corrected?'Количество вручную':r.costKey?.startsWith('measured:')?'По замеру · нет нормы':r.costKey&&!r.costKey.startsWith('added:')?'По норме':'',label].filter(Boolean).join(' · '):
     imported?'Зарплата по смете':'Зарплата по плану';
@@ -294,7 +305,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    entry.deficit.hidden=!shortage&&!unlinked;
    entry.deficit.textContent=shortage?(grouped?'Общий дефицит ':'Дефицит ')+num(a.deficit)+' '+unit:
     inactive?'В архиве':unlinked?'Нет связи':'';
-   amount.textContent='—';
+   amount.textContent=materials&&qty===0?'0 ₽':'—';
    if(sale)entry.delta.textContent='';
    if(price==null||qty==null)continue;
    try{

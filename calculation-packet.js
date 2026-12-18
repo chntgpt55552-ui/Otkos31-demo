@@ -252,11 +252,26 @@ function dossier(order,q,ctx){
   const k=JSON.stringify([a.name,a.unit]);
   req.set(k,{name:a.name,unit:a.unit,qty:(req.get(k)?.qty||0)+a.qty});
  }
- const purchase=[...req.values()].map(a=>{
-  const st=ctx.stock(a);
-  return [a.name+' · '+a.unit,fmt(a.qty),fmt(st?.available),fmt(st?.incoming),st?fmt(Math.max(0,a.qty-st.available-st.incoming)):'—'];
+ // The same material can occur in pieces and millilitres. Convert to
+ // the first line's unit before counting available stock or deliveries.
+ const stock=ctx.stockSnapshot?.()??ctx.stock;
+ const linked=new Map(),lines=[];
+ for(const a of req.values()){
+  const st=stock(a);
+  const same=st?.materialId&&linked.get(st.materialId);
+  if(same){
+   same.qty+=a.qty/st.unitFactor*same.st.unitFactor;
+   continue;
+  }
+  const line={...a,st};
+  lines.push(line);
+  if(st?.materialId)linked.set(st.materialId,line);
+ }
+ const purchase=lines.map(({name,unit,qty,st})=>{
+  const needed=st?Math.max(0,qty-(st.consumed??0)):qty;
+  return [name+' · '+unit,fmt(needed),fmt(st?.available),fmt(st?.incoming),st?fmt(Math.max(0,needed-st.available-st.incoming)):'—'];
  });
- note(2,'План потребности. Остатки и поставки на '+new Date().toLocaleDateString('ru-RU')+' по компании без резервирования. Прочерк — сверить наличие, дефицит не подтверждён.');
+ note(2,'Потребность на '+new Date().toLocaleDateString('ru-RU')+' за вычетом списаний с учётом возвратов. Остатки и поставки показаны для заказа без создания резервов. Прочерк означает, что наличие нужно сверить.');
  table(2,'Материалы без внутренних цен',['Материал','Нужно','Остаток','В пути','Нехватка'],purchase);
  if(material.some(a=>a.unit==='сумма'))note(2,'Количество не задано в стоимостных позициях: '+material.filter(a=>a.unit==='сумма').map(a=>a.name).join(', ')+'. Сумма не преобразуется в количество закупки.');
  if(r.rows('unassigned').length)note(2,'Сверьте позиции без категории — '+r.rows('unassigned').map(a=>a.name).join(', '));
