@@ -266,7 +266,13 @@ test('Standalone journal ignores a draft left on a closed card and asks for the 
  const {white,form}=await open(page);
  const before=await read(page);
  await fact(white).nth(1).fill('2');
- await page.locator('#oc-back').tap();
+ const leave=page.waitForEvent('dialog');
+ const back=page.locator('#oc-back').tap();
+ const prompt=await leave;
+ expect(prompt.type()).toBe('confirm');
+ expect(prompt.message()).toContain('Объём работ ещё не проведён');
+ await prompt.accept();
+ await back;
  await viaJournal(page,'white',true);
  await expect(form.getByLabel('Количество проёмов')).toHaveValue('');
  await expect(form.getByLabel('Объём работ за этап')).toHaveValue('');
