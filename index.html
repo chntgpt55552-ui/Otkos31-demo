@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.29';
+window.otVersion = '127-preview31.50.30';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1905,13 +1905,18 @@ function otConstructorPlan(order){
  const legacy=useLegacy||(!order.quoteVersionsV1?.length&&!order.quoteDraftsV1?.[order.quoteDraftsV1.mode]?.length&&order.preEstimate?
   otPrepareCommercialOffer(order):null);
  const cost=otCardCostSource(order);
- if(cost?.incomplete)throw Error('Укажите недостающие цены материалов перед подтверждением плана.');
+ if(cost?.incomplete){
+  const first=cost.missingMaterials[0],rest=cost.missingMaterials.length-1;
+  const error=Error('Укажите закупочную цену для «'+first.name+'»'+(rest?' и ещё '+rest+' поз.':'')+' в материалах.');
+  error.missingCostKey=first.costKey;
+  throw error;
+ }
  const {items,d}=window.otMaterialCore.read();
  const catalog=items.filter(m=>!otRefArchived(d,'material',m.id));
  return window.OtConstructorJournal.build({db:database,order,cost,legacy,catalog,date:new Date().toLocaleDateString('sv-SE')});
 }
 function otPlanPreview(order){
- try{return {plan:otConstructorPlan(order)};}catch(error){return {error:error.message};}
+ try{return {plan:otConstructorPlan(order)};}catch(error){return {error:error.message,missingCostKey:error.missingCostKey};}
 }
 function otTransitionPreview(order,target){
  const active=target==='В работе'&&['Новый замер','Согласование','Просчёт'].includes(order.status);
@@ -1938,7 +1943,20 @@ function otWorkPreparation(host,preview,measured,locked,measureSummary){
  if(locked){message.textContent='Только просмотр. В заказе нет работ для отметки.';return;}
  if(preview.error){
   message.textContent=preview.error;
-  otProgressAction(host,'Проверить расчёт','tab:calculation:quote');
+  if(preview.missingCostKey){
+   const check=otProgressAction(host,'Проверить расчёт');
+   check.onclick=()=>{
+    if(!otNavigation.active('card')||!otAllowCardTransition())return;
+    if(!$('oc-sheet').calculatorShow)return otGoToCardSection('calculation','costs','materials');
+    otOpenMaterialCosts();
+    const entry=$('oc-sheet').querySelector('.r05-entry[data-missing-price="'+CSS.escape(preview.missingCostKey)+'"]');
+    if(entry){
+     entry.open=true;
+     entry.querySelector('summary').focus({preventScroll:true});
+     entry.scrollIntoView({block:'center'});
+    }
+   };
+  }else otProgressAction(host,'Проверить расчёт','tab:calculation:quote');
   return;
  }
  message.textContent=measured?measureSummary||'Для первого этапа укажите цену работ и подтвердите план.':
@@ -2407,6 +2425,12 @@ $('r06-money-tools').onclick=()=>{
 };
 $('r06-journal').onclick=()=>$('oc-tab-finance').click();
 $('r06-back').onclick=()=>$('oc-tab-overview').click();
+function otOpenMaterialCosts(){
+ otOpenConsoleView('calculator');
+ const row=$('oc-sheet').querySelector('[data-r06-section=materials]');
+ if(row?.getAttribute('aria-expanded')==='false')row.click();
+ if(!row)otOpenConsoleView('materials');
+}
 $('r06-main').addEventListener('click',e=>{
  const button=e.target.closest('[data-r06-go]');
  if(!button||!otAllowCardTransition())return;
@@ -2414,12 +2438,8 @@ $('r06-main').addEventListener('click',e=>{
  if(view==='cut')$('oc-console').querySelector('[data-view=cut]').click();
  else{
   const materials=view==='materials'&&$('oc-sheet').calculatorShow;
-  otOpenConsoleView(materials?'calculator':view);
-  if(materials){
-   const row=$('oc-sheet').querySelector('[data-r06-section=materials]');
-   if(row?.getAttribute('aria-expanded')==='false')row.click();
-   if(!row)otOpenConsoleView('materials');
-  }
+  if(materials)otOpenMaterialCosts();
+  else otOpenConsoleView(view);
   otRevealCardSection($('ot-order-card'));
  }
 });
@@ -2600,14 +2620,14 @@ otCardTabs.addEventListener('keydown',event=>{
 const otCardPlanCache=new WeakMap();
 function otCardPlanVariant(order,spec){
  spec??=otProjectSpec(order.id);
- if(!spec.parts.length)return null;
+ const sills=otProjectSillSpec(database.orders,order.id,window.OtOrderPlanning.validateSills);
+ if(!spec.parts.length&&!sills.length)return null;
  const terms=order.calculationV1?.terms??order.importedTermsV1??{norms:otParentPlanningNorms(order)};
  const cuttingSettings=otEffectiveCuttingSettings(database,order.id);
- const key=JSON.stringify([spec,terms,cuttingSettings,order.calculationV1?.chosen,
+ const key=JSON.stringify([spec,sills,terms,cuttingSettings,order.calculationV1?.chosen,
   order.importedTermsV1?.format,order.normCostOverridesV1]);
  const cached=otCardPlanCache.get(order),catalog=window.otStorage.getItem('otkos31_tx_directories_v1');
  if(cached?.key===key&&cached.catalog===catalog&&cached.db===database)return cached.variant;
- const sills=otProjectSillSpec(database.orders,order.id,window.OtOrderPlanning.validateSills);
  const {variant}=window.OtOrderPlanning.measuredCostPlan({order,spec,terms,cuttingSettings,sills});
  otCardPlanCache.set(order,{key,variant,catalog,db:database});
  return variant;
@@ -2668,7 +2688,7 @@ function otFillCalculationOverview(host,{order,spec,openings,metres,offer,approv
 
  }
  let variant=null;
- if(spec&&openings){
+ if(spec?.parts.length&&openings){
   try{variant=otCardPlanVariant(order,spec);}catch(_){}
  }
  if(openings)row('Раскрой откосов',variant?variant.title+' мм · '+variant.sheets.length+' лист. · '+variant.sheets.reduce((n,s)=>n+s.parts.length,0)+' дет.':'Вариант недоступен',measured);
@@ -5037,7 +5057,7 @@ function otShowProjectConstructor({step=otConstructorSteps[0].id,origin,startPre
   const heading=add('h2','Потребность в материалах',list);
   heading.id='ot-constructor-materials-title';list.setAttribute('aria-labelledby',heading.id);
   const selected=measureSpec&&o.calculationV1?.measurements===JSON.stringify(measureSpec);
-  add('p',materialVariant?(selected?'По выбранному формату ':'Предварительный расчёт по нормам · ')+materialVariant.title+' мм. Склад не сверялся.':
+  add('p',materialVariant?.sillsOnly?'Подоконники по замерам. Склад не сверялся.':materialVariant?(selected?'По выбранному формату ':'Предварительный расчёт по нормам · ')+materialVariant.title+' мм. Склад не сверялся.':
    !measureOK?'Проверьте замеры окон.':!parts?'Нет деталей откосов для расчёта.':
    'Расчёт недоступен. Проверьте замеры и настройки.',list);
   if(Array.isArray(o.importedCostsV1))add('p','Импортированная смета остаётся отдельной. Её строки доступны в расчёте затрат.',list);

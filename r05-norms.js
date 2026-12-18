@@ -85,26 +85,56 @@ function terms(saved,ctx){
  }
  return {...saved,norms};
 }
-function extraQuantity(m,plan,sills,extra){
- const {role,value}=m.usageNormV1;
- if(role==='lamination')return round(plan.items.reduce((v,p)=>v+(p.finish==='laminated'?p.w*p.h/1e6:0),0));
- if(role==='sill'){
-  const u=unit(m.unit);
-  return round(sills.reduce((sum,s)=>{
-   const name=byName(s.material);
-   if(name!==byName(m.name)&&('подоконник '+name!==byName(m.name)||
-      extra.some(x=>x.usageNormV1.role==='sill'&&byName(x.name)===name)))return sum;
-   return sum+s.count*(u==='шт'?1:u==='м2'?s.length*s.depth/1e6:s.length/1000);
-  },0));
+// Start with the measurement. Walking only active rules silently loses a
+// finish or decor when the directory is incomplete. An unmatched row has
+// no material ID or stock price and stays editable in the normal estimate.
+function directDemand(plan,ctx,added){
+ const {keys,extra,sills}=ctx;
+ const matches=new Map(),demand=new Map();
+ for(const m of extra)if(m.usageNormV1.role==='sill'){
+  const name=byName(m.name);
+  if(matches.has(name))matches.set(name,null);else matches.set(name,m);
  }
- return round(value*({windows:plan.count,area:plan.area,metres:plan.meters})[role]);
+ function collect(role,m,name,u,qty){
+  const key=m?'catalog:'+JSON.stringify(m.id):'measured:'+role+':'+JSON.stringify(byName(name));
+  const line=demand.get(key)??{costKey:key,usageRole:role,m,name,unit:u,qty:0};
+  line.qty+=qty;demand.set(key,line);
+ }
+ for(const s of sills){
+  const name=byName(s.material);
+  const m=matches.has(name)?matches.get(name):matches.get('подоконник '+name);
+  const label=m?.name??(name==='не выбрано'?'Подоконник · марка не указана':
+   /^подоконник(?: |$)/u.test(name)?s.material:'Подоконник '+s.material);
+  const u=m?.unit??'п.м.';
+  const qty=s.count*(unit(u)==='шт'?1:unit(u)==='м2'?s.length*s.depth/1e6:s.length/1000);
+  collect('sill',m,label,u,qty);
+ }
+ const area=plan.items.reduce((v,p)=>v+(p.finish==='laminated'?p.w*p.h/1e6:0),0);
+ if(area>0){
+  const m=keys.get('lamination');
+  collect('lamination',m,m?.name??'Ламинация откосов',m?.unit??'м²',area);
+ }
+ const rows=[];
+ for(const d of demand.values()){
+  d.qty=round(d.qty);
+  if(!Number.isFinite(d.qty)||d.qty<=0)throw Error('Проверьте количество материала «'+d.name+'»');
+  // A separately entered material is already a manual estimate line.
+  if(added.some(e=>e.category==='Материалы'&&byName(e.name)===byName(d.name)&&unit(e.unit)===unit(d.unit)))continue;
+  rows.push(d);
+ }
+ return rows;
 }
 function apply(plan,ctx,shared){
  if(!ctx)return plan;
- const {keys,extra,snapshot,sills,order}=ctx;
+ const {keys,extra,snapshot,order}=ctx;
  const overrides=order.normCostOverridesV1?.added??[];
  const manual=m=>overrides.some(e=>byName(e.name)===byName(m.name)&&unit(e.unit)===unit(m.unit));
- const extras=extra.map(m=>[m,extraQuantity(m,plan,sills,extra)]).filter(([m,qty])=>qty>0&&!manual(m));
+ const measure={windows:plan.count,area:plan.area,metres:plan.meters};
+ const extras=directDemand(plan,ctx,overrides);
+ const optional=extra.filter(m=>!direct(m.usageNormV1.role)&&!manual(m)).map(m=>({
+  m,costKey:'catalog:'+JSON.stringify(m.id),qty:round(m.usageNormV1.value*measure[m.usageNormV1.role])
+ })).filter(row=>row.qty>0);
+ extras.push(...optional);
  for(const variant of plan.variants){
   if(!variant.sheets)continue;
   const costs=[],missing=[];
@@ -138,9 +168,14 @@ function apply(plan,ctx,shared){
    const key=row.costKey.startsWith('panel:')?(variant.format.length===3000?'panel:'+variant.format.width:''):row.costKey.slice('material:'.length);
    append(row,keys.get(key));
   }
-  for(const [m,qty] of extras){
+  for(const {m,costKey,qty,name,unit,usageRole} of extras){
+   const row={costKey,qty,qtyLocked:false,category:'Материалы',sale:null};
+   if(!m){
+    missing.push({...row,name,unit,usageRole,direct:true,price:null,amount:null,priceSource:'missing'});
+    continue;
+   }
    if(costs.concat(missing).some(r=>r.materialId===m.id||byName(r.name)===byName(m.name)))continue;
-   append({costKey:'catalog:'+JSON.stringify(m.id),qty,qtyLocked:false,category:'Материалы',sale:null},m);
+   append(row,m);
   }
   variant.costs=costs;
   if(missing.length)variant.missingMaterials=missing;

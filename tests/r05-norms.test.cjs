@@ -11,7 +11,7 @@ function harness(items=[],rows=[],journal=[]){
   report:{rows,purchases:new Map(),issues:[]},units:m=>[{name:m.unit,factor:1}],
   baseQuantity:t=>t.qty,pendingQuantity:t=>t.qty,purchaseCents:t=>Math.round(t.qty*t.price*100),
   quantityExceeds:(a,b)=>a>b+1e-10});
- const spec={rows:[{count:5}],parts:[{windowId:'Тип 1',side:'Верхняя',length:1000,depth:200,count:5,finish:'laminated'}]};
+ const spec={rows:[{count:5}],parts:[{windowId:'Тип 1',side:'Верхняя',length:1000,depth:200,count:5,finish:'white'}]};
  const calc=(order={},args={})=>ctx.OtOrderPlanning.measuredCostPlan({order,spec,...args});
  const source=variant=>ctx.OtOrderPlanning.productionCostSource({plan:variant});
  return {ctx,calc,source,spec};
@@ -77,8 +77,9 @@ test('Sills and lamination require a direct purchase for the current order, incl
  const film=material('film','Ламинация откосов','м²','lamination');
  const purchase={id:88,kind:'purchase',orderId:40,materialId:'sill',price:515.2,qty:6,unit:'п.м.'};
  const expense={kind:'expense',serviceId:'lamination',qty:1,unit:'м²',price:145,orderId:42};
- const {calc,source,ctx}=harness([sill,film],[stock(sill,800),stock(film,400)],[purchase,expense]);
- const sills=ctx.OtOrderPlanning.validateSills([['Группа 1','ПВХ',1500,300,2],['Группа 2','другой',1500,300,5]]);
+ const {calc,source,ctx,spec}=harness([sill,film],[stock(sill,800),stock(film,400)],[purchase,expense]);
+ spec.parts[0].finish='laminated';
+ const sills=ctx.OtOrderPlanning.validateSills([['Группа 1','ПВХ',1500,300,2]]);
  const order={id:42,importedSillsV1:sills,importedTermsV1:{norms:{depth:20,length:10}}};
  const s=source(calc(order).variant);
  assert.equal(s.incomplete,true);
@@ -101,6 +102,138 @@ test('Sills and lamination require a direct purchase for the current order, incl
  assert.equal(find(priced,'film').price,145);
  assert.equal(find(priced,'film').priceSource,'order');
  assert.equal(source(priced).incomplete,undefined);
+});
+
+test('An omitted decor stays incomplete across groups until this order has a price, without duplicating known costs',()=>{
+ const sill=material('sill','Подоконник ПВХ','п.м.','sill');
+ const decor=material('other','Подоконник Декор','п.м.','sill');
+ const film=material('film','Ламинация откосов','м²','lamination');
+ const items=[sill,film],rows=[stock(sill,800),stock(film,400)];
+ const purchase={id:88,kind:'purchase',orderId:42,materialId:'sill',price:515.2,qty:3,unit:'п.м.'};
+ const journal=[purchase,{kind:'expense',serviceId:'lamination',qty:1,unit:'м²',price:145,orderId:42,manualRate:true}];
+ const {ctx,calc,source,spec}=harness(items,rows,journal);
+ spec.parts[0].finish='laminated';
+ const sills=ctx.OtOrderPlanning.validateSills([
+  ['Группа 1','ПВХ',1500,300,2],['Группа 2','Декор',1500,300,2],['Группа 3','Декор',1500,300,3]
+ ]);
+ const order={id:42,importedSillsV1:sills,importedTermsV1:{norms:{depth:20,length:10}}};
+ const before=structuredClone(order);
+ const read=()=>source(calc(order).variant);
+ function checkMissing(){
+  const s=read();
+  assert.equal(s.incomplete,true);
+  assert.equal(s.missingMaterials.length,1);
+  const [missing]=s.missingMaterials;
+  assert.match(missing.name,/декор/i);
+  assert.equal(missing.qty,7.5);
+  assert.equal(missing.amount,null);
+  assert.equal(missing.price,null);
+  assert.equal(s.rows.filter(r=>r.materialId==='sill').length,1);
+  assert.equal(s.rows.find(r=>r.materialId==='sill').qty,3);
+  assert.equal(s.rows.some(r=>r.materialId==='other'),false);
+  assert.equal(s.total,624470);
+  assert.throws(()=>ctx.OtOrderPlanning.manualMaterialsPreview({order,source:s}));
+ }
+ checkMissing();
+ items.push(decor);
+ rows.push(stock(decor,620));
+ checkMissing();
+ journal.push({...purchase,id:99,materialId:'other',qty:7.5,price:500,orderId:43});
+ checkMissing();
+ journal.at(-1).orderId=order.id;
+ const priced=read();
+ assert.equal(priced.incomplete,undefined);
+ assert.equal(priced.rows.filter(r=>r.materialId==='other').length,1);
+ const line=priced.rows.find(r=>r.materialId==='other');
+ assert.equal(line.priceSource,'order');
+ assert.equal(line.qty,7.5);
+ assert.equal(line.amount,375000);
+ assert.equal(priced.total,999470);
+ assert.deepEqual(read(),priced);
+ assert.deepEqual(structuredClone(order),before);
+});
+
+test('Missing lamination rule reports the finished blank area once and leaves ordinary white work complete',()=>{
+ const {ctx,calc,source,spec}=harness();
+ const order={id:42,importedTermsV1:{norms:{depth:20,length:10}}};
+ const plain=source(calc(order).variant);
+ assert.equal(plain.incomplete,undefined);
+ spec.parts[0].finish='laminated';
+ const {plan,variant}=calc(order);
+ for(const v of plan.variants.filter(v=>v.sheets)){
+  const s=source(v);
+  assert.equal(s.incomplete,true);
+  assert.equal(s.missingMaterials.length,1);
+  const [missing]=s.missingMaterials;
+  assert.match(missing.name,/ламинац/i);
+  assert.equal(missing.qty,1.111);
+  assert.equal(missing.unit,'м²');
+  assert.equal(missing.amount,null);
+  assert.equal(missing.price,null);
+  assert.equal(s.total,s.rows.reduce((sum,r)=>sum+r.amount,0));
+ }
+ assert.throws(()=>ctx.OtOrderPlanning.manualMaterialsPreview({order,source:source(variant)}));
+ spec.parts[0].finish='white';
+ assert.deepEqual(source(calc(order).variant),plain);
+});
+
+test('An archived rule cannot price a missing decor and manual prices stay with their own decor after reordering',()=>{
+ const old=material('old','Подоконник Ясень','п.м.','sill');
+ const purchase={id:1,kind:'purchase',orderId:42,materialId:old.id,price:200,qty:2,unit:old.unit};
+ const {ctx,calc,source}=harness([old],[stock(old,650)],[purchase]);
+ ctx.otDirectoryAPI={read:()=>({}),archived:(d,type,id)=>id===old.id};
+ const sills=ctx.OtOrderPlanning.validateSills([['Группа 1','Ясень',2000,300,1],['Группа 2','Орех',1500,300,2]]);
+ const order={id:42};
+ const base=source(calc(order,{sills}).variant);
+ assert.equal(base.incomplete,true);
+ assert.equal(base.missingMaterials.length,2);
+ const ash=base.missingMaterials.find(m=>m.name.includes('Ясень'));
+ const walnut=base.missingMaterials.find(m=>m.name.includes('Орех'));
+ assert.ok(ash.costKey&&walnut.costKey);
+ assert.notEqual(ash.costKey,walnut.costKey);
+ assert.equal(ash.qty,2);
+ assert.equal(walnut.qty,3);
+ const changes={[ash.costKey]:{price:500}};
+ const read=()=>source(calc({...order,normCostOverridesV1:{changes}},{sills:[...sills].reverse()}).variant);
+ const partial=read();
+ assert.equal(partial.incomplete,true);
+ assert.equal(partial.total,base.total+100000);
+ assert.equal(partial.missingMaterials.length,1);
+ assert.equal(partial.missingMaterials[0].costKey,walnut.costKey);
+ changes[walnut.costKey]={price:300};
+ const full=read();
+ assert.equal(full.incomplete,undefined);
+ assert.equal(full.total,base.total+190000);
+ assert.equal(full.rows.filter(r=>r.priceSource==='manual').length,2);
+});
+
+test('A sill-only order uses the assigned square metres and manual rate without sheet or labour costs',()=>{
+ const sill=material('sill','Подоконник ПВХ','м²','sill');
+ const panel=material('sheet','Лист ПВХ','лист','panel',1500);
+ const {ctx,calc,source}=harness([sill,panel],[stock(sill,900),stock(panel,1500)]);
+ const spec={rows:[],parts:[]};
+ const sills=ctx.OtOrderPlanning.validateSills([['Группа 1','ПВХ',1500,300,2]]);
+ const order={id:42};
+ const draft=source(calc(order,{spec,sills}).variant);
+ assert.equal(draft.incomplete,true);
+ assert.equal(draft.rows.length,0);
+ assert.equal(draft.missingMaterials.length,1);
+ const [row]=draft.missingMaterials;
+ assert.equal(row.unit,'м²');
+ assert.equal(row.qty,0.9);
+ assert.equal(row.price,null);
+ const changes={[row.costKey]:{price:600}};
+ const read=()=>source(calc({...order,normCostOverridesV1:{changes}},{spec,sills}).variant);
+ const priced=read();
+ assert.equal(priced.incomplete,undefined);
+ assert.equal(priced.rows.length,1);
+ assert.equal(priced.rows[0].priceSource,'manual');
+ assert.equal(priced.total,54000);
+ sills[0].depth=400;
+ const changed=read();
+ assert.equal(changed.rows.length,1);
+ assert.equal(changed.rows[0].qty,1.2);
+ assert.equal(changed.total,72000);
 });
 
 test('Missing stock prices remain incomplete through changes, panel cost restored on entry, archival and integrity checks',()=>{
@@ -147,4 +280,20 @@ test('Existing imported lamination keeps its material tag and historical price a
  assert.equal(direct.price,null);
  assert.equal(direct.deficit,2);
  assert.deepEqual(order,before);
+});
+
+test('A manually added material covers its measured line once, a separate expense with the same name does not',()=>{
+ const {calc,source,ctx}=harness();
+ const sills=ctx.OtOrderPlanning.validateSills([['Группа 1','Декор',1500,300,2]]);
+ const order={id:42,importedSillsV1:sills};
+ const base=source(calc(order).variant);
+ const [row]=base.missingMaterials;
+ const added=[{id:'separate',name:row.name,unit:row.unit,qty:3,price:200,category:'Материалы'}];
+ const read=()=>source(calc({...order,normCostOverridesV1:{added}}).variant);
+ const full=read();
+ assert.equal(full.incomplete,undefined);
+ assert.equal(full.rows.filter(r=>r.name===row.name).length,1);
+ assert.equal(full.total,base.total+60000);
+ added[0].category='Прочие расходы';
+ assert.equal(read().incomplete,true);
 });

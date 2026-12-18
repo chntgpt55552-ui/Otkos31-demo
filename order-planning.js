@@ -193,6 +193,14 @@ function measuredCostPlan({order,spec,terms:effectiveTerms,cuttingSettings=order
  const saved=order.calculationV1;
  const ctx=root.OtR05Norms?.context(order,sills);
  const config=effectiveTerms??saved?.terms??order.importedTermsV1;
+ // A sill-only order has no sheet layout or slope consumables. Use the
+ // same demand and override path, without fabricating a panel or wages.
+ if(!spec.parts.length&&ctx?.sills.length){
+  const base={index:0,sillsOnly:true,title:'Подоконники',sheets:[],costs:[],total:0};
+  const plan={items:[],count:0,meters:0,area:0,bars:[],variants:[base]};
+  root.OtR05Norms.apply(plan,ctx,shared);
+  return {plan,variant:applyMeasuredCostOverrides(base,order.normCostOverridesV1,shared)};
+ }
  const plan=compare(spec,ctx?root.OtR05Norms.terms(config,ctx):config,shared);
  if(ctx)root.OtR05Norms.apply(plan,ctx,shared);
  let selected;

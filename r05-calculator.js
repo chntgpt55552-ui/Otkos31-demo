@@ -166,6 +166,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
      saleItems.filter(s=>s.group===part&&key(...s.row)===k):[];
     const sale=candidates.length===1?candidates[0]:null;
     const node=section(part,'r05-entry'+(sale?' r05-linked':''),sale);
+    if(materials&&r.price==null)node.dataset.missingPrice=r.costKey;
     const heading=el(node,'summary',null,'r05-heading');
     const name=el(heading,'span',r.name,'r06-name');
     const quantity=el(heading,'span',null,'r06-qty');
@@ -270,7 +271,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    const source=inputs.some(i=>i.field.col===3&&i.field.resetNorm)?a?.source:r.priceSource;
    const label=price==null?'Нужна цена':manual?'Цена вручную':imported?'Цена из сметы':
     ({warehouse:'Средневзвешенная цена склада',order:'Закупка по заказу',manual:'Цена вручную',catalog:'Расценка сметы'})[source]??'Цена сметы';
-   entry.basis.textContent=materials?[corrected?'Количество вручную':r.costKey&&!r.costKey.startsWith('added:')?'По норме':'',label].filter(Boolean).join(' · '):
+   entry.basis.textContent=materials?[corrected?'Количество вручную':r.costKey?.startsWith('measured:')?'По замеру · нет нормы':r.costKey&&!r.costKey.startsWith('added:')?'По норме':'',label].filter(Boolean).join(' · '):
     imported?'Зарплата по смете':'Зарплата по плану';
    if(a){
     const line=entry.stock;

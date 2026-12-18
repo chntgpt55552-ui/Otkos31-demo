@@ -767,7 +767,8 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    }
   }
   if(saleSummary){
-   const values={materials:rub(preview.materials),labour:rub(preview.labour),quote:rub(preview.revenue),pricing:preview.margin==null?'—':'Маржа '+pct(preview.margin)};
+   const needsPrice=preview.incomplete&&missing.length&&preview.materials==null;
+   const values={materials:needsPrice?'Нужна цена':rub(preview.materials),labour:rub(preview.labour),quote:rub(preview.revenue),pricing:preview.margin==null?'—':'Маржа '+pct(preview.margin)};
    for(const [id,node] of saleSummary.partValues)node.textContent=values[id];
   }
   onSummary?.(preview);

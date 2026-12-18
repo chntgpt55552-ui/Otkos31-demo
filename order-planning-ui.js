@@ -623,7 +623,7 @@ function open(ctx,initial){
     original=revision();
     const {plan,variant}=measuredPlan();
     base=plan.variants[variant.index];prior=variant;
-    summary.textContent='По замерам: '+plan.meters+' п.м. · '+plan.count+' окон · лист '+variant.title+' мм';
+    summary.textContent=variant.sillsOnly?'Подоконники по замерам':'По замерам: '+plan.meters+' п.м. · '+plan.count+' окон · лист '+variant.title+' мм';
     draw();
    }catch(e){base=null;prior=null;summary.textContent=e.message;list.replaceChildren();total.textContent='';review.replaceChildren();}
    add.hidden=check.hidden=!base;
