@@ -119,14 +119,14 @@ test('Частичный и полный приход сразу обновля�
 
 for(const spent of [false,true])test('Пояснение прибыли в закрытом заказе при расходе '+(spent?'по плану':'ноль'),async({page})=>{
  const order={id:'o',name:'Учебный',status:'Исполнено',date:'2026-01-03',parent:null};
- const base={orderId:'o',date:order.date},foam={...base,name:'Пена',materialId:'foam',qty:2,unit:'шт.',price:100,amount:200};
+ const base={orderId:'o',date:order.date},foam={...base,name:'Пена',materialId:'foam',qty:2,unit:'шт.',price:1649.05,amount:3298.10};
  const journal=[
-  {...base,id:'a',kind:'accrual',name:'Откосы',amount:1000,qty:1,price:1000,unit:'п/м',done:true},
-  {...base,id:'p',kind:'payment',name:'Аванс',amount:1000,done:true,paid:true,account:'Наличные'},
+  {...base,id:'a',kind:'accrual',name:'Откосы',amount:7000,qty:7,price:1000,unit:'п/м',done:true},
+  {...base,id:'p',kind:'payment',name:'Аванс',amount:7000,done:true,paid:true,account:'Наличные'},
   {...foam,id:'m',kind:'materialPlan',done:false},
   {...foam,id:'b',kind:'purchase',orderId:null,done:false,paid:false,stockReceived:true,stockReceivedOn:order.date,location:'Основной склад'}
  ];
- if(spent)journal.push({...foam,id:'s',kind:'stockOut',done:true,stockCost:200,materialFactor:1,materialBaseUnit:'шт.',location:'Основной склад'});
+ if(spent)journal.push({...foam,id:'s',kind:'stockOut',done:true,stockCost:foam.amount,materialFactor:1,materialBaseUnit:'шт.',location:'Основной склад'});
  await start(page,{orders:[order],journal,dir:{materialsV1:[{id:'foam',name:'Пена',unit:'шт.'}]}});
  await page.locator('#ot-status-summary').tap();
  await page.locator('#ot-status-chips button[data-value="Исполнено"]').tap();
@@ -139,11 +139,19 @@ for(const spent of [false,true])test('Пояснение прибыли в за�
  await expect(page.locator('#oc-status')).toHaveText('Закрыто');
  await page.reload();
  await page.getByRole('tab',{name:'Обзор',exact:true}).tap();
- const notice=page.locator('#r06-basis .oc-stock-warning');
+ const notice=page.locator('#r06-main .oc-stock-warning');
+ const profit=page.locator('#r06-result');
+ expect(await profit.evaluate(n=>{
+  const range=document.createRange();
+  range.selectNodeContents(n);
+  return new Set([...range.getClientRects()].map(r=>r.top)).size;
+ })).toBe(1);
  if(spent)await expect(notice).toHaveCount(0);
  else{
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText('Расход материалов 0 ₽ · план 200 ₽');
+  await expect(notice).toContainText('Расход материалов 0 ₽ · план 3 298,1 ₽');
+  const amount=await profit.boundingBox();
+  expect((await notice.boundingBox()).y).toBeGreaterThanOrEqual(amount.y+amount.height);
  }
  expect(await page.locator('#ot-order-card').evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
  await page.getByRole('tab',{name:'Финансы',exact:true}).tap();
@@ -151,7 +159,7 @@ for(const spent of [false,true])test('Пояснение прибыли в за�
  const line=page.locator('#oc-cash-panel .oc-stock-warning');
  if(spent)await expect(line).toHaveCount(0);else await expect(line).toBeVisible();
  expect((await read(page)).journal).toEqual(before.journal);
- expect(await page.evaluate(()=>window.otJointAnalytics('o').summary.currentProfit)).toBe(spent?800:1000);
+ expect(await page.evaluate(()=>window.otJointAnalytics('o').summary.currentProfit)).toBeCloseTo(spent?3701.90:7000,2);
 });
 
 test('Сверка не подменяет архив, конфликт единиц, прямые затраты и прежние движения',async({page})=>{

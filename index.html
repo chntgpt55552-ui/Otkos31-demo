@@ -4006,9 +4006,10 @@ function showOrderCard({id}, captureScroll = true){
   result.textContent=rubles(profit);
   result.className=profit==null?'':profit<0?'negative':'positive';
   $('r06-basis').textContent=items[1][1]+(incomplete?' · предварительно':'');
+  result.parentElement.querySelector('.oc-stock-warning')?.remove();
   if(stockWarning){
    const warning=document.createElement('small');warning.className='oc-stock-warning';
-   warning.textContent=stockWarning;$('r06-basis').append(warning);
+   warning.textContent=stockWarning;result.after(warning);
   }
   const length=n=>n>0?n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:3})+' п.м.':'—';
   const detail=$('oc-plan-detail');
@@ -12521,6 +12522,10 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06 #r06-main>details{padding:0;margin:0;border:0;background:none}
 #ot-order-card.r06 #r06-main>button>b,#ot-order-card.r06 #r06-main>details>summary>b,#ot-order-card.r06 .r06-work-row b{margin-left:auto;max-width:49%;overflow-wrap:anywhere;font:550 14px/1.3 system-ui;text-align:right}
 #ot-order-card.r06 #r06-main small{display:block;margin-top:3px;color:var(--muted);font-size:12px;font-weight:400}
+#ot-order-card.r06 #r06-main>button:has(>.oc-stock-warning){display:grid!important;grid-template-columns:minmax(0,1fr) fit-content(49%) auto;row-gap:0}
+#ot-order-card.r06 #r06-main>button:has(>.oc-stock-warning)>b{max-width:100%}
+#ot-order-card.r06 #r06-main>button:has(>.oc-stock-warning):after{grid-area:1/3}
+#ot-order-card.r06 #r06-main>button>.oc-stock-warning{grid-column:1/-1}
 #ot-order-card.r06 #r06-main>button:after,#ot-order-card.r06 #r06-main>details>summary:after,#ot-order-card.r06 .r06-work-row:after,#ot-order-card.r06[data-console-view=finance] #oc-summary .oc-stat:after{content:'›';font:22px/1 system-ui;color:var(--muted)}
 #ot-order-card.r06 #r06-main>details[open]>summary:after,#ot-order-card.r06 .r06-work-row[aria-expanded=true]:after{transform:rotate(90deg)}
 #ot-order-card.r06 #r06-main .positive,#ot-order-card.r06 #r06-percent{color:var(--green)}
