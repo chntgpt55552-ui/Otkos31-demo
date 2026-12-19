@@ -48,6 +48,7 @@ test('Частичный возврат поставщику и возмещен
  await expect(m.getByRole('alert').filter({hasText:/остат|доступ/i})).toBeVisible();
  expect(await read(page)).toEqual(before);
  await qty.fill('0,5');
+ await expect(m.locator('.ot-supplier-action[open] [role=alert]')).toBeEmpty({timeout:1500});
  page.once('dialog',d=>d.dismiss());
  await submit.tap();
  expect(await read(page)).toEqual(before);
@@ -70,6 +71,7 @@ test('Частичный возврат поставщику и возмещен
  await expect(m.getByRole('alert').filter({hasText:/сумм|остат/i})).toBeVisible();
  expect(await read(page)).toEqual(returned);
  await amount.fill('20,25');
+ await expect(m.locator('.ot-supplier-action[open] [role=alert]')).toBeEmpty({timeout:1500});
  await m.getByLabel('Счёт зачисления').selectOption({label:'Наличные'});
  page.once('dialog',d=>d.accept());
  await pay.evaluate(b=>{b.click();b.click()});

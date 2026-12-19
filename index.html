@@ -8102,6 +8102,7 @@ function otSupplierActions(purchase,body,receipt){
   const date=input(ref?'Дата возмещения':'Дата возврата','date');
   date.min=firstDate;date.value=[new Date().toLocaleDateString('sv-SE'),firstDate].sort().pop();
   const error=add(box,'div');error.setAttribute('role','alert');error.style.color='#ff8585';
+  box.addEventListener('input',()=>{error.textContent=''});
   const button=add(box,'button',ref?'Записать возмещение':'Провести возврат');
   button.type='button';
   button.onclick=()=>{
