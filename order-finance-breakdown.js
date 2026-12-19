@@ -402,5 +402,5 @@ function historicalPaidWorks(rows=[]){
  }
  return {count:ids.size,cents,requiresReconciliation:ids.size>0};
 }
-root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,isStageWage,unlinkedStages,crewNameConflict,ambiguousCrewPayments,crewPaymentIdentity,stageSplitConflict,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
+root.OtOrderFinanceBreakdown={historicalPaidWorks,historicalPayments,breakdown,previewJournal,perMetre,workKey,validStageId,isStageWage,unlinkedStages,crewNameConflict,ambiguousCrewPayments,crewPaymentIdentity,stageSplitConflict,isStageIssue,autoWageOrigin,isStageWageBudget,isAutomaticWageDraft,stageWageBudget,workProgress,validateBackupStages,plannedCents,ledgerMetres,actualJournal};
 })(globalThis);

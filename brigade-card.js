@@ -1,4 +1,5 @@
 (function(root){'use strict';
+const hasCrew=t=>t.brigadeId!=null&&t.brigadeId!=='';
 function mount(host,{crew,journal,report,orders,brigadeId=crew,settled,amount,total,debt}){
  const el=(tag,t,p=host)=>{const e=document.createElement(tag);e.textContent=t;p.append(e);return e};
  const loc=root.OtObjectStock.brigadeLocation(brigadeId),custody=root.OtObjectStock.custody(report,brigadeId);
@@ -15,13 +16,13 @@ function mount(host,{crew,journal,report,orders,brigadeId=crew,settled,amount,to
    // cannot override a different crew ID on a historical stage.
    const owner=t.stageWageIdV1!=null?wages.get(String(t.stageWageIdV1)):t;
    if(!owner||String(owner.orderId)!==String(t.orderId))return false;
-   if(owner.brigadeId!=null&&owner.brigadeId!=='')return String(owner.brigadeId)===String(brigadeId);
+   if(hasCrew(owner))return String(owner.brigadeId)===String(brigadeId);
    return (owner.brigadePayTo||owner.person)===crew;
   }
   return String(t.brigadeId??'')===String(brigadeId)||t.person===crew||t.brigadePayTo===crew||
    t.location===loc||t.toLocation===loc;
  }
- const assigned=t=>t.brigadeId!=null&&t.brigadeId!==''?
+ const assigned=t=>hasCrew(t)?
   String(t.brigadeId)===String(brigadeId):t.person===crew;
  const related=journal.filter(belongs);
  const output=[];
@@ -98,7 +99,7 @@ function mount(host,{crew,journal,report,orders,brigadeId=crew,settled,amount,to
   el('p','Прямые списания материалов за вычетом возвратов · '+money(material),efficiency);
   const orderIds=new Set(work.filter(t=>t.orderId!=null).map(t=>String(t.orderId)));
   const unassigned=journal.filter(t=>t.kind==='stockOut'&&t.done&&inPeriod(t)&&orderIds.has(String(t.orderId))&&
-   !t.brigadeId&&!String(t.person||'').startsWith('Бригада: '));
+   !hasCrew(t)&&!String(t.person||'').startsWith('Бригада: '));
   if(unassigned.length){
    const unresolved=el('details','',efficiency);
    el('summary','Материалы заказов без привязки · '+unassigned.length,unresolved);
@@ -134,4 +135,4 @@ function mount(host,{crew,journal,report,orders,brigadeId=crew,settled,amount,to
  select.onchange=render;
  render();
 }
-function allocateCents(cents,weights){if(!Number.isSafeInteger(cents)||!Array.isArray(weights)||!weights.length)throw Error('Некорректная сумма или состав распределения');const seen=new Set();let total=0;for(const w of weights){if(typeof w.id!=='string'||!w.id.trim()||seen.has(w.id)||!Number.isSafeInteger(w.weight)||w.weight<=0)throw Error('Некорректная доля бригады');seen.add(w.id);total+=w.weight;}if(!Number.isSafeInteger(total))throw Error('Превышена точность долей');const abs=BigInt(Math.abs(cents)),den=BigInt(total);const rows=weights.map(w=>{const product=abs*BigInt(w.weight);return {id:w.id,cents:Number(product/den),remainder:product%den};});let left=Math.abs(cents)-rows.reduce((s,r)=>s+r.cents,0);rows.sort((a,b)=>a.remainder===b.remainder?(a.id<b.id?-1:a.id>b.id?1:0):a.remainder>b.remainder?-1:1);for(let i=0;i<left;i++)rows[i].cents++;return rows.map(r=>({id:r.id,cents:cents<0?-r.cents:r.cents}));}function previewAllocation(entry,report,weights){if(!entry||entry.kind!=='stockOut'||entry.done!==true||entry.brigadeId||String(entry.person||'').startsWith('Бригада: '))throw Error('Списание недоступно для распределения');if(report.issues.length||!report.costs.has(String(entry.id)))throw Error('Себестоимость не подтверждена');const value=report.costs.get(String(entry.id));const cents=Math.round(value*100);if(!Number.isFinite(value)||value<0||Math.abs(value*100-cents)>1e-6)throw Error('Некорректная себестоимость');return {transactionId:String(entry.id),orderId:entry.orderId,totalCents:cents,shares:allocateCents(cents,weights)};}root.OtBrigadeCard={mount,allocateCents,previewAllocation};})(globalThis);
+function allocateCents(cents,weights){if(!Number.isSafeInteger(cents)||!Array.isArray(weights)||!weights.length)throw Error('Некорректная сумма или состав распределения');const seen=new Set();let total=0;for(const w of weights){if(typeof w.id!=='string'||!w.id.trim()||seen.has(w.id)||!Number.isSafeInteger(w.weight)||w.weight<=0)throw Error('Некорректная доля бригады');seen.add(w.id);total+=w.weight;}if(!Number.isSafeInteger(total))throw Error('Превышена точность долей');const abs=BigInt(Math.abs(cents)),den=BigInt(total);const rows=weights.map(w=>{const product=abs*BigInt(w.weight);return {id:w.id,cents:Number(product/den),remainder:product%den};});let left=Math.abs(cents)-rows.reduce((s,r)=>s+r.cents,0);rows.sort((a,b)=>a.remainder===b.remainder?(a.id<b.id?-1:a.id>b.id?1:0):a.remainder>b.remainder?-1:1);for(let i=0;i<left;i++)rows[i].cents++;return rows.map(r=>({id:r.id,cents:cents<0?-r.cents:r.cents}));}function previewAllocation(entry,report,weights){if(!entry||entry.kind!=='stockOut'||entry.done!==true||hasCrew(entry)||String(entry.person||'').startsWith('Бригада: '))throw Error('Списание недоступно для распределения');if(report.issues.length||!report.costs.has(String(entry.id)))throw Error('Себестоимость не подтверждена');const value=report.costs.get(String(entry.id));const cents=Math.round(value*100);if(!Number.isFinite(value)||value<0||Math.abs(value*100-cents)>1e-6)throw Error('Некорректная себестоимость');return {transactionId:String(entry.id),orderId:entry.orderId,totalCents:cents,shares:allocateCents(cents,weights)};}root.OtBrigadeCard={mount,allocateCents,previewAllocation};})(globalThis);

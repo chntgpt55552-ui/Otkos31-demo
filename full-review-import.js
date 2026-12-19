@@ -569,7 +569,8 @@ function stockLifecycle(order,link,ledger,journal,history=stockHistory(journal))
  if(!issue&&piece.location.startsWith('prepared:'))throw Error('Нет связанной записи выдачи складской детали');
  if(install&&(!tagged(install)||install.kind!=='stockOut'||install.orderId!==order.id||install.location!==loc||
   install.date<issue.date||install.unit!==issue.unit||install.materialFactor!==issue.materialFactor||
-  install.materialBaseUnit!==issue.materialBaseUnit||!install.stageId||install.workId==null||!install.brigadeId||
+  install.materialBaseUnit!==issue.materialBaseUnit||!install.stageId||install.workId==null||
+  !(Number.isFinite(install.brigadeId)||typeof install.brigadeId==='string'&&install.brigadeId.trim())||
   !journal.some(t=>t.kind==='salaryPlan'&&t.done===true&&t.stageId===install.stageId&&
    t.orderId===install.orderId&&t.workId===install.workId&&t.brigadeId===install.brigadeId)))throw Error('Проверьте связь детали с этапом монтажа');
  if(piece.status!==(install?'used':'reserved'))throw Error('Состояние складской детали не соответствует журналу');

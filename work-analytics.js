@@ -63,7 +63,7 @@ function productionFacts(entries){
   stagedWorks.add(workKey(t.orderId,t.workId));
   if(reversed.has(workKey(t.orderId,t.id)))continue;
   const key=workKey(t.orderId,t.workId),w=works.get(key),qty=Number(t.qty);
-  if(!w||!t.brigadeId||!validDay(t.date)||!Number.isFinite(qty)||qty<=0){
+  if(!w||!engine.validStageId(t.brigadeId)||!validDay(t.date)||!Number.isFinite(qty)||qty<=0){
    missing++;
    if(w)badWork.add(key);
    continue;
