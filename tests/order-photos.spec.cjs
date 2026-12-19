@@ -348,3 +348,24 @@ test('DEV-006 P0 combined backup restores orders, journal, cutting ledger and li
  await openBackup();await file(changed);await expect(message).toContainText('уже восстановлена');
  expect(await current()).toEqual(after);
 });
+
+test('DEV-006 P0 combined restore rolls back new photos on async journal rejection',async({page})=>{
+ await open(page);await add(page);
+ const result=await page.evaluate(async()=>{
+  const store=window.photoStore,original=await store.archive(),extra={...original.items[0],id:'async-new-photo'};
+  const prepared=await store.prepareCombinedRestore({...original,items:[...original.items,extra]});
+  let changes=0,rowsAtWrite=0,failure='';
+  window.addEventListener('ot-photos-changed',()=>changes++);
+  try{
+   await prepared.apply(async()=>{
+    rowsAtWrite=(await store.list()).length;
+    throw new Error('Синтетический конфликт журнала');
+   });
+  }catch(e){failure=e.message;}
+  const unchanged=JSON.stringify((await store.archive()).items)===JSON.stringify(original.items),beforeRetry=changes;
+  const retry=await prepared.apply(async()=>true);
+  return {rowsAtWrite,failure,unchanged,beforeRetry,retry,changes,size:(await store.list()).length};
+ });
+ expect(result).toEqual({rowsAtWrite:2,failure:'Синтетический конфликт журнала',unchanged:true,
+  beforeRetry:0,retry:{added:1,skipped:1,ordersChanged:true},changes:1,size:2});
+});

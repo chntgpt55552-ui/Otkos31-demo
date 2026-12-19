@@ -199,7 +199,7 @@
     // Before confirmation no write takes place. No pre-existing photo is removed.
     const {added,skipped,inserted}=await this.merge(rows,true,true);
     let ordersChanged;
-    try{ordersChanged=writeOrders();}
+    try{ordersChanged=await writeOrders();}
     catch(cause){
      try{await this.undoBackupInsertions(inserted);}
      catch{throw error('Заказы не восстановлены. Не удалось отменить добавление новых фото. Повторите восстановление из того же файла.');}

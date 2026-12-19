@@ -35,7 +35,7 @@ const accounts=panel=>panel.locator('section').filter({hasText:'Денежные
 test('Зачисление от поставщика сразу обновляет счёт, обороты и открытое дерево без повторной записи',async({page})=>{
  await start(page);
  const {panel,group,modal}=await expenses(page);
- await expect(accounts(panel)).toContainText('-2100.00 ₽');
+ await expect(accounts(panel)).toContainText(/-2\s?100,00\s₽/);
  await group.locator('.ot-finance-journal-row').filter({hasText:'300 ₽'}).first().tap();
  await modal.getByText(/Возмещение от поставщика/).first().tap();
  await modal.getByLabel('Получено от поставщика, ₽').fill('20');
@@ -45,7 +45,7 @@ test('Зачисление от поставщика сразу обновляе
  await expect(modal).not.toHaveClass(/az-visible/);
  await expect(group).toHaveAttribute('open','');
  await expect(panel.locator('[data-module-metric=balance] dd')).toHaveText(/-2\s?080,00 ₽/);
- await expect(accounts(panel)).toContainText('-2080.00 ₽',{timeout:2000});
+ await expect(accounts(panel)).toContainText(/-2\s?080,00\s₽/,{timeout:2000});
  await expect(panel).toContainText('Поступления: 20 ₽');
  const income=panel.locator('summary').filter({hasText:/^Доходы ·/});
  await expect(income).toHaveText('Доходы · 1 · 20 ₽');
@@ -57,7 +57,7 @@ test('Зачисление от поставщика сразу обновляе
  expect(journal).toHaveLength(6);
  expect(journal.at(-1)).toMatchObject({kind:'supplierRefund',amount:20,purchaseId:'a',returnId:'back'});
  await refund.tap();
- expect(await modal.locator('input').evaluateAll(a=>a.map(e=>e.value))).toContain('Секция · № 21');
+ expect(await modal.locator('input,textarea').evaluateAll(a=>a.map(e=>e.value))).toContain('Секция · № 21');
  await page.reload();
  expect(await read(page)).toEqual(journal);
  expect(await page.evaluate(()=>window.otSupplierReport())).toMatchObject({credit:100,received:20,receivable:80,issues:[]});
@@ -76,7 +76,7 @@ test('В возврате сумма поставщика отделена от 
  await expect(rows).toHaveCount(4);
  await row.tap();
  const modal=page.locator('#az-modal');
- const field=name=>modal.getByText(name,{exact:true}).locator('..').locator('input');
+ const field=name=>modal.getByText(name,{exact:true}).locator('..').locator('input,textarea');
  await expect(field('Заказ закупки')).toHaveValue('Секция · № 21');
  await expect(field('Возврат по закупке, ₽')).toHaveValue('100');
  await expect(field('Себестоимость, ₽')).toHaveValue('200');
@@ -95,7 +95,7 @@ test('Оплата второй секции из финансов меняет 
  await modal.getByLabel('Оплачено',{exact:true}).check();
  await modal.locator('#ot-warehouse-save').tap();
  await expect(modal).not.toHaveClass(/az-visible/);
- await expect(accounts(panel)).toContainText('-2100.00 ₽',{timeout:2000});
+ await expect(accounts(panel)).toContainText(/-2\s?100,00\s₽/,{timeout:2000});
  await expect(row).toHaveCount(0);
  await expect(group).toHaveAttribute('open','');
  await expect(analytics.locator('..')).toHaveAttribute('open','');

@@ -22,13 +22,33 @@
   buildBadge.hidden = false;
  }
 
- function snapshot() {
+ // A waiting worker can also activate naturally when the last tab closes.
+ // The next page must describe the snapshot it actually has, including legacy copies.
+ function describe(raw) {
+  const data=JSON.parse(raw);
+  if(![1,2].includes(data?.format)||!Array.isArray(data.entries))throw Error('Некорректная копия');
+  const date=new Date(data.createdAt);
+  const stamp=data.createdAt&&Number.isFinite(date.getTime())?date.toLocaleString('ru-RU'):'дата неизвестна';
+  const version=typeof data.version==='string'?data.version.replace(/^127-preview/,''):'версия неизвестна';
+  const sha=/^[a-f0-9]{40}$/.test(data.sourceSha||'')?' · '+data.sourceSha.slice(0,7):'';
+  const db=new Map(data.entries).get(primary);
+  const count=db?JSON.parse(db)?.journal?.length:null;
+  return version+sha+' · '+stamp+(Number.isInteger(count)?' · записей в журнале '+count:'');
+ }
+ function refreshRestore() {
+  try {
+   const raw=localStorage.getItem(backupKey);
+   restore.hidden=raw===null;
+   if(raw!==null)restore.textContent='Восстановить копию · '+describe(raw)+'. Проверьте дату копии';
+  }catch{restore.hidden=true;}
+ }
+ function snapshot(reason='confirmed') {
   const storage = window.localStorage;
   const entries = storageKeys(storage).map(k => [k, storage.getItem(k)]);
-  const raw = JSON.stringify({format:2, version:window.otVersion, createdAt:new Date().toISOString(), entries});
+  const raw = JSON.stringify({format:2, version:window.otVersion, sourceSha:testSha, reason, createdAt:new Date().toISOString(), entries});
   storage.setItem(backupKey, raw);
   if (storage.getItem(backupKey) !== raw) throw Error('Не удалось проверить резервную копию');
-  restore.hidden = false;
+  refreshRestore();
  }
 
  function recover() {
@@ -52,18 +72,43 @@
   otWriteStorage(Array.from(entries, ([key,value]) => [storage,key,value]),true);
  }
  window.otRestoreUpdateBackup = () => {
-  if (!confirm('Восстановить данные на момент обновления? Последующие изменения будут заменены.')) return false;
-  try { recover(); location.reload(); return true; }
-  catch (error) { alert(error.message); return false; }
+  try {
+   const raw=localStorage.getItem(backupKey);
+   const before=localStorage.getItem(primary);
+   const details=describe(raw);
+   if(!confirm('Восстановить копию '+details+'?\nЭто может быть копия от более раннего обновления. Последующие изменения будут заменены.'))return false;
+   if(localStorage.getItem(backupKey)!==raw||localStorage.getItem(primary)!==before)
+    throw Error('Копия или журнал изменились в другой вкладке. Проверьте данные заново.');
+   recover();location.reload();return true;
+  }catch(error){refreshRestore();alert(error.message);return false;}
  };
- restore.onclick = window.otRestoreUpdateBackup;
- try { restore.hidden = localStorage.getItem(backupKey) === null; } catch { restore.hidden = true; }
+ restore.onclick=async()=>{
+  if(restore.disabled)return;
+  restore.disabled=true;
+  try{
+   if(window.otWithJournalLock)await window.otWithJournalLock(window.otRestoreUpdateBackup);
+   else window.otRestoreUpdateBackup();
+  }catch(error){alert(error.message);}
+  finally{restore.disabled=false;}
+ };
+ refreshRestore();
+ window.addEventListener('storage',e=>{if(e.key===backupKey||e.key===null)refreshRestore();});
 
  if (!sw || !window.isSecureContext) { button.disabled = true; return; }
  let changed = false;
  let controller = sw.controller;
  let requested = null;
  let registration = null;
+ let observedRegistration = null;
+ window.addEventListener('pagehide',()=>{
+  // Read the latest durable journal, not this tab's in-memory copy. Never
+  // displace a usable snapshot with a missing or damaged primary record.
+  if(!sw.controller||changed||requested||!observedRegistration?.waiting)return;
+  try{
+   const raw=localStorage.getItem(primary);
+   if(raw&&window.otValidUpdateDatabase(raw))snapshot('waiting');
+  }catch{ /* Keep the previous dated snapshot if storage is unavailable. */ }
+ });
  let retryTimer;
  let autoRetried = false;
  const watched = new WeakSet();
@@ -110,6 +155,7 @@
   if (registration) return registration;
   clearTimeout(retryTimer);
   registration = sw.register('./sw.js',{updateViaCache:'none'}).then(reg => {
+   observedRegistration=reg;
    if (!watched.has(reg)) {
     watched.add(reg);
     reg.addEventListener('updatefound', () => watch(reg));

@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.45';
+window.otVersion = '127-preview31.50.46';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2182,6 +2182,35 @@ function otProtectStagedWages(previous, next){
    throw Error(otStageWageRequired);
  }
 }
+// Serialize the read/check/write section shared by warehouse cards, order
+// operations and restores. The journal remains in its original storage.
+window.otWithJournalLock=async function(action){
+ if(navigator.locks?.request)return navigator.locks.request(KEY,action);
+ // Older browsers serialize readwrite transactions over the same store.
+ // Keep this fallback synchronous. Prepare attachments before acquiring it.
+ // This store is only a mutex. No business data or lock records are written.
+ return new Promise((resolve,reject)=>{
+  const busy=()=>reject(Error('Не удалось защитить запись. Повторите сохранение в одной вкладке.'));
+  const request=indexedDB.open('otkos31-write-lock',1);
+  request.onupgradeneeded=()=>request.result.createObjectStore('writers');
+  request.onerror=busy;
+  request.onsuccess=()=>{
+   const db=request.result;
+   try{
+    const tx=db.transaction('writers','readwrite');
+    tx.onabort=busy;
+    tx.objectStore('writers').get(KEY).onsuccess=()=>{
+     try{resolve(action());}catch(e){reject(e);}
+    };
+   }catch(e){reject(e);}
+   finally{db.close();}
+  };
+ });
+};
+function otAssertJournalVersion(expected){
+ if(window.otStorage.getItem(KEY)!==expected||expected!==expectedPrimary)
+  throw Error('База изменилась в другой вкладке. Перезагрузите страницу и проверьте операцию.');
+}
 function commitDatabase(next, {allowBrigadeMigration = false, migrateStockCosts = false, cuttingLedger = null, preserveJournal = false, preserveRecoverySnapshot = false, reviewStockEdit = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
  validateWindowVariants(next);
@@ -2251,6 +2280,7 @@ function commitDatabase(next, {allowBrigadeMigration = false, migrateStockCosts 
  }
  if(cuttingLedger){const key='otRemnantsV1';if(window.otStorage.getItem(key)!==cuttingLedger.expected)throw Error('Реестр остатков изменился');changes.push([window.otStorage,key,JSON.stringify(cuttingLedger.next)]);}
  changes.push([window.otStorage, KEY, json]);
+ otAssertJournalVersion(previous);
  otWriteStorage(changes);
  expectedPrimary = json;
  storageRecovery = null;
@@ -3862,7 +3892,7 @@ function showOrderCard({id}, captureScroll = true){
  root.dataset.cardOrder=String(o.id);
  root.querySelectorAll('.ot-section-card').forEach(n=>n.remove());root.classList.remove('ot-section-open');
  $('oc-code').textContent='ОТКОС31 · '+(o.parent?'ПОДПРОЕКТ':'ЗАКАЗ');
- $('oc-title').textContent=o.name||'Без названия';
+ $('oc-title').textContent=otInternalOrderTitle(o);
  $('r06-caption').textContent=o.testFixtureR04V1?'Учебный проект':o.parent?'Подпроект':o.address||'';
  $('oc-status').innerHTML=otStatusIcon(o.status)+escape(o.status||'—');$('oc-status').onclick=e=>{e.preventDefault();e.stopPropagation();try{otStatusDialog(o)}catch(err){alert('Статус: '+err.message)}};
  const parent=database.orders.find(x=>String(x.id)===String(o.parent));
@@ -3871,7 +3901,7 @@ function showOrderCard({id}, captureScroll = true){
  const passportRow=([k,l,v])=>'<div class="oc-pass-row"><button data-pass-field="'+k+'"><small>'+safe(l)+'</small><span>'+safe(v||'Не указано')+'</span></button>'+(['parent','category','counterparty','customer','installer','responsible'].includes(k)?'<button class="oc-pass-plus" data-pass-add="'+k+'">+</button>':'')+(['counterparty','customer'].includes(k)&&v?otCallLink(otPartyProfile(v)?.phone)+'<button class="oc-pass-plus" data-pass-field="'+k+'Profile">›</button>':'')+'</div>'+(k==='counterparty'?'<label class="oc-same"><input type="checkbox" id="oc-same" '+(same?'checked':'')+'> Заказчик совпадает с контрагентом</label>':'');
  const children=database.orders.filter(x=>String(x.parent)===String(o.id)&&!x.archived); const groups=[['object','Проект',['parent','category','address'],[parent?.name,o.category,o.address,children.length+' подпроектов'].filter(Boolean).join(' · ')],['contacts','Контрагенты и контакты',['customerGroupId','contractPartyId','counterparty','customer','responsible','phone'],[party,!same?o.customer:null,otOrderContacts(o).filter(c=>effective.responsibleIds.includes(c.id)).length+' отв.'].filter(Boolean).join(' · ')],['workers','Исполнители',['installer'],(o.installers||[o.installer]).filter(Boolean).length+' монтажников'],['schedule','Планирование',['measureDate','installDate'],o.installDate?'Монтаж: '+o.installDate:o.measureDate?'Замер: '+o.measureDate:'Даты не назначены']];
  let opened={};try{opened=JSON.parse(sessionStorage.getItem('ot-pass-open-'+o.id)||'{}')}catch(_){}
- $('oc-info').innerHTML=groups.map(([key,label,keys,sub])=>'<details class="oc-panel oc-pass-group" data-pass-group="'+key+'" '+(opened[key]?'open':'')+'><summary><span>'+safe(label)+'<small>'+safe(sub||'Не указано')+'</small></span></summary>'+fields.filter(f=>keys.includes(f[0])).map(passportRow).join('')+(key==='contacts'?otOrderContacts(o).filter(c=>effective.responsibleIds.includes(c.id)).map(c=>'<div class="oc-pass-row"><button data-staff-id="'+safe(c.id)+'">'+safe(c.name+' · '+c.role)+'</button>'+otCallLink(c.phone)+'</div>').join(''):'')+(key==='object'?'<div class="oc-pass-row"><button data-pass-add="child">Подпроекты</button><button class="oc-pass-plus" data-pass-add="child">+</button></div>'+children.map(c=>'<div class="oc-pass-row"><button data-oc-route="child:'+safe(c.id)+'">'+safe(c.name)+'<small>'+safe(c.status)+'</small></button></div>').join(''):'')+'</details>').join('');
+ $('oc-info').innerHTML=groups.map(([key,label,keys,sub])=>'<details class="oc-panel oc-pass-group" data-pass-group="'+key+'" '+(opened[key]?'open':'')+'><summary><span>'+safe(label)+'<small>'+safe(sub||'Не указано')+'</small></span></summary>'+fields.filter(f=>keys.includes(f[0])).map(passportRow).join('')+(key==='contacts'?otOrderContacts(o).filter(c=>effective.responsibleIds.includes(c.id)).map(c=>'<div class="oc-pass-row"><button data-staff-id="'+safe(c.id)+'">'+safe(c.name+' · '+c.role)+'</button>'+otCallLink(c.phone)+'</div>').join(''):'')+(key==='object'?'<div class="oc-pass-row"><button data-pass-add="child">Подпроекты</button><button class="oc-pass-plus" data-pass-add="child">+</button></div>'+children.map(c=>'<div class="oc-pass-row"><button data-oc-route="child:'+safe(c.id)+'">'+safe(otInternalOrderTitle(c))+'<small>'+safe(c.status)+'</small></button></div>').join(''):'')+'</details>').join('');
  try{
  const windowPanelBase=database;
  const saveWindowPanel=next=>{
@@ -7628,7 +7658,13 @@ function otOperationsCount(n){
  const form=otOperationPlural.select(n);
  return n+' '+(form==='one'?'операция':form==='few'?'операции':'операций');
 }
-function ordersBranch(o,depth=0){const children=database.orders.filter(x=>x.parent===o.id);const showKids=!!orderExpansion[o.id],showFinance=!!orderFinanceExpansion[o.id];const own=database.journal.filter(t=>String(t.orderId)===String(o.id));const received=cashTotalsFor(own).income;return `<div class="az-project"><div class="az-project-head" style="padding-left:${8+Math.min(depth,6)*10}px">${children.length?`<button class="az-side ${showKids?'az-active':''}" data-orders-kids="${o.id}" title="Подпроекты" aria-label="Подпроекты" aria-expanded="${showKids}">${showKids?'▾':'▸'}</button>`:'<span class="az-side ot-empty-tree-slot" aria-hidden="true"></span>'}<button class="az-project-title" data-orders-open="${o.id}"><strong>${escape(o.name)}</strong><small><span class="ot-status-mark" data-status="${escape(o.status)}">${otStatusIcon(o.status)}${escape(o.status)}</span> · ${otOperationsCount(own.length)}</small>${otOrderRowMetrics(own,o)}</button><button class="az-side" data-orders-finance="${o.id}" title="Транзакции" aria-label="Открыть транзакции">→</button></div>${showKids?children.map(x=>ordersBranch(x,depth+1)).join(''):''}${showFinance?`<div class="az-branch-contents">${financePreview(o.id)}</div>`:''}</div>`}
+// Disambiguate internal navigation only. Customer documents use the stored name.
+function otInternalOrderTitle(order){
+ const name=order.name||'Без названия';
+ return database.orders.some(other=>String(other.id)!==String(order.id)&&other.name===order.name)
+  ? '№ '+order.id+' · '+name : name;
+}
+function ordersBranch(o,depth=0){const children=database.orders.filter(x=>x.parent===o.id);const showKids=!!orderExpansion[o.id],showFinance=!!orderFinanceExpansion[o.id];const own=database.journal.filter(t=>String(t.orderId)===String(o.id));const received=cashTotalsFor(own).income;return `<div class="az-project"><div class="az-project-head" style="padding-left:${8+Math.min(depth,6)*10}px">${children.length?`<button class="az-side ${showKids?'az-active':''}" data-orders-kids="${o.id}" title="Подпроекты" aria-label="Подпроекты" aria-expanded="${showKids}">${showKids?'▾':'▸'}</button>`:'<span class="az-side ot-empty-tree-slot" aria-hidden="true"></span>'}<button class="az-project-title" data-orders-open="${o.id}"><strong>${escape(otInternalOrderTitle(o))}</strong><small><span class="ot-status-mark" data-status="${escape(o.status)}">${otStatusIcon(o.status)}${escape(o.status)}</span> · ${otOperationsCount(own.length)}</small>${otOrderRowMetrics(own,o)}</button><button class="az-side" data-orders-finance="${o.id}" title="Транзакции" aria-label="Открыть транзакции">→</button></div>${showKids?children.map(x=>ordersBranch(x,depth+1)).join(''):''}${showFinance?`<div class="az-branch-contents">${financePreview(o.id)}</div>`:''}</div>`}
 function financePreview(id){
  const previousTx=state.tx,previousOpen=state.open;
  try{
@@ -7769,7 +7805,7 @@ document.querySelectorAll('#orders-screen [data-finance-mode]').forEach(b=>b.cla
  ?'Факт + план: дополнительно показаны неисполненные платежи и обязательства. Долг заказчиков рассчитывается из начисленных работ, а не суммируется с плановыми платежами. Переводы и складские списания исключены.'
  :'Факт: поступления и расходы — только оплаченные операции. Денежный остаток не является заработанной прибылью. Прогноз не учитывает полную складскую себестоимость.';
  const listWork=otListWorkIndex(database,payments);
- const filteredBranch=(o,depth=0,seen=new Set())=>{if(!visible.has(o.id)||seen.has(o.id)||depth>30)return '';const nextSeen=new Set(seen);nextSeen.add(o.id);const children=view==='projects'?database.orders.filter(x=>x.parent===o.id&&visible.has(x.id)):[];const forced=status!=='all'||!!query||!!month||execution!=='all';const showKids=children.length>0&&(Object.prototype.hasOwnProperty.call(orderExpansion,o.id)?!!orderExpansion[o.id]:forced);const showFinance=!showKids&&!!orderFinanceExpansion[o.id];const own=database.journal.filter(t=>String(t.orderId)===String(o.id));const received=own.filter(t=>t.kind==='payment'&&txSettled(t)).reduce((a,t)=>a+sum(t),0);return `<div class="az-project"><div class="az-project-head" style="padding-left:${8+Math.min(depth,6)*10}px">${children.length?`<button class="az-side ${showKids?'az-active':''}" data-orders-kids="${o.id}" title="Подпроекты" aria-label="Подпроекты" aria-expanded="${showKids}">${showKids?'▾':'▸'}</button>`:'<span class="az-side ot-empty-tree-slot" aria-hidden="true"></span>'}<button class="az-project-title" data-orders-open="${o.id}"><strong>${escape(o.name)}</strong><small><span class="ot-status-mark" data-status="${escape(o.status)}">${otStatusIcon(o.status)}${escape(o.status)}</span>${o.archived?" · Архив":""} · ${otOperationsCount(own.length)}</small>${otOrderRowMetrics(own,o,listWork.get(String(o.id))??[])}</button><button class="az-side" data-orders-finance="${o.id}" title="Транзакции" aria-label="Открыть транзакции">→</button><button class="az-side" data-archive-order="${escape(o.id)}" aria-label="${o.archived?'Восстановить':'Архивировать'}" title="${o.archived?'Восстановить':'Архивировать'}">${o.archived?'↶':'▣'}</button></div>${depth===0?otListShortcuts(o):''}${showKids?children.map(x=>filteredBranch(x,depth+1,nextSeen)).join(''):''}${showFinance?`<div class="az-branch-contents">${financePreview(o.id)}</div>`:''}</div>`};
+ const filteredBranch=(o,depth=0,seen=new Set())=>{if(!visible.has(o.id)||seen.has(o.id)||depth>30)return '';const nextSeen=new Set(seen);nextSeen.add(o.id);const children=view==='projects'?database.orders.filter(x=>x.parent===o.id&&visible.has(x.id)):[];const forced=status!=='all'||!!query||!!month||execution!=='all';const showKids=children.length>0&&(Object.prototype.hasOwnProperty.call(orderExpansion,o.id)?!!orderExpansion[o.id]:forced);const showFinance=!showKids&&!!orderFinanceExpansion[o.id];const own=database.journal.filter(t=>String(t.orderId)===String(o.id));const received=own.filter(t=>t.kind==='payment'&&txSettled(t)).reduce((a,t)=>a+sum(t),0);return `<div class="az-project"><div class="az-project-head" style="padding-left:${8+Math.min(depth,6)*10}px">${children.length?`<button class="az-side ${showKids?'az-active':''}" data-orders-kids="${o.id}" title="Подпроекты" aria-label="Подпроекты" aria-expanded="${showKids}">${showKids?'▾':'▸'}</button>`:'<span class="az-side ot-empty-tree-slot" aria-hidden="true"></span>'}<button class="az-project-title" data-orders-open="${o.id}"><strong>${escape(otInternalOrderTitle(o))}</strong><small><span class="ot-status-mark" data-status="${escape(o.status)}">${otStatusIcon(o.status)}${escape(o.status)}</span>${o.archived?" · Архив":""} · ${otOperationsCount(own.length)}</small>${otOrderRowMetrics(own,o,listWork.get(String(o.id))??[])}</button><button class="az-side" data-orders-finance="${o.id}" title="Транзакции" aria-label="Открыть транзакции">→</button><button class="az-side" data-archive-order="${escape(o.id)}" aria-label="${o.archived?'Восстановить':'Архивировать'}" title="${o.archived?'Восстановить':'Архивировать'}">${o.archived?'↶':'▣'}</button></div>${depth===0?otListShortcuts(o):''}${showKids?children.map(x=>filteredBranch(x,depth+1,nextSeen)).join(''):''}${showFinance?`<div class="az-branch-contents">${financePreview(o.id)}</div>`:''}</div>`};
  const groups=Object.create(null);
  if(view==='projects'){$('orders-tree').innerHTML=database.orders.filter(o=>!o.parent&&visible.has(o.id)).map(o=>filteredBranch(o)).join('')||'<div class="az-card az-muted">По выбранным фильтрам объектов нет</div>'}
  else{
@@ -8105,10 +8141,12 @@ function otSupplierActions(purchase,body,receipt){
   box.addEventListener('input',()=>{error.textContent=''});
   const button=add(box,'button',ref?'Записать возмещение':'Провести возврат');
   button.type='button';
-  button.onclick=()=>{
+  button.onclick=async()=>{
    if(button.disabled||!button.isConnected)return;
+   button.disabled=true;
    error.textContent='';
    try{
+    let apply;
     if(start!==expectedPrimary||window.otStorage.getItem(KEY)!==start)throw Error('Данные изменились. Откройте закупку заново.');
     if(!receipt.disabled&&receipt.checked)throw Error('Сначала сохраните получение материала.');
     const raw=value.value.trim(),n=Number(raw.replace(',','.'));
@@ -8120,19 +8158,25 @@ function otSupplierActions(purchase,body,receipt){
      if(otExactCents(n)<=0||otExactCents(n)>ref.credit-ref.paid)throw Error('Сумма превышает остаток возмещения');
      if(!detail.value)throw Error('Выберите счёт зачисления');
      if(!confirm('Записать поступление '+money(n)+' на счёт «'+detail.selectedOptions[0].text+'»?'))return;
-     window.otReceiveSupplierRefund({...data,returnId:ref.entry.id,account:detail.value,amount:n});
+     const refund={...data,returnId:ref.entry.id,account:detail.value,amount:n};
+     apply=()=>window.otReceiveSupplierRefund(refund);
     }else{
      if(otQtyExceeds(n,available))throw Error('Доступно к возврату '+otReceiptQty(available)+' '+unit);
      if(!detail.value.trim())throw Error('Укажите причину возврата');
      const request={...data,purchaseId:purchase.id,location,qty:n,unit,reason:detail.value.trim()};
      const {movement}=otPrepareSupplierStock(request,'supplierReturn');
      if(!confirm('Вернуть '+otReceiptQty(n)+' '+unit+' поставщику на '+money(movement.amount)+'? Деньги учитываются отдельно.'))return;
-     window.otReturnToSupplier(request);
+     apply=()=>window.otReturnToSupplier(request);
     }
-    button.disabled=true;
-    window.dispatchEvent(new Event('ot-warehouse-entry-saved'));
-    closeTransaction();
+    await window.otWithJournalLock(()=>{
+     if(!button.isConnected||!warehouseCardActive)return;
+     otAssertJournalVersion(start);
+     apply();
+     window.dispatchEvent(new Event('ot-warehouse-entry-saved'));
+     closeTransaction();
+    });
    }catch(e){error.textContent=e.message;}
+   finally{if(button.isConnected)button.disabled=false;}
   };
  }
  if(otQtyExceeds(available,0))action('Вернуть поставщику',
@@ -8150,8 +8194,28 @@ otNavigation.register('warehouseTransaction',{
  hash:({id})=>'warehouse-transaction-'+encodeURIComponent(id),
  show({id}){
  const t=database.journal.find(x=>String(x.id)===String(id));if(!t)throw Error('Транзакция не найдена');
+ const openedPrimary=expectedPrimary;
  warehouseCardActive=true;const modal=$('az-modal'),body=$('az-modal-content');modal.classList.add('az-visible');modal.scrollTop=0;modal.querySelector('.az-modal-tabs').hidden=false;modal.querySelectorAll('[data-txtype]').forEach(b=>{b.disabled=true;b.classList.toggle('active',b.dataset.txtype===(['stockMove','transfer'].includes(t.kind)?'transfer':['payment','supplierRefund','purchasePaymentReversal'].includes(t.kind)?'income':'expense'))});body.replaceChildren();
  let host=body;const group=()=>{const g=document.createElement('div');g.className='az-form-card';body.append(g);host=g;return g;};const field=(label,value,editable=false,type='text')=>{const template=document.createElement('template');template.innerHTML=otTransactionFieldMarkup(label,'');const row=template.content.firstElementChild;const input=document.createElement('input');input.type=type;input.value=value??'';input.readOnly=!editable;if(type==='number')input.step='any';row.append(input);host.append(row);return input;};
+ const readOnlyText=(label,value)=>{
+  const input=field(label,value);
+  const text=document.createElement('textarea');
+  text.className='ot-warehouse-text';
+  text.readOnly=true;
+  text.rows=1;
+  text.value=value;
+  input.replaceWith(text);
+  const fit=()=>{text.style.height='auto';text.style.height=(text.scrollHeight+2)+'px';};
+  fit();
+  if(typeof ResizeObserver==='function'){
+   let width=text.clientWidth;
+   const observer=new ResizeObserver(()=>{
+    if(!text.isConnected){observer.disconnect();return;}
+    if(width!==text.clientWidth){width=text.clientWidth;fit();}
+   });
+   observer.observe(text);
+  }
+ };
  const labels={purchase:'Закупка материала',supplierReturn:'Возврат поставщику',purchaseReversal:'Сторно закупки',stockOut:'Списание материала',stockMove:'Перемещение',stockReturn:'Возврат',openingStock:'Начальный остаток',payment:'Оплата заказчика',salaryPay:'Выплата зарплаты',expense:'Дополнительный расход',toolPurchase:'Закупка инструмента',transfer:'Перевод между счетами',openingBalance:'Начальный остаток счёта',balanceAdjustment:'Корректировка остатка',supplierRefund:'Возврат денег поставщиком',orderAdjustment:'Корректировка заказа',executionReversal:'Сторнирование исполнения',customerRefund:'Денежный возврат заказчику',purchasePaymentReversal:'Сторно оплаты закупки'};
  const purchase=t.kind==='purchase', paid=otSettled(t), received=purchase&&otPurchaseReceived(t);
  const receivedQty=purchase?otReceivedQuantity(t):0;
@@ -8178,12 +8242,12 @@ otNavigation.register('warehouseTransaction',{
  if(t.kind==='stockMove'||otSupplierKinds.has(t.kind)){
   const orders=otStockOrderIndex();
   const owner=t.kind==='stockMove'?orders.transfer(t):orders.purchase(t);
-  if(owner)field('Заказ закупки',owner);
+  if(owner)readOnlyText('Заказ закупки',owner);
  }
  const move=editable&&t.kind==='stockMove';
  const readLocation=move?otStockLocationPicker(location,'Место хранения',false,t.location):()=>location.value;
  const readDestination=move?otStockLocationPicker(destination,'Куда',true,t.toLocation):()=>destination.value;
- if(t.kind==='transfer')field('Счёт назначения',t.destination);const select=(label,value,options)=>{const input=field(label,value);const s=document.createElement('select');for(const [v,n] of options)s.add(new Option(n,v));if(!options.some(([v])=>v===value))s.add(new Option(value||'Выберите',value||''));s.value=value||'';input.replaceWith(s);return s;};const supplier=t.kind==='purchase'&&editable?select('Поставщик',t.counterparty,otDirectoryValues('counterparty',(otReadDirectories().partyProfiles||[]).map(p=>p.name)).filter(n=>!otRefArchived(otReadDirectories(),'counterparty',n)).map(n=>[n,n])):null;const account=t.kind==='purchase'&&editable?select('Счёт оплаты',t.account,window.otAccountRegistry.options().map(x=>[x.id,x.name])):null;if(!supplier&&t.counterparty)field('Контрагент',t.counterparty);if(account){const oldRow=account.parentElement;source.replaceWith(account);oldRow.remove();}const discount=t.kind==='purchase'?field('Скидка',t.discountValue||0,editable,'number'):null;const mode=discount&&editable?select('Тип скидки',t.discountMode||'percent',[['percent','%'],['fixed','₽']]):null;group();const note=field('Комментарий',t.comment,changeTerms);
+ if(t.kind==='transfer')field('Счёт назначения',t.destination);const select=(label,value,options)=>{const input=field(label,value);const s=document.createElement('select');for(const [v,n] of options)s.add(new Option(n,v));if(!options.some(([v])=>v===value))s.add(new Option(value||'Выберите',value||''));s.value=value||'';input.replaceWith(s);return s;};const supplier=t.kind==='purchase'&&editable?select('Поставщик',t.counterparty,otDirectoryValues('counterparty',(otReadDirectories().partyProfiles||[]).map(p=>p.name)).filter(n=>!otRefArchived(otReadDirectories(),'counterparty',n)).map(n=>[n,n])):null;const account=t.kind==='purchase'&&editable?select('Счёт оплаты',t.account,window.otAccountRegistry.options().map(x=>[x.id,x.name])):null;if(!supplier&&t.counterparty)readOnlyText('Контрагент',t.counterparty);if(account){const oldRow=account.parentElement;source.replaceWith(account);oldRow.remove();}const discount=t.kind==='purchase'?field('Скидка',t.discountValue||0,editable,'number'):null;const mode=discount&&editable?select('Тип скидки',t.discountMode||'percent',[['percent','%'],['fixed','₽']]):null;group();const note=field('Комментарий',t.comment,changeTerms);
  const msg=document.createElement('p');msg.className='az-muted';
  let receipt, payment, receiptDate, receiptQty;
  const receiptId=purchase?crypto.randomUUID():undefined;
@@ -8235,11 +8299,21 @@ otNavigation.register('warehouseTransaction',{
  }
  let confirmed=false;status.onclick=()=>{confirmed=!confirmed;status.textContent=confirmed?'✓':'?';status.classList.toggle('pending',!confirmed);caption.textContent=txStatusText({...t,done:confirmed,paid:confirmed});};
  body.append(msg);const patch=()=>({...(changeTerms?{comment:note.value}:{}),...(editable?{qty:Number(qty.value),date:date.value,location:readLocation(),...(destination?{toLocation:readDestination()}:{}),...(price?{price:Number(price.value),discountValue:Number(discount.value),discountMode:mode.value,counterparty:supplier.value,account:account.value}:{})}:{})});if(price&&editable){const recalc=()=>{try{total.value=window.otPurchaseAmount(Number(qty.value),Number(price.value),Number(discount.value),mode.value).amount;msg.textContent=''}catch(e){msg.textContent=e.message}};qty.oninput=price.oninput=discount.oninput=mode.onchange=recalc;}
- const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='az-fab';b.setAttribute('aria-label',label);b.textContent='✓';b.onclick=()=>{try{fn()}catch(e){
-  msg.textContent=e.message;
-  if(receiptQty)msg.scrollIntoView({block:'center'});
- }};body.append(b);return b;};
- if(receiptQty){msg.id='ot-receipt-error';msg.setAttribute('role','alert');msg.style.color='#ff8585';}
+ const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='az-fab';b.setAttribute('aria-label',label);b.textContent='✓';b.onclick=async()=>{
+  if(b.disabled||!b.isConnected)return;
+  b.disabled=true;
+  try{
+   await window.otWithJournalLock(()=>{
+    if(!b.isConnected||!warehouseCardActive||!modal.classList.contains('az-visible'))return;
+    otAssertJournalVersion(openedPrimary);
+    fn();
+   });
+  }catch(e){
+   msg.textContent=e.message;
+   msg.scrollIntoView({block:'center'});
+  }finally{b.disabled=false;}
+ };body.append(b);return b;};
+ msg.id='ot-receipt-error';msg.setAttribute('role','alert');msg.style.color='#ff8585';
  $('az-modal-save-top').hidden=!pending;if(pending){button('Сохранить',()=>{const receive=purchase&&!received&&receipt.checked;
  let receiveQty;
  if(receive&&receiptQty.value!==''){
@@ -10488,8 +10562,7 @@ function otOpenOrderOperation(orderId,progressAction=null,initialKind=null){
   };
   try{
    // Serialize confirmations from tabs of this app when Web Locks is available.
-   if(navigator.locks)await navigator.locks.request(KEY,save);
-   else save();
+   await window.otWithJournalLock(save);
   }catch(err){showError(err);return;}
   finally{form.inert=false;}
   dialog.close();
@@ -10965,7 +11038,13 @@ $('ot-import-file').addEventListener('change',async e=>{
    message.textContent='Восстановление отменено.';return;
   }
   const writeOrders=()=>{assertBackupSnapshot(expected);return otRestoreBackup(prepared);};
-  const result=attachmentRestore?await attachmentRestore.apply(writeOrders):{ordersChanged:writeOrders(),added:0};
+  // Web Locks cover the complete photo merge. On older browsers acquire
+  // the IndexedDB guard only when the synchronous journal write is ready.
+  const guardedWrite=()=>window.otWithJournalLock(writeOrders);
+  let result;
+  if(!attachmentRestore)result={ordersChanged:await guardedWrite(),added:0};
+  else if(navigator.locks?.request)result=await window.otWithJournalLock(()=>attachmentRestore.apply(writeOrders));
+  else result=await attachmentRestore.apply(guardedWrite);
   if(!result.ordersChanged&&!result.added){message.textContent='Эта копия уже восстановлена.';return;}
   message.textContent='Восстановлено. Перезагрузка...';
   await otNavigation.back('backup');
@@ -12014,12 +12093,13 @@ function slopePriceDirectory(){
 function renderFinanceAccounts(acc){
  acc.replaceChildren();
  const report=window.otAccountReport();
- el('strong','Денежные счета',acc);
+ const money=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'});
+ el('strong','Денежные счета',acc).style.display='block';
  for(const [a,v] of Object.entries(report.balances)){
   el('label',a,acc);
-  el('p',v.toFixed(2)+' ₽',acc);
+  el('p',money.format(v),acc);
  }
- el('p','Без указанного счёта: '+report.unknown.toFixed(2)+' ₽',acc);
+ el('p','Без указанного счёта: '+money.format(report.unknown),acc);
  if(report.issues.length)el('p','⚠ Некорректные операции: '+report.issues.join(', '),acc);
 }
 function renderFinanceJournal(tree){
@@ -13643,4 +13723,13 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .cc-actions .cc-note[data-quote-only]{display:none}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r05-quote-mode{scroll-margin-top:6px}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r05-q-advance input{scroll-margin-bottom:130px}
+</style>
+
+<style id="ot-r06-46">
+#az-modal textarea.ot-warehouse-text{display:block;width:100%;min-width:0;box-sizing:border-box;font:inherit;font-size:16px;line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap;resize:none;overflow:hidden;padding:4px 0;background:none;color:inherit;border:0;border-bottom:1px solid #555}
+#ot-order-card #oc-title,#ot-order-card [data-oc-route^="child:"],#orders-screen [data-orders-open] strong{overflow-wrap:anywhere}
+@media(max-width:365px){
+ #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] :is(.r06-quote-head,.r06-sale-disclosure>.r05-heading){grid-template-columns:minmax(min(44%,128px),1.35fr) minmax(0,.86fr) minmax(0,.84fr) minmax(0,1.29fr);column-gap:3px}
+ #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r06-sale-disclosure :is(.r06-qty,.r06-price-unit,.r06-amount){font-size:11.5px;line-height:1.35;overflow-wrap:anywhere}
+}
 </style>
