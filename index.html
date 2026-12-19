@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.43';
+window.otVersion = '127-preview31.50.44';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1168,10 +1168,13 @@ const otReceivedQuantity = t => globalThis.OtCutStock.receivedQuantity(t);
 const otPendingQuantity = t => globalThis.OtCutStock.pendingQuantity(t);
 const otQtyEqual = (a,b) => globalThis.OtCutStock.quantityEqual(a,b);
 const otQtyExceeds = (a,b) => globalThis.OtCutStock.quantityExceeds(a,b);
+// Display partial receipts in the same precision as the quantity tolerance.
+// Never feed the formatted string back into payments, balances or the journal.
+const otReceiptQty=new Intl.NumberFormat('ru-RU',{useGrouping:false,maximumFractionDigits:12}).format;
 function txStatusText(t){
  if(t.kind==='purchase'){
   const receipt=otPurchaseReceived(t)?'Получено':t.stockReceiptsV1?.length?
-   'Получено частично · '+otReceivedQuantity(t)+' / '+t.qty+' '+t.unit:'Ожидает получения';
+   'Получено частично · '+otReceiptQty(otReceivedQuantity(t))+' / '+otReceiptQty(t.qty)+' '+t.unit:'Ожидает получения';
   return receipt+' · '+(otSettled(t)?'Оплачено':'Не оплачено');
  }
  if(otCashKinds.has(t.kind))return otSettled(t)?'Оплачено':'Не оплачено';
@@ -8061,6 +8064,86 @@ function closeTransaction(){
  if(editor)editor.closing=true;
  return otNavigation.back(warehouseCardActive?'warehouseTransaction':'transaction');
 }
+// Expose the existing journal operations on the source purchase. Only a
+// confirmed receipt creates stock. A supplier credit is never cash by itself.
+function otSupplierActions(purchase,body,receipt){
+ const report=otStockReport(database.journal,window.otMaterialCore.read().items);
+ const lot=report.purchases.get(String(purchase.id));
+ if(!lot||lot.reversed||report.issues.length)return;
+ const start=expectedPrimary,unit=lot.material.unit,location=purchase.location||'Основной склад';
+ const row=report.rows.find(r=>r.id===lot.material.id);
+ const owners=report.directStock.get(lot.material.id);
+ const stock=owners?owners.get(otDirectOwner(purchase)):row;
+ const available=Math.min(lot.quantity-lot.returned,stock?.locations[location]||0);
+ const money=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
+ function add(parent,tag,text=''){
+  const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+ }
+ function action(title,hint,firstDate,ref=null){
+  const box=add(body,'details');box.className='az-form-card ot-supplier-action';
+  box.name='supplier-operation';
+  add(box,'summary',title);
+  add(box,'div',hint).className='az-muted';
+  function input(label,type='text'){
+   const wrap=add(box,'label');wrap.className='az-form-field';
+   add(wrap,'span',label).className='az-field-label';
+   const node=add(wrap,type==='select'?'select':'input');
+   node.setAttribute('aria-label',label);
+   if(type!=='select')node.type=type;
+   return node;
+  }
+  const value=input(ref?'Получено от поставщика, ₽':'Количество к возврату');
+  value.inputMode='decimal';
+  const detail=ref?input('Счёт зачисления','select'):input('Причина возврата');
+  if(ref){
+   detail.add(new Option('Выберите счёт',''));
+   for(const a of window.otAccountRegistry.options())detail.add(new Option(a.name,a.id));
+  }
+  const date=input(ref?'Дата возмещения':'Дата возврата','date');
+  date.min=firstDate;date.value=[new Date().toLocaleDateString('sv-SE'),firstDate].sort().pop();
+  const error=add(box,'div');error.setAttribute('role','alert');error.style.color='#ff8585';
+  const button=add(box,'button',ref?'Записать возмещение':'Провести возврат');
+  button.type='button';
+  button.onclick=()=>{
+   if(button.disabled||!button.isConnected)return;
+   error.textContent='';
+   try{
+    if(start!==expectedPrimary||window.otStorage.getItem(KEY)!==start)throw Error('Данные изменились. Откройте закупку заново.');
+    if(!receipt.disabled&&receipt.checked)throw Error('Сначала сохраните получение материала.');
+    const raw=value.value.trim(),n=Number(raw.replace(',','.'));
+    if(!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(raw)||!Number.isFinite(n)||n<=0)
+     throw Error(ref?'Введите сумму больше нуля':'Введите количество больше нуля');
+    if(!otDateValid(date.value)||date.value<firstDate)throw Error('Проверьте дату операции');
+    const data={id:crypto.randomUUID(),date:date.value};
+    if(ref){
+     if(otExactCents(n)<=0||otExactCents(n)>ref.credit-ref.paid)throw Error('Сумма превышает остаток возмещения');
+     if(!detail.value)throw Error('Выберите счёт зачисления');
+     if(!confirm('Записать поступление '+money(n)+' на счёт «'+detail.selectedOptions[0].text+'»?'))return;
+     window.otReceiveSupplierRefund({...data,returnId:ref.entry.id,account:detail.value,amount:n});
+    }else{
+     if(otQtyExceeds(n,available))throw Error('Доступно к возврату '+otReceiptQty(available)+' '+unit);
+     if(!detail.value.trim())throw Error('Укажите причину возврата');
+     const request={...data,purchaseId:purchase.id,location,qty:n,unit,reason:detail.value.trim()};
+     const {movement}=otPrepareSupplierStock(request,'supplierReturn');
+     if(!confirm('Вернуть '+otReceiptQty(n)+' '+unit+' поставщику на '+money(movement.amount)+'? Деньги учитываются отдельно.'))return;
+     window.otReturnToSupplier(request);
+    }
+    button.disabled=true;
+    window.dispatchEvent(new Event('ot-warehouse-entry-saved'));
+    closeTransaction();
+   }catch(e){error.textContent=e.message;}
+  };
+ }
+ if(otQtyExceeds(available,0))action('Вернуть поставщику',
+  otStockLocationLabel(location)+' · доступно '+otReceiptQty(available)+' '+unit,lot.receivedOn);
+ for(const claim of report.claims.values()){
+  if(claim.purchase!==purchase||claim.entry.kind!=='supplierReturn'||claim.credit<=claim.paid)continue;
+  const t=claim.entry;
+  action('Возмещение от поставщика · '+money((claim.credit-claim.paid)/100),
+   [t.date,otReceiptQty(t.qty)+' '+t.unit,t.comment].join(' · '),t.date,claim);
+ }
+}
+
 window.otOpenWarehouseCard=id=>otNavigation.open('warehouseTransaction',{id});
 otNavigation.register('warehouseTransaction',{
  hash:({id})=>'warehouse-transaction-'+encodeURIComponent(id),
@@ -8068,7 +8151,7 @@ otNavigation.register('warehouseTransaction',{
  const t=database.journal.find(x=>String(x.id)===String(id));if(!t)throw Error('Транзакция не найдена');
  warehouseCardActive=true;const modal=$('az-modal'),body=$('az-modal-content');modal.classList.add('az-visible');modal.scrollTop=0;modal.querySelector('.az-modal-tabs').hidden=false;modal.querySelectorAll('[data-txtype]').forEach(b=>{b.disabled=true;b.classList.toggle('active',b.dataset.txtype===(['stockMove','transfer'].includes(t.kind)?'transfer':['payment','supplierRefund','purchasePaymentReversal'].includes(t.kind)?'income':'expense'))});body.replaceChildren();
  let host=body;const group=()=>{const g=document.createElement('div');g.className='az-form-card';body.append(g);host=g;return g;};const field=(label,value,editable=false,type='text')=>{const template=document.createElement('template');template.innerHTML=otTransactionFieldMarkup(label,'');const row=template.content.firstElementChild;const input=document.createElement('input');input.type=type;input.value=value??'';input.readOnly=!editable;if(type==='number')input.step='any';row.append(input);host.append(row);return input;};
- const labels={purchase:'Закупка материала',stockOut:'Списание материала',stockMove:'Перемещение',stockReturn:'Возврат',openingStock:'Начальный остаток',payment:'Оплата заказчика',salaryPay:'Выплата зарплаты',expense:'Дополнительный расход',toolPurchase:'Закупка инструмента',transfer:'Перевод между счетами',openingBalance:'Начальный остаток счёта',balanceAdjustment:'Корректировка остатка',supplierRefund:'Возврат денег поставщиком',orderAdjustment:'Корректировка заказа',executionReversal:'Сторнирование исполнения',customerRefund:'Денежный возврат заказчику',purchasePaymentReversal:'Сторно оплаты закупки'};
+ const labels={purchase:'Закупка материала',supplierReturn:'Возврат поставщику',purchaseReversal:'Сторно закупки',stockOut:'Списание материала',stockMove:'Перемещение',stockReturn:'Возврат',openingStock:'Начальный остаток',payment:'Оплата заказчика',salaryPay:'Выплата зарплаты',expense:'Дополнительный расход',toolPurchase:'Закупка инструмента',transfer:'Перевод между счетами',openingBalance:'Начальный остаток счёта',balanceAdjustment:'Корректировка остатка',supplierRefund:'Возврат денег поставщиком',orderAdjustment:'Корректировка заказа',executionReversal:'Сторнирование исполнения',customerRefund:'Денежный возврат заказчику',purchasePaymentReversal:'Сторно оплаты закупки'};
  const purchase=t.kind==='purchase', paid=otSettled(t), received=purchase&&otPurchaseReceived(t);
  const receivedQty=purchase?otReceivedQuantity(t):0;
  const pending=t.orderId==null&&(purchase?!(paid&&received):t.kind==='stockMove'&&!paid);
@@ -8080,6 +8163,10 @@ otNavigation.register('warehouseTransaction',{
  }
  const caption=document.createElement('div');caption.className='az-status-caption';caption.textContent=txStatusText(t);desc.append(caption);host=first;field('Статья / операция',labels[t.kind]||t.kind);const money=group();const sourceFlex=document.createElement('div');sourceFlex.className='az-form-flex';money.append(sourceFlex);const sourceIcon=document.createElement('span');sourceIcon.className='az-form-icon';sourceIcon.textContent='▥';sourceFlex.append(sourceIcon);const sourceHost=document.createElement('div');sourceHost.style.width='100%';sourceFlex.append(sourceHost);host=sourceHost;const source=field('Счёт / источник',CASH_KINDS.has(t.kind)?t.account:otStockLocationLabel(t.location));host=money;const total=field('Сумма, ₽',t.stockCost??t.amount);const toggle=document.createElement('div');toggle.className='az-quantity-toggle';toggle.textContent='Количество и цена';const arrow=document.createElement('button');arrow.type='button';arrow.textContent='⌃';arrow.setAttribute('aria-expanded','true');toggle.append(arrow);money.append(toggle);const quantity=document.createElement('div');money.append(quantity);arrow.onclick=()=>{quantity.hidden=!quantity.hidden;arrow.textContent=quantity.hidden?'⌄':'⌃';arrow.setAttribute('aria-expanded',String(!quantity.hidden))};const cols=document.createElement('div');cols.className='az-form-columns';quantity.append(cols);host=cols;const qty=field('Количество',t.qty,editable,'number');const price=t.kind==='purchase'?field('Цена, ₽',t.price,editable,'number'):null;host=quantity;field('Единица измерения',t.unit);host=money;const dates=document.createElement('div');dates.className='az-form-columns';money.append(dates);host=dates;const date=field('Дата',t.date,editable,'date');field('Время',t.time||'');host=money;group();const location=field('Место хранения',editable?t.location:otStockLocationLabel(t.location),editable);
  const destination=t.toLocation?field('Куда',editable?t.toLocation:otStockLocationLabel(t.toLocation),editable):null;
+ if(t.kind==='stockMove'){
+  const owner=otStockOrderIndex().transfer(t);
+  if(owner)field('Заказ закупки',owner);
+ }
  const move=editable&&t.kind==='stockMove';
  const readLocation=move?otStockLocationPicker(location,'Место хранения',false,t.location):()=>location.value;
  const readDestination=move?otStockLocationPicker(destination,'Куда',true,t.toLocation):()=>destination.value;
@@ -8107,8 +8194,8 @@ otNavigation.register('warehouseTransaction',{
   receiptDate=field('Дата получения',received?otStockDate(t):[otStockDate(t),new Date().toLocaleDateString('sv-SE')].sort().pop(),pending&&!received,'date');
   receiptDate.setAttribute('aria-label','Дата получения');
   if(t.stockReceiptsV1){
-   field('Получено всего',receivedQty+' / '+t.qty+' '+t.unit);
-   for(const part of t.stockReceiptsV1)field(part.date,part.qty+' '+t.unit);
+   field('Получено всего',otReceiptQty(receivedQty)+' / '+otReceiptQty(t.qty)+' '+t.unit);
+   for(const part of t.stockReceiptsV1)field(part.date,otReceiptQty(part.qty)+' '+t.unit);
   }
   if(!received){
    // Only a genuinely empty field means the full remainder. Number inputs
@@ -8121,7 +8208,7 @@ otNavigation.register('warehouseTransaction',{
     receiptQty.removeAttribute('aria-invalid');
     msg.textContent='';
    };
-   receiptQty.placeholder='Весь остаток: '+otPendingQuantity(t)+' '+t.unit;
+   receiptQty.placeholder='Весь остаток: '+otReceiptQty(otPendingQuantity(t))+' '+t.unit;
   }
   receipt.onchange=()=>{
    receiptDate.parentElement.hidden=!receipt.checked;
@@ -8131,6 +8218,7 @@ otNavigation.register('warehouseTransaction',{
    }
   };
   receipt.onchange();
+  if(paid&&receivedQty>0)otSupplierActions(t,body,receipt);
  }
  let confirmed=false;status.onclick=()=>{confirmed=!confirmed;status.textContent=confirmed?'✓':'?';status.classList.toggle('pending',!confirmed);caption.textContent=txStatusText({...t,done:confirmed,paid:confirmed});};
  body.append(msg);const patch=()=>({...(changeTerms?{comment:note.value}:{}),...(editable?{qty:Number(qty.value),date:date.value,location:readLocation(),...(destination?{toLocation:readDestination()}:{}),...(price?{price:Number(price.value),discountValue:Number(discount.value),discountMode:mode.value,counterparty:supplier.value,account:account.value}:{})}:{})});if(price&&editable){const recalc=()=>{try{total.value=window.otPurchaseAmount(Number(qty.value),Number(price.value),Number(discount.value),mode.value).amount;msg.textContent=''}catch(e){msg.textContent=e.message}};qty.oninput=price.oninput=discount.oninput=mode.onchange=recalc;}
@@ -9955,6 +10043,10 @@ function otStockOrderIndex(orders=database.orders){
  return {
   label,
   purchase:t=>label(t.procurementOrderIdV1??t.orderId),
+  transfer:t=>label(t.orderMoveV1!==undefined?t.orderMoveV1:t.preparedOrderId??t.siteOrderId),
+  sites:destination=>orders.filter(o=>!destination||(
+   !o.archived&&o.status!=='Отказ'&&!otClosedOrderInPath(o.id,byId)
+  )).map(o=>[OtObjectStock.location(o.id),'Объект · '+label(o.id)]),
   closed:id=>otClosedOrderInPath(id,byId),
   parentClosed:id=>otClosedOrderInPath(byId.get(String(id))?.parent,byId)
  };
@@ -10947,6 +11039,12 @@ function otStockBrigadeLabel(brigade) {
 }
 
 function otStockLocationLabel(location) {
+ if(typeof location==='string'&&location.startsWith('object:')){
+  try{
+   const id=decodeURIComponent(location.slice(7));
+   if(window.otStockOrderInfo(id))return 'Объект · '+window.otStockOrderIndex().label(id);
+  }catch{ /* Preserve a legacy custom location verbatim. */ }
+ }
  const brigade = otStockBrigadeAt(location);
  return brigade ? otStockBrigadeLabel(brigade) : location;
 }
@@ -10967,6 +11065,8 @@ function otStockLocationPicker(input, label, destination, initial) {
   option.disabled = destination && !!brigade.archived;
   select.add(option);
  }
+ const sites=new Map(window.otStockOrderIndex().sites(destination));
+ for(const [key,name] of sites)select.add(new Option(name,key));
  const custom = new Option('Другое место', 'custom');
  const known = Array.from(select.options).some(option => option.value === initial);
  select.add(custom);
@@ -10984,6 +11084,12 @@ function otStockLocationPicker(input, label, destination, initial) {
  return () => {
   const value = custom.selected ? input.value.trim() : select.value;
   if (!value) throw Error('Укажите место отправления и назначения');
+  if(sites.has(value)){
+   if(!window.otStockOrderInfo(decodeURIComponent(value.slice(7)))||
+      destination&&!window.otStockOrderIndex().sites(true).some(([site])=>site===value))
+    throw Error('Объект недоступен. Выберите место заново');
+   return value;
+  }
   if (!custom.selected && value !== main && !otStockBrigadeAt(value))
    throw Error('Бригада недоступна. Выберите место заново');
   if (destination) otCheckMoveDestination(value);
@@ -11462,6 +11568,14 @@ window.otFreezeStockCosts = otFreezeStockCosts;
 
 
 </script><style>
+#az-modal .ot-supplier-action{overflow-wrap:anywhere}
+#az-modal .ot-supplier-action summary{padding:10px 0;color:#efad52;cursor:pointer}
+#az-modal .ot-supplier-action .az-form-field{display:block;margin:7px 0}
+#az-modal .ot-supplier-action [role=alert]:not(:empty){margin:12px 0}
+#az-modal .ot-supplier-action button{display:block;width:100%;margin:12px 0 5px;padding:12px;
+ min-height:46px;background:#efad52;color:#111;border-radius:9px;font-weight:600}
+#az-modal:has(.ot-supplier-action[open]) :is(#az-modal-save-top,#ot-warehouse-save){display:none!important}
+</style><style>
 #ot-module-nav{position:fixed;bottom:0;left:0;right:0;z-index:9000;background:#111;border-top:1px solid #333;display:flex;padding:6px 0 calc(6px + env(safe-area-inset-bottom));}#ot-module-nav button{flex:1;background:none;border:0;color:#aaa;font-size:12px;padding:8px 2px}#ot-module-nav button[aria-current=true]{color:#ff9800}#ot-module-page{position:fixed;inset:0 0 calc(55px + env(safe-area-inset-bottom)) 0;overflow:auto;background:#000;color:#eee;z-index:8999;padding:16px}#ot-module-page[hidden]{display:none!important}#ot-module-page input,#ot-module-page select{display:block;width:100%;box-sizing:border-box;background:#191919;color:#eee;border:0;border-bottom:1px solid #444;padding:12px;margin:5px 0 12px}#ot-module-page label{color:#999;font-size:12px}#ot-module-page section{background:#1b1b1b;border-radius:12px;padding:14px;margin:12px 0}#ot-module-page button{background:#292929;color:#eee;border:0;border-radius:9px;padding:12px;width:100%;text-align:left;margin:4px 0}body{padding-bottom:65px!important}
 </style><style>
 #ot-module-page [data-return-issue]{border-top:1px solid #373737;padding:10px 0 6px;overflow-wrap:anywhere;line-height:1.45;font-size:13px;color:#c4c4c4}
@@ -11663,7 +11777,7 @@ function drawSupplierRequests(parent){
    const total=lines.reduce((n,x)=>n+x.cents,0)/100;
    el('summary',supplier+' · '+total.toLocaleString('ru-RU')+' ₽',section);
    for(const {t,qty,cents} of lines){
-    const label=t.name+' · осталось '+qty+' '+t.unit+' · '+(cents/100).toLocaleString('ru-RU')+' ₽';
+    const label=t.name+' · осталось '+otReceiptQty(qty)+' '+t.unit+' · '+(cents/100).toLocaleString('ru-RU')+' ₽';
     if(t.kind==='purchase'){
      const line=el('button',[label,orders.purchase(t),txStatusText(t)].filter(Boolean).join(' · '),section);
      line.style.overflowWrap='anywhere';
@@ -11671,7 +11785,7 @@ function drawSupplierRequests(parent){
     }else el('p',label,section);
    }
    el('button','Скопировать заявку',section).onclick=async()=>{
-    const body=['Заявка поставщику: '+supplier,...lines.map(({t,qty,cents})=>t.name+' — '+qty+' '+t.unit+' — '+(cents/100).toFixed(2)+' ₽'),'Итого: '+total.toFixed(2)+' ₽'].join('\n');
+    const body=['Заявка поставщику: '+supplier,...lines.map(({t,qty,cents})=>t.name+' — '+otReceiptQty(qty)+' '+t.unit+' — '+(cents/100).toFixed(2)+' ₽'),'Итого: '+total.toFixed(2)+' ₽'].join('\n');
     try{await navigator.clipboard.writeText(body);alert('Заявка скопирована');}catch(e){alert('Не удалось скопировать заявку');}
    };
   }
@@ -11731,9 +11845,10 @@ function moveForm(materialId=null){
   const caption=owner.previousElementSibling;
   caption.htmlFor=owner.id='ot-direct-move-owner';
   owner.add(new Option('Выберите заказ',''));
+  const orders=window.otStockOrderIndex();
   for(const [id,v] of available){
-   const name=id==null?'Без заказа':window.otStockOrderInfo(id)?.name||'Заказ '+id;
-   owner.add(new Option(name+' · '+Number(v.locations[from].toFixed(8))+' '+material.unit,JSON.stringify(id)));
+   const name=id==null?'Без заказа':orders.label(id);
+   owner.add(new Option(name+' · '+otReceiptQty(v.locations[from])+' '+material.unit,JSON.stringify(id)));
   }
   unit.after(caption,owner);
  }
@@ -11870,7 +11985,9 @@ balances.refreshBalances=report=>{
  for(const group of balances.querySelectorAll(':scope > .ot-stock-material-group'))group.remove();
  const stockDemand=window.otPurchaseNeeds(window.otStockJournal(),stockMaterials);const deficitByMaterial=new Map(stockDemand.rows.map(n=>[String(n.id),Number(n.deficit)||0]));const stockRows=stockMaterials.map(m=>report.rows.find(r=>r.id===m.id)||{id:m.id,name:m.name,unit:m.unit,qty:0,value:0,average:0,locations:{}});
  const groupHosts=new Map();const groupPath=m=>String(m.group||'Без группы').split('/').map(x=>x.trim()).filter(Boolean);function groupHost(path){let parent=balances,key='';for(const part of path){key+=JSON.stringify(part);if(!groupHosts.has(key)){const d=el('details','',parent);d.className='ot-stock-material-group';d.dataset.path=key;d.open=!collapsed.has(key);el('summary',part,d);groupHosts.set(key,d);}parent=groupHosts.get(key);}return parent;}
- for(const r of stockRows){const material=stockMaterials.find(m=>m.id===r.id);const box=el('div','',groupHost(groupPath(material||{})));box.dataset.qty=String(r.qty);box.dataset.deficit=String(deficitByMaterial.get(String(r.id))||0);box.className='ot-material-tree';box.dataset.name=r.name.toLocaleLowerCase('ru-RU');const row=el('div','',box);row.className='ot-material-row';const left=el('button','◂',row);left.setAttribute('aria-label','Места хранения '+r.name);const name=el('button',r.name+' · '+r.qty.toFixed(3)+' '+r.unit,row);name.className='ot-material-name';name.textContent='';const materialTitle=el('span',r.name,name);materialTitle.className='ot-material-title';stockIcon(materialTitle,'M3 7l9 -4 9 4v10l-9 4 -9 -4z M3 7l9 4 9 -4 M12 11v10');const quantity=el('small',Number(r.qty.toFixed(3))+' '+r.unit,name);quantity.className=r.qty>0?'ot-stock-positive':r.qty<0?'ot-stock-negative':'ot-stock-zero';const deficit=deficitByMaterial.get(String(r.id))||0;if(deficit>0){const shortage=el('small','Дефицит: '+Number(deficit.toFixed(3))+' '+r.unit,name);shortage.className='ot-stock-negative';stockIcon(shortage,'M12 3L2 21h20z M12 9v5 M12 17v.1');}const right=el('button','▸',row);right.setAttribute('aria-label','Транзакции '+r.name);const panel=el('div','',box);panel.hidden=true;let mode='';function toggle(side){mode=mode===side?'':side;panel.replaceChildren();panel.hidden=!mode;left.setAttribute('aria-expanded',String(mode==='locations'));right.setAttribute('aria-expanded',String(mode==='journal'));if(mode==='locations'){for(const [l,q] of Object.entries(r.locations))el('p',otStockLocationLabel(l)+': '+q.toFixed(3)+' '+r.unit,panel);}if(mode==='journal'){const materials=window.otMaterialCore.read().items;const rows=window.otStockJournal().filter(t=>{const m=otStockMaterial(t,materials);return m&&String(m.id)===String(r.id)});for(const t of rows.slice().sort((a,b)=>String(otStockDate(b)||'').localeCompare(String(otStockDate(a)||'')))){const labels={purchase:'Закупка',stockOut:'Списание',stockMove:'Перемещение',stockReturn:'Возврат',openingStock:'Начальный остаток'};const entry=otJournalRow(el,panel,labels[t.kind]||'Операция',(otStockDate(t)||'Без даты')+' · '+(t.kind==='purchase'?txStatusText(t):otSettled(t)?'Исполнено':'Ожидает')+(t.kind==='stockMove'?' · '+otStockLocationLabel(t.location)+' → '+otStockLocationLabel(t.toLocation):''),String(t.qty??'')+' '+(t.unit||''),otPostedStock(t));entry.onclick=()=>{const fresh=window.otStockJournal().find(x=>String(x.id)===String(t.id));if(!fresh)return;if(fresh.orderId!=null&&['purchase','stockOut'].includes(fresh.kind)){try{window.otOpenWarehouseOrderEntry(fresh.id);return}catch(e){alert(e.message);return}}window.otOpenWarehouseCard(fresh.id);};}if(!rows.length)el('p','Нет транзакций',panel);}}left.onclick=()=>toggle('locations');right.onclick=()=>toggle('journal');left.setAttribute('aria-expanded','false');right.setAttribute('aria-expanded','false');name.onclick=()=>window.otOpenMaterials(r.id);const menu=el('div','',box);menu.hidden=true;menu.className='ot-material-menu';const action=(label,fn)=>{const b=el('button',label,menu);b.onclick=()=>{menu.hidden=true;fn();};};action('Карточка материала',()=>window.otOpenMaterials(r.id));if(!otRefArchived(otReadDirectories(),'material',r.id)){action('Закупить материал',()=>purchaseForm(null,r.id));action('Переместить материал',()=>moveForm(r.id));const need=stockDemand.rows.find(n=>String(n.id)===String(r.id));if(need?.deficit>0&&!stockDemand.issues.length)action('Закупить по потребности',()=>purchaseForm(need));}action('Места хранения',()=>{if(mode!=='locations')toggle('locations');});action('Транзакции',()=>{if(mode!=='journal')toggle('journal');});action('Закрыть',()=>{});const more=el('button','⋮',row);more.setAttribute('aria-label','Меню '+r.name);more.onclick=()=>{menu.hidden=!menu.hidden;};name.oncontextmenu=e=>{e.preventDefault();menu.hidden=!menu.hidden;};
+ for(const r of stockRows){const material=stockMaterials.find(m=>m.id===r.id);const box=el('div','',groupHost(groupPath(material||{})));box.dataset.qty=String(r.qty);box.dataset.deficit=String(deficitByMaterial.get(String(r.id))||0);box.className='ot-material-tree';box.dataset.name=r.name.toLocaleLowerCase('ru-RU');const row=el('div','',box);row.className='ot-material-row';const left=el('button','◂',row);left.setAttribute('aria-label','Места хранения '+r.name);const name=el('button',r.name+' · '+r.qty.toFixed(3)+' '+r.unit,row);name.className='ot-material-name';name.textContent='';const materialTitle=el('span',r.name,name);materialTitle.className='ot-material-title';stockIcon(materialTitle,'M3 7l9 -4 9 4v10l-9 4 -9 -4z M3 7l9 4 9 -4 M12 11v10');const quantity=el('small',Number(r.qty.toFixed(3))+' '+r.unit,name);quantity.className=r.qty>0?'ot-stock-positive':r.qty<0?'ot-stock-negative':'ot-stock-zero';const deficit=deficitByMaterial.get(String(r.id))||0;if(deficit>0){const shortage=el('small','Дефицит: '+Number(deficit.toFixed(3))+' '+r.unit,name);shortage.className='ot-stock-negative';stockIcon(shortage,'M12 3L2 21h20z M12 9v5 M12 17v.1');}const right=el('button','▸',row);right.setAttribute('aria-label','Транзакции '+r.name);const panel=el('div','',box);panel.hidden=true;let mode='';function toggle(side){mode=mode===side?'':side;panel.replaceChildren();panel.hidden=!mode;left.setAttribute('aria-expanded',String(mode==='locations'));right.setAttribute('aria-expanded',String(mode==='journal'));if(mode==='locations'){for(const [l,q] of Object.entries(r.locations))el('p',otStockLocationLabel(l)+': '+q.toFixed(3)+' '+r.unit,panel);}if(mode==='journal'){const materials=window.otMaterialCore.read().items;const orders=window.otStockOrderIndex();const rows=window.otStockJournal().filter(t=>{const m=otStockMaterial(t,materials);return m&&String(m.id)===String(r.id)});for(const t of rows.slice().sort((a,b)=>String(otStockDate(b)||'').localeCompare(String(otStockDate(a)||'')))){const labels={purchase:'Закупка',stockOut:'Списание',stockMove:'Перемещение',stockReturn:'Возврат',openingStock:'Начальный остаток',supplierReturn:'Возврат поставщику',purchaseReversal:'Сторно закупки'};
+ const owner=t.kind==='purchase'?orders.purchase(t):t.kind==='stockMove'?orders.transfer(t):'';
+ const entry=otJournalRow(el,panel,[labels[t.kind]||'Операция',owner].filter(Boolean).join(' · '),(otStockDate(t)||'Без даты')+' · '+(t.kind==='purchase'?txStatusText(t):otSettled(t)?'Исполнено':'Ожидает')+(t.kind==='stockMove'?' · '+otStockLocationLabel(t.location)+' → '+otStockLocationLabel(t.toLocation):''),String(t.qty??'')+' '+(t.unit||''),otPostedStock(t));entry.onclick=()=>{const fresh=window.otStockJournal().find(x=>String(x.id)===String(t.id));if(!fresh)return;if(fresh.orderId!=null&&['purchase','stockOut'].includes(fresh.kind)){try{window.otOpenWarehouseOrderEntry(fresh.id);return}catch(e){alert(e.message);return}}window.otOpenWarehouseCard(fresh.id);};}if(!rows.length)el('p','Нет транзакций',panel);}}left.onclick=()=>toggle('locations');right.onclick=()=>toggle('journal');left.setAttribute('aria-expanded','false');right.setAttribute('aria-expanded','false');name.onclick=()=>window.otOpenMaterials(r.id);const menu=el('div','',box);menu.hidden=true;menu.className='ot-material-menu';const action=(label,fn)=>{const b=el('button',label,menu);b.onclick=()=>{menu.hidden=true;fn();};};action('Карточка материала',()=>window.otOpenMaterials(r.id));if(!otRefArchived(otReadDirectories(),'material',r.id)){action('Закупить материал',()=>purchaseForm(null,r.id));action('Переместить материал',()=>moveForm(r.id));const need=stockDemand.rows.find(n=>String(n.id)===String(r.id));if(need?.deficit>0&&!stockDemand.issues.length)action('Закупить по потребности',()=>purchaseForm(need));}action('Места хранения',()=>{if(mode!=='locations')toggle('locations');});action('Транзакции',()=>{if(mode!=='journal')toggle('journal');});action('Закрыть',()=>{});const more=el('button','⋮',row);more.setAttribute('aria-label','Меню '+r.name);more.onclick=()=>{menu.hidden=!menu.hidden;};name.oncontextmenu=e=>{e.preventDefault();menu.hidden=!menu.hidden;};
  box.dataset.id=String(r.id);
  const side=expanded.get(box.dataset.id);
  if(side)toggle(side);
@@ -11879,7 +11996,13 @@ balances.refreshBalances=report=>{
 };
 balances.refreshBalances(report);
 if(!stockMaterials.length)el('p','Нет материалов',balances);
-const moves=window.otStockJournal().filter(t=>t.kind==='stockMove');if(moves.length){const box=el('section','',movementBox);for(const t of moves){el('p',t.date+' · '+t.name+' · '+t.qty+' '+t.unit+' · '+t.location+' → '+t.toLocation+' · '+(t.done?'Исполнено':'Не исполнено'),box);if(t.correctionOf!=null)el('p','Корректировка: '+(t.comment||''),box);if(t.done&&t.correctionOf==null&&!moves.some(c=>String(c.correctionOf??'')===String(t.id)))el('button','Исправить перемещение',box).onclick=()=>{const reason=prompt('Причина корректировки');if(!reason?.trim())return;const date=prompt('Дата корректировки',new Date().toLocaleDateString('sv-SE'));if(!date)return;try{window.otReverseStockMove(t.id,date,reason);draw();}catch(e){alert(e.message);}};if(!t.done)el('button','✓ Подтвердить',box).onclick=()=>{try{window.otConfirmStockMove(t.id);draw();}catch(e){alert(e.message);}};}}for(const issue of report.issues)el('p','⚠ '+issue);}else{const api=window.otDirectoryAPI;const b=el('button','Материалы ›');b.onclick=window.otOpenMaterials;el('button','Расценки откосов ›').onclick=slopePriceDirectory;const procurementDirectory=el('details','');procurementDirectory.className='ot-stock-section';el('summary','Закупки и расходы',procurementDirectory);el('button','Дополнительные расходы ›',procurementDirectory).onclick=expenseDirectory;el('button','Закупочные предложения ›',procurementDirectory).onclick=supplierOffersDirectory;el('button','Закупочные цены ›',procurementDirectory).onclick=supplierOfferDirectory;const openBrigades=(targetId)=>{function list(){page.replaceChildren();el('h2','Бригады');el('button','+ Бригада').onclick=()=>edit(null);for(const b of otReadDirectories().brigadesV1||[]){const sec=el('section','');el('button',b.name+(b.archived?' · Архив':''),sec).onclick=()=>open(b);el('p',(b.leader||'Бригадир не назначен')+' · '+b.members.length+' чел.',sec);}el('button','Назад').onclick=draw;}function edit(old){page.replaceChildren();el('h2','Карточка бригады');const field=(label,value)=>{const l=el('label',label);const i=el('input','',l);i.value=value;return i};const name=field('Название',old?.name||'');const selected=new Set(old?.members||[]);const people=[...new Set([...otDirectoryValues('person',window.otStockJournal().map(t=>t.person)).filter(v=>!String(v).startsWith('Бригада: ')&&!otRefArchived(otReadDirectories(),'person',v)),...selected])];const memberBox=el('section','');el('h4','Состав бригады',memberBox);const leader=el('select','');leader.setAttribute('aria-label','Бригадир');const refreshLeader=()=>{const previous=leader.value||old?.leader||'';leader.replaceChildren(new Option('Бригадир не назначен',''));for(const p of selected)leader.add(new Option(p,p));leader.value=selected.has(previous)?previous:''};for(const p of people){const label=el('label','',memberBox);const check=el('input','',label);check.type='checkbox';check.checked=selected.has(p);label.append(document.createTextNode(' '+p));check.onchange=()=>{if(check.checked)selected.add(p);else selected.delete(p);refreshLeader()}}if(!people.length)el('p','Сначала добавьте монтажников в справочник',memberBox);refreshLeader();const archived=field('Архив','');archived.type='checkbox';archived.checked=!!old?.archived;el('button','Сохранить').onclick=()=>{try{const d=otReadDirectories();d.brigadesV1=window.OtBrigadeDirectory.change(d.brigadesV1||[],{id:old?.id||crypto.randomUUID(),name:name.value,leader:leader.value.trim(),members:[...selected],date:new Date().toLocaleDateString('sv-SE'),archived:archived.checked});window.otStorage.setItem(otDirectoryKey,JSON.stringify(d));list()}catch(e){alert(e.message)}};el('button','Отмена').onclick=list;}function open(b){page.replaceChildren();el('h2',b.name);el('p','Бригадир: '+(b.leader||'—'));const membersPanel=el('section','');el('h4','Состав · '+b.members.length,membersPanel);for(const person of b.members){const line=el('div','',membersPanel);line.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap';el('button',person+(person===b.leader?' · Бригадир':''),line).onclick=()=>{window.otRefOpen??={};window.otRefFilters??={};window.otRefOpen.person=true;window.otRefFilters.person='all';draw();const target=[...page.querySelectorAll('.ot-ref-row button:first-child')].find(btn=>btn.dataset.personName===person);if(target)target.click();else alert('Карточка монтажника не найдена в справочнике');};const phone=String((otReadDirectories().personContacts||[]).find(p=>p.name===person)?.phone||'').replace(/[\s().-]/g,'');if(/^\+?\d{5,15}$/.test(phone)){const call=el('a','☎ Позвонить',line);call.href='tel:'+phone;call.setAttribute('aria-label','Позвонить: '+person);}}el('button','Редактировать').onclick=()=>edit(b);const j=window.otStockJournal(),materials=window.otMaterialCore.read().items;window.OtBrigadeCard.mount(el('section',''),{crew:'Бригада: '+b.name,brigadeId:b.id,journal:j,report:window.otStockReport(j,materials),orders:window.otDatabaseSnapshot().orders||[],...window.otBrigadeAccounting});const h=el('details','');el('summary','История состава',h);for(const x of b.history||[])el('p',x.date+' · '+x.name+' · '+x.members.join(', '),h);el('button','Назад').onclick=list;}const target=(otReadDirectories().brigadesV1||[]).find(b=>b.id===targetId);if(target)open(target);else list();};el('button','Бригады ›').onclick=()=>openBrigades();el('button','Инструменты ›').onclick=()=>{page.replaceChildren();el('h2','Справочник инструментов');const d=otReadDirectories();const items=Array.isArray(d.toolTypes)?d.toolTypes:[];function edit(old){const name=prompt('Наименование',old?.name||'')?.trim();if(!name)return;const model=prompt('Марка и модель',old?.model||'');if(model===null)return;const individual=confirm('Индивидуальный учёт по инвентарному номеру? Отмена — количественный учёт.');const latest=otReadDirectories();const list=Array.isArray(latest.toolTypes)?latest.toolTypes:[];if(list.some(x=>x.id!==old?.id&&otArchiveKey(x.name+' '+x.model)===otArchiveKey(name+' '+model.trim()))){alert('Такой инструмент уже есть');return;}latest.toolTypes=[...list.filter(x=>x.id!==old?.id),{id:old?.id||crypto.randomUUID(),name,model:model.trim(),individual}];window.otStorage.setItem(otDirectoryKey,JSON.stringify(latest));openTools();}function openTools(){page.replaceChildren();el('h2','Справочник инструментов');el('button','+ Инструмент').onclick=()=>edit(null);for(const t of otReadDirectories().toolTypes||[]){const row=el('section','');el('button',t.name+' '+t.model,row).onclick=()=>edit(t);el('p',t.individual?'Инвентарный учёт':'Количественный учёт',row);}el('button','‹ Справочник').onclick=draw;}openTools();};window.otRefFilters??={};window.otRefOpen??={};for(const [key,label] of [['category','Категории'],['counterparty','Контрагенты'],['person','Монтажники']]){const d=api.read(),box=el('section','');const values=api.values(key,window.otStockJournal().map(t=>t[key]));const head=el('button',(window.otRefOpen[key]?'▾ ':'▸ ')+label+' · '+values.filter(v=>!api.archived(d,key,v)).length,box);head.setAttribute('aria-expanded',String(!!window.otRefOpen[key]));head.style.cssText='display:flex;align-items:center;gap:8px;width:100%;text-align:left';const ns='http://www.w3.org/2000/svg',glyph=document.createElementNS(ns,'svg');glyph.setAttribute('viewBox','0 0 24 24');glyph.setAttribute('width','18');glyph.setAttribute('height','18');glyph.setAttribute('fill','none');glyph.setAttribute('stroke','currentColor');glyph.setAttribute('stroke-width','1.6');glyph.setAttribute('aria-hidden','true');const shape=document.createElementNS(ns,'path');shape.setAttribute('d',key==='category'?'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z':key==='counterparty'?'M4 21V3h12v18 M16 9h4v12 M8 7h4 M8 11h4 M8 15h4 M2 21h20':'M8 8a4 4 0 1 0 8 0 4 4 0 1 0 -8 0 M4 21v-3a8 8 0 0 1 16 0v3');glyph.append(shape);head.prepend(glyph);head.onclick=()=>{window.otRefOpen[key]=!window.otRefOpen[key];draw()};
+const moves=window.otStockJournal().filter(t=>t.kind==='stockMove');if(moves.length){
+ const box=el('section','',movementBox),orders=window.otStockOrderIndex();
+ for(const t of moves){
+  const route=otStockLocationLabel(t.location)+' → '+otStockLocationLabel(t.toLocation);
+  el('p',[t.date,t.name,orders.transfer(t),otReceiptQty(t.qty)+' '+t.unit,route,
+   t.done?'Исполнено':'Не исполнено'].filter(Boolean).join(' · '),box).style.overflowWrap='anywhere';
+  if(t.correctionOf!=null)el('p','Корректировка: '+(t.comment||''),box);if(t.done&&t.correctionOf==null&&!moves.some(c=>String(c.correctionOf??'')===String(t.id)))el('button','Исправить перемещение',box).onclick=()=>{const reason=prompt('Причина корректировки');if(!reason?.trim())return;const date=prompt('Дата корректировки',new Date().toLocaleDateString('sv-SE'));if(!date)return;try{window.otReverseStockMove(t.id,date,reason);draw();}catch(e){alert(e.message);}};if(!t.done)el('button','✓ Подтвердить',box).onclick=()=>{try{window.otConfirmStockMove(t.id);draw();}catch(e){alert(e.message);}};}}for(const issue of report.issues)el('p','⚠ '+issue);}else{const api=window.otDirectoryAPI;const b=el('button','Материалы ›');b.onclick=window.otOpenMaterials;el('button','Расценки откосов ›').onclick=slopePriceDirectory;const procurementDirectory=el('details','');procurementDirectory.className='ot-stock-section';el('summary','Закупки и расходы',procurementDirectory);el('button','Дополнительные расходы ›',procurementDirectory).onclick=expenseDirectory;el('button','Закупочные предложения ›',procurementDirectory).onclick=supplierOffersDirectory;el('button','Закупочные цены ›',procurementDirectory).onclick=supplierOfferDirectory;const openBrigades=(targetId)=>{function list(){page.replaceChildren();el('h2','Бригады');el('button','+ Бригада').onclick=()=>edit(null);for(const b of otReadDirectories().brigadesV1||[]){const sec=el('section','');el('button',b.name+(b.archived?' · Архив':''),sec).onclick=()=>open(b);el('p',(b.leader||'Бригадир не назначен')+' · '+b.members.length+' чел.',sec);}el('button','Назад').onclick=draw;}function edit(old){page.replaceChildren();el('h2','Карточка бригады');const field=(label,value)=>{const l=el('label',label);const i=el('input','',l);i.value=value;return i};const name=field('Название',old?.name||'');const selected=new Set(old?.members||[]);const people=[...new Set([...otDirectoryValues('person',window.otStockJournal().map(t=>t.person)).filter(v=>!String(v).startsWith('Бригада: ')&&!otRefArchived(otReadDirectories(),'person',v)),...selected])];const memberBox=el('section','');el('h4','Состав бригады',memberBox);const leader=el('select','');leader.setAttribute('aria-label','Бригадир');const refreshLeader=()=>{const previous=leader.value||old?.leader||'';leader.replaceChildren(new Option('Бригадир не назначен',''));for(const p of selected)leader.add(new Option(p,p));leader.value=selected.has(previous)?previous:''};for(const p of people){const label=el('label','',memberBox);const check=el('input','',label);check.type='checkbox';check.checked=selected.has(p);label.append(document.createTextNode(' '+p));check.onchange=()=>{if(check.checked)selected.add(p);else selected.delete(p);refreshLeader()}}if(!people.length)el('p','Сначала добавьте монтажников в справочник',memberBox);refreshLeader();const archived=field('Архив','');archived.type='checkbox';archived.checked=!!old?.archived;el('button','Сохранить').onclick=()=>{try{const d=otReadDirectories();d.brigadesV1=window.OtBrigadeDirectory.change(d.brigadesV1||[],{id:old?.id||crypto.randomUUID(),name:name.value,leader:leader.value.trim(),members:[...selected],date:new Date().toLocaleDateString('sv-SE'),archived:archived.checked});window.otStorage.setItem(otDirectoryKey,JSON.stringify(d));list()}catch(e){alert(e.message)}};el('button','Отмена').onclick=list;}function open(b){page.replaceChildren();el('h2',b.name);el('p','Бригадир: '+(b.leader||'—'));const membersPanel=el('section','');el('h4','Состав · '+b.members.length,membersPanel);for(const person of b.members){const line=el('div','',membersPanel);line.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap';el('button',person+(person===b.leader?' · Бригадир':''),line).onclick=()=>{window.otRefOpen??={};window.otRefFilters??={};window.otRefOpen.person=true;window.otRefFilters.person='all';draw();const target=[...page.querySelectorAll('.ot-ref-row button:first-child')].find(btn=>btn.dataset.personName===person);if(target)target.click();else alert('Карточка монтажника не найдена в справочнике');};const phone=String((otReadDirectories().personContacts||[]).find(p=>p.name===person)?.phone||'').replace(/[\s().-]/g,'');if(/^\+?\d{5,15}$/.test(phone)){const call=el('a','☎ Позвонить',line);call.href='tel:'+phone;call.setAttribute('aria-label','Позвонить: '+person);}}el('button','Редактировать').onclick=()=>edit(b);const j=window.otStockJournal(),materials=window.otMaterialCore.read().items;window.OtBrigadeCard.mount(el('section',''),{crew:'Бригада: '+b.name,brigadeId:b.id,journal:j,report:window.otStockReport(j,materials),orders:window.otDatabaseSnapshot().orders||[],...window.otBrigadeAccounting});const h=el('details','');el('summary','История состава',h);for(const x of b.history||[])el('p',x.date+' · '+x.name+' · '+x.members.join(', '),h);el('button','Назад').onclick=list;}const target=(otReadDirectories().brigadesV1||[]).find(b=>b.id===targetId);if(target)open(target);else list();};el('button','Бригады ›').onclick=()=>openBrigades();el('button','Инструменты ›').onclick=()=>{page.replaceChildren();el('h2','Справочник инструментов');const d=otReadDirectories();const items=Array.isArray(d.toolTypes)?d.toolTypes:[];function edit(old){const name=prompt('Наименование',old?.name||'')?.trim();if(!name)return;const model=prompt('Марка и модель',old?.model||'');if(model===null)return;const individual=confirm('Индивидуальный учёт по инвентарному номеру? Отмена — количественный учёт.');const latest=otReadDirectories();const list=Array.isArray(latest.toolTypes)?latest.toolTypes:[];if(list.some(x=>x.id!==old?.id&&otArchiveKey(x.name+' '+x.model)===otArchiveKey(name+' '+model.trim()))){alert('Такой инструмент уже есть');return;}latest.toolTypes=[...list.filter(x=>x.id!==old?.id),{id:old?.id||crypto.randomUUID(),name,model:model.trim(),individual}];window.otStorage.setItem(otDirectoryKey,JSON.stringify(latest));openTools();}function openTools(){page.replaceChildren();el('h2','Справочник инструментов');el('button','+ Инструмент').onclick=()=>edit(null);for(const t of otReadDirectories().toolTypes||[]){const row=el('section','');el('button',t.name+' '+t.model,row).onclick=()=>edit(t);el('p',t.individual?'Инвентарный учёт':'Количественный учёт',row);}el('button','‹ Справочник').onclick=draw;}openTools();};window.otRefFilters??={};window.otRefOpen??={};for(const [key,label] of [['category','Категории'],['counterparty','Контрагенты'],['person','Монтажники']]){const d=api.read(),box=el('section','');const values=api.values(key,window.otStockJournal().map(t=>t[key]));const head=el('button',(window.otRefOpen[key]?'▾ ':'▸ ')+label+' · '+values.filter(v=>!api.archived(d,key,v)).length,box);head.setAttribute('aria-expanded',String(!!window.otRefOpen[key]));head.style.cssText='display:flex;align-items:center;gap:8px;width:100%;text-align:left';const ns='http://www.w3.org/2000/svg',glyph=document.createElementNS(ns,'svg');glyph.setAttribute('viewBox','0 0 24 24');glyph.setAttribute('width','18');glyph.setAttribute('height','18');glyph.setAttribute('fill','none');glyph.setAttribute('stroke','currentColor');glyph.setAttribute('stroke-width','1.6');glyph.setAttribute('aria-hidden','true');const shape=document.createElementNS(ns,'path');shape.setAttribute('d',key==='category'?'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z':key==='counterparty'?'M4 21V3h12v18 M16 9h4v12 M8 7h4 M8 11h4 M8 15h4 M2 21h20':'M8 8a4 4 0 1 0 8 0 4 4 0 1 0 -8 0 M4 21v-3a8 8 0 0 1 16 0v3');glyph.append(shape);head.prepend(glyph);head.onclick=()=>{window.otRefOpen[key]=!window.otRefOpen[key];draw()};
 head.dataset.addRecord=label;
 head.addRecord=()=>{const v=prompt(label)?.trim();if(!v)return;const latest=api.read();if(api.archived(latest,key,v)){alert('Сначала восстановите запись');return}if(api.values(key,values).some(x=>x.toLowerCase()===v.toLowerCase()))return;latest[key]=[...(latest[key]||[]),v];window.otStorage.setItem('otkos31_tx_directories_v1',JSON.stringify(latest));draw();if(key==='counterparty')api.editParty(v,draw)};
 if(!window.otRefOpen[key])continue;if(key==='counterparty'){function groupCard(group){page.replaceChildren();el('h2',group?'Группа компаний':'Новая группа компаний');const panel=el('section','');el('label','Название группы',panel);const name=el('input','',panel);name.value=group?.name||'';el('p','Участники группы',panel);const selected=new Set(group?.members||[]);for(const v of [...new Set([...values,...selected])]){if(api.archived(d,key,v)&&!selected.has(v))continue;const row=el('label','',panel);row.style.cssText='display:flex;align-items:center;gap:10px;padding:8px 0';const check=el('input','',row);check.type='checkbox';check.checked=selected.has(v);check.onchange=()=>check.checked?selected.add(v):selected.delete(v);el('span',v,row)}const msg=el('p','',panel);el('button','✓ Сохранить',panel).onclick=()=>{try{window.otPartyGroups.save({id:group?.id??crypto.randomUUID(),name:name.value,members:[...selected]});draw()}catch(e){msg.textContent=e.message}};el('button','× Отмена',panel).onclick=draw}function sharedContactCard(g,c){page.replaceChildren();el('h2',c?'Контактное лицо':'Новый контакт');const panel=el('section','');const inputs={};for(const [k,label] of [['name','Имя'],['phone','Телефон'],['role','Должность']]){el('label',label,panel);inputs[k]=el('input','',panel);inputs[k].value=c?.[k]||''}const selected=new Set(c?.partyIds||[]);const profiles=api.read().partyProfiles||[];for(const p of profiles.filter(p=>g.memberIds.includes(p.id)||selected.has(p.id))){const row=el('label','',panel);const check=el('input','',row);check.type='checkbox';check.checked=selected.has(p.id);check.onchange=()=>check.checked?selected.add(p.id):selected.delete(p.id);el('span',p.name,row)}const msg=el('p','',panel);el('button','✓ Сохранить',panel).onclick=()=>{try{window.otSharedContacts.save({id:c?.id??crypto.randomUUID(),name:inputs.name.value,phone:inputs.phone.value,role:inputs.role.value,partyIds:[...selected]});draw()}catch(e){msg.textContent=e.message}};el('button','× Отмена',panel).onclick=draw}el('button','+ Группа компаний',box).onclick=()=>groupCard(null);for(const g of window.otPartyGroups.read()){const group=el('div','',box);el('button',g.name+' · '+g.members.length,group).onclick=()=>groupCard(g);const details=el('details','',group);el('summary','Участники',details);for(const v of g.members)el('p',v,details);const debts=window.otGroupDebtReport(g.id),money=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';el('p','Мне должны: '+money(debts.reduce((n,r)=>n+r.debt,0)),details);for(const r of debts){const p=(api.read().partyProfiles||[]).find(p=>p.id===r.partyId);el('p',(p?.name||'Сторона договора не указана')+' · '+money(r.debt),details)}el('button','+ Общий контакт',details).onclick=()=>sharedContactCard(g,null);for(const c of window.otSharedContacts.read().filter(c=>c.partyIds.some(id=>g.memberIds.includes(id)))){el('button',c.name+(c.role?' · '+c.role:''),details).onclick=()=>sharedContactCard(g,c);if(c.phone)el('p',c.phone,details)}}}const filter=el('select','',box);for(const [v,n] of [['active','Активные'],['archive','Архивные'],['all','Все']])filter.add(new Option(n,v));filter.value=window.otRefFilters[key]||'active';filter.onchange=()=>{window.otRefFilters[key]=filter.value;draw()};const search=el('input','',box);search.placeholder='Поиск: '+label.toLocaleLowerCase('ru-RU');search.setAttribute('aria-label',search.placeholder);const count=el('small','',box);const searchable=[];const applySearch=()=>{const q=search.value.trim().toLocaleLowerCase('ru-RU');let shown=0;for(const item of searchable){const visible=item.value.toLocaleLowerCase('ru-RU').includes(q);item.row.hidden=!visible;item.row.style.display=visible?'':'none';const links=item.row.nextElementSibling;if(links?.className==='ot-ref-links')links.hidden=!visible;if(visible)shown++;}count.textContent='Показано: '+shown+' из '+searchable.length;};search.oninput=applySearch;for(const value of values){const archived=api.archived(d,key,value);if(filter.value!=='all'&&archived!==(filter.value==='archive'))continue;const row=el('div','',box);row.className='ot-ref-row';searchable.push({value,row});const open=el('button',(archived?'[Архив] ':'')+value,row);if(key==='person')open.dataset.personName=value;open.onclick=()=>{if(key==='counterparty'){api.editParty(value,draw);return}const dlg=document.createElement('dialog');dlg.className='oc-picker';el('h3',value,dlg);el('p',label+' · '+(archived?'Архив':'Активная запись'),dlg);if(key==='person'){const contacts=el('section','',dlg);el('h4','Контакты',contacts);const phone=el('input','',contacts);phone.type='tel';phone.placeholder='Телефон';phone.setAttribute('aria-label','Телефон монтажника');const readPhone=()=>{const profiles=api.read().personContacts||[];return profiles.find(p=>p.name===value)?.phone||''};phone.value=readPhone();phone.disabled=archived;const call=el('a','☎ Позвонить',contacts);const refreshCall=()=>{const dial=readPhone().replace(/[\s().-]/g,'');call.hidden=!/^\+?\d{5,15}$/.test(dial);if(call.hidden)call.removeAttribute('href');else call.href='tel:'+dial};refreshCall();if(!archived)el('button','Сохранить телефон',contacts).onclick=()=>{const v=phone.value.trim();if(v&&!/^\+?\d{5,15}$/.test(v.replace(/[\s().-]/g,''))){alert('Проверьте номер телефона');return}try{const latest=api.read();if(api.archived(latest,key,value))throw Error('Запись архивирована');latest.personContacts=(latest.personContacts||[]).filter(p=>p.name!==value);if(v)latest.personContacts.push({name:value,phone:v});window.otStorage.setItem(otDirectoryKey,JSON.stringify(latest));refreshCall();}catch(e){alert(e.message)}};const crews=el('section','',dlg);el('h4','Бригады',crews);const memberships=(api.read().brigadesV1||[]).filter(b=>!b.archived&&Array.isArray(b.members)&&b.members.includes(value));if(!memberships.length)el('p','Не состоит в активной бригаде',crews);for(const b of memberships){const line=el('div','',crews);el('button',b.name,line).onclick=()=>{dlg.close();openBrigades(b.id)};el('small',b.leader===value?' · Бригадир':' · Участник',line);el('p','Состав: '+b.members.join(', '),line);}const related=window.otStockJournal().filter(t=>t.person===value);const section=el('section','',dlg);el('h4','Связанные операции',section);el('p','Всего: '+related.length+' · Исполнено: '+related.filter(t=>otSettled(t)).length,section);const history=el('details','',section);el('summary','История операций',history);for(const t of related.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))))el('p',(t.date||'Без даты')+' · '+(t.name||'Операция')+' · '+(otSettled(t)?'Исполнено':'Ожидает'),history);if(!related.length)el('p','Нет связанных операций',history);}el('button',archived?'Восстановить':'Архивировать',dlg).onclick=()=>{try{if(api.toggle(key,value)){dlg.close();draw()}}catch(e){alert(e.message)}};el('button','Закрыть',dlg).onclick=()=>dlg.close();document.body.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal()};const arrow=el('button','›',row);arrow.setAttribute('aria-label','Связанные записи: '+value);arrow.setAttribute('aria-expanded','false');arrow.onclick=()=>{const old=row.nextElementSibling;if(old?.className==='ot-ref-links'){old.remove();arrow.textContent='›';arrow.setAttribute('aria-expanded','false');return}arrow.textContent='⌄';arrow.setAttribute('aria-expanded','true');const links=document.createElement('div');links.className='ot-ref-links';row.after(links);if(key==='person'){const phone=String((api.read().personContacts||[]).find(p=>p.name===value)?.phone||'');const dial=phone.replace(/[\s().-]/g,'');if(/^\+?\d{5,15}$/.test(dial)){const call=el('a','☎ Позвонить монтажнику',links);call.href='tel:'+dial;call.setAttribute('aria-label','Позвонить: '+value);}}if(key==='counterparty'){const profile=api.party(value);const phone=String(profile?.phone||'').trim();const dial=phone.replace(/[\s().-]/g,'');if(/^\+?\d{5,15}$/.test(dial)){const call=el('a','☎ Позвонить контрагенту',links);call.href='tel:'+dial;call.setAttribute('aria-label','Позвонить: '+value);}for(const c of profile?.staff||[]){const contact=el('div','',links);contact.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap';el('button',c.name+(c.role?' · '+c.role:''),contact).onclick=()=>api.editStaff(value,c.id,draw);const phone=String(c.phone||'').trim();const dial=phone.replace(/[\s().-]/g,'');if(/^\+?\d{5,15}$/.test(dial)){const call=el('a','☎ Позвонить',contact);call.href='tel:'+dial;call.setAttribute('aria-label','Позвонить: '+c.name);}}if(!archived)el('button','+ Сотрудник',links).onclick=()=>api.editStaff(value,null,draw)}const related=window.otStockJournal().filter(t=>t[key]===value);el('p','Связанных транзакций: '+related.length,links);if(related.length){const history=el('details','',links);el('summary','Последние операции',history);for(const t of related.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,5))el('p',(t.date||'Без даты')+' · '+(t.name||'Операция')+' · '+(otSettled(t)?'Исполнено':'Ожидает'),history);if(related.length>5)el('small','Показаны последние 5 из '+related.length,history);}el('button',archived?'Восстановить':'Архивировать',links).onclick=()=>{try{if(api.toggle(key,value))draw()}catch(e){alert(e.message)}}};}applySearch();el('button','＋ Добавить',box).onclick=head.addRecord;}}}catch(e){el('p','Ошибка: '+e.message);}}
