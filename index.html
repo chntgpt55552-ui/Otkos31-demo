@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.41';
+window.otVersion = '127-preview31.50.42';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -3915,7 +3915,8 @@ function showOrderCard({id}, captureScroll = true){
  address.hidden=!address.textContent;
  const blocks=[
   [hasWork?'contract':'quote',hasWork?(children.length?'Начислено по проекту':'Начислено'):'Цена по КП',hasWork?accrued:approvedPrice,'#eee',!hasWork&&approvedPrice!==null?'Начислений нет':''],
-  ['payments','Получено',hasWork||hasPayment?received:null,'#65d59a'],
+  ['payments',childOrder?'Получено в подпроекте':'Получено',hasWork||hasPayment?received:null,'#65d59a',
+   childOrder&&projectDebt.received!==received?'По проекту '+fmt(projectDebt.received):''],
   ['receivable','Мне должны',hasWork||projectDebt.accrued>0?projectDebt.receivable:null,'#e6ad55',childOrder?'По проекту целиком':''],
   ['obligations','Я должен',tx.length?debtView.obligations:null,'#ed7777',debtNeedsReview?'Требуется сверка':''],
  ];
@@ -4080,7 +4081,7 @@ function showOrderCard({id}, captureScroll = true){
  if(workProgress.open)workProgress.ensureProgressRows();
  const confirmedBudget=tx.find(t=>t.constructorBudgetV1&&String(t.orderId)===String(o.id))?.constructorBudgetV1;
  const planSummary=$('oc-profit');
- $('r06-count').textContent=children.length+' '+({one:'подпроект',few:'подпроекта',many:'подпроектов'}[new Intl.PluralRules('ru').select(children.length)]||'подпроектов');
+ $('r06-count').textContent=String(children.length);
  $('r06-measure').textContent=(measureSummary||measuredSummary)||(o.archived?'Просмотр':'Нет замеров');
  const projectHint=$('oc-info').querySelector('[data-pass-group=object]>summary small');
  if(projectHint){
@@ -8784,6 +8785,12 @@ const crewLabel=add('label','Бригада',crewRow);
 const crew=add('select','',crewLabel);
 crew.setAttribute('aria-label','Бригада');
 const crews=(otReadDirectories().brigadesV1||[]).filter(x=>!x.archived);
+// HTML option values are strings. Restore the directory ID without changing
+// historical numeric IDs or guessing between e.g. 101 and "101".
+const stageCrew=value=>{
+ const matches=crews.filter(x=>x.id!=null&&String(x.id)===value);
+ return value&&matches.length===1?matches[0]:null;
+};
 crew.add(new Option('Выберите бригаду',''));
 for(const x of crews)crew.add(new Option(x.name,x.id));
 const assigned=crews.filter(x=>('Бригада: '+x.name)===(budget?.person||work.wageRecipient));
@@ -8874,7 +8881,7 @@ const refresh=()=>{
 let manualRate=false,previousCrew=crew.value;
 const suggestRate=()=>{
  if(!manualRate&&!reversedStage){
-  const person=crews.find(x=>x.id===crew.value);
+  const person=stageCrew(crew.value);
   const tariff=person?otRateForWork(work.name,'Бригада: '+person.name,work.unit):null;
   const assignedTo=budget?.person||work.wageRecipient;
   const replacement=person&&String(assignedTo||'').startsWith('Бригада: ')&&assignedTo!=='Бригада: '+person.name;
@@ -8902,10 +8909,12 @@ fill.setAttribute('aria-label','Заполнить по спецификации
 const stockPanel=add('div');stockPanel.className='stage-stock';
 const stockInputs=[];
 const identified=[];
+// Use the ledger's tolerance at every step, including 0.3 - 0.1 in a reopened stage.
+const fitsStock=(qty,stock)=>Number.isFinite(qty)&&qty>=0&&!otQtyExceeds(qty,stock.qty);
 refreshStock=()=>{
  for(const {s,input,left} of stockInputs){
   const used=readNumber(input);
-  left.hidden=!Number.isFinite(used)||used<=0||used>s.qty;
+  left.hidden=!fitsStock(used,s)||used===0;
   if(!left.hidden)left.textContent='После списания: '+fmt(otStageRemaining(s.qty,used))+' '+s.unit;
  }
 };
@@ -9041,7 +9050,7 @@ syncUsage=(force=false)=>{
    const matches=stockInputs.filter(({s})=>s.materialId===p.materialId&&s.unit===p.unit&&s.prepared===p.prepared);
    const name=window.otMaterialCore.read().items.find(m=>m.id===p.materialId)?.name||'Материал';
    if(matches.length===1&&matches[0].input.hasAttribute('data-manual'))continue;
-   if(matches.length===1&&p.qty<=matches[0].s.qty&&!matches[0].input.value){
+   if(matches.length===1&&fitsStock(p.qty,matches[0].s)&&!matches[0].input.value){
     matches[0].input.value=String(Number(p.qty.toFixed(8)));
     matches[0].input.dataset.suggested='';
     const details=matches[0].input.closest('details');if(details)details.open=true;
@@ -9070,7 +9079,7 @@ crew.addEventListener('change',()=>{
   input.hasAttribute('data-manual')&&(input.validity.badInput||input.value!==''&&readNumber(input)!==0));
  if(discarded.length){
   const lines=discarded.map(({name,s,input})=>name+' · '+(input.validity.badInput?'некорректный ввод':input.value+' '+s.unit));
-  const title=crews.find(x=>x.id===previousCrew)?.name||'Прежняя бригада';
+  const title=stageCrew(previousCrew)?.name||'Прежняя бригада';
   if(!confirm(['Сменить бригаду?','Ручной расход со склада «'+title+'» будет очищен:',...lines,
     'Расход с объекта и основного склада сохранится. Тариф и отметка выплаты будут сброшены.'].join('\n'))){
    crew.value=previousCrew;
@@ -9123,8 +9132,10 @@ if(fromCardProgress){
    if(crew.value)lines.push(crew.selectedOptions[0].text);
    if(rate.value)lines.push('Тариф '+money(price)+' за '+work.unit);
    for(const {input,name,s} of stockInputs){
-    if(input.value&&(!Number.isFinite(readNumber(input))||readNumber(input)>s.qty))throw Error('Проверьте расход материала.');
-    if(readNumber(input)>0)lines.push(name+' · '+fmt(readNumber(input))+' '+s.unit+' · '+s.place);
+    if(!input.value)continue;
+    const used=readNumber(input);
+    if(!fitsStock(used,s))throw Error('Проверьте расход материала.');
+    if(used>0)lines.push(name+' · '+fmt(used)+' '+s.unit+' · '+s.place);
    }
    for(const x of identified)if(x.input.checked)lines.push(x.caption);
    lines.push('Начисление '+amount,payment?'Выплата '+money(payment.amount)+' · остаток начисления '+money((otScaled(2,volume,price)-otExactCents(payment.amount))/100):'Без выплаты');
@@ -9138,7 +9149,9 @@ post.onclick=()=>{try{
  const n=readNumber(qty),p=readNumber(rate);
  if(!qty.value||!rate.value||!Number.isFinite(n)||n<=0||n>remaining+1e-8||!Number.isFinite(p)||p<0)
   throw Error(pick&&!qty.value?'Выберите выполненные проёмы.':'Проверьте объём и тариф');
- const brigade=otActiveStageBrigade(crew.value),openingIds=pick?.();
+ const chosen=stageCrew(crew.value);
+ if(!chosen)throw Error('Выберите бригаду');
+ const brigade=otActiveStageBrigade(chosen.id),openingIds=pick?.();
  const fresh=database.journal.find(x=>x.id===work.id&&x.orderId===work.orderId);
  const latest=globalThis.OtOrderFinanceBreakdown.workProgress(database.journal).get(fresh);
  if(!latest?.valid||latest.complete||latest.planned!==work.qty||latest.performed!==done||fresh!==source)
@@ -9157,8 +9170,8 @@ post.onclick=()=>{try{
  const usage=stockInputs.flatMap(({s,input,name})=>{
   if(!input.value)return [];
   const q=readNumber(input);
-  if(!Number.isFinite(q)||q<0||q>s.qty)
-   throw Error('Проверьте расход материала «'+name+'». Доступно '+fmt(s.qty)+' '+s.unit+'.');
+  if(!fitsStock(q,s))
+   throw Error('Проверьте расход материала «'+name+'». Доступно '+fmt(s.qty)+' '+s.unit);
   if(q===0)return [];
   materials.push(name+' · '+fmt(q)+' '+s.unit+' ('+s.place+')');
   return [{materialId:s.materialId,unit:s.unit,qty:q,prepared:s.prepared,source:s.source}];

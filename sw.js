@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.41-e1d9ee8e473c17aa';
+const CACHE='otkos31-demo-v127-preview31.50.42-a143353b461bdef5';
 const ASSETS=[
  [
   "./",
-  "sha256-bKXmTPle7AcMn/h2S5g4jdQYT4IYKpJ6v4TThkpAi4c="
+  "sha256-WYI93M/xza1FKBp8+FG9KWWyNccQr6EUGQ7Pmf4iHMA="
  ],
  [
   "icon-512.png",
@@ -162,7 +162,7 @@ const ASSETS=[
  ],
  [
   "r05-quote.js",
-  "sha256-rBjl4G/qg8fgmidlraIlQlrjmSGLFQPURRlUss1oY3Q="
+  "sha256-oEo1h9EG2s3yBMVa9wO5yOia460NUK/DRW7FwE+Pr3A="
  ],
  [
   "r05-calculator.js",

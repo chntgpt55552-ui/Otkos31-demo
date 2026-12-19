@@ -108,7 +108,7 @@ window.OtR05Quote=(()=>{
   dialog.setAttribute('aria-label',title);
   const bar=el(dialog,'div',null,'r05-q-line');
   el(bar,'strong',title);button(bar,'Закрыть',()=>dialog.close());
-  if(grouped)el(dialog,'small','Одна смета для двух форм. Измените позиции в расширенном КП.');
+  if(grouped)el(dialog,'small',q.discount?'Позиции объединены по сохранённому КП. Скидка учтена в итоге.':'Одна смета для двух форм. Измените позиции в расширенном КП.');
   const doc=el(dialog,'div',text,'r05-q-document');
   const actions=el(dialog,'div',null,'r05-q-switch');
   const status=el(dialog,'small','');status.setAttribute('role','status');
@@ -143,14 +143,20 @@ window.OtR05Quote=(()=>{
   const modeNotice=el(root,'small','');
   modeNotice.hidden=true;
   const switches=new Map();
-  const linked=()=>!draft?.simple?.length&&Array.isArray(draft?.customerFormV1)&&activeMode()==='extended';
+  // A discounted version cannot be turned into an editable draft implicitly.
+  // Its grouping still belongs to the same snapshot as the rows and discount.
+  const groups=(saved??draft)?.customerFormV1;
+  const linked=()=>!draft?.simple?.length&&Array.isArray(groups)&&activeMode()==='extended';
   for(const [id,title] of [['simple','Простое'],['extended','Расширенное']]){
    const btn=button(modes,title,()=>{
-    if(id===activeMode()&&hasDraft)return;
+    if(id===activeMode()&&(hasDraft||saved)){
+     if(saved&&current)preview(current,false);
+     return;
+    }
     if(id==='simple'&&linked()){
      try{
       if(!current)throw Error('Проверьте позиции и предоплату.');
-      preview(model.customerQuoteForms(current,draft.customerFormV1).simple,true);
+      preview(model.customerQuoteForms(current,groups).simple,true);
       modeNotice.hidden=true;
      }catch(e){modeNotice.textContent=e.message;modeNotice.hidden=false;}
     }else if(editable)switchMode(id);
