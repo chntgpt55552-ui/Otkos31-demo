@@ -290,6 +290,8 @@ function open(ctx,initial){
  const d=document.createElement('dialog');
  d.className='oc-picker';
  d.dataset.orderPlanning='';
+ const compactQuote=!!document.querySelector('#ot-order-card.r06');
+ d.classList.toggle('r06-quote-dialog',compactQuote);
  function el(tag,text,parent=d){
   const node=document.createElement(tag);
   if(text!==undefined)node.textContent=text;
@@ -301,6 +303,32 @@ function open(ctx,initial){
  const status=el('p','');
  status.setAttribute('role','status');
  el('style',`
+  dialog.oc-picker.r06-quote-dialog[data-order-planning][data-planning-tab=quote]:not([data-stage-price]){
+   background:#131718!important;color:#edf1f0;--line:#37403f;--muted:#aebbb7;--gold:#edc482;
+   font:14px/1.35 system-ui;font-variant-numeric:tabular-nums;scroll-padding-block:68px 20px;
+   &>.ot-planning-nav{grid-template-columns:repeat(3,minmax(0,1fr));background:#131718!important}
+   &>.ot-planning-nav button[aria-pressed=true], & [hidden]{display:none!important}
+   & h3{margin:8px 0;font-size:17px}
+   & button,& select,& input:not([type=checkbox]),& textarea{margin:3px 0;border-radius:9px!important;min-width:0;width:100%;background:#1b2223!important;border-color:var(--line)!important}
+   & button{font:500 14px/1.2 system-ui;color:var(--gold)!important;padding:6px 3px!important}
+   & button[aria-pressed=true],& .q-actions>button:first-child{background:var(--gold)!important;color:#171717!important;font-weight:650}
+   & .ot-quote-summary{margin:6px 0;padding:4px 0;background:none;color:var(--muted);font-size:13px}
+   & .ot-quote-summary p{margin:2px 0}
+   & .ot-quote-summary p:only-child,& .ot-quote-summary p:nth-child(2){font-size:16px;color:#75dab0;font-weight:600}
+   & .ot-quote-summary[data-invalid] p:last-child{color:var(--gold)}
+   & .ot-quote-summary[data-invalid=error] p:last-child{color:#ffaaa0}
+   & details{margin:0;padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
+   & summary{color:#edf1f0;font-weight:500;cursor:pointer}
+   & details[open]>summary{color:var(--gold)}
+   & .q-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,.66fr) minmax(0,.9fr) minmax(0,1.02fr);gap:4px;align-items:center;font:400 clamp(12px,3.4vw,14px)/1.28 system-ui;list-style:none;padding:7px 0}
+   & .q-grid>:first-child{hyphens:auto}
+   & .q-grid>:not(:first-child){text-align:right}
+   & div.q-grid{color:var(--muted);font-size:11px;border-bottom:1px solid var(--line)}
+   & .q-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
+   & .q-sale label{font-size:13px;color:var(--muted)}
+   & .q-sale button{color:#ffaaa0!important;background:transparent!important}
+   & [role=status]:not(:empty){position:sticky;bottom:0;background:#1b2223;color:var(--gold);padding:9px}
+  }
   dialog[data-order-planning][data-stage-price]{font:15px/1.35 Arial,sans-serif;overflow-wrap:anywhere;background:#1d2122}
   dialog[data-stage-price] .ot-planning-nav{display:none!important}
   dialog[data-stage-price] h3{margin:0 0 12px}
@@ -407,6 +435,14 @@ function open(ctx,initial){
  }
  function saveQuote(patch={},nextDraft=draft){
   checkQuote();
+  // The dialog also saves the inactive form. Do not silently persist a
+  // half-entered price when the user has switched to the other form.
+  for(const mode of ['simple','extended']){
+   const rows=nextDraft?.[mode];
+   if(!rows?.length||JSON.stringify(rows)===JSON.stringify(current().quoteDraftsV1?.[mode]))continue;
+   try{model.quote(rows,{mode,vat:nextDraft.vat});}
+   catch(e){throw Error((mode==='simple'?'Простое КП':'Расширенное КП')+' · '+e.message);}
+  }
   const lines=nextDraft?.[nextDraft.mode];
   if(lines?.length&&model.quotePayment.suffix.test(nextDraft.customerPaymentTermsV1??''))
    model.quote(lines,nextDraft);
@@ -429,6 +465,9 @@ function open(ctx,initial){
   d.setAttribute('aria-label',{plan:'Листы и затраты',quote:'Коммерческое предложение',pricing:'Цена и маржинальность',docs:'Предпросмотр PDF',import:'Импорт замеров'}[tab]??'Расчёт заказа');
   if(tab==='import')return renderImport();
   for(const [key,b] of Object.entries(nav))b.setAttribute('aria-pressed',String(tab===key));
+  if(compactQuote&&tab!=='quote'){
+   nav.plan.textContent='Листы и затраты';nav.docs.textContent='Предпросмотр PDF';
+  }
   nav.pricing.hidden=tab==='pricing'||tab==='quote';
   nav.plan.hidden=tab==='pricing';
   nav.docs.hidden=tab==='pricing'||tab==='docs';
@@ -1460,10 +1499,10 @@ function open(ctx,initial){
   button('Отмена',()=>d.close(),links);
  }
  function renderQuote(){
-  el('h3','Просчёт и коммерческие предложения',body);
-  el('p',current().name,body);
+  const heading=el('h3',compactQuote?'КП · '+current().name:'Просчёт и коммерческие предложения',body);
+  if(!compactQuote)el('p',current().name,body);
   const state=el('div','',body);state.className='ot-quote-summary';state.dataset.quoteState='';state.setAttribute('aria-live','polite');
-  const planPreview=fold(body,'Что изменится в расчёте',true);
+  const planPreview=fold(body,'Что изменится в расчёте',!compactQuote);
   planPreview.dataset.quotePlanPreview='';
   const planMetrics=el('div','',planPreview);
   const savedDetails=fold(body,'Позиции зафиксированного КП');
@@ -1472,7 +1511,19 @@ function open(ctx,initial){
    const b=button(title,()=>{draft.mode=key;render();},group);
    b.setAttribute('aria-pressed',String(draft.mode===key));
   }
-  button('Подобрать цену',()=>select('pricing'),group);
+  const priceLink=button('Подобрать цену',()=>select('pricing'),group);
+  if(compactQuote){
+   group.className='q-columns';group.setAttribute('role','group');group.setAttribute('aria-label','Форма КП');
+   heading.after(group);
+   if(!ctx.fromProgress){
+    const labels=['Листы и затраты','Предпросмотр PDF'];
+    for(const [i,control] of [nav.plan,nav.docs].entries()){
+     control.setAttribute('aria-label',labels[i]);
+     control.textContent=i?'PDF':'Затраты';
+    }
+   }
+   planPreview.append(priceLink);
+  }
   if(pendingPriceSaves.has(draft.mode)){
    const savePending=button('Сохранить расчёт',()=>{
     pendingPriceSaves.get(draft.mode)();savePending.hidden=true;
@@ -1480,8 +1531,12 @@ function open(ctx,initial){
    },group);
   }
   const list=fold(body,'Позиции черновика',true);list.dataset.quoteDraft='';
-  el('small','Количество и цена каждой строки — продажные значения для заказчика.',list);
+  if(!compactQuote)el('small','Количество и цена каждой строки — продажные значения для заказчика.',list);
   const lines=draft[draft.mode]??=[];
+  if(compactQuote&&lines.length){
+   const header=el('div','',list);header.className='q-grid';
+   for(const name of ['Позиция','Кол-во','Цена, ₽','Сумма, ₽'])el('span',name,header);
+  }
   const groupedRows=()=>draft.mode==='extended'?(draft.customerFormV1??draft.pausedCustomerFormV1):null;
   const categoryOptions=[['other','Не определена'],['work','Работы'],['material','Материалы'],['transport','Транспорт'],['extra','Дополнительные расходы']];
   draft.categories??={};
@@ -1529,10 +1584,12 @@ function open(ctx,initial){
     }
    }
    let offer;
+   delete state.dataset.invalid;
    const savedLabel=saved?'КП №'+saved.version+' · '+rub(saved.total):'';
    try{offer=model.quote(lines,{project:order.name,version:'черновик',mode:draft.mode,vat:draft.vat});}catch(e){
+    state.dataset.invalid=lines.length?'error':'empty';
     if(saved)el('p',savedLabel,state);
-    el('p',lines.length?'Проверьте черновик: '+e.message:saved?'Черновика нет':'Добавьте позиции КП',state);return;
+    el('p',lines.length?'Проверьте черновик: '+e.message:saved&&!compactQuote?'Черновика нет':'Добавьте позиции КП',state);return;
    }
    const fee=draft.fee??cfg.fee;
    const preview=estimate(offer.total,optionalCost(),fee);
@@ -1590,21 +1647,32 @@ function open(ctx,initial){
    el('p','По подтверждённым работам · '+rub(actual.earned>0||actual.hasActualCost?actual.current:null)+' · маржа '+percent(actual.current===null||!actual.earned?null:actual.current/actual.earned*100),costs);
   }
   for(const [i,row] of lines.entries()){
-   const title=()=>{
+   const detail=fold(list,'');
+   const head=detail.querySelector('summary');
+   const cells=compactQuote?['span','span','span','strong'].map(tag=>el(tag,'',head)):null;
+   if(cells){detail.className='q-sale';head.className='q-grid';}
+   const updateRow=()=>{
     let amount=null;
     if(Number.isFinite(row[2])&&row[2]>0&&Number.isFinite(row[3])&&row[3]>=0){
      try{amount=shared.lineCents(row[2],row[3])/100;}catch{/* A partial editor value is not a valid quote line. */}
     }
-    return (row[0]||'Позиция '+(i+1))+' · '+rub(amount);
+    const name=row[0]||'Позиция '+(i+1);
+    if(!cells){head.textContent=name+' · '+rub(amount);return;}
+    const decimal=value=>Number.isFinite(value)?model.quoteDecimal(value,true):'—';
+    const values=[name,decimal(row[2])+' '+row[1],decimal(row[3]),amount===null?'—':decimal(amount)];
+    cells.forEach((cell,j)=>cell.textContent=values[j]);
+    head.setAttribute('aria-label',name+' · '+values[1]+' × '+values[2]+' ₽ · '+rub(amount));
    };
-   const detail=fold(list,title());
+   updateRow();
+   const fields=compactQuote?el('div','',detail):detail;
+   if(compactQuote)fields.className='q-columns';
    for(const [k,label] of ['Название','Единица','Количество','Цена, ₽'].entries()){
-    const f=input(detail,label,row[k]??'','text');
+    const f=input(fields,label,row[k]??'','text');
     if(k>=2)f.inputMode='decimal';
     f.oninput=()=>{
      const value=f.value.trim().replace(',','.');
      row[k]=k<2?f.value:/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(value)?Number(value):null;
-     detail.querySelector('summary').textContent=title();refresh();
+     updateRow();refresh();
     };
    }
    const category=el('select','',el('label','Категория',detail));
@@ -1617,7 +1685,15 @@ function open(ctx,initial){
     render();
    },detail);
   }
-  button('+ Строка КП',()=>{addRows([['','шт.',1,0]]);render();},list);
+  const quick=compactQuote?el('div','',list):list;
+  if(compactQuote)quick.className='q-columns';
+  button('+ Строка КП',()=>{
+   addRows([['','шт.',1,0]]);render();
+   if(compactQuote){
+    const row=body.querySelectorAll('[data-quote-draft] > details.q-sale').item(lines.length-1);
+    if(row){row.open=true;row.querySelector('input').focus();}
+   }
+  },quick);
   if(ctx.saleCatalog){
    try{
     const items=ctx.saleCatalog();
@@ -1646,16 +1722,17 @@ function open(ctx,initial){
    const fresh=rows.filter(([name,u])=>!lines.some(r=>r[0]===name&&norm(r[1])===norm(u)));
    if(!fresh.length)throw Error('Работы из замера уже есть в КП. Проверьте объём в существующих строках.');
    addRows(fresh,'work');render();
-  },list);
+  },quick);
+  const more=compactQuote?fold(list,'Раскрой, транспорт и доплаты'):list;
   button('Добавить материалы из выбранного раскроя',()=>{
    const {plan,variant}=measuredPlan();
    const base=plan.variants[variant.index];
    const covered=new Set(model.coveredMaterials(base,current().normCostOverridesV1?.added).values());
    addRows(base.costs.filter(a=>a.category==='Материалы'&&!covered.has(a)).map(a=>[a.name,a.unit,a.qty,a.sale]),'material');
    render();
-  },list);
-  button('+ Транспорт',()=>{addRows([['Транспорт','усл.',1,0]],'transport');render();},list);
-  button('+ Дополнительные расходы',()=>{addRows([['Дополнительные расходы','усл.',1,0]],'extra');render();},list);
+  },more);
+  button('+ Транспорт',()=>{addRows([['Транспорт','усл.',1,0]],'transport');render();},more);
+  button('+ Дополнительные расходы',()=>{addRows([['Дополнительные расходы','усл.',1,0]],'extra');render();},more);
   const history=Array.isArray(draft.adjustments)?draft.adjustments:[];
   const log=fold(body,'История корректировок · '+history.length);
   for(const entry of history.slice().reverse()){
@@ -1741,9 +1818,10 @@ function open(ctx,initial){
     draft[draft.mode]=b.next;render();
    },result);
   },adjust);
+  const terms=compactQuote?fold(body,'Оплата, сроки и гарантия'):body;
   for(const [key,label] of model.customerConditionFields){
    const caption=label+' для клиента';
-   const field=el('textarea','',el('label',caption,body));
+   const field=el('textarea','',el('label',caption,terms));
    field.setAttribute('aria-label',caption);
    field.rows=3;field.value=draft[key]??'';
    field.oninput=()=>{
@@ -1751,9 +1829,9 @@ function open(ctx,initial){
     else delete draft[key];
    };
   }
-  el('small','Необязательные условия для клиентского КП. Не меняют график работ, оплаты и начисления.',body);
-  el('small','Черновик сохраняется только в этом заказе и не меняет зафиксированное КП.',body);
-  button(ctx.fromProgress?'Сохранить черновик и вернуться':'Сохранить черновик',()=>{
+  el('small','Необязательные условия для клиентского КП. Не меняют график работ, оплаты и начисления.',terms);
+  if(!compactQuote)el('small','Черновик сохраняется только в этом заказе и не меняет зафиксированное КП.',body);
+  const saveDraft=button(ctx.fromProgress?'Сохранить черновик и вернуться':'Сохранить черновик',()=>{
    const q=model.quote(lines,{project:current().name,version:'черновик',mode:draft.mode,vat:draft.vat});
    if(ctx.fromProgress&&q.total<=0)throw Error('Укажите цену работ для заказчика.');
    quoteVolume({rows:lines,mode:draft.mode});
@@ -1770,7 +1848,7 @@ function open(ctx,initial){
   };
   drawVersions();
 
-  el('small','Фиксация создаёт новую версию КП. Статус заказа и журнал не меняются.',body);
+  if(!compactQuote)el('small','Фиксация создаёт новую версию КП. Статус заказа и журнал не меняются.',body);
   const approval=el('div','',body);
   const offerForApproval=()=>{
    const o=current(), versions=o.quoteVersionsV1||[];
@@ -1792,7 +1870,7 @@ function open(ctx,initial){
    const cost=optionalCost();
    return {o,versions,snapshot,cost,key:JSON.stringify({versions,snapshot,cost})};
   };
-  button('Зафиксировать версию КП',()=>{
+  const freeze=button('Зафиксировать версию КП',()=>{
    approval.replaceChildren();
    const plan=offerForApproval(), previous=plan.versions.at(-1);
    el('p','Стоимость КП · '+(previous?rub(previous.total):'—')+' → '+rub(plan.snapshot.total),approval);
@@ -1827,6 +1905,13 @@ function open(ctx,initial){
     approval.replaceChildren();drawVersions();refresh();
    },approval);
   });
+  if(compactQuote){
+   const actions=el('div','',body);actions.className='q-columns q-actions';
+   actions.append(saveDraft,freeze);
+   const options=fold(body,'Расчёт и история');
+   options.append(planPreview,summary,savedDetails,log,approvedHistory);
+   list.after(terms,actions,approval,options);
+  }
   refresh();
   ctx.mountLegacyQuote?.(body);
   const analysis=productionPanel(body,()=>{
@@ -1894,6 +1979,7 @@ function open(ctx,initial){
    return offer;
   }
   function customerQuote(source=selectedQuote()){
+   model.verifyQuoteTotal(source);
    model.quotePayment.validate(source);
    const assignments=currentForms();
    return assignments&&form.value==='simple'?model.customerQuoteForms(source,assignments).simple:source;

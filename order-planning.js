@@ -344,6 +344,39 @@ function customerConditionLines(q){
  }
  return result;
 }
+// A saved quote is a snapshot. Reconcile only its own sales lines, never
+// a newer draft, today's prices or the current versions of its children.
+function verifyQuoteTotal(offer,shared=root.OtOrderShared){
+ const fail=()=>{throw Error('Сумма КП не совпадает с позициями');};
+ const money=value=>{
+  if(!Number.isFinite(value)||value<0)fail();
+  const cents=shared.lineCents(1,value);
+  if(cents/100!==value)fail();
+  return cents;
+ };
+ const check=q=>{
+  const net=money(q?.total);
+  if(q.rows===undefined)return net; // Summary-only historical snapshot.
+  if(!Array.isArray(q.rows)||!q.rows.length)fail();
+  const gross=sumCents(q.rows.map(row=>{
+   if(!Array.isArray(row)||!Number.isFinite(row[2])||row[2]<=0||!Number.isFinite(row[3])||row[3]<0)fail();
+   return {amount:shared.lineCents(row[2],row[3])};
+  }));
+  if(gross-money(q.discount??0)!==net)fail();
+  return net;
+ };
+ const total=check(offer);
+ if(offer.sources?.length){
+  if(!Array.isArray(offer.sources)||sumCents(offer.sources.map(s=>({amount:check(s?.quote)})))!==total)fail();
+ }
+}
+function validateBackupQuotes(orders,shared=root.OtOrderShared){
+ for(const order of orders)for(const key of ['quoteVersionsV1','jointQuoteVersionsV1']){
+  const versions=order[key]??[];
+  if(!Array.isArray(versions))throw Error('Проверьте версии КП');
+  for(const offer of versions)verifyQuoteTotal(offer,shared);
+ }
+}
 // A structured advance lives in the final, generated line of the terms.
 // Never parse free-form instructions as money or rewrite an older version.
 const quotePayment=(()=>{
@@ -400,6 +433,7 @@ function quoteDecimal(n,grouped=false){
  return Number.isFinite(n)?(grouped?displayDecimal:inputDecimal).format(n):'—';
 }
 function customerQuoteText(q,shared=root.OtOrderShared){
+ verifyQuoteTotal(q,shared);
  quotePayment.validate(q);
  const decimal=quoteDecimal;
  const amount=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -526,6 +560,7 @@ function orderQuote(order,shared=root.OtOrderShared){
 }
 
 function savedQuoteFinance(order,offer,cost,shared=root.OtOrderShared){
+ verifyQuoteTotal(offer,shared);
  const config=terms(order.importedTermsV1??order.calculationV1?.terms);
  config.fee=offer.fee??config.fee;
  config.vat=offer.vat;
@@ -1155,6 +1190,6 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={quotePayment,commissionCents,planKeys,coveredMaterials,validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+root.OtOrderPlanning={verifyQuoteTotal,validateBackupQuotes,quotePayment,commissionCents,planKeys,coveredMaterials,validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
 Object.assign(root.OtOrderPlanning,{normOverrideState,setNormOverride,importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPriceResult,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);

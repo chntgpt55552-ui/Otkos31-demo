@@ -286,12 +286,14 @@ function validateBackupStages(entries){
   if(!validStageId(wage.stageId)||!(quantity(wage.qty)>0))
    throw Error('Некорректный этап или объём работ: '+wage.id);
   if(stages.has(stage))throw Error('Повтор начисления за этап: '+wage.stageId);
-  stages.set(stage,{key,date:wage.date});
+  stages.set(stage,{key,date:wage.date,brigadeId:wage.brigadeId});
  }
  for(const movement of movements){
   const stage=stages.get(workKey(movement.orderId,movement.stageId));
   if(!validStageId(movement.stageId)||!validStageId(movement.workId)||
-     stage?.key!==workKey(movement.orderId,movement.workId))
+     stage?.key!==workKey(movement.orderId,movement.workId)||
+     stage.brigadeId!=null&&movement.brigadeId!=null&&
+      (!validStageId(movement.brigadeId)||String(stage.brigadeId)!==String(movement.brigadeId)))
    throw Error('Нарушена связь списания с этапом: '+movement.id);
   // A numbered piece can be returned and issued again. Check the actual
   // issue for this installation, not the earliest date for that number.

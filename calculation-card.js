@@ -26,7 +26,8 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  const draft=work.quoteDraftsV1;
  const originalMode=draft?.mode;
  let quoteTools=null,calculator=null;
- const quoteSettingsChanged=()=>draft?.mode!==originalMode||quoteTools?.dirty();
+ let addedSales=false;
+ const quoteSettingsChanged=()=>addedSales||draft?.mode!==originalMode||quoteTools?.dirty();
  const editable=otCalculationCard.editable(order);
  const sale=draft?.[draft.mode];
  const hasDraft=Array.isArray(sale)&&sale.length>0;
@@ -262,7 +263,11 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   }
   for(const [id,title] of [['materials','Материалы'],['labour','Монтаж'],['quote','КП'],['pricing','Подбор цены']]){
    if(id==='pricing'&&!priceLaunch)continue;
-   const b=button(nav,'',()=>show(id,true));
+   const b=button(nav,'',()=>{
+    show(id,true);
+    if(id==='quote'&&host.closest?.('.r06')&&host.dataset.calculatorPart===id)
+     b.scrollIntoView({block:'start'});
+   });
    b.dataset.r06Section=id;b.setAttribute('aria-label',title);b.setAttribute('aria-expanded','false');
    el(b,'span',title);partValues.set(id,el(b,'strong','—'));tabs.set(id,b);
   }
@@ -366,38 +371,63 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   salePreview.addEventListener('toggle',renderSaleRows);
  }
  if(hasDraft)sets.set(originalMode,[...saleItems]);
- function switchMode(mode){
+ // Reuse the same input nodes when returning to another form. Only newly
+ // added rows need listeners. Changing the view never posts a transaction.
+ function switchMode(mode,addition){
   if(!editable||!['simple','extended'].includes(mode))return;
-  if(!hasDraft||!draft[mode]?.length){
-   // The existing editor handles creating a new quote. It does not replace the other set.
+  if(fields.some(f=>f.kind==='quote'&&f.input.getAttribute('aria-invalid')==='true')){
+   delete note.dataset.quoteOnly;note.textContent='Исправьте количество или цену перед сменой формы КП.';return;
+  }
+  if(hasDraft){
+   try{model.quote(draft[draft.mode],{mode:draft.mode,vat:draft.vat});}
+   catch(e){delete note.dataset.quoteOnly;note.textContent=e.message;return;}
+  }
+  if(!hasDraft||(!draft[mode]?.length&&!addition)){
+   if(hasDraft&&host.closest?.('.r06')&&quoteTools){
+    quoteTools.addPosition(mode);return;
+   }
    const open=openEditor(quote.body,'',mode);
    open.hidden=true;open.click();open.remove();
    return;
   }
-  if(mode===draft.mode)return;
-  if(fields.some(f=>f.kind==='quote'&&f.input.getAttribute('aria-invalid')==='true')){
-   note.textContent='Исправьте количество или цену перед сменой формы КП.';return;
+  if(mode===draft.mode&&!addition)return;
+  if(addition){
+   if(mode==='extended'&&(draft.customerFormV1||draft.pausedCustomerFormV1))
+    throw Error('Связанные позиции меняются в составе КП.');
+   const lines=draft[mode]??=[];
+   const count=lines.length;
+   if(count+addition.rows.length>300)throw Error('В КП допускается до 300 позиций.');
+   if(addition.copy&&count)throw Error('В выбранном КП уже есть позиции.');
+   const tags=draft.categories?.[mode];
+   if(tags&&(!Array.isArray(tags)||tags.length!==count))throw Error('Проверьте категории в составе КП.');
+   if(tags||addition.categories){
+    draft.categories??={};
+    const categories=draft.categories[mode]??=Array(count).fill('other');
+    categories.push(...(addition.categories??addition.rows.map(()=>'other')));
+   }
+   lines.push(...structuredClone(addition.rows));
+   draft[mode]=lines;
+   addedSales=true;
   }
   calculator?.clear();
   for(const entry of saleItems)entry.item.remove();
   saleItems.length=0;draft.mode=mode;
-  if(sets.has(mode))saleItems.push(...sets.get(mode));
-  else{
-   const from=fields.length;
-   draft[mode].forEach((r,i)=>position(quote.body,r,'quote',i,editable));
-   sets.set(mode,[...saleItems]);
-   for(const f of fields.slice(from)){
-    f.input.defaultValue=f.input.value;f.input.addEventListener('input',()=>{f.resetNorm=false;refresh();});
-   }
+  saleItems.push(...(sets.get(mode)??[]));
+  const from=fields.length;
+  for(let i=saleItems.length;i<draft[mode].length;i++)position(quote.body,draft[mode][i],'quote',i,editable);
+  sets.set(mode,[...saleItems]);
+  for(const f of fields.slice(from)){
+   f.input.defaultValue=f.input.value;f.input.addEventListener('input',()=>{f.resetNorm=false;refresh();});
   }
   for(const {item} of saleItems)quote.body.insertBefore(item,quoteTools?.terms??salePreview);
   calculator?.build();refresh();
+  return saleItems.at(-1)?.item;
  }
  const restore=button(quote.body,'Восстановить КП',()=>{
   quoteTools?.reset();
-  if(hasDraft&&draft.mode!==originalMode)switchMode(originalMode);
   for(const f of fields)if(f.kind==='quote')f.input.value=f.input.defaultValue;
   refresh();
+  if(hasDraft&&draft.mode!==originalMode)switchMode(originalMode);
  });
  restore.className='cc-link cc-restore-quote';
  const quoteActions=el(quote.body,'details',null,'cc-options');
@@ -488,7 +518,11 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   }
  }
  const indicators=['Оплачиваемый объём КП, п.м.','По замерам с подоконниками, п.м.','Цена за п.м. КП','Затраты на п.м. замера','Маржа','План по '+version+' при сохранённых затратах','Отклонение от плана'].map(l=>metric(analysis.body,l));
- const saved=offer&&source&&!source.incomplete?model.savedQuoteFinance(order,offer,source.total):null;
+ let saved=null;
+ if(offer&&source&&!source.incomplete){
+  try{saved=model.savedQuoteFinance(order,offer,source.total);}
+  catch(e){el(analysis.body,'p','Проверьте сохранённое КП. '+e.message,'cc-red');}
+ }
  el(docs.body,'p','Несохранённые правки в документы не попадают.');
  route(docs.body,'Открыть PDF и комплект документов','docs');
  const report=el(analysis.body,'div',null,'cc-report');
@@ -619,7 +653,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   if(calculator?.pricing.dirty())changed.push({kind:'pricing'});
   actions.hidden=!changed.length;
   const draftActive=ownDraft||changed.some(f=>f.kind==='quote');
-  restore.hidden=!changed.some(f=>f.kind==='quote');
+  restore.hidden=addedSales||!changed.some(f=>f.kind==='quote');
   let error=sourceError;
   if(variant)work.normCostOverridesV1=structuredClone(order.normCostOverridesV1??{});
   for(const {input,row,target,col,name,key,normRow,missing:unset,resetNorm} of fields){
@@ -750,6 +784,11 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
    else warning.textContent='Расчёт неполный · '+e.message;
    preview.incomplete=true;
   }
+  delete note.dataset.quoteOnly;
+  if(host.closest?.('.r06')&&host.dataset.calculatorPart==='quote'&&changes&&
+     changed.length&&changed.every(f=>f.kind==='quote')&&q){
+   note.dataset.quoteOnly='';
+  }
   delete note.dataset.priceEcho;
   calculator?.summary(preview);
   if(calculator){
@@ -761,7 +800,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
      note.dataset.priceEcho='';
     }
    }catch(e){
-    if(changes){note.textContent=e.message;note.dataset.priceEcho='';}
+    if(changes){delete note.dataset.quoteOnly;note.textContent=e.message;note.dataset.priceEcho='';}
     changes=null;apply.disabled=true;
    }
   }
@@ -779,16 +818,21 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  }
  if(integratedMeasurements){
   quoteTools=window.OtR05Quote?.mount({host,body:quote.body,before:quote.body.firstChild,work,offer,
-   editable,refresh,button,el,money,rub,switchMode,activeMode:()=>draft?.mode??offer?.mode});
+   editable,refresh,button,el,money,rub,switchMode,hasDraft,packet,activeMode:()=>draft?.mode??offer?.mode});
   calculator=window.OtR05Calculator?.mount({host,order,quote,saleSummary,saleItems,salePreview,
    fields,groups,missing,editable,imported,variant,variantFor,el,button,procure,rub,num,pct,refresh,
    activeMode:()=>draft?.mode??offer?.mode});
+  if(host.closest?.('.r06')&&saleSummary){
+   // Keep secondary actions below the customer's prices.
+   quoteActions.append(directQuote);
+   quoteActions.querySelector('summary').textContent='Состав, условия и экспорт';
+  }
  }
  for(const f of fields){f.input.defaultValue=f.input.value;f.input.addEventListener('input',()=>{f.resetNorm=false;refresh();});}
  apply.onclick=()=>{
   refresh();if(!changes||apply.disabled)return;
   try{save(changes);}catch(error){
-   delete note.dataset.priceEcho;
+   delete note.dataset.priceEcho;delete note.dataset.quoteOnly;
    note.textContent=error.message;
    note.scrollIntoView({block:'nearest'});
   }
