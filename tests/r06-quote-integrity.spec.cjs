@@ -105,22 +105,28 @@ for(const width of [320,360,390,430])test('Quote words fit both grids and long c
   await expect(rows).toHaveCount(4);
   const x=await grid.locator(':scope > *').evaluateAll(cells=>cells.map(c=>c.getBoundingClientRect().left));
   expect(x).toHaveLength(4);
-  const issues=await rows.evaluateAll((heads,x)=>{
-   const errors=[];
-   for(const head of heads){
-    Array.from(head.children).forEach((cell,j)=>{
-     if(Math.abs(cell.getBoundingClientRect().left-x[j])>1 || cell.scrollWidth>cell.clientWidth+1)errors.push(cell.textContent);
-    });
-    const label=head.firstElementChild;
-    const text=label.lastChild;
-    if(text.textContent.startsWith('Ламинированные')){
-     const word=document.createRange();word.setStart(text,0);word.setEnd(text,'Ламинированные'.length);
-     if(word.getClientRects().length!==1)errors.push('broken word');
+  // Default Cyrillic metrics depend on the Android/Linux font set. Check
+  // both the native family and a wider fallback without changing the text.
+  for(const family of [null,'DejaVu Sans, system-ui']){
+   const style=family?await page.addStyleTag({content:'.r06-sale-disclosure .r06-name, .q-sale .q-grid>:first-child{font-family:'+family+'!important}'}):null;
+   const issues=await rows.evaluateAll((heads,x)=>{
+    const errors=[];
+    for(const head of heads){
+     Array.from(head.children).forEach((cell,j)=>{
+      if(Math.abs(cell.getBoundingClientRect().left-x[j])>1 || cell.scrollWidth>cell.clientWidth+1)errors.push(cell.textContent);
+     });
+     const label=head.firstElementChild;
+     const text=label.lastChild;
+     if(text.textContent.startsWith('Ламинированные')){
+      const word=document.createRange();word.setStart(text,0);word.setEnd(text,'Ламинированные'.length);
+      if(word.getClientRects().length!==1)errors.push(['broken word',getComputedStyle(label).fontFamily,label.clientWidth]);
+     }
     }
-   }
-   return errors;
-  },x);
-  expect(issues).toEqual([]);
+    return errors;
+   },x);
+   if(style)await style.evaluate(el=>el.remove());
+   expect(issues,family||'native').toEqual([]);
+  }
   await expect(rows.nth(1)).toContainText('Ламинированные откосы');
   await expect(rows.last()).toContainText(code);
  }

@@ -320,7 +320,7 @@ function open(ctx,initial){
    & details{margin:0;padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
    & summary{color:#edf1f0;font-weight:500;cursor:pointer}
    & details[open]>summary{color:var(--gold)}
-   & .q-grid{display:grid;grid-template-columns:minmax(min(42%,120px),1.55fr) minmax(0,.66fr) minmax(0,.9fr) minmax(0,1.02fr);gap:4px;align-items:center;font:400 clamp(12px,3.4vw,14px)/1.28 system-ui;list-style:none;padding:7px 0;overflow-wrap:anywhere}
+   & .q-grid{display:grid;grid-template-columns:minmax(min(44%,128px),1.55fr) minmax(0,.66fr) minmax(0,.9fr) minmax(0,1.02fr);gap:4px;align-items:center;font:400 clamp(12px,3.4vw,14px)/1.28 system-ui;list-style:none;padding:7px 0;overflow-wrap:anywhere}
    & .q-grid>:first-child{word-break:normal;hyphens:manual}
    & .q-grid>:not(:first-child){text-align:right}
    & div.q-grid{color:var(--muted);font-size:11px;border-bottom:1px solid var(--line)}
