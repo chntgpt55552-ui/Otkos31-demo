@@ -555,7 +555,7 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   if(f?.vat)el(legend,'small','НДС в цене вычтен отдельно от себестоимости.');
   if(f?.profit<0)el(legend,'small','Убыток. Полоса показывает состав расходов.');
   if(!q)return;
-  quoteText=[order.name,...q.rows.map(a=>a[0]+' · '+saleNum(a[2])+' '+a[1]+' × '+saleNum(a[3])+' ₽'+' = '+money(window.OtOrderShared.lineCents(a[2],a[3])/100)),'Итого '+money(q.total),q.vat?'В том числе НДС '+money(f.vat):'Без НДС'].join('\n');
+  quoteText=[order.name,...q.rows.map(a=>a[0]+' · '+saleNum(a[2])+' '+a[1]+' × '+saleNum(a[3])+' ₽'+' = '+money(window.OtOrderShared.lineCents(a[2],a[3])/100)),...(q.discount?['Скидка '+money(q.discount)]:[]),'Итого '+money(q.total),q.vat?'В том числе НДС '+money(f.vat):'Без НДС'].join('\n');
   const conditions=model.customerConditionLines(q);
   if(conditions.length)quoteText+='\n'+conditions.join('\n');
  }
@@ -701,7 +701,14 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
   for(const b of host.querySelectorAll('[data-edit-list]'))b.disabled=!!changed.length;
   gate();
   let q=null,quoteError=null;
-  try{quoteTools?.check();q=hasDraft?model.draftQuote(work):offer;}catch(e){quoteError=e;}
+  try{
+   quoteTools?.check();
+   if(!hasDraft&&offer?.rows?.length){
+    model.verifyQuoteTotal(offer);
+    model.quotePayment.validate(offer);
+    q=String(offer.project??'').trim()?offer:{...offer,project:order.name};
+   }else q=hasDraft?model.draftQuote(work):offer;
+  }catch(e){quoteError=e;}
   refreshCommercial(q,draftActive);
   for(const entry of saleItems){
    const [,unit,qty,price]=entry.row;

@@ -1502,6 +1502,19 @@ function open(ctx,initial){
   const heading=el('h3',compactQuote?'КП · '+current().name:'Просчёт и коммерческие предложения',body);
   if(!compactQuote)el('p',current().name,body);
   const state=el('div','',body);state.className='ot-quote-summary';state.dataset.quoteState='';state.setAttribute('aria-live','polite');
+  const saved=current().quoteVersionsV1?.at(-1);
+  if(saved?.discount&&!current().quoteDraftsV1&&!draft.simple?.length&&!draft.extended?.length){
+   const note=el('div','',body);
+   el('p','КП №'+saved.version+' · Скидка '+rub(saved.discount)+' учтена в итоге. Новая редакция создаётся отдельно.',note);
+   if(saved.rows?.length)button('Скопировать позиции без скидки',()=>{
+    checkQuote();
+    model.verifyQuoteTotal(saved);
+    const copy=model.quoteDraftFromVersion(saved,{copyBeforeDiscount:true});
+    if(!copy)throw Error('Проверьте позиции сохранённого КП.');
+    copy.vat??=cfg.vat;draft=copy;render();
+    status.textContent='Позиции скопированы без скидки. Проверьте сумму перед сохранением.';
+   },note);
+  }
   const planPreview=fold(body,'Что изменится в расчёте',!compactQuote);
   planPreview.dataset.quotePlanPreview='';
   const planMetrics=el('div','',planPreview);
@@ -1579,6 +1592,7 @@ function open(ctx,initial){
     savedDetails.replaceChildren();
     savedDetails.dataset.version=saved.version;
     el('summary','Позиции КП №'+saved.version,savedDetails);
+    if(saved.discount)el('p','Скидка · '+rub(saved.discount),savedDetails);
     for(const [name,unit,qty,price] of saved.rows??[]){
      el('p',name+' · '+qty+' '+unit+' × '+rub(price),savedDetails);
     }
@@ -1725,11 +1739,13 @@ function open(ctx,initial){
   },quick);
   const more=compactQuote?fold(list,'Раскрой, транспорт и доплаты'):list;
   button('Добавить материалы из выбранного раскроя',()=>{
-   const {plan,variant}=measuredPlan();
-   const base=plan.variants[variant.index];
-   const covered=new Set(model.coveredMaterials(base,current().normCostOverridesV1?.added).values());
-   addRows(base.costs.filter(a=>a.category==='Материалы'&&!covered.has(a)).map(a=>[a.name,a.unit,a.qty,a.sale]),'material');
+   const {variant}=measuredPlan();
+   const rows=model.pendingQuoteMaterials(variant,lines);
+   if(!rows.length)throw Error('Материалы уже есть в КП или исключены из расчёта.');
+   if(lines.length+rows.length>300)throw Error('В КП можно добавить до 300 позиций.');
+   addRows(rows,'material');
    render();
+   status.textContent='Добавлено позиций из раскроя · '+rows.length;
   },more);
   button('+ Транспорт',()=>{addRows([['Транспорт','усл.',1,0]],'transport');render();},more);
   button('+ Дополнительные расходы',()=>{addRows([['Дополнительные расходы','усл.',1,0]],'extra');render();},more);

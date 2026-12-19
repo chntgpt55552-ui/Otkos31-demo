@@ -94,6 +94,7 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
   if(subset.length||base)volume.push([name,metres||'—',base,value,subset.every(r=>metre(r[1]))?rate(value,metres):'—',rate(value,base)]);
   direct.push([name,money(groupSum('labour')),money(groupSum('materials'))]);
  }
+ if(q?.discount)volume.push(['Скидка',null,null,-q.discount,'—','—']);
  volume.push(['Всего',linear||'—',measured,q?.total,sales.every(r=>metre(r[1]))?rate(q?.total,linear):'—',rate(q?.total,measured)]);
  tables.push(section('Откосы и подоконники',['Группа','КП / замер, п.м.','Выручка'],volume.map(([name,m,b,v])=>[name,fmt(m)+' / '+fmt(b),q?money(v):'—'])),
  section('Выручка на погонный метр',['Группа','По КП','По замеру'],volume.map(([name,,,,a,b])=>[name,a,b])),
@@ -205,7 +206,18 @@ function live(node,data){
  }
  return r;
 }
+function validateCommercialDocument(q){
+ // Validate the editable fields as well as the original net total.
+ // Recalculating the lines alone loses a historical order-level discount.
+ const fields=model.quote(q.rows,q);
+ model.verifyQuoteTotal(q);
+ model.quotePayment.validate(q);
+ return fields;
+}
 function netRows(q,result){
+ // Without a saved allocation, show the order-level deductions separately.
+ if(q.discount)return [...q.rows.map(a=>[a[0],money(amount(a)/100)]),
+  ['Скидка',money(-q.discount)],['Комиссии',money(-result.fee)]];
  let cumulative=0,allocated=0;
  const income=q.rows.map(a=>{
   cumulative+=amount(a);
@@ -218,8 +230,7 @@ function netRows(q,result){
 function dossier(order,q,ctx){
  const saved=frozen(order,q);
  const s=saved||snapshot(order,q,ctx);
- const validated=model.quote(q.rows,q);
- if(validated.total!==q.total)throw Error('Сумма КП не совпадает с позициями');
+ const validated=validateCommercialDocument(q);
  const list=order.quoteVersionsV1||[],prior=previous(order,list[list.indexOf(q)-1]);
  const r=report({...s,q,prior,facts:ctx.facts,planOrder:order});
  const tag=(q.version==='черновик'?'Черновик КП':'КП №'+q.version)+' · '+new Date(s.stamp).toLocaleDateString('ru-RU');
@@ -239,6 +250,7 @@ function dossier(order,q,ctx){
   if(i===1)note(i,'Заказчик — '+(s.customer||'не указан'));
   if(i===1&&s.reviewOrderNote)note(i,s.reviewOrderNote);
   table(i,'Состав предложения',['Наименование','Ед.','Кол-во','Цена','Сумма'],q.rows.map(commercialLine));
+  if(q.discount)note(i,'Скидка   '+money(q.discount));
   note(i,'Итого   '+money(q.total)+'     ·     '+(q.vat?'В том числе НДС '+fmt(q.vat)+' %   '+money(r.result.vat):'НДС 0 %'));
   if(i===0){
    const conditions=model.customerConditionLines(validated);
@@ -520,11 +532,11 @@ function excel(order,q,title,edition){
    // Keep untrusted labels in a single text cell, including leading spreadsheet operators.
    const cell=value=>String(value).replace(/[\r\n\t]/g,' ').replace(/^(?=\s*[=+@-])/,"'");
    const numeric=value=>model.quoteDecimal(value);
-   const offer=model.quote(q.rows,q);
-   if(offer.total!==q.total)throw Error('Сумма КП не совпадает с позициями');
+   validateCommercialDocument(q);
    const data=[[cell(title),edition],['Наименование','Ед.','Кол-во','Цена, ₽','Сумма, ₽'],
     ...q.rows.map(a=>[cell(a[0]),cell(a[1]),numeric(a[2]),numeric(a[3]),numeric(amount(a)/100)]),
-    ['Итого','','','',numeric(offer.total)]];
+    ...(q.discount?[['Скидка','','','',numeric(-q.discount)]]:[]),
+    ['Итого','','','',numeric(q.total)]];
    if(q.vat)data.push(['В том числе НДС '+fmt(q.vat)+' %','','','',numeric(model.savedQuoteFinance(order,q,null).vat)]);
    return data.map(row=>row.join('\t')).join('\n');
 }

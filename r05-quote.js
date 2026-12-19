@@ -5,8 +5,9 @@ window.OtR05Quote=(()=>{
  'use strict';
  const key='customerPaymentTermsV1';
  const {suffix,decimal,amount,paid}=window.OtOrderPlanning.quotePayment;
- function mount({host,body,before,work,editable,refresh,button,el,money,rub,switchMode,hasDraft,packet,activeMode}){
+ function mount({host,body,before,work,offer,editable,refresh,button,el,money,rub,switchMode,hasDraft,packet,activeMode}){
   const draft=work.quoteDraftsV1;
+  const saved=!hasDraft&&offer?.discount?offer:null;
   const shared=window.OtOrderShared, model=window.OtOrderPlanning;
   const root=el(body,'div',null,'r05-quote-mode');
   body.insertBefore(root,before??null);
@@ -39,12 +40,13 @@ window.OtR05Quote=(()=>{
   const add=button(more,'＋ Добавить позицию',()=>addPosition(draft.mode));
   add.setAttribute('aria-label','Добавить позицию');
   const tax=el(more,'small');
+  if(saved)line(terms,'Скидка по КП №'+saved.version).textContent='−'+rub(saved.discount);
   const total=line(terms,'Итого по КП');
   if(editable&&!hasDraft){
    const create=button(root,'Создать КП',()=>switchMode(activeMode()??'simple'));
    create.className='r06-create-quote';create.dataset.editList='quote';
   }
-  const original=typeof draft?.[key]==='string'?draft[key]:'';
+  const original=typeof (saved??draft)?.[key]==='string'?(saved??draft)[key]:'';
   const hadTerm=!!draft&&Object.hasOwn(draft,key),initialTerm=draft?.[key];
   let match=original.match(suffix);
   if(match){try{amount(match[1],match[2]);}catch{match=null;}}
@@ -80,7 +82,7 @@ window.OtR05Quote=(()=>{
    });
    btn.disabled=!editable;toggles.set(label,btn);
   }
-  form.hidden=manual||(!editable&&!match);
+  form.hidden=!!saved||manual||(!editable&&!match);
   const problem=el(terms,'small',null,'r05-q-error');problem.setAttribute('role','alert');
   const result=el(terms,'div',null,'r05-q-balance');
   const advance=line(result,'К предоплате'),balance=line(result,'Остаток после неё');
@@ -229,12 +231,12 @@ window.OtR05Quote=(()=>{
     btn.disabled=id!==mode&&!editable&&!(id==='simple'&&linked());
    }
    for(const [id,btn] of toggles)btn.setAttribute('aria-pressed',String(id===unit));
-   terms.hidden=!draft?.[draft.mode]?.length;
+   terms.hidden=!saved&&!draft?.[draft.mode]?.length;
    const assigned=mode==='extended'&&(draft?.customerFormV1||draft?.pausedCustomerFormV1);
-   add.hidden=!editable||!!assigned;
+   add.hidden=!!saved||!editable||!!assigned;
    add.disabled=!hasDraft||!!host.querySelector('[data-cc-sale-group] input[aria-invalid=true]');
    tax.textContent=q?(q.vat?'Включая НДС '+q.vat+'%':'Без НДС'):'';
-   hint.textContent='Предоплата в КП не создаёт платёж.';
+   hint.textContent=saved?'Предоплата по КП · '+initial+' '+unit:'Предоплата в КП не создаёт платёж.';
    problem.hidden=!warning;problem.textContent=warning;
    modeNotice.hidden=true;
    field.setAttribute('aria-invalid',String(!!warning));

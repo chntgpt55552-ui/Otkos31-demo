@@ -164,6 +164,26 @@ function coveredMaterials(variant,added=[]){
  return covered;
 }
 
+// Transfer the selected plan, including valid quantity overrides. A sale
+// already entered in this form keeps its own price, quantity and category.
+// Match occurrences so two distinct plan rows with the same label survive.
+function pendingQuoteMaterials(variant,lines){
+ const counts=new Map();
+ for(const [name,unit] of lines){
+  const key=planKeys.identity(name,unit);
+  counts.set(key,(counts.get(key)??0)+1);
+ }
+ const rows=[];
+ for(const a of variant.costs){
+  if(a.category!=='Материалы'||!(a.qty>0)||a.costKey?.startsWith('added:'))continue;
+  const key=planKeys.identity(a.name,a.unit);
+  const present=counts.get(key)??0;
+  if(present){counts.set(key,present-1);continue;}
+  rows.push([a.name,a.unit,a.qty,a.sale??null]);
+ }
+ return rows;
+}
+
 // A consumption rule (e.g. material:foam) can be reassigned to another
 // product. Its key alone does not identify a unit of purchase.
 function normOverrideState(overrides,row){
@@ -474,7 +494,10 @@ function finance(revenue,cost,config,shared=root.OtOrderShared){
 function customerQuoteForms(offer,assignments,shared=root.OtOrderShared){
  if(offer.mode!=='extended')throw Error('Для двух форм нужен расширенный коммерческий черновик');
  const extended=quote(offer.rows,offer,shared);
- if(extended.total!==offer.total)throw Error('Итог коммерческих строк расходится с ценой КП');
+ if(offer.discount!=null){
+  verifyQuoteTotal(offer,shared);
+  quotePayment.validate(offer);
+ }else if(extended.total!==offer.total)throw Error('Итог коммерческих строк расходится с ценой КП');
  if(!Array.isArray(assignments)||assignments.length!==extended.rows.length)throw Error('Укажите представление каждой продажной строки');
  const bundles={slopes:{name:'Откосы под ключ',amount:0,metres:null},sills:{name:'Подоконники под ключ',amount:0,metres:null}};
  const parts=[],meters={slopes:null,sills:null},packageAmounts={slopes:0,sills:0};
@@ -515,6 +538,14 @@ function customerQuoteForms(offer,assignments,shared=root.OtOrderShared){
  });
  const simple=quote(rows,{...offer,mode:'simple'},shared);
  if(simple.total!==extended.total)throw Error('Округление изменяет итог простого КП');
+ // Grouping must conserve gross cents before carrying over the one
+ // fixed discount on the saved offer. It is not a per-line discount.
+ if(offer.discount){
+  for(const form of [simple,extended]){
+   form.discount=offer.discount;
+   form.total=offer.total;
+  }
+ }
  if(offer.pricingVolumeV1){
   simple.pricingVolumeV1=structuredClone(offer.pricingVolumeV1);
   extended.pricingVolumeV1=structuredClone(offer.pricingVolumeV1);
@@ -528,8 +559,14 @@ function commissionRates(rows,total){
     r.name.trim()&&Number.isFinite(r.rate)&&r.rate>=0&&r.rate<=100))return null;
  return Math.abs(rows[0].rate+rows[1].rate-total)<1e-8?rows.map(({name,rate})=>({name,rate})):null;
 }
-function quoteDraftFromVersion(offer){
+function quoteDraftFromVersion(offer,{copyBeforeDiscount=false}={}){
+ // Legacy discounts belong to the entire saved version. An ordinary
+ // editable draft has only line prices and cannot represent that discount.
  if(!offer?.rows?.length||!['simple','extended'].includes(offer.mode))return null;
+ if(offer.discount&&!copyBeforeDiscount)return null;
+ if(offer.total!==undefined){
+  try{verifyQuoteTotal(offer);}catch{return null;}
+ }
  const draft={simple:[],extended:[],mode:offer.mode,[offer.mode]:structuredClone(offer.rows),
   fee:offer.fee,vat:offer.vat,...customerConditions(offer)};
  if(commissionRates(offer.commissionRowsV1,offer.fee))draft.commissionRowsV1=structuredClone(offer.commissionRowsV1);
@@ -631,13 +668,14 @@ function savedPricingPreview(order,cost,shared=root.OtOrderShared){
  // Match the pricing editor. An explicitly empty draft must stay empty.
  const last=order.quoteVersionsV1?.at(-1);
  const draft=order.quoteDraftsV1??(last?.mode===mode?quoteDraftFromVersion(last):null);
- const basis=draft?.pricingVolumeV1?.[mode];
+ const frozen=!order.quoteDraftsV1&&last?.mode===mode&&last.discount&&last.rows?.length?last:null;
+ const basis=draft?.pricingVolumeV1?.[mode]??frozen?.pricingVolumeV1;
  const {vat,metres=basis?.metres,openings=basis?.openings}=order.pricingScenarioV1[mode];
- let offer={mode,rows:[]};
+ let offer=frozen??{mode,rows:[]};
  if(draft?.[mode]?.length){
   try{offer=quote(draft[mode],{mode,vat},shared);}catch{/* Incomplete sales rows cannot supply a paid volume. */}
  }
- return {after,volume:quotePricingVolume(offer,{metres,openings},draft?.customerFormV1,shared),mode};
+ return {after,volume:quotePricingVolume(offer,{metres,openings},draft?.customerFormV1??frozen?.customerFormV1,shared),mode};
 }
 
 // The constructor supplies the same single internal cost source as the order card.
@@ -1190,6 +1228,6 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={verifyQuoteTotal,validateBackupQuotes,quotePayment,commissionCents,planKeys,coveredMaterials,validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+root.OtOrderPlanning={verifyQuoteTotal,validateBackupQuotes,quotePayment,commissionCents,planKeys,coveredMaterials,pendingQuoteMaterials,validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
 Object.assign(root.OtOrderPlanning,{normOverrideState,setNormOverride,importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPriceResult,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);

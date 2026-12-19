@@ -173,3 +173,20 @@ test('stale full review keeps source history and refuses a fabricated automatic 
   assert.match(text(docs[i]),/Нет проверенной карты/);
  }
 });
+
+test('Frozen discount reconciles the client, accounting, analysis and transfer documents',()=>{
+ const {order,q,context,save}=setup();
+ q.discount=19;q.total=250;save();
+ const before=JSON.stringify(order);
+ const docs=packet.dossier(order,q,context);
+ for(const i of [0,1]){
+  assert.match(text(docs[i]),/Скидка\s+19,00/);
+  assert.match(text(docs[i]),/Итого\s+250,00/);
+  assert.doesNotMatch(text(docs[i]),/комисси|прибыл|себестоим/iu);
+ }
+ const rows=table(docs[6],'Доходы после комиссий').rows;
+ const total=rows.reduce((n,[,v])=>n+Math.round(Number(v.replace(/[\s₽]/g,'').replace(',','.'))*100),0);
+ assert.equal(total,21500);
+ assert.match(text(docs[5]),/Скидка.*-19,00/);
+ assert.equal(JSON.stringify(order),before);
+});

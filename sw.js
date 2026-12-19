@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.38-72a720c00acb8053';
+const CACHE='otkos31-demo-v127-preview31.50.39-288a2fbf394a5608';
 const ASSETS=[
  [
   "./",
-  "sha256-IVJNZqDUiyc8HRsEe3JMmKJsMx2iuSQqQTSr9OTX0wY="
+  "sha256-2QzVjOa1dpmlejsy25ozmTbX099R7tIyJLcAhnYKXDA="
  ],
  [
   "icon-512.png",
@@ -146,7 +146,7 @@ const ASSETS=[
  ],
  [
   "order-planning.js",
-  "sha256-HHCqnwnrjrzVKyUBAum0TVZjohy94W0oZYa82NTP+cA="
+  "sha256-nXn6IVqkbGesm0oP7BFcx1r+NwyR1mD+mxfGZ/uIwHs="
  ],
  [
   "r05-materials.js",
@@ -162,7 +162,7 @@ const ASSETS=[
  ],
  [
   "r05-quote.js",
-  "sha256-xDI4L7K+tlqABdrm+zlMI49F45ZbrMeN+Uu3VW0IAOY="
+  "sha256-I9TIRUQs3eax/jFw0zknl+YbwWNLi+OIBYFNSDvhBdM="
  ],
  [
   "r05-calculator.js",
@@ -170,11 +170,11 @@ const ASSETS=[
  ],
  [
   "order-planning-ui.js",
-  "sha256-JlLpEaPZWhKshlALnRnYTylYnDWEhn5yXYlr6dJxZgs="
+  "sha256-XjZq+zKaipwaHxusentLtuxiDL9ea5Wfi3GbGcA+8L4="
  ],
  [
   "calculation-packet.js",
-  "sha256-jzaA+PI1/ucpKaoVnHq3QWlxuUCnH37p2UCpkxCsAFY="
+  "sha256-DSLpgOFO6KRzwh1D059U6MFWdw4nK0SyHH1uirIcntk="
  ],
  [
   "window-sketch-document.js",
@@ -190,7 +190,7 @@ const ASSETS=[
  ],
  [
   "calculation-card.js",
-  "sha256-ZfLzwl0Xr2Atys3jbdasoZ7lSQc6c8DLxlJDMk6UcBc="
+  "sha256-X28Thh3nwnjDrQYlAyEDtIweGhZvZ+1c9RZ//yxAKxo="
  ],
  [
   "order-photos.js",
