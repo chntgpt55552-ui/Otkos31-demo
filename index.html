@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.44';
+window.otVersion = '127-preview31.50.45';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -8162,10 +8162,22 @@ otNavigation.register('warehouseTransaction',{
   const source=database.journal.find(x=>String(x.id)===String(t.paymentId??t.executionId??t.workId));
   field('Исходная запись',source?.name||'');
  }
- const caption=document.createElement('div');caption.className='az-status-caption';caption.textContent=txStatusText(t);desc.append(caption);host=first;field('Статья / операция',labels[t.kind]||t.kind);const money=group();const sourceFlex=document.createElement('div');sourceFlex.className='az-form-flex';money.append(sourceFlex);const sourceIcon=document.createElement('span');sourceIcon.className='az-form-icon';sourceIcon.textContent='▥';sourceFlex.append(sourceIcon);const sourceHost=document.createElement('div');sourceHost.style.width='100%';sourceFlex.append(sourceHost);host=sourceHost;const source=field('Счёт / источник',CASH_KINDS.has(t.kind)?t.account:otStockLocationLabel(t.location));host=money;const total=field('Сумма, ₽',t.stockCost??t.amount);const toggle=document.createElement('div');toggle.className='az-quantity-toggle';toggle.textContent='Количество и цена';const arrow=document.createElement('button');arrow.type='button';arrow.textContent='⌃';arrow.setAttribute('aria-expanded','true');toggle.append(arrow);money.append(toggle);const quantity=document.createElement('div');money.append(quantity);arrow.onclick=()=>{quantity.hidden=!quantity.hidden;arrow.textContent=quantity.hidden?'⌄':'⌃';arrow.setAttribute('aria-expanded',String(!quantity.hidden))};const cols=document.createElement('div');cols.className='az-form-columns';quantity.append(cols);host=cols;const qty=field('Количество',t.qty,editable,'number');const price=t.kind==='purchase'?field('Цена, ₽',t.price,editable,'number'):null;host=quantity;field('Единица измерения',t.unit);host=money;const dates=document.createElement('div');dates.className='az-form-columns';money.append(dates);host=dates;const date=field('Дата',t.date,editable,'date');field('Время',t.time||'');host=money;group();const location=field('Место хранения',editable?t.location:otStockLocationLabel(t.location),editable);
+ const caption=document.createElement('div');caption.className='az-status-caption';caption.textContent=txStatusText(t);desc.append(caption);host=first;field('Статья / операция',labels[t.kind]||t.kind);const money=group();const sourceFlex=document.createElement('div');sourceFlex.className='az-form-flex';money.append(sourceFlex);const sourceIcon=document.createElement('span');sourceIcon.className='az-form-icon';sourceIcon.textContent='▥';sourceFlex.append(sourceIcon);const sourceHost=document.createElement('div');sourceHost.style.width='100%';sourceFlex.append(sourceHost);host=sourceHost;const source=field('Счёт / источник',CASH_KINDS.has(t.kind)?t.account:otStockLocationLabel(t.location));host=money;
+ const supplierReturn=t.kind==='supplierReturn';
+ const total=supplierReturn?field('Возврат по закупке, ₽',t.amount):field('Сумма, ₽',t.stockCost??t.amount);
+ if(supplierReturn){
+  if(t.stockCost!=null&&t.stockCost!==t.amount)field('Себестоимость, ₽',t.stockCost);
+  const claim=window.otSupplierReport().rows.find(row=>String(row.id)===String(t.id));
+  if(claim){
+   field('Получено, ₽',claim.received);
+   field('Осталось получить, ₽',claim.receivable);
+  }
+ }
+ const toggle=document.createElement('div');toggle.className='az-quantity-toggle';toggle.textContent='Количество и цена';const arrow=document.createElement('button');arrow.type='button';arrow.textContent='⌃';arrow.setAttribute('aria-expanded','true');toggle.append(arrow);money.append(toggle);const quantity=document.createElement('div');money.append(quantity);arrow.onclick=()=>{quantity.hidden=!quantity.hidden;arrow.textContent=quantity.hidden?'⌄':'⌃';arrow.setAttribute('aria-expanded',String(!quantity.hidden))};const cols=document.createElement('div');cols.className='az-form-columns';quantity.append(cols);host=cols;const qty=field('Количество',t.qty,editable,'number');const price=t.kind==='purchase'?field('Цена, ₽',t.price,editable,'number'):null;host=quantity;field('Единица измерения',t.unit);host=money;const dates=document.createElement('div');dates.className='az-form-columns';money.append(dates);host=dates;const date=field('Дата',t.date,editable,'date');field('Время',t.time||'');host=money;group();const location=field('Место хранения',editable?t.location:otStockLocationLabel(t.location),editable);
  const destination=t.toLocation?field('Куда',editable?t.toLocation:otStockLocationLabel(t.toLocation),editable):null;
- if(t.kind==='stockMove'){
-  const owner=otStockOrderIndex().transfer(t);
+ if(t.kind==='stockMove'||otSupplierKinds.has(t.kind)){
+  const orders=otStockOrderIndex();
+  const owner=t.kind==='stockMove'?orders.transfer(t):orders.purchase(t);
   if(owner)field('Заказ закупки',owner);
  }
  const move=editable&&t.kind==='stockMove';
@@ -10032,6 +10044,7 @@ window.otConfirmWarehouseEntry=(id,step=true)=>window.otEditWarehouseEntry(id,{}
 // Render internal order names locally. Never include them in supplier text.
 function otStockOrderIndex(orders=database.orders){
  const byId=new Map(),names=new Map();
+ let purchases;
  for(const o of orders){
   byId.set(String(o.id),o);
   names.set(o.name,(names.get(o.name)||0)+1);
@@ -10043,7 +10056,16 @@ function otStockOrderIndex(orders=database.orders){
  };
  return {
   label,
-  purchase:t=>label(t.procurementOrderIdV1??t.orderId),
+  purchase(t){
+   // Supplier postings stay independent of the order ledger. Resolve their
+   // label via the original purchase, including numeric and zero IDs.
+   if(otSupplierKinds.has(t.kind)){
+    if(t.purchaseId==null)return '';
+    purchases??=new Map(database.journal.filter(p=>p.kind==='purchase').map(p=>[String(p.id),p]));
+    t=purchases.get(String(t.purchaseId));
+   }
+   return t?.kind==='purchase'?label(t.procurementOrderIdV1??t.orderId):'';
+  },
   transfer:t=>label(t.orderMoveV1!==undefined?t.orderMoveV1:t.preparedOrderId??t.siteOrderId),
   sites:destination=>orders.filter(o=>!destination||(
    !o.archived&&o.status!=='Отказ'&&!otClosedOrderInPath(o.id,byId)
@@ -11700,8 +11722,13 @@ window.addEventListener('ot-warehouse-entry-saved',()=>{
  if(page.hidden||!['stock','finance'].includes(current))return;
  const previous=page.querySelector(':scope > .ot-module-totals');
  if(!previous)return;
- if(current==='finance')previous.replaceWith(financeModuleTotals());
- else{
+ if(current==='finance'){
+  previous.replaceWith(financeModuleTotals());
+  const accounts=page.querySelector('[data-finance-accounts]');
+  const journal=page.querySelector('[data-finance-journal]');
+  if(accounts)renderFinanceAccounts(accounts);
+  if(journal)renderFinanceJournal(journal);
+ }else{
   const report=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items);
   previous.replaceWith(stockModuleTotals(report));
   page.querySelector('[data-supplier-requests]')?.refreshRequests();
@@ -11750,6 +11777,68 @@ function groupPurchaseForm(needs){
  window.otAddPurchaseGroup({requestId,supplier:supplier.value,lines});draw();
  }catch(e){msg.textContent=e.message;save.disabled=false;}};
  el('button','× Отмена',box).onclick=draw;
+}
+// The material menu and the demand section share one calculation. Keep
+// expanded products and unfinished repair choices when a delivery changes it.
+function drawStockDemand(){
+ const box=el('details','');
+ box.className='ot-stock-section';
+ const products=new Map();
+ function refresh(needs){
+  const expanded=new Set([...products].filter(([,node])=>node.open).map(([id])=>id));
+  const pending=new Map([...box.querySelectorAll('select[data-repair-id]')].map(e=>[e.dataset.repairId,e.value]));
+  products.clear();
+  box.replaceChildren();
+  el('summary','Потребность в закупках · '+needs.rows.filter(n=>n.deficit>0).length,box);
+  if(!needs.issues.length&&needs.rows.some(n=>n.deficit>0&&!n.direct))
+   el('button','+ Групповая закупка',box).onclick=()=>groupPurchaseForm(needs);
+  const orders=window.otStockOrderIndex();
+  const fmt=v=>Number(v).toLocaleString('ru-RU',{maximumFractionDigits:3});
+  for(const n of needs.rows){
+   const item=el('details','',box);
+   products.set(n.id,item);
+   item.open=expanded.has(n.id);
+   el('summary',n.name+' · дефицит '+fmt(n.deficit)+' '+n.unit,item);
+   for(const [label,value] of [['Требуется',n.demand],['Остаток',n.available],['Ожидается',n.incoming],['Дефицит',n.deficit]])
+    el('p',label+': '+fmt(value)+' '+n.unit,item);
+   if(!(n.deficit>0)||needs.issues.length)continue;
+   if(n.direct){
+    el('p','Оформите закупку в карточке нужного заказа.',item);
+    for(const s of n.shortages){
+     const o=window.otStockOrderInfo(s.orderId);
+     if(o)el('button',orders.label(o.id)+' · '+fmt(s.deficit)+' '+n.unit,item).onclick=()=>otNavigation.open('card',{id:o.id});
+    }
+   }else el('button','Создать закупку',item).onclick=()=>purchaseForm(n);
+  }
+  if(!needs.rows.length)el('p','Нет ожидающих списаний',box);
+  if(!needs.issues.length)return;
+  el('p','⚠ Расчёт предварительный: '+needs.issues.join('; '),box);
+  const materials=window.otMaterialCore.read().items;
+  for(const t of window.otStockJournal().filter(t=>['stockOut','purchase'].includes(t.kind)&&!t.done&&!t.paid&&!otStockMaterial(t,materials))){
+   const repair=el('section','',box);
+   el('p','Привязать материал: '+t.name+' · '+t.qty+' '+t.unit,repair);
+   const select=el('select','',repair);
+   select.dataset.repairId=String(t.id);
+   select.add(new Option('Выберите материал',''));
+   for(const m of materials.filter(m=>!otRefArchived(otReadDirectories(),'material',m.id)&&window.otMaterialCore.units(m).some(u=>u.name===t.unit)))
+    select.add(new Option(m.name,m.id));
+   const previous=pending.get(String(t.id));
+   if(previous&&[...select.options].some(o=>o.value===previous))select.value=previous;
+   el('button','Сохранить привязку',repair).onclick=()=>{
+    try{window.otRepairPendingMaterial(t.id,select.value);draw();}
+    catch(e){alert(e.message);}
+   };
+  }
+ }
+ function chooseOrder(id){
+  const item=products.get(id);
+  if(!item)return;
+  box.open=true;
+  item.open=true;
+  item.querySelector('summary').focus({preventScroll:true});
+  item.scrollIntoView({block:'start'});
+ }
+ return {refresh,chooseOrder};
 }
 function drawSupplierRequests(parent){
  const requests=el('details','',parent);
@@ -11922,6 +12011,66 @@ function slopePriceDirectory(){
   }catch(e){status.textContent=e.message;}
  };
 }
+function renderFinanceAccounts(acc){
+ acc.replaceChildren();
+ const report=window.otAccountReport();
+ el('strong','Денежные счета',acc);
+ for(const [a,v] of Object.entries(report.balances)){
+  el('label',a,acc);
+  el('p',v.toFixed(2)+' ₽',acc);
+ }
+ el('p','Без указанного счёта: '+report.unknown.toFixed(2)+' ₽',acc);
+ if(report.issues.length)el('p','⚠ Некорректные операции: '+report.issues.join(', '),acc);
+}
+function renderFinanceJournal(tree){
+ const expanded=new Set([...tree.querySelectorAll(':scope > details[open]')].map(e=>e.dataset.group));
+ tree.replaceChildren();
+ el('strong','Дерево финансовых транзакций',tree);
+ const entries=window.otStockJournal(),orders=window.otStockOrderIndex();
+ const reconciliation=window.otFinanceReconciliation(entries);
+ const profitAudit=window.otCompanyProfitAudit();
+ if(!profitAudit.consistent)el('p','Внимание: обнаружено расхождение расчёта прибыли.',tree);
+ if(profitAudit.unresolvedStockCosts.length)el('p','Прибыль не определена полностью: отсутствует себестоимость списаний ('+profitAudit.unresolvedStockCosts.length+').',tree);
+ el('p','Поступления: '+reconciliation.income.toLocaleString('ru-RU')+' ₽ · Выплаты за вычетом сторно: '+reconciliation.netExpenses.toLocaleString('ru-RU')+' ₽',tree);
+ if(!reconciliation.consistent)el('p','Внимание: обороты дерева не совпадают с денежным журналом.',tree);
+ const labels={
+  payment:'Оплата заказчика',salaryPay:'Выплата зарплаты',purchase:'Закупка',expense:'Расход',
+  toolPurchase:'Инструмент',transfer:'Перевод',openingBalance:'Начальный остаток',
+  balanceAdjustment:'Корректировка',supplierRefund:'Возврат поставщика',
+  customerRefund:'Возврат заказчику',purchasePaymentReversal:'Сторно закупки'
+ };
+ for(const {label,rows,posted} of window.otFinanceTreeGroups(entries)){
+  const branch=el('details','',tree);
+  branch.dataset.group=label;
+  branch.open=expanded.has(label);
+  el('summary',label+' · '+rows.length+(label==='Переводы и остатки'?'':' · '+posted.toLocaleString('ru-RU')+' ₽'),branch);
+  for(const t of rows.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))){
+   const status=window.otFinanceEntryStatus(t);
+   const detail=[t.date||'Без даты',orders.purchase(t),status].filter(Boolean).join(' · ');
+   const row=otJournalRow(el,branch,t.name||labels[t.kind]||'Операция',detail,
+    window.otFinanceEntryAmount(t).toLocaleString('ru-RU')+' ₽',status==='Оплачено',true);
+   row.onclick=()=>{
+    try{
+     if(t.orderId!=null&&['payment','salaryPay','expense','purchase','transfer'].includes(t.kind))
+      window.otOpenWarehouseOrderEntry(t.id);
+     else window.otOpenWarehouseCard(t.id);
+    }catch(e){alert(e.message)}
+   };
+  }
+ }
+ const performed=entries.filter(t=>window.OtOrderFinanceBreakdown.isStageIssue(t)||
+  (t.done&&window.OtOrderFinanceBreakdown.isStageWage(t)));
+ if(performed.length){
+  const branch=el('details','',tree);
+  branch.dataset.group='stages';
+  branch.open=expanded.has('stages');
+  el('summary','Ход работ · списания и начисления',branch);
+  for(const t of performed.reverse()){
+   const name=window.otStockOrderInfo(t.orderId)?.name||'Заказ';
+   el('p',[name,t.date,t.person,t.name,t.qty+' '+t.unit,Number(t.amount).toLocaleString('ru-RU')+' ₽',window.otLedgerStatus(t)].filter(Boolean).join(' · '),branch);
+  }
+ }
+}
 function drawWorkAnalytics() {
  const report = el('details','',el('section',''));
  el('summary','Аналитика по видам работ',report);
@@ -11949,28 +12098,16 @@ function draw(){
  otModuleSeasonFab();
 }
 function drawModule(){page.replaceChildren();page.hidden=current==='orders';if(page.hidden)return;if(current==='home'){try{drawHome()}catch(e){el('p','Ошибка главного экрана: '+e.message)}return}el('h2',current==='stock'?'Склад':current==='finance'?'Финансы':'Справочники');try{if(current==='finance'){financeModuleTotals();
-const report=window.otAccountReport();const acc=el('section','');el('strong','Денежные счета',acc);for(const [a,v] of Object.entries(report.balances)){el('label',a,acc);el('p',v.toFixed(2)+' ₽',acc);}el('p','Без указанного счёта: '+report.unknown.toFixed(2)+' ₽',acc);if(report.issues.length)el('p','⚠ Некорректные операции: '+report.issues.join(', '),acc);el('button','+ Перевод').onclick=()=>moneyForm('transfer');el('button','+ Начальный остаток').onclick=()=>moneyForm('openingBalance');
+const acc=el('section','');
+acc.dataset.financeAccounts='';
+renderFinanceAccounts(acc);
+el('button','+ Перевод').onclick=()=>moneyForm('transfer');el('button','+ Начальный остаток').onclick=()=>moneyForm('openingBalance');
 drawWorkAnalytics();
-const tree=el('section','');el('strong','Дерево финансовых транзакций',tree);const entries=window.otStockJournal();const reconciliation=window.otFinanceReconciliation(entries);const profitAudit=window.otCompanyProfitAudit();if(!profitAudit.consistent)el('p','Внимание: обнаружено расхождение расчёта прибыли.',tree);if(profitAudit.unresolvedStockCosts.length)el('p','Прибыль не определена полностью: отсутствует себестоимость списаний ('+profitAudit.unresolvedStockCosts.length+').',tree);el('p','Поступления: '+reconciliation.income.toLocaleString('ru-RU')+' ₽ · Выплаты за вычетом сторно: '+reconciliation.netExpenses.toLocaleString('ru-RU')+' ₽',tree);if(!reconciliation.consistent)el('p','Внимание: обороты дерева не совпадают с денежным журналом.',tree);for(const {label,rows,posted} of window.otFinanceTreeGroups(entries)){const branch=el('details','',tree);el('summary',label+' · '+rows.length+(label==='Переводы и остатки'?'':' · '+posted.toLocaleString('ru-RU')+' ₽'),branch);for(const t of rows.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))){const labels={payment:'Оплата заказчика',salaryPay:'Выплата зарплаты',purchase:'Закупка',expense:'Расход',toolPurchase:'Инструмент',transfer:'Перевод',openingBalance:'Начальный остаток',balanceAdjustment:'Корректировка',supplierRefund:'Возврат поставщика',customerRefund:'Возврат заказчику',purchasePaymentReversal:'Сторно закупки'};const status=window.otFinanceEntryStatus(t);const row=otJournalRow(el,branch,t.name||labels[t.kind]||'Операция',(t.date||'Без даты')+' · '+status,window.otFinanceEntryAmount(t).toLocaleString('ru-RU')+' ₽',status==='Оплачено',true);row.onclick=()=>{try{if(t.orderId!=null&&['payment','salaryPay','expense','purchase','transfer'].includes(t.kind))window.otOpenWarehouseOrderEntry(t.id);else window.otOpenWarehouseCard(t.id)}catch(e){alert(e.message)}};}}
-const performed=entries.filter(t=>window.OtOrderFinanceBreakdown.isStageIssue(t)||
- (t.done&&window.OtOrderFinanceBreakdown.isStageWage(t)));
-if(performed.length){
- const branch=el('details','',tree);
- el('summary','Ход работ · списания и начисления',branch);
- for(const t of performed.reverse()){
-  const name=window.otStockOrderInfo(t.orderId)?.name||'Заказ';
-  el('p',[name,t.date,t.person,t.name,t.qty+' '+t.unit,Number(t.amount).toLocaleString('ru-RU')+' ₽',window.otLedgerStatus(t)].filter(Boolean).join(' · '),branch);
- }
-}
-const history=el('section','');el('strong','История переводов и начальных остатков',history);const journal=window.otStockJournal();for(const t of journal.filter(t=>['transfer','openingBalance','balanceAdjustment'].includes(t.kind))){el('p',t.date+' · '+t.account+(t.destination?' → '+t.destination:'')+' · '+t.amount+' ₽ · '+(t.correctionOf!=null?'Корректировка: '+(t.comment||''):t.done?'Проведено':'Ожидает'),history);if(t.done&&t.correctionOf==null&&!journal.some(c=>String(c.correctionOf??'')===String(t.id)))el('button','Исправить операцию',history).onclick=()=>{const reason=prompt('Причина корректировки');if(!reason?.trim())return;const date=prompt('Дата корректировки',new Date().toLocaleDateString('sv-SE'));if(!date)return;if(!confirm('Создать обратную операцию? Исходная запись сохранится.'))return;try{window.otCorrectMoney(t.id,date,reason);draw();}catch(e){alert(e.message);}};}el('p','За всё время. Остатки достоверны при полном журнале и введённых начальных остатках.');return;}if(current==='stock'){const remBox=el('details','');remBox.className='ot-stock-section';const ledger=JSON.parse(otStorage.getItem('otRemnantsV1')||'{"next":1,"items":[]}');const active=ledger.items.filter(r=>r.status==='available'||r.status==='reserved');const remArea=r=>Array.isArray(r.cells)?r.cells.reduce((n,c)=>n+c.w*c.h,0):r.width*r.height;const areaText=n=>(n/1e6).toFixed(3)+' м²';el('summary','Остатки раскроя · '+active.length+' шт. · '+areaText(active.reduce((n,r)=>n+remArea(r),0)),remBox);for(const [label,rows] of [['Свободные',active.filter(r=>r.status==='available')],['Зарезервированные',active.filter(r=>r.status==='reserved')]])el('p',label+': '+rows.length+' шт. · '+areaText(rows.reduce((n,r)=>n+remArea(r),0)),remBox);el('p','Списано по журналу: '+areaText((ledger.events||[]).reduce((n,e)=>n+Number(e.area||0),0)),remBox);const search=el('input','',remBox);search.placeholder='Номер остатка';const list=el('div','',remBox);const refresh=()=>{list.replaceChildren();for(const r of active.filter(r=>!search.value||String(r.number)===search.value.replace(/^№/,'').trim()).sort((a,b)=>a.number-b.number)){const card=el('details','',list);const summary=el('summary','№'+r.number+' · '+r.width+' × '+r.height+' мм · '+areaText(remArea(r)),card);const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 '+r.width+' '+r.height);svg.setAttribute('width','76');svg.setAttribute('height','44');svg.style.verticalAlign='middle';svg.style.marginLeft='8px';for(const c of r.cells||[{x:0,y:0,w:r.width,h:r.height}]){const rect=document.createElementNS(ns,'rect');for(const [k,v] of Object.entries({x:c.x,y:c.y,width:c.w,height:c.h,fill:r.material==='white'?'#ddd':'#b79571',stroke:'#777','stroke-width':1,'vector-effect':'non-scaling-stroke'}))rect.setAttribute(k,v);svg.append(rect)}summary.append(svg);el('p',(r.material==='white'?'Белый':r.material==='laminated'?'Ламинированный':r.material)+' · '+(r.status==='reserved'?'Зарезервирован':'Свободен'),card);el('p','Место: '+(r.location||'Не указано'),card);if(r.status==='available'){const action=partial=>{try{const reason=prompt('Причина списания','Некондиция');if(!reason)return;let rect=null;if(partial){const raw=prompt('X, Y, длина, ширина участка (мм), через пробел','0 0 100 '+r.height);if(!raw)return;const [x,y,w,h]=raw.trim().split(/\s+/).map(Number);rect={x,y,w,h}}if(!confirm('Списать остаток №'+r.number+'? Пока только реестр, без финансовой проводки.'))return;const latest=JSON.parse(otStorage.getItem('otRemnantsV1')||'{"next":1,"items":[]}');otStorage.setItem('otRemnantsV1',JSON.stringify(window.OtCuttingRemnants.writeOff(latest,r.key,{reason,rect,eventId:crypto.randomUUID()})));draw()}catch(e){alert(e.message)}};el('button','Списать целиком',card).onclick=()=>action(false);el('button','Списать участок',card).onclick=()=>action(true)}}};search.oninput=refresh;refresh();if(!active.length)el('p','Нет зарегистрированных остатков',remBox);const hist=el('details','',remBox);el('summary','История списаний · '+(ledger.events||[]).length+' операций',hist);const from=el('input','',hist),to=el('input','',hist);from.type=to.type='date';from.setAttribute('aria-label','Начало периода');to.setAttribute('aria-label','Конец периода');const mat=el('select','',hist);mat.add(new Option('Все материалы',''));for(const m of new Set((ledger.events||[]).map(e=>e.material).filter(Boolean)))mat.add(new Option(m==='white'?'Белый':m==='laminated'?'Ламинированный':m,m));const kind=el('select','',hist);for(const [k,v] of [['','Все списания'],['full','Целиком'],['partial','Частично']])kind.add(new Option(v,k));const logs=el('div','',hist);const showLogs=()=>{logs.replaceChildren();const rows=(ledger.events||[]).filter(e=>{const date=e.date?.slice(0,10);return (!from.value||date&&date>=from.value)&&(!to.value||date&&date<=to.value)&&(!mat.value||e.material===mat.value)&&(!kind.value||(e.kind||(e.rect?'partial':'full'))===kind.value)});el('p','Итого: '+rows.length+' операций · '+areaText(rows.reduce((n,e)=>n+Number(e.area||0),0)),logs);for(const e of rows.slice().reverse())el('p',(e.date?.slice(0,10)||'Без даты')+' · №'+e.number+' · '+(e.rect?'Частично':'Целиком')+' · '+e.reason+' · '+areaText(e.area),logs)};from.onchange=to.onchange=mat.onchange=kind.onchange=showLogs;showLogs();const toolsBox=el('details','');toolsBox.className='ot-stock-section';const toolRows=window.otStockJournal().filter(t=>t.kind==='toolPurchase'&&(t.paid??t.done)===true);el('summary','Инструменты · '+toolRows.reduce((n,t)=>n+Number(t.qty),0)+' шт.',toolsBox);const toolTypes=otReadDirectories().toolTypes||[];for(const t of toolRows){const type=toolTypes.find(x=>x.id===t.toolTypeId);const item=el('details','',toolsBox);el('summary',t.name+' · '+t.qty+' шт.',item);el('p','Место хранения: '+t.location,item);el('p','Поставщик: '+t.counterparty,item);el('p','Дата закупки: '+t.date,item);if(t.individual??type?.individual){for(let i=0;i<Math.min(t.qty,1000);i++){const card=el('details','',item);el('summary','ИНВ-'+t.id+'-'+(i+1),card);const history=window.otToolHistory(t.id,i+1),last=history.at(-1),issued=last?.kind==='toolIssue';const condition=last?.kind;const log=el('details','',card);el('summary','История · '+history.length,log);for(const h of history)el('p',h.date+' · '+({toolIssue:'Выдан',toolReturn:'Возвращён',toolRepair:'В ремонт',toolReady:'Из ремонта',toolRetire:'Списан'}[h.kind]||h.kind)+(h.person?' · '+h.person:''),log);const action=(label,kind)=>{el('button',label,card).onclick=()=>{try{if(confirm(label+'?')){window.otToolCondition(t.id,i+1,kind);draw()}}catch(e){alert(e.message)}}};if(condition==='toolRetire'){el('p','Списан',card);continue}if(condition==='toolRepair'){el('p','В ремонте',card);action('Вернуть из ремонта','toolReady');action('Списать','toolRetire');continue}if(!issued){action('В ремонт','toolRepair');action('Списать','toolRetire');}el('p',issued?'Выдан: '+last.person:'На складе · '+t.location,card);if(issued){el('button','Вернуть на склад',card).onclick=()=>{try{if(confirm('Подтвердить возврат?')){window.otToolMovement(t.id,i+1,'toolReturn');draw()}}catch(e){alert(e.message)}};}else{const staff=el('select','',card);staff.add(new Option('Выберите монтажника',''));for(const n of otDirectoryValues('person').filter(n=>!otRefArchived(otReadDirectories(),'person',n)))staff.add(new Option(n,n));el('button','Выдать',card).onclick=()=>{try{if(!staff.value)throw Error('Выберите монтажника');window.otToolMovement(t.id,i+1,'toolIssue',staff.value);draw()}catch(e){alert(e.message)}};}}if(t.qty>1000)el('p','Показаны первые 1000 номеров',item);}}if(!toolRows.length)el('p','Нет исполненных закупок инструментов',toolsBox);const purchasesBox=el('details','');purchasesBox.className='ot-stock-section';el('summary','Закупки',purchasesBox);el('button','+ Закупка материалов',purchasesBox).onclick=purchaseForm;el('button','+ Закупка инструмента',purchasesBox).onclick=toolPurchaseForm;drawSupplierRequests(purchasesBox);const movementBox=el('details','');movementBox.className='ot-stock-section';el('summary','Перемещения',movementBox);el('button','+ Перемещение',movementBox).onclick=moveForm;const needs=window.otPurchaseNeeds(window.otStockJournal(),window.otMaterialCore.read().items);const nb=el('details','');nb.className='ot-stock-section';el('summary','Потребность в закупках · '+needs.rows.filter(n=>n.deficit>0).length,nb);if(!needs.issues.length&&needs.rows.some(n=>n.deficit>0&&!n.direct))el('button','+ Групповая закупка',nb).onclick=()=>groupPurchaseForm(needs);for(const n of needs.rows){const fmt=v=>Number(v).toLocaleString('ru-RU',{maximumFractionDigits:3});const item=el('details','',nb);el('summary',n.name+' · дефицит '+fmt(n.deficit)+' '+n.unit,item);for(const [label,value] of [['Требуется',n.demand],['Остаток',n.available],['Ожидается',n.incoming],['Дефицит',n.deficit]])el('p',label+': '+fmt(value)+' '+n.unit,item);if(n.deficit>0&&!needs.issues.length){
- if(n.direct){
-  el('p','Оформите закупку в карточке нужного заказа.',item);
-  for(const s of n.shortages){
-   const o=window.otStockOrderInfo(s.orderId);
-   if(o)el('button',o.name+' · '+fmt(s.deficit)+' '+n.unit,item).onclick=()=>otNavigation.open('card',{id:o.id});
-  }
- }else el('button','Создать закупку',item).onclick=()=>purchaseForm(n);
-}}if(!needs.rows.length)el('p','Нет ожидающих списаний',nb);if(needs.issues.length)el('p','⚠ Расчёт предварительный: '+needs.issues.join('; '),nb);if(needs.issues.length){const materials=window.otMaterialCore.read().items;for(const t of window.otStockJournal().filter(t=>['stockOut','purchase'].includes(t.kind)&&!t.done&&!t.paid&&!otStockMaterial(t,materials))){const repair=el('section','',nb);el('p','Привязать материал: '+t.name+' · '+t.qty+' '+t.unit,repair);const select=el('select','',repair);select.add(new Option('Выберите материал',''));for(const m of materials.filter(m=>!otRefArchived(otReadDirectories(),'material',m.id)&&window.otMaterialCore.units(m).some(u=>u.name===t.unit)))select.add(new Option(m.name,m.id));el('button','Сохранить привязку',repair).onclick=()=>{try{window.otRepairPendingMaterial(t.id,select.value);draw();}catch(e){alert(e.message);}};}}
+const tree=el('section','');
+tree.dataset.financeJournal='';
+renderFinanceJournal(tree);
+const history=el('section','');el('strong','История переводов и начальных остатков',history);const journal=window.otStockJournal();for(const t of journal.filter(t=>['transfer','openingBalance','balanceAdjustment'].includes(t.kind))){el('p',t.date+' · '+t.account+(t.destination?' → '+t.destination:'')+' · '+t.amount+' ₽ · '+(t.correctionOf!=null?'Корректировка: '+(t.comment||''):t.done?'Проведено':'Ожидает'),history);if(t.done&&t.correctionOf==null&&!journal.some(c=>String(c.correctionOf??'')===String(t.id)))el('button','Исправить операцию',history).onclick=()=>{const reason=prompt('Причина корректировки');if(!reason?.trim())return;const date=prompt('Дата корректировки',new Date().toLocaleDateString('sv-SE'));if(!date)return;if(!confirm('Создать обратную операцию? Исходная запись сохранится.'))return;try{window.otCorrectMoney(t.id,date,reason);draw();}catch(e){alert(e.message);}};}el('p','За всё время. Остатки достоверны при полном журнале и введённых начальных остатках.');return;}if(current==='stock'){const remBox=el('details','');remBox.className='ot-stock-section';const ledger=JSON.parse(otStorage.getItem('otRemnantsV1')||'{"next":1,"items":[]}');const active=ledger.items.filter(r=>r.status==='available'||r.status==='reserved');const remArea=r=>Array.isArray(r.cells)?r.cells.reduce((n,c)=>n+c.w*c.h,0):r.width*r.height;const areaText=n=>(n/1e6).toFixed(3)+' м²';el('summary','Остатки раскроя · '+active.length+' шт. · '+areaText(active.reduce((n,r)=>n+remArea(r),0)),remBox);for(const [label,rows] of [['Свободные',active.filter(r=>r.status==='available')],['Зарезервированные',active.filter(r=>r.status==='reserved')]])el('p',label+': '+rows.length+' шт. · '+areaText(rows.reduce((n,r)=>n+remArea(r),0)),remBox);el('p','Списано по журналу: '+areaText((ledger.events||[]).reduce((n,e)=>n+Number(e.area||0),0)),remBox);const search=el('input','',remBox);search.placeholder='Номер остатка';const list=el('div','',remBox);const refresh=()=>{list.replaceChildren();for(const r of active.filter(r=>!search.value||String(r.number)===search.value.replace(/^№/,'').trim()).sort((a,b)=>a.number-b.number)){const card=el('details','',list);const summary=el('summary','№'+r.number+' · '+r.width+' × '+r.height+' мм · '+areaText(remArea(r)),card);const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 '+r.width+' '+r.height);svg.setAttribute('width','76');svg.setAttribute('height','44');svg.style.verticalAlign='middle';svg.style.marginLeft='8px';for(const c of r.cells||[{x:0,y:0,w:r.width,h:r.height}]){const rect=document.createElementNS(ns,'rect');for(const [k,v] of Object.entries({x:c.x,y:c.y,width:c.w,height:c.h,fill:r.material==='white'?'#ddd':'#b79571',stroke:'#777','stroke-width':1,'vector-effect':'non-scaling-stroke'}))rect.setAttribute(k,v);svg.append(rect)}summary.append(svg);el('p',(r.material==='white'?'Белый':r.material==='laminated'?'Ламинированный':r.material)+' · '+(r.status==='reserved'?'Зарезервирован':'Свободен'),card);el('p','Место: '+(r.location||'Не указано'),card);if(r.status==='available'){const action=partial=>{try{const reason=prompt('Причина списания','Некондиция');if(!reason)return;let rect=null;if(partial){const raw=prompt('X, Y, длина, ширина участка (мм), через пробел','0 0 100 '+r.height);if(!raw)return;const [x,y,w,h]=raw.trim().split(/\s+/).map(Number);rect={x,y,w,h}}if(!confirm('Списать остаток №'+r.number+'? Пока только реестр, без финансовой проводки.'))return;const latest=JSON.parse(otStorage.getItem('otRemnantsV1')||'{"next":1,"items":[]}');otStorage.setItem('otRemnantsV1',JSON.stringify(window.OtCuttingRemnants.writeOff(latest,r.key,{reason,rect,eventId:crypto.randomUUID()})));draw()}catch(e){alert(e.message)}};el('button','Списать целиком',card).onclick=()=>action(false);el('button','Списать участок',card).onclick=()=>action(true)}}};search.oninput=refresh;refresh();if(!active.length)el('p','Нет зарегистрированных остатков',remBox);const hist=el('details','',remBox);el('summary','История списаний · '+(ledger.events||[]).length+' операций',hist);const from=el('input','',hist),to=el('input','',hist);from.type=to.type='date';from.setAttribute('aria-label','Начало периода');to.setAttribute('aria-label','Конец периода');const mat=el('select','',hist);mat.add(new Option('Все материалы',''));for(const m of new Set((ledger.events||[]).map(e=>e.material).filter(Boolean)))mat.add(new Option(m==='white'?'Белый':m==='laminated'?'Ламинированный':m,m));const kind=el('select','',hist);for(const [k,v] of [['','Все списания'],['full','Целиком'],['partial','Частично']])kind.add(new Option(v,k));const logs=el('div','',hist);const showLogs=()=>{logs.replaceChildren();const rows=(ledger.events||[]).filter(e=>{const date=e.date?.slice(0,10);return (!from.value||date&&date>=from.value)&&(!to.value||date&&date<=to.value)&&(!mat.value||e.material===mat.value)&&(!kind.value||(e.kind||(e.rect?'partial':'full'))===kind.value)});el('p','Итого: '+rows.length+' операций · '+areaText(rows.reduce((n,e)=>n+Number(e.area||0),0)),logs);for(const e of rows.slice().reverse())el('p',(e.date?.slice(0,10)||'Без даты')+' · №'+e.number+' · '+(e.rect?'Частично':'Целиком')+' · '+e.reason+' · '+areaText(e.area),logs)};from.onchange=to.onchange=mat.onchange=kind.onchange=showLogs;showLogs();const toolsBox=el('details','');toolsBox.className='ot-stock-section';const toolRows=window.otStockJournal().filter(t=>t.kind==='toolPurchase'&&(t.paid??t.done)===true);el('summary','Инструменты · '+toolRows.reduce((n,t)=>n+Number(t.qty),0)+' шт.',toolsBox);const toolTypes=otReadDirectories().toolTypes||[];for(const t of toolRows){const type=toolTypes.find(x=>x.id===t.toolTypeId);const item=el('details','',toolsBox);el('summary',t.name+' · '+t.qty+' шт.',item);el('p','Место хранения: '+t.location,item);el('p','Поставщик: '+t.counterparty,item);el('p','Дата закупки: '+t.date,item);if(t.individual??type?.individual){for(let i=0;i<Math.min(t.qty,1000);i++){const card=el('details','',item);el('summary','ИНВ-'+t.id+'-'+(i+1),card);const history=window.otToolHistory(t.id,i+1),last=history.at(-1),issued=last?.kind==='toolIssue';const condition=last?.kind;const log=el('details','',card);el('summary','История · '+history.length,log);for(const h of history)el('p',h.date+' · '+({toolIssue:'Выдан',toolReturn:'Возвращён',toolRepair:'В ремонт',toolReady:'Из ремонта',toolRetire:'Списан'}[h.kind]||h.kind)+(h.person?' · '+h.person:''),log);const action=(label,kind)=>{el('button',label,card).onclick=()=>{try{if(confirm(label+'?')){window.otToolCondition(t.id,i+1,kind);draw()}}catch(e){alert(e.message)}}};if(condition==='toolRetire'){el('p','Списан',card);continue}if(condition==='toolRepair'){el('p','В ремонте',card);action('Вернуть из ремонта','toolReady');action('Списать','toolRetire');continue}if(!issued){action('В ремонт','toolRepair');action('Списать','toolRetire');}el('p',issued?'Выдан: '+last.person:'На складе · '+t.location,card);if(issued){el('button','Вернуть на склад',card).onclick=()=>{try{if(confirm('Подтвердить возврат?')){window.otToolMovement(t.id,i+1,'toolReturn');draw()}}catch(e){alert(e.message)}};}else{const staff=el('select','',card);staff.add(new Option('Выберите монтажника',''));for(const n of otDirectoryValues('person').filter(n=>!otRefArchived(otReadDirectories(),'person',n)))staff.add(new Option(n,n));el('button','Выдать',card).onclick=()=>{try{if(!staff.value)throw Error('Выберите монтажника');window.otToolMovement(t.id,i+1,'toolIssue',staff.value);draw()}catch(e){alert(e.message)}};}}if(t.qty>1000)el('p','Показаны первые 1000 номеров',item);}}if(!toolRows.length)el('p','Нет исполненных закупок инструментов',toolsBox);const purchasesBox=el('details','');purchasesBox.className='ot-stock-section';el('summary','Закупки',purchasesBox);el('button','+ Закупка материалов',purchasesBox).onclick=purchaseForm;el('button','+ Закупка инструмента',purchasesBox).onclick=toolPurchaseForm;drawSupplierRequests(purchasesBox);const movementBox=el('details','');movementBox.className='ot-stock-section';el('summary','Перемещения',movementBox);el('button','+ Перемещение',movementBox).onclick=moveForm;
+const demand=drawStockDemand();
 drawStockReturns();
 const report=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items);const stockTotal=stockModuleTotals(report);
 page.insertBefore(stockTotal,remBox);
@@ -11984,11 +12121,18 @@ balances.refreshBalances=report=>{
  }
  const collapsed=new Set([...balances.querySelectorAll('.ot-stock-material-group:not([open])')].map(g=>g.dataset.path));
  for(const group of balances.querySelectorAll(':scope > .ot-stock-material-group'))group.remove();
- const stockDemand=window.otPurchaseNeeds(window.otStockJournal(),stockMaterials);const deficitByMaterial=new Map(stockDemand.rows.map(n=>[String(n.id),Number(n.deficit)||0]));const stockRows=stockMaterials.map(m=>report.rows.find(r=>r.id===m.id)||{id:m.id,name:m.name,unit:m.unit,qty:0,value:0,average:0,locations:{}});
+ const stockDemand=window.otPurchaseNeeds(window.otStockJournal(),stockMaterials);
+ demand.refresh(stockDemand);
+ const deficitByMaterial=new Map(stockDemand.rows.map(n=>[String(n.id),Number(n.deficit)||0]));const stockRows=stockMaterials.map(m=>report.rows.find(r=>r.id===m.id)||{id:m.id,name:m.name,unit:m.unit,qty:0,value:0,average:0,locations:{}});
  const groupHosts=new Map();const groupPath=m=>String(m.group||'Без группы').split('/').map(x=>x.trim()).filter(Boolean);function groupHost(path){let parent=balances,key='';for(const part of path){key+=JSON.stringify(part);if(!groupHosts.has(key)){const d=el('details','',parent);d.className='ot-stock-material-group';d.dataset.path=key;d.open=!collapsed.has(key);el('summary',part,d);groupHosts.set(key,d);}parent=groupHosts.get(key);}return parent;}
- for(const r of stockRows){const material=stockMaterials.find(m=>m.id===r.id);const box=el('div','',groupHost(groupPath(material||{})));box.dataset.qty=String(r.qty);box.dataset.deficit=String(deficitByMaterial.get(String(r.id))||0);box.className='ot-material-tree';box.dataset.name=r.name.toLocaleLowerCase('ru-RU');const row=el('div','',box);row.className='ot-material-row';const left=el('button','◂',row);left.setAttribute('aria-label','Места хранения '+r.name);const name=el('button',r.name+' · '+r.qty.toFixed(3)+' '+r.unit,row);name.className='ot-material-name';name.textContent='';const materialTitle=el('span',r.name,name);materialTitle.className='ot-material-title';stockIcon(materialTitle,'M3 7l9 -4 9 4v10l-9 4 -9 -4z M3 7l9 4 9 -4 M12 11v10');const quantity=el('small',Number(r.qty.toFixed(3))+' '+r.unit,name);quantity.className=r.qty>0?'ot-stock-positive':r.qty<0?'ot-stock-negative':'ot-stock-zero';const deficit=deficitByMaterial.get(String(r.id))||0;if(deficit>0){const shortage=el('small','Дефицит: '+Number(deficit.toFixed(3))+' '+r.unit,name);shortage.className='ot-stock-negative';stockIcon(shortage,'M12 3L2 21h20z M12 9v5 M12 17v.1');}const right=el('button','▸',row);right.setAttribute('aria-label','Транзакции '+r.name);const panel=el('div','',box);panel.hidden=true;let mode='';function toggle(side){mode=mode===side?'':side;panel.replaceChildren();panel.hidden=!mode;left.setAttribute('aria-expanded',String(mode==='locations'));right.setAttribute('aria-expanded',String(mode==='journal'));if(mode==='locations'){for(const [l,q] of Object.entries(r.locations))el('p',otStockLocationLabel(l)+': '+q.toFixed(3)+' '+r.unit,panel);}if(mode==='journal'){const materials=window.otMaterialCore.read().items;const orders=window.otStockOrderIndex();const rows=window.otStockJournal().filter(t=>{const m=otStockMaterial(t,materials);return m&&String(m.id)===String(r.id)});for(const t of rows.slice().sort((a,b)=>String(otStockDate(b)||'').localeCompare(String(otStockDate(a)||'')))){const labels={purchase:'Закупка',stockOut:'Списание',stockMove:'Перемещение',stockReturn:'Возврат',openingStock:'Начальный остаток',supplierReturn:'Возврат поставщику',purchaseReversal:'Сторно закупки'};
- const owner=t.kind==='purchase'?orders.purchase(t):t.kind==='stockMove'?orders.transfer(t):'';
- const entry=otJournalRow(el,panel,[labels[t.kind]||'Операция',owner].filter(Boolean).join(' · '),(otStockDate(t)||'Без даты')+' · '+(t.kind==='purchase'?txStatusText(t):otSettled(t)?'Исполнено':'Ожидает')+(t.kind==='stockMove'?' · '+otStockLocationLabel(t.location)+' → '+otStockLocationLabel(t.toLocation):''),String(t.qty??'')+' '+(t.unit||''),otPostedStock(t));entry.onclick=()=>{const fresh=window.otStockJournal().find(x=>String(x.id)===String(t.id));if(!fresh)return;if(fresh.orderId!=null&&['purchase','stockOut'].includes(fresh.kind)){try{window.otOpenWarehouseOrderEntry(fresh.id);return}catch(e){alert(e.message);return}}window.otOpenWarehouseCard(fresh.id);};}if(!rows.length)el('p','Нет транзакций',panel);}}left.onclick=()=>toggle('locations');right.onclick=()=>toggle('journal');left.setAttribute('aria-expanded','false');right.setAttribute('aria-expanded','false');name.onclick=()=>window.otOpenMaterials(r.id);const menu=el('div','',box);menu.hidden=true;menu.className='ot-material-menu';const action=(label,fn)=>{const b=el('button',label,menu);b.onclick=()=>{menu.hidden=true;fn();};};action('Карточка материала',()=>window.otOpenMaterials(r.id));if(!otRefArchived(otReadDirectories(),'material',r.id)){action('Закупить материал',()=>purchaseForm(null,r.id));action('Переместить материал',()=>moveForm(r.id));const need=stockDemand.rows.find(n=>String(n.id)===String(r.id));if(need?.deficit>0&&!stockDemand.issues.length)action('Закупить по потребности',()=>purchaseForm(need));}action('Места хранения',()=>{if(mode!=='locations')toggle('locations');});action('Транзакции',()=>{if(mode!=='journal')toggle('journal');});action('Закрыть',()=>{});const more=el('button','⋮',row);more.setAttribute('aria-label','Меню '+r.name);more.onclick=()=>{menu.hidden=!menu.hidden;};name.oncontextmenu=e=>{e.preventDefault();menu.hidden=!menu.hidden;};
+ for(const r of stockRows){const material=stockMaterials.find(m=>m.id===r.id);const box=el('div','',groupHost(groupPath(material||{})));box.dataset.qty=String(r.qty);box.dataset.deficit=String(deficitByMaterial.get(String(r.id))||0);box.className='ot-material-tree';box.dataset.name=r.name.toLocaleLowerCase('ru-RU');const row=el('div','',box);row.className='ot-material-row';const left=el('button','◂',row);left.setAttribute('aria-label','Места хранения '+r.name);const name=el('button',r.name+' · '+r.qty.toFixed(3)+' '+r.unit,row);name.className='ot-material-name';name.textContent='';const materialTitle=el('span',r.name,name);materialTitle.className='ot-material-title';stockIcon(materialTitle,'M3 7l9 -4 9 4v10l-9 4 -9 -4z M3 7l9 4 9 -4 M12 11v10');const quantity=el('small',Number(r.qty.toFixed(3))+' '+r.unit,name);quantity.className=r.qty>0?'ot-stock-positive':r.qty<0?'ot-stock-negative':'ot-stock-zero';const deficit=deficitByMaterial.get(String(r.id))||0;if(deficit>0){const shortage=el('small','Дефицит: '+Number(deficit.toFixed(3))+' '+r.unit,name);shortage.className='ot-stock-negative';stockIcon(shortage,'M12 3L2 21h20z M12 9v5 M12 17v.1');}const right=el('button','▸',row);right.setAttribute('aria-label','Транзакции '+r.name);const panel=el('div','',box);panel.hidden=true;let mode='';function toggle(side){mode=mode===side?'':side;panel.replaceChildren();panel.hidden=!mode;left.setAttribute('aria-expanded',String(mode==='locations'));right.setAttribute('aria-expanded',String(mode==='journal'));if(mode==='locations'){for(const [l,q] of Object.entries(r.locations))el('p',otStockLocationLabel(l)+': '+q.toFixed(3)+' '+r.unit,panel);}if(mode==='journal'){const materials=window.otMaterialCore.read().items;const orders=window.otStockOrderIndex();
+ const rows=window.otStockJournal().filter(t=>{
+  if(!otWarehouseKinds.has(t.kind)&&t.kind!=='openingStock')return false;
+  const m=otStockMaterial(t,materials);
+  return m&&String(m.id)===String(r.id);
+ });for(const t of rows.slice().sort((a,b)=>String(otStockDate(b)||'').localeCompare(String(otStockDate(a)||'')))){const labels={purchase:'Закупка',stockOut:'Списание',stockMove:'Перемещение',stockReturn:'Возврат',openingStock:'Начальный остаток',supplierReturn:'Возврат поставщику',purchaseReversal:'Сторно закупки'};
+ const owner=t.kind==='stockMove'?orders.transfer(t):orders.purchase(t);
+ const entry=otJournalRow(el,panel,[labels[t.kind]||'Операция',owner].filter(Boolean).join(' · '),(otStockDate(t)||'Без даты')+' · '+(t.kind==='purchase'?txStatusText(t):otSettled(t)?'Исполнено':'Ожидает')+(t.kind==='stockMove'?' · '+otStockLocationLabel(t.location)+' → '+otStockLocationLabel(t.toLocation):''),String(t.qty??'')+' '+(t.unit||''),otPostedStock(t));entry.onclick=()=>{const fresh=window.otStockJournal().find(x=>String(x.id)===String(t.id));if(!fresh)return;if(fresh.orderId!=null&&['purchase','stockOut'].includes(fresh.kind)){try{window.otOpenWarehouseOrderEntry(fresh.id);return}catch(e){alert(e.message);return}}window.otOpenWarehouseCard(fresh.id);};}if(!rows.length)el('p','Нет транзакций',panel);}}left.onclick=()=>toggle('locations');right.onclick=()=>toggle('journal');left.setAttribute('aria-expanded','false');right.setAttribute('aria-expanded','false');name.onclick=()=>window.otOpenMaterials(r.id);const menu=el('div','',box);menu.hidden=true;menu.className='ot-material-menu';const action=(label,fn)=>{const b=el('button',label,menu);b.onclick=()=>{menu.hidden=true;fn();};};action('Карточка материала',()=>window.otOpenMaterials(r.id));if(!otRefArchived(otReadDirectories(),'material',r.id)){action('Закупить материал',()=>purchaseForm(null,r.id));action('Переместить материал',()=>moveForm(r.id));const need=stockDemand.rows.find(n=>String(n.id)===String(r.id));if(need?.deficit>0&&!stockDemand.issues.length)action('Закупить по потребности',()=>need.direct?demand.chooseOrder(need.id):purchaseForm(need));}action('Места хранения',()=>{if(mode!=='locations')toggle('locations');});action('Транзакции',()=>{if(mode!=='journal')toggle('journal');});action('Закрыть',()=>{});const more=el('button','⋮',row);more.setAttribute('aria-label','Меню '+r.name);more.onclick=()=>{menu.hidden=!menu.hidden;};name.oncontextmenu=e=>{e.preventDefault();menu.hidden=!menu.hidden;};
  box.dataset.id=String(r.id);
  const side=expanded.get(box.dataset.id);
  if(side)toggle(side);
