@@ -93,3 +93,48 @@ for(const mode of ['simple','extended'])test('Saved '+mode+' discount remains vi
  await expect(d.locator('[data-quote-state]')).toContainText('2 525');
  expect(await read(page)).toEqual(before);
 });
+
+for(const width of [320,360,390,430])test('Quote words fit both grids and long codes stay inside their column at '+width,async({page})=>{
+ const code='ОТКОС'+'1234567890'.repeat(4);
+ const {sheet,editor,before}=await open(page,width,o=>{
+  const draft=o.quoteDraftsV1;
+  draft.simple.push([code,'шт.',2,30]);
+  draft.extended=structuredClone(draft.simple);
+ });
+ async function check(grid,rows){
+  await expect(rows).toHaveCount(4);
+  const x=await grid.locator(':scope > *').evaluateAll(cells=>cells.map(c=>c.getBoundingClientRect().left));
+  expect(x).toHaveLength(4);
+  const issues=await rows.evaluateAll((heads,x)=>{
+   const errors=[];
+   for(const head of heads){
+    Array.from(head.children).forEach((cell,j)=>{
+     if(Math.abs(cell.getBoundingClientRect().left-x[j])>1 || cell.scrollWidth>cell.clientWidth+1)errors.push(cell.textContent);
+    });
+    const label=head.firstElementChild;
+    const text=label.lastChild;
+    if(text.textContent.startsWith('Ламинированные')){
+     const word=document.createRange();word.setStart(text,0);word.setEnd(text,'Ламинированные'.length);
+     if(word.getClientRects().length!==1)errors.push('broken word');
+    }
+   }
+   return errors;
+  },x);
+  expect(issues).toEqual([]);
+  await expect(rows.nth(1)).toContainText('Ламинированные откосы');
+  await expect(rows.last()).toContainText(code);
+ }
+ for(const name of ['Простое','Расширенное']){
+  await sheet.getByRole('button',{name,exact:true}).click();
+  await check(sheet.locator('.r06-quote-head:visible'),sheet.locator('.r06-sale-disclosure>summary:visible'));
+ }
+ // Switching forms is an unsaved change. Discard it before opening the full editor.
+ await sheet.getByRole('button',{name:'Отменить правки',exact:true}).click();
+ const d=await editor();
+ for(const name of ['Расширенное КП','Простое КП']){
+  await d.getByRole('button',{name,exact:true}).click();
+  await check(d.locator('[data-quote-draft]>div.q-grid'),d.locator('.q-sale>summary.q-grid'));
+  expect(await d.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ }
+ expect(await read(page)).toEqual(before);
+});

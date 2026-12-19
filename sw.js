@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.39-61e0eb3aae0cdd5b';
+const CACHE='otkos31-demo-v127-preview31.50.40-0baf695f3716d884';
 const ASSETS=[
  [
   "./",
-  "sha256-2QzVjOa1dpmlejsy25ozmTbX099R7tIyJLcAhnYKXDA="
+  "sha256-yF2DpocFZTbIptcsiVKbq1/mORm1K7u69IbczZfgZSA="
  ],
  [
   "icon-512.png",
@@ -170,7 +170,7 @@ const ASSETS=[
  ],
  [
   "order-planning-ui.js",
-  "sha256-HCWI5S/LLhSJGSvYse0sDrJ3w6FT7aoK71YvqE57yek="
+  "sha256-3LNyxXLbCw1etxTXA7VeuW4rNpodRaS6gzK4p7GGG+w="
  ],
  [
   "calculation-packet.js",
@@ -262,20 +262,30 @@ const ASSETS=[
  ],
  [
   "pwa-update.js",
-  "sha256-Dss1GfV9g0P/kH2sSR7QhW1NT7KZqvAOBhbNT8xC8Mw="
+  "sha256-aru9vN9uzILywbpISmNBYGyI3eeskoK4c8ISEmGZzVA="
  ]
 ];
 const ROOT=new URL('./',self.registration.scope).href;
 const URLS=new Set(ASSETS.map(([p])=>new URL(p,ROOT).href));
-async function verified(response, integrity) {
+async function verified(response, integrity, progress) {
  if (!response || !response.ok) throw Error(response ? 'HTTP ' + response.status : 'Нет файла');
- const bytes = await response.clone().arrayBuffer();
+ const copy = response.clone();
+ // Keep slow, progressing downloads alive. The original response stays intact for Cache Storage.
+ const body = progress && copy.body && typeof TransformStream==='function' ? new Response(copy.body.pipeThrough(new TransformStream({
+  transform(chunk,stream) { progress(); stream.enqueue(chunk); }
+ }))) : copy;
+ const bytes = await body.arrayBuffer();
  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
  if ('sha256-' + btoa(String.fromCharCode(...digest)) !== integrity) throw Error('Содержимое отличается от сборки');
  return response;
 }
-async function storeAsset(cache, prior, [path,integrity]) {
+async function storeAsset(cache, prior, [path,integrity], resume) {
  const url = new URL(path,ROOT);
+ // A previous attempt at this exact release may have stopped mid-install.
+ // Never trust a partial cache just because its name matches.
+ if (resume) {
+  try { await verified(await cache.match(url),integrity); return; } catch {}
+ }
  // Reuse only bytes verified against the NEW release, including on an intermittent connection.
  if (prior) {
   let existing;
@@ -285,11 +295,22 @@ async function storeAsset(cache, prior, [path,integrity]) {
  for (let attempt=0;attempt<2;attempt++) {
   const request = new URL(url);
   if (attempt) request.searchParams.set('ot_release',CACHE);
+  const controller = new AbortController();
+  let timer;
+  const progress = () => {
+   clearTimeout(timer);
+   timer = setTimeout(()=>controller.abort(),12000);
+  };
   try {
-   const response = await fetch(request,{cache:'no-store',credentials:'same-origin'});
-   await cache.put(url,await verified(response,integrity));
+   progress();
+   const response = await fetch(request,{cache:'no-store',credentials:'same-origin',signal:controller.signal});
+   progress();
+   await verified(response,integrity,progress);
+   clearTimeout(timer);
+   await cache.put(url,response);
    return;
   } catch (error) { if (attempt) throw Error(path+' — '+error.message); }
+  finally { clearTimeout(timer); }
  }
 }
 self.addEventListener('install',event=>event.waitUntil((async()=>{
@@ -297,9 +318,10 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
   const names = await caches.keys();
   const previous = names.filter(name=>name.startsWith('otkos31-demo-v') && name!==CACHE).at(-1);
   const prior = previous ? await caches.open(previous) : null;
+  const resume = names.includes(CACHE);
   const cache = await caches.open(CACHE);
   for (let i=0;i<ASSETS.length;i+=4) {
-   await Promise.all(ASSETS.slice(i,i+4).map(asset=>storeAsset(cache,prior,asset)));
+   await Promise.all(ASSETS.slice(i,i+4).map(asset=>storeAsset(cache,prior,asset,resume)));
   }
  } catch (error) {
   const clients = await self.clients.matchAll({type:'window',includeUncontrolled:true});

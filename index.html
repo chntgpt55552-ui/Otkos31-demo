@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.39';
+window.otVersion = '127-preview31.50.40';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -13140,6 +13140,8 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r06-line-tools{scroll-margin-bottom:118px}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r05-q-advance{scroll-margin-bottom:118px}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r06-sale-disclosure>summary{scroll-margin-bottom:130px}
+#ot-order-card.r06 #oc-sheet[data-calculator-part=quote] :is(.r06-quote-head,.r06-sale-disclosure>.r05-heading){grid-template-columns:minmax(min(42%,120px),1.35fr) minmax(0,.66fr) minmax(0,.9fr) minmax(0,1.02fr)}
+#ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r06-sale-disclosure .r06-name{overflow-wrap:anywhere;word-break:normal;hyphens:manual}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .cc-actions .cc-note[data-quote-only]{display:none}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r05-quote-mode{scroll-margin-top:6px}
 #ot-order-card.r06 #oc-sheet[data-calculator-part=quote] .r05-q-advance input{scroll-margin-bottom:130px}

@@ -63,8 +63,29 @@
  let changed = false;
  let controller = sw.controller;
  let requested = null;
+ let registration = null;
+ let retryTimer;
+ let autoRetried = false;
+ const watched = new WeakSet();
  const readyLabel = () => { button.textContent = 'Обновить'; button.title = 'Доступна новая версия'; };
+ const currentLabel = () => { button.textContent = '↻'; button.title = 'Проверить обновления'; };
+ function failed() {
+  // A failed first install can remove its registration. Never reuse that
+  // handle or a rejected register() promise on the next tap.
+  registration = null;
+  if (changed) return;
+  button.textContent = 'Повторить';
+  button.title = sw.controller ? 'Обновление не загружено. Повторить' : 'Офлайн-режим не готов. Повторить загрузку';
+  if (!sw.controller && navigator.onLine && !autoRetried) {
+   autoRetried = true;
+   retryTimer = setTimeout(resume,1500);
+  }
+ }
  sw.addEventListener('controllerchange', () => {
+  if (!controller && sw.controller) {
+   clearTimeout(retryTimer);
+   currentLabel();
+  }
   if (controller && sw.controller !== controller) {
    changed = true;
    if (requested === sw.controller) location.reload();
@@ -74,19 +95,40 @@
  });
  function watch(reg) {
   const worker = reg.installing;
-  if (worker) worker.addEventListener('statechange', () => {
-   if (worker.state === 'installed' && sw.controller) readyLabel();
-  });
+  if (worker && !watched.has(worker)) {
+   watched.add(worker);
+   worker.addEventListener('statechange', function installing() {
+    if (worker.state === 'installing') return;
+    worker.removeEventListener('statechange',installing);
+    if (worker.state === 'installed' && sw.controller) readyLabel();
+    if (worker.state === 'redundant' && !reg.waiting && (!reg.installing || reg.installing===worker)) failed();
+   });
+  }
   if (reg.waiting) readyLabel();
  }
- const registration = sw.register('./sw.js',{updateViaCache:'none'}).then(reg => {
-  reg.addEventListener('updatefound', () => watch(reg));
-  watch(reg);
-  return reg;
- });
- registration.catch(() => { button.title = 'Не удалось зарегистрировать обновления'; });
+ function register() {
+  if (registration) return registration;
+  clearTimeout(retryTimer);
+  registration = sw.register('./sw.js',{updateViaCache:'none'}).then(reg => {
+   if (!watched.has(reg)) {
+    watched.add(reg);
+    reg.addEventListener('updatefound', () => watch(reg));
+   }
+   watch(reg);
+   return reg;
+  });
+  registration.catch(failed);
+  return registration;
+ }
+ function resume() {
+  if (!registration && navigator.onLine) register();
+ }
+ register();
+ window.addEventListener('online',resume);
  document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && navigator.onLine) registration.then(reg => reg.update()).catch(() => {});
+  if (document.hidden || !navigator.onLine) return;
+  if (!registration) resume();
+  else registration.then(reg => !reg.installing && reg.update()).catch(() => {});
  });
 
  function until(worker, event, check) {
@@ -119,15 +161,19 @@
  button.onclick = async () => {
   button.disabled = true;
   try {
-   const reg = await registration;
+   const reg = await register();
    if (!changed && !reg.waiting) {
     if (!navigator.onLine) throw Error('Нет подключения к интернету');
-    await reg.update();
+    if (!reg.installing && reg.active) await reg.update();
     const worker = reg.installing;
     if (worker) await until(worker,'statechange',() => ['installed','activating','activated'].includes(worker.state));
+    if (!reg.active && !reg.waiting) throw Error('Установка не завершена. Повторите загрузку.');
    }
+   // The very first installation claims the open page without a version
+   // switch. It needs neither a backup nor an activation confirmation.
+   if (!sw.controller && !changed) await until(sw,'controllerchange',()=>!!sw.controller);
    const waiting = reg.waiting;
-   if (!waiting && !changed) { alert('Установлена актуальная версия'); return; }
+   if (!waiting && !changed) { currentLabel(); alert('Установлена актуальная версия'); return; }
    let targetSchema = 1;
    const requiredSchema = () => Math.max(
     window.otUpdateDataSchema(localStorage.getItem(primary)),
