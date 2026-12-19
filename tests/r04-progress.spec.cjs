@@ -407,3 +407,32 @@ test('R06 chooses work units without a second stage or inferred construction cou
  await expect(fact(other)).toHaveAttribute('max','3');
  expect(await read(page)).toEqual(after);
 });
+
+test('Saving a comment keeps collapsed cumulative entries for separate jobs after partial performance',async({page})=>{
+ const {panel,white,other,form}=await open(page);
+ await fact(white).nth(1).fill('1');
+ await stage(white);
+ await form.getByLabel('Бригада',{exact:true}).selectOption('crew');
+ page.once('dialog',d=>d.accept());
+ await form.getByRole('button',{name:'Подтвердить и начислить'}).tap();
+ await expect(form).toHaveCount(0);
+ const before=await read(page);
+ await panel.locator('[data-progress-unit=metres]').tap();
+ await panel.getByRole('button',{name:'Накопительно'}).tap();
+ await fact(white).nth(1).fill('9');
+ await fact(other).fill('1,25');
+ await panel.locator(':scope > summary').tap();
+ await expect(panel).not.toHaveAttribute('open','');
+ await page.locator('#oc-tab-overview').tap();
+ await page.locator('#oc-order-note').fill('Сверить проёмы');
+ await page.locator('#oc-note-save').tap();
+ await expect(page.locator('#oc-note-message')).toContainText('сохранено');
+ await page.locator('#oc-console [data-view=progress]').tap();
+ await expect(fact(white).nth(1)).toHaveValue('9');
+ await expect(fact(other)).toHaveValue('1,25');
+ await expect(panel.locator('[data-progress-unit=metres]')).toHaveAttribute('aria-pressed','true');
+ await expect(panel.getByRole('button',{name:'Накопительно'})).toHaveAttribute('aria-pressed','true');
+ await stage(white);
+ await expect(form.getByLabel('Объём работ за этап')).toHaveValue('4.5');
+ expect((await read(page)).journal).toEqual(before.journal);
+});

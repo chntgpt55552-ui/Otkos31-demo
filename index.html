@@ -2354,8 +2354,12 @@ function otKeepProgressDraft(redraw){
   if(entry.input.value!=='')values.set(key(entry),entry.input.value);
  }
  redraw();
+ if(activeOrder!==id||database.journal!==journal)return;
+ // The detailed view can have live inputs inside a collapsed disclosure.
+ // Rebuild its fields without opening it or waiting for the next toggle.
+ if(!panel.factMode)panel.ensureProgressRows();
  const after=panel.factMode;
- if(activeOrder!==id||database.journal!==journal||!after||after===before||before.unit!==after.unit)return;
+ if(!after||after===before||before.unit!==after.unit)return;
  if(before.cumulative)panel.querySelector('.r04-fact-mode button:last-child')?.click();
  if(before.cumulative!==after.cumulative)return;
  for(const entry of after.fields){
@@ -3992,8 +3996,8 @@ function showOrderCard({id}, captureScroll = true){
  selector.hidden=figures.hidden=!hasWork;
  workProgress.replaceChildren(heading,selector,figures,guide,workRows);
  drawProgress();
- workProgress.ontoggle=()=>{
-  if(!workProgress.open||workRows.childElementCount)return;
+ workProgress.ensureProgressRows=()=>{
+  if(workRows.childElementCount)return;
   if(workPreview.plan&&!workLocked)otShowPlanAction(workRows,o,workPreview);
   else if(!hasWork)otWorkPreparation(workRows,workPreview,measured,workLocked,measureSummary);
   else if(!workLocked)otMissingStockHint(workRows,tx.filter(t=>String(t.orderId)===String(o.id)));
@@ -4007,7 +4011,8 @@ function showOrderCard({id}, captureScroll = true){
   });
   if(workLocked&&output.querySelector('[data-stage-payment-id]'))guide.textContent='Работы сданы. Отметьте выплату за этап.';
  };
- if(workProgress.open)workProgress.ontoggle();
+ workProgress.ontoggle=()=>{if(workProgress.open)workProgress.ensureProgressRows();};
+ if(workProgress.open)workProgress.ensureProgressRows();
  const confirmedBudget=tx.find(t=>t.constructorBudgetV1&&String(t.orderId)===String(o.id))?.constructorBudgetV1;
  const planSummary=$('oc-profit');
  $('r06-count').textContent=children.length+' '+({one:'подпроект',few:'подпроекта',many:'подпроектов'}[new Intl.PluralRules('ru').select(children.length)]||'подпроектов');
@@ -4748,7 +4753,11 @@ function otSavePassport(patch,extra=[],journal=database.journal){if(['customerGr
  if(before&&after&&extra.length===0&&journal===database.journal&&Object.keys(patch).every(k=>['name','address','comment','parent'].includes(k))&&JSON.stringify(before)!==JSON.stringify(after)){
  next.projectActions=[...(database.projectActions||[]),{id:crypto.randomUUID(),date:new Date().toISOString(),action:'Редактирование',orderId:before.id,name:after.name,before:structuredClone(before),after:structuredClone(after)}];
  }
- commitDatabase(next);database=next;const y=window.scrollY;showOrderCard({id:activeOrder},false);window.scrollTo(0,y);}
+ // A note must not freeze or reprice historical stock issues. Other passport
+ // actions can intentionally supply a replacement journal (e.g. measurements).
+ const noteOnly=journal===database.journal&&!extra.length&&Object.keys(patch).length===1&&Object.hasOwn(patch,'comment');
+ commitDatabase(next,{preserveJournal:noteOnly});database=next;
+ const y=window.scrollY;showOrderCard({id:activeOrder},false);window.scrollTo(0,y);}
 function otPartyProfile(name){return (otReadDirectories().partyProfiles||[]).find(x=>otArchiveKey(x.name)===otArchiveKey(name))}
 function otPartySave(p){const d=otReadDirectories();d.partyProfiles=(d.partyProfiles||[]).filter(x=>x.id!==p.id);d.partyProfiles.push(p);d.counterparty=otDirectoryValues('counterparty',[p.name]);window.otStorage.setItem(otDirectoryKey,JSON.stringify(d))}
 function otPartyEdit(name,done){const old=otPartyProfile(name);const p=structuredClone(old||{id:crypto.randomUUID(),name,type:'Физическое лицо',staff:[]});const dialog=document.createElement('dialog');dialog.className='oc-picker';const add=(tag,t)=>{const e=document.createElement(tag);e.textContent=t;dialog.append(e);return e};add('h3',name);const type=add('select','');for(const v of ['Физическое лицо','ИП','Организация'])type.add(new Option(v,v));type.value=p.type;const inputs={};for(const [k,l] of [['phone','Телефон'],['email','Электронная почта'],['address','Адрес'],['inn','ИНН'],['kpp','КПП'],['ogrn','ОГРН / ОГРНИП'],['bank','Банк'],['account','Расчётный счёт'],['bik','БИК'],['comment','Комментарий']]){add('label',l);const e=add('input','');e.value=p[k]||'';inputs[k]=e}const save=()=>{p.type=type.value;for(const k in inputs)p[k]=inputs[k].value;otPartySave(p)};const call=document.createElement('a');call.className='oc-call';call.textContent='☎ Позвонить';call.href='tel:'+String(p.phone||'').replace(/[^0-9+]/g,'');if(p.phone)dialog.append(call);add('h3','Сотрудники / представители');for(const c of p.staff){if(c.phone){const a=add('a','☎ '+c.name);a.className='oc-call';a.href='tel:'+c.phone.replace(/[^0-9+]/g,'')}add('button',c.name+' · '+c.role).onclick=()=>{try{save();dialog.close();otStaffEdit(name,c.id,()=>otPartyEdit(name,done))}catch(e){alert(e.message)}}}add('button','+ Сотрудник').onclick=()=>{try{save();dialog.close();otStaffEdit(name,null,()=>otPartyEdit(name,done))}catch(e){alert(e.message)}};add('button','Сохранить').onclick=()=>{try{save();dialog.close();done?.()}catch(e){alert(e.message)}};add('button','Отмена').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal()}

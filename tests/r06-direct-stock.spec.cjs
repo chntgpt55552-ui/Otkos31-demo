@@ -218,3 +218,21 @@ test('P0 no backdated issue, supplier return or reversal may consume an earlier 
  await page.reload();expect(await read(page)).toEqual(before);
  await post(page,sill,'after-return','a',1,'2026-01-07');
 });
+
+test('Saving a comment keeps historical stock amounts without a frozen cost',async({page})=>{
+ const receipt=purchase(foam,'receipt',null,2,100);
+ delete receipt.procurementOrderIdV1;
+ const issue={id:'legacy',kind:'stockOut',orderId:'a',done:true,paid:false,qty:1,price:80,amount:80,location,
+  date:'2026-01-04',name:foam.name,materialId:foam.id,unit:foam.unit,materialBaseUnit:foam.unit,materialFactor:1};
+ await open(page,foam,[receipt,issue]);
+ await page.locator('[data-orders-open=a]').click();
+ const before=await read(page);
+ expect(before.find(t=>t.id===issue.id)).toEqual(issue);
+ await page.locator('#r06-pass>summary').click();
+ await page.locator('#oc-order-note').fill('Только заметка');
+ await page.locator('#oc-note-save').click();
+ await expect(page.locator('#oc-note-message')).toContainText('сохранено');
+ expect(await read(page)).toEqual(before);
+ await page.reload();
+ expect(await read(page)).toEqual(before);
+});
