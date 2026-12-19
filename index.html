@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.36';
+window.otVersion = '127-preview31.50.37';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2152,7 +2152,7 @@ function otProtectStagedWages(previous, next){
    throw Error(otStageWageRequired);
  }
 }
-function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = null, preserveJournal = false, preserveRecoverySnapshot = false, reviewStockEdit = false} = {}){
+function commitDatabase(next, {allowBrigadeMigration = false, migrateStockCosts = false, cuttingLedger = null, preserveJournal = false, preserveRecoverySnapshot = false, reviewStockEdit = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
  validateWindowVariants(next);
  if (storageRecovery === 'blocked') throw Error('Сохранённые данные повреждены. Требуется восстановление.');
@@ -2195,7 +2195,8 @@ function commitDatabase(next, {allowBrigadeMigration = false, cuttingLedger = nu
  // A draft-only edit must not fill in legacy stock valuations as a side effect.
  if (!preserveJournal && window.otStockReport && window.otMaterialCore) {
   const materials = window.otMaterialCore.read().items;
-  const stock=window.otFreezeStockCosts(candidate.journal, database.journal, materials);
+  if(migrateStockCosts&&!otSameData(candidate.journal,database.journal))throw Error('Сверку старых списаний выполняйте отдельно.');
+  const stock=window.otFreezeStockCosts(candidate.journal, database.journal, materials, {migrateStockCosts});
   // Direct valuation flags are frozen after the initial schema calculation.
   candidate.schemaVersion=otRequiredDatabaseSchema(candidate);
   if(stock.mayUseRemnants||cuttingLedger){
@@ -2335,13 +2336,13 @@ function otBindOrderNote(order){
   if(controls.hidden||note.readOnly)return;
   try{
    if(database!==base||currentOrder()!==order)throw Error('Карточка изменилась. Скопируйте примечание и откройте заказ снова.');
-   otKeepProgressDraft(()=>otSavePassport({comment:note.value.trim()}));
+   otSavePassport({comment:note.value.trim()});
    $('oc-note-message').textContent='Примечание сохранено';
   }catch(error){status.textContent=error.message;}
  };
  update();
 }
-// Only for in-place note and calculation redraws. Posting and leaving the
+// Only for in-place card redraws. Posting a stage and leaving the
 // order own their own draft lifecycle. Nothing here is written to storage.
 function otKeepProgressDraft(redraw){
  const panel=$('oc-progress'),before=panel.factMode;
@@ -4404,6 +4405,7 @@ function otJointQuoteOpen(rootId){
  const clientQuote=()=>{
   if(!displayed)throw Error('Откройте КП');
   const {project,version,rows,vat,total,sources}=displayed;
+  for(const source of sources??[])window.OtOrderPlanning.quotePayment.validate(source.quote);
   const conditions=(sources??[]).map(s=>({name:s.name,conditions:window.OtOrderPlanning.customerConditions(s.quote)}))
    .filter(s=>Object.keys(s.conditions).length);
   return {project,version,rows:rows.map(r=>[...r]),vat,total,...(conditions.length?{customerConditionsByProjectV1:conditions}:{})};
@@ -4753,11 +4755,12 @@ function otSavePassport(patch,extra=[],journal=database.journal){if(['customerGr
  if(before&&after&&extra.length===0&&journal===database.journal&&Object.keys(patch).every(k=>['name','address','comment','parent'].includes(k))&&JSON.stringify(before)!==JSON.stringify(after)){
  next.projectActions=[...(database.projectActions||[]),{id:crypto.randomUUID(),date:new Date().toISOString(),action:'Редактирование',orderId:before.id,name:after.name,before:structuredClone(before),after:structuredClone(after)}];
  }
- // A note must not freeze or reprice historical stock issues. Other passport
- // actions can intentionally supply a replacement journal (e.g. measurements).
- const noteOnly=journal===database.journal&&!extra.length&&Object.keys(patch).length===1&&Object.hasOwn(patch,'comment');
- commitDatabase(next,{preserveJournal:noteOnly});database=next;
- const y=window.scrollY;showOrderCard({id:activeOrder},false);window.scrollTo(0,y);}
+ // Some passport actions supply a new work journal (e.g. measurements).
+ const sameJournal=journal===database.journal&&!extra.length;
+ commitDatabase(next,{preserveJournal:sameJournal});database=next;
+ const y=window.scrollY,redraw=()=>showOrderCard({id:activeOrder},false);
+ if(sameJournal)otKeepProgressDraft(redraw);else redraw();
+ window.scrollTo(0,y);}
 function otPartyProfile(name){return (otReadDirectories().partyProfiles||[]).find(x=>otArchiveKey(x.name)===otArchiveKey(name))}
 function otPartySave(p){const d=otReadDirectories();d.partyProfiles=(d.partyProfiles||[]).filter(x=>x.id!==p.id);d.partyProfiles.push(p);d.counterparty=otDirectoryValues('counterparty',[p.name]);window.otStorage.setItem(otDirectoryKey,JSON.stringify(d))}
 function otPartyEdit(name,done){const old=otPartyProfile(name);const p=structuredClone(old||{id:crypto.randomUUID(),name,type:'Физическое лицо',staff:[]});const dialog=document.createElement('dialog');dialog.className='oc-picker';const add=(tag,t)=>{const e=document.createElement(tag);e.textContent=t;dialog.append(e);return e};add('h3',name);const type=add('select','');for(const v of ['Физическое лицо','ИП','Организация'])type.add(new Option(v,v));type.value=p.type;const inputs={};for(const [k,l] of [['phone','Телефон'],['email','Электронная почта'],['address','Адрес'],['inn','ИНН'],['kpp','КПП'],['ogrn','ОГРН / ОГРНИП'],['bank','Банк'],['account','Расчётный счёт'],['bik','БИК'],['comment','Комментарий']]){add('label',l);const e=add('input','');e.value=p[k]||'';inputs[k]=e}const save=()=>{p.type=type.value;for(const k in inputs)p[k]=inputs[k].value;otPartySave(p)};const call=document.createElement('a');call.className='oc-call';call.textContent='☎ Позвонить';call.href='tel:'+String(p.phone||'').replace(/[^0-9+]/g,'');if(p.phone)dialog.append(call);add('h3','Сотрудники / представители');for(const c of p.staff){if(c.phone){const a=add('a','☎ '+c.name);a.className='oc-call';a.href='tel:'+c.phone.replace(/[^0-9+]/g,'')}add('button',c.name+' · '+c.role).onclick=()=>{try{save();dialog.close();otStaffEdit(name,c.id,()=>otPartyEdit(name,done))}catch(e){alert(e.message)}}}add('button','+ Сотрудник').onclick=()=>{try{save();dialog.close();otStaffEdit(name,null,()=>otPartyEdit(name,done))}catch(e){alert(e.message)}};add('button','Сохранить').onclick=()=>{try{save();dialog.close();done?.()}catch(e){alert(e.message)}};add('button','Отмена').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal()}
@@ -9234,7 +9237,11 @@ let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):
  try{commitDatabase({...database,journal:candidate});database.journal=candidate}
  catch(e){database.journal=previousJournal;state.tx=snapshot;$('az-error').textContent='Ошибка сохранения: '+e.message;return}
  state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));
- closeTransaction();renderOrders();render()}}
+ // Capture the unchanged work inputs after committing the receipt. The
+ // journal identity guard inside otKeepProgressDraft still covers the redraw.
+ const finish=()=>{closeTransaction();renderOrders();render();};
+ if(kind==='payment'&&editor.cardPayment)otKeepProgressDraft(finish);else finish();
+}}
 // Keep the amount, quantity and unit price consistent in the transaction editor.
 document.getElementById('az-modal').addEventListener('input',e=>{
  if(['az-name','az-person','az-unit','az-qty','az-wage-rate','az-wage-recipient-mode','az-brigade-name','az-brigade-size','az-brigade-members','az-brigade-split-mode','az-brigade-shares'].includes(e.target.id))otRefreshWagePreview();
@@ -10298,15 +10305,26 @@ window.otMigrateHistoricalCosts = () => {
  const recovered = otRecoverStockCosts(journal, report);
  if (recovered.length) {
   const next = {...database, journal:structuredClone(database.journal)};
-  commitDatabase(next);
+  commitDatabase(next,{migrateStockCosts:true});
   database = next;
   window.otRenderFinance();
   renderOrders();
  }
  return {recovered, issues:report.issues};
 };
-window.otValidateFinancialJournal = journal => {
- financialSummary(journal);
+window.otValidateFinancialJournal = (journal,orders=[]) => {
+ financialSummary(journal,orders);
+ // In a restored snapshot an open project can have closed children.
+ // Customer debt belongs to the settlement root, wages to the actual order.
+ const byId=new Map(orders.map(o=>[String(o.id),o]));
+ for(const order of orders){
+  if(order.status!=='Закрыто')continue;
+  const id=String(order.id);
+  if(otSettlementProject(id,byId)===id&&financialSummary(otReceivableScope(id,{orders,journal}).entries,orders).receivable>0)
+   throw Error('Закрытый проект содержит долг заказчика: '+order.name);
+  if(financialSummary(journal.filter(t=>String(t.orderId)===id)).obligations>0)
+   throw Error('В закрытом заказе есть неоплаченные обязательства: '+order.name);
+ }
  return otAccountReport(journal).issues;
 };
 window.otDatabaseSnapshot = () => structuredClone(database);
@@ -10437,13 +10455,19 @@ function otValidateBackupAmounts(entries){
   if(t.date!=null&&t.date!==''&&!otDateValid(t.date))
    throw Error('Некорректная дата операции: '+t.id);
   const wage=t.done===true&&window.OtOrderFinanceBreakdown.isStageWage(t);
-  const payment=t.kind==='payment'&&otSettled(t);
-  if(!wage&&!payment)continue;
+  const payment=(t.kind==='payment'||t.kind==='salaryPay')&&otSettled(t);
+  const issue=t.kind==='stockOut'&&t.done===true&&t.stockCost!=null;
+  if(!wage&&!payment&&!issue&&t.kind!=='accrual')continue;
   const hasAmount=t.amount!=null&&t.amount!=='';
   const terms=t.qty!=null&&t.qty!==''&&t.price!=null&&t.price!=='';
   if(!hasAmount&&!terms)throw Error('Нет суммы операции: '+t.id);
   const cents=hasAmount?otExactCents(t.amount):otLineCents(t);
   if(cents<0||payment&&cents===0)throw Error('Некорректная сумма операции: '+t.id);
+  if(issue){
+   // A frozen issue is a total, not a unit price. Never reprice at today's average.
+   if(cents!==otExactCents(t.stockCost))throw Error('Сумма списания не совпадает с себестоимостью: '+t.id);
+   continue;
+  }
   // Older payments may only contain an amount. For a stage use the
   // historical rate on that entry, never the current directory tariff.
   if(!terms)continue;
@@ -10451,7 +10475,7 @@ function otValidateBackupAmounts(entries){
   const legacy=Math.round(Number(t.qty)*Number(t.price)*100);
   if(!(Number(t.qty)>0)||Number(t.price)<0||
      (wage?cents!==calculated&&cents!==legacy:Math.abs(cents-legacy)>1))
-   throw Error((wage?'Начисление за этап':'Платёж')+' не соответствует количеству и цене: '+t.id);
+   throw Error((wage?'Начисление за этап':payment?'Платёж':'Стоимость работ')+' не соответствует количеству и цене: '+t.id);
  }
 }
 function otPrepareBackup(payload) {
@@ -10497,7 +10521,7 @@ function otPrepareBackup(payload) {
   }
  }
  if (issues.length) throw Error(issues.slice(0,5).join('; '));
- const cashIssues = window.otValidateFinancialJournal(db.journal);
+ const cashIssues = window.otValidateFinancialJournal(db.journal,db.orders);
  if (cashIssues.length) throw Error('Некорректные денежные операции: ' + cashIssues.join(', '));
  return {database:otNormalizeOrderParents(db), directories, treeUI, wageTariffs, cuttingLedger};
 }
@@ -10879,7 +10903,7 @@ function otDirectTransfer(owners,t,q,balance,posting) {
  }
 }
 
-function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new Set(),newMoves = new Set(),pendingMoves = new Set()} = {}) {
+function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new Set(),newMoves = new Set(),pendingMoves = new Set(),throughDate = null} = {}) {
  const rows = new Map(), issues = [], costs = new Map(), returnedToStock = new Map(), undated = new Set();
  const directStock = otDirectStockIndex(journal,materials);
  // Keep legacy custody discrepancies as diagnostics, not replay errors.
@@ -10897,6 +10921,8 @@ function otStockReport(journal, materials, {unfrozen = new Set(),newIssues = new
   });
  }).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
  for (const {entry:t,date,part} of sorted) {
+  // Apply the cutoff after expanding partial receipts, in posting order.
+  if(throughDate&&date>throughDate)continue;
   const id = String(t.id);
   if (!otPostedStock(t) && !otSupplierKinds.has(t.kind)) {
    // A pending transfer reserves nothing. Capture an unambiguous owner at
@@ -11140,7 +11166,7 @@ function otRecoverStockCosts(journal, report, eligible = () => true) {
  return recovered;
 }
 
-function otFreezeStockCosts(journal, previous, materials) {
+function otFreezeStockCosts(journal, previous, materials, {migrateStockCosts=false}={}) {
  const prior = new Map(previous.map(t => [String(t.id), t]));
  const unfrozen = new Set(),newIssues=new Set(),newMoves=new Set(),pendingMoves=new Set();
  let postedStockChanged = false;
@@ -11202,13 +11228,10 @@ function otFreezeStockCosts(journal, previous, materials) {
   claim.entry.stockCost = claim.cost / 100;
   claim.entry.valuationDifference = (claim.credit - claim.cost) / 100;
  }
- const eligible = t => {
-  if (!prior.get(String(t.id))?.done) return true;
-  if(report.directStock.has(otStockMaterial(t,materials)?.id))return false;
-  const id = String(t.id);
-  return !historic.issues.length && historic.costs.has(id) && historic.costs.get(id) === report.costs.get(id);
- };
- const recovered = new Set(otRecoverStockCosts(journal, report, eligible));
+ // A matching replay cost is not permission to revalue an old posting.
+ // Only the explicit, standalone migration may fill historical costs.
+ const recovered = new Set(otRecoverStockCosts(journal, report,
+  t=>migrateStockCosts||newIssues.has(String(t.id))));
  for (const t of journal) {
   const id = String(t.id);
   if (t.kind === 'stockOut' && t.done && !prior.get(id)?.done && !recovered.has(id)) {
@@ -11468,17 +11491,24 @@ function moveForm(materialId=null){
   return control;
  }
  const mat=field('Материал','select'), unit=field('Единица','select');
- const direct=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items).directStock;
  let owner;
  for(const m of materials)mat.add(new Option(m.name,m.id));
  function refresh(){
   unit.replaceChildren();
   const material=materials.find(m=>m.id===mat.value);
   if(material)for(const u of window.otMaterialCore.units(material))unit.add(new Option(u.name,u.name));
+  refreshOwners();
+ }
+ function refreshOwners(){
   if(owner){owner.labels[0].remove();owner.remove();owner=null;}
-  const balances=direct.get(material?.id);
+  const material=materials.find(m=>m.id===mat.value);
+  if(!material||!otDateValid(date.value))return;
+  let from;
+  try{from=source();}catch{return;}
+  const report=window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items,{throughDate:date.value});
+  const balances=report.directStock.get(material.id);
   if(!balances)return;
-  const available=[...balances].filter(([,v])=>v.qty>0);
+  const available=[...balances].filter(([,v])=>v.locations[from]>0);
   if(available.length<2)return;
   owner=field('Заказ закупки','select');
   const caption=owner.previousElementSibling;
@@ -11486,22 +11516,26 @@ function moveForm(materialId=null){
   owner.add(new Option('Выберите заказ',''));
   for(const [id,v] of available){
    const name=id==null?'Без заказа':window.otStockOrderInfo(id)?.name||'Заказ '+id;
-   owner.add(new Option(name+' · '+Number(v.qty.toFixed(8))+' '+material.unit,JSON.stringify(id)));
+   owner.add(new Option(name+' · '+Number(v.locations[from].toFixed(8))+' '+material.unit,JSON.stringify(id)));
   }
   unit.after(caption,owner);
  }
  if(materials.some(m=>m.id===materialId))mat.value=materialId;
  mat.onchange=refresh;
- refresh();
  const qty=field('Количество','number');
  qty.step='any';
- const source=otStockLocationPicker(field('Откуда','text'),'Откуда',false,OtObjectStock.endpoint({type:'main'}));
+ const sourceInput=field('Откуда','text'),sourceId=sourceInput.id;
+ const source=otStockLocationPicker(sourceInput,'Откуда',false,OtObjectStock.endpoint({type:'main'}));
  const destination=otStockLocationPicker(field('Куда','text'),'Куда',true,'');
  const date=field('Дата','date');
  date.value=new Date().toLocaleDateString('sv-SE');
  const status=field('Статус','select');
  status.add(new Option('Не исполнено','pending'));
  status.add(new Option('Исполнено','done'));
+ date.oninput=refreshOwners;
+ document.getElementById(sourceId).addEventListener('change',refreshOwners);
+ sourceInput.oninput=refreshOwners;
+ refresh();
  const msg=el('p','Перемещение не изменяет деньги и общую стоимость склада.',box);
  el('button','✓ Сохранить',box).onclick=()=>{
   try{

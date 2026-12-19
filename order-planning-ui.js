@@ -407,6 +407,9 @@ function open(ctx,initial){
  }
  function saveQuote(patch={},nextDraft=draft){
   checkQuote();
+  const lines=nextDraft?.[nextDraft.mode];
+  if(lines?.length&&model.quotePayment.suffix.test(nextDraft.customerPaymentTermsV1??''))
+   model.quote(lines,nextDraft);
   const withPricing=Object.hasOwn(patch,'pricingScenarioV1')||undoPricing;
   if(withPricing)checkPricing();
   if(undoPricing&&!Object.hasOwn(patch,'pricingScenarioV1'))patch={...patch,pricingScenarioV1:pricingBook};
@@ -1066,7 +1069,7 @@ function open(ctx,initial){
  // when it describes the active rate. The pricing engine still takes one fee.
  const feeParts=model.commissionRates;
  function feeAmounts(parts,finance){
-  const first=Math.round(shared.lineCents(1,finance.revenue)*parts[0].rate/100);
+  const first=model.commissionCents(shared.lineCents(1,finance.revenue),parts[0].rate);
   return parts.map((p,i)=>({...p,amountCents:i?shared.lineCents(1,finance.fee)-first:first}));
  }
  function renderPricing(){
@@ -1891,6 +1894,7 @@ function open(ctx,initial){
    return offer;
   }
   function customerQuote(source=selectedQuote()){
+   model.quotePayment.validate(source);
    const assignments=currentForms();
    return assignments&&form.value==='simple'?model.customerQuoteForms(source,assignments).simple:source;
   }

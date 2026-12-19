@@ -4,28 +4,7 @@
 window.OtR05Quote=(()=>{
  'use strict';
  const key='customerPaymentTermsV1';
- const suffix=/(?:^|\r?\n)Предоплата по КП — (\d{1,14}(?:,\d{1,12})?) (%|₽)\.$/u;
- const decimal=(n,places)=>{
-  const digits=String(n).padStart(places+1,'0');
-  return (digits.slice(0,-places)+','+digits.slice(-places)).replace(/0+$/,'').replace(/,$/,'');
- };
- function amount(text,unit){
-  const raw=text.trim().replace('.',',');
-  if(!raw)return null;
-  const [whole,fraction='']=raw.split(',');
-  const places=unit==='%'?12:2;
-  if(!/^\d{1,14}(?:,\d*)?$/.test(raw)||fraction.length>places)
-   throw Error(unit==='%'?'Введите предоплату от 0 до 100%.':'Укажите предоплату в рублях с точностью до копейки.');
-  const value=BigInt(whole+fraction.padEnd(places,'0'));
-  if(unit==='%'&&value>100000000000000n)throw Error('Предоплата не может превышать 100%.');
-  if(value>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Проверьте размер предоплаты.');
-  return {value,label:decimal(value,places)};
- }
- function paid(part,unit,cents){
-  if(!part)return null;
-  // Half a kopeck always rounds up, e.g. 4.1% of 10 005 ₽ = 410.21 ₽.
-  return unit==='₽'?Number(part.value):Number((BigInt(cents)*part.value+50000000000000n)/100000000000000n);
- }
+ const {suffix,decimal,amount,paid}=window.OtOrderPlanning.quotePayment;
  function mount({host,body,before,work,editable,refresh,button,el,money,rub,switchMode,activeMode}){
   const draft=work.quoteDraftsV1;
   const shared=window.OtOrderShared, model=window.OtOrderPlanning;

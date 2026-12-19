@@ -236,3 +236,30 @@ test('Saving a comment keeps historical stock amounts without a frozen cost',asy
  await page.reload();
  expect(await read(page)).toEqual(before);
 });
+
+test('Backdated transfer offers the orders holding stock at that location and date, including partial deliveries',async({page})=>{
+ const parts=purchase(sill,'pb','b',2,300,{stockReceivedOn:'2026-01-06',stockReceiptsV1:[
+  {id:'part1',qty:1,date},{id:'part2',qty:1,date:'2026-01-06'}]});
+ await open(page,sill,[purchase(sill,'pa','a',2,100),parts,{...legacyIssue(100),qty:2,amount:200,stockCost:200,date:'2026-01-05'}]);
+ const panel=page.locator('#ot-module-page');
+ await page.locator('#ot-module-nav [data-module=stock]').click();
+ await panel.getByRole('button',{name:'Меню Подоконник ПВХ'}).click();
+ await panel.getByRole('button',{name:'Переместить материал'}).click();
+ const owner=panel.getByLabel('Заказ закупки');
+ await expect(owner).toHaveCount(0);
+ await panel.getByLabel('Количество',{exact:true}).fill('1');
+ await panel.getByLabel('Куда',{exact:true}).selectOption('custom');
+ await panel.getByLabel('Название места назначения').fill('объект Б');
+ await panel.getByLabel('Дата',{exact:true}).fill('2026-01-04');
+ await expect(owner).toContainText('Заказ b · 1',{timeout:1500});
+ await panel.getByLabel('Статус',{exact:true}).selectOption('done');
+ const save=panel.getByRole('button',{name:'✓ Сохранить'});
+ const before=await read(page);
+ await save.click();expect(await read(page)).toEqual(before);
+ await owner.selectOption(JSON.stringify('b'));await save.click();
+ await page.reload();
+ const journal=await read(page);
+ expect(journal).toHaveLength(before.length+1);
+ expect(journal.at(-1)).toMatchObject({kind:'stockMove',orderMoveV1:'b',qty:1,date:'2026-01-04'});
+ expect(await stock(page)).toMatchObject({issues:[],rows:[{qty:2,value:600}]});
+});

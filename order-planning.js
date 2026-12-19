@@ -344,6 +344,40 @@ function customerConditionLines(q){
  }
  return result;
 }
+// A structured advance lives in the final, generated line of the terms.
+// Never parse free-form instructions as money or rewrite an older version.
+const quotePayment=(()=>{
+ const suffix=/(?:^|\r?\n)Предоплата по КП — (\d{1,14}(?:,\d{1,12})?) (%|₽)\.$/u;
+ const decimal=(n,places)=>{
+  const digits=String(n).padStart(places+1,'0');
+  return (digits.slice(0,-places)+','+digits.slice(-places)).replace(/0+$/,'').replace(/,$/,'');
+ };
+ function amount(text,unit){
+  const raw=text.trim().replace('.',',');
+  if(!raw)return null;
+  const [whole,fraction='']=raw.split(',');
+  const places=unit==='%'?12:2;
+  if(!/^\d{1,14}(?:,\d*)?$/.test(raw)||fraction.length>places)
+   throw Error(unit==='%'?'Введите предоплату от 0 до 100%.':'Укажите предоплату в рублях с точностью до копейки.');
+  const value=BigInt(whole+fraction.padEnd(places,'0'));
+  if(unit==='%'&&value>100000000000000n)throw Error('Предоплата не может превышать 100%.');
+  if(value>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Проверьте размер предоплаты.');
+  return {value,label:decimal(value,places)};
+ }
+ function paid(part,unit,cents){
+  if(!part)return null;
+  // Half a kopeck always rounds up, e.g. 4.1% of 10 005 ₽ = 410.21 ₽.
+  return unit==='₽'?Number(part.value):Number((BigInt(cents)*part.value+50000000000000n)/100000000000000n);
+ }
+ function validate(offer){
+  const match=customerPaymentTerms(offer?.customerPaymentTermsV1).match(suffix);
+  if(!match)return;
+  const part=amount(match[1],match[2]);
+  if(match[2]==='₽'&&part.value>BigInt(Math.round(offer.total*100)))
+   throw Error('Предоплата больше суммы КП.');
+ }
+ return {suffix,decimal,amount,paid,validate};
+})();
 function quote(rows,options,shared=root.OtOrderShared){
  const {project,version,mode,vat}=options;
  number(vat,'НДС в КП',false,100);
@@ -354,7 +388,9 @@ function quote(rows,options,shared=root.OtOrderShared){
   return [name.trim(),unit.trim(),qty,price];
  });
  const total=sumCents(copy.map(a=>({amount:shared.lineCents(a[2],a[3])})))/100;
- return {rows:copy,project,version,mode,vat,total,...customerConditions(options)};
+ const offer={rows:copy,project,version,mode,vat,total,...customerConditions(options)};
+ quotePayment.validate(offer);
+ return offer;
 }
 // Decimal inputs and commercial factors must round-trip without exponent notation.
 // Only line amounts are rounded to kopecks by the existing calculation engine.
@@ -364,6 +400,7 @@ function quoteDecimal(n,grouped=false){
  return Number.isFinite(n)?(grouped?displayDecimal:inputDecimal).format(n):'—';
 }
 function customerQuoteText(q,shared=root.OtOrderShared){
+ quotePayment.validate(q);
  const decimal=quoteDecimal;
  const amount=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
  const lines=['Коммерческое предложение',q.project+' · версия '+q.version,
@@ -384,8 +421,17 @@ function customerQuoteText(q,shared=root.OtOrderShared){
  lines.push(...customerConditionLines(q));
  return lines.join('\n');
 }
+// Use the decimal rate before multiplying. 1 000 500 cents at 4.1% is
+// exactly 41 020.5 cents, even though floating point puts it just below.
+function commissionCents(cents,rate){
+ number(rate,'комиссия',false,100);
+ const [digits,power='0']=String(rate).split('e');
+ const scale=2+(digits.split('.')[1]?.length||0)-Number(power);
+ const divisor=10n**BigInt(scale);
+ return Number((BigInt(cents)*BigInt(digits.replace('.',''))+divisor/2n)/divisor);
+}
 function finance(revenue,cost,config,shared=root.OtOrderShared){
- const net=shared.lineCents(1,revenue),fee=Math.round(net*config.fee/100),vat=Math.round(net*config.vat/(100+config.vat));
+ const net=shared.lineCents(1,revenue),fee=commissionCents(net,config.fee),vat=Math.round(net*config.vat/(100+config.vat));
  if(cost===null)return {revenue,cost:null,fee:fee/100,vat:vat/100,profit:null,margin:null,perDay:null};
  const profit=(net-cost-fee-vat)/100;
  return {revenue,cost:cost/100,fee:fee/100,vat:vat/100,profit,margin:net?profit/net*10000:null,perDay:config.days?profit/config.days:null};
@@ -1109,6 +1155,6 @@ function adjustmentPreview(lines,rules){
  }
  return {rows,history,totals:Object.fromEntries(domains.map(d=>[d,{before:sumCents(rows.filter(x=>x.domain===d).map(x=>({amount:x.original}))),after:sumCents(rows.filter(x=>x.domain===d))}]))};
 }
-root.OtOrderPlanning={planKeys,coveredMaterials,validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
+root.OtOrderPlanning={quotePayment,commissionCents,planKeys,coveredMaterials,validatePaidWorks,validateSills,validateNormalizedSills,adjustmentPreview,commercialScenario,jointQuote,allocateOverheads,allocateOverhead,allocateCommonCosts,consolidateProjects,terms,windowCutPlanning,panelDimensions,measurementVolume,specification,compare,measuredCostPlan,applyMeasuredCostOverrides,isInternalMeterWork,materialsOverview,materialsDraft,quote,commissionRates,quoteDraftFromVersion,customerQuoteForms,finance,previewChatOrders,importedOrderFinance,draftQuote,orderQuote,savedQuoteFinance,quotePricingVolume,proposedQuotePrice,quoteAtPrice,productionFinance,productionCostSource,calculationCostGroups};
 Object.assign(root.OtOrderPlanning,{normOverrideState,setNormOverride,importedCanSetMaterial,importedMetreWork,costMeasurementGroups,linkedImportedCosts,quotePricePreview,savedPriceResult,savedPricingPreview,manualMaterialsPreview,quoteDecimal,customerQuoteText,customerPaymentTerms,customerConditionFields,customerConditions,customerConditionLines});
 })(globalThis);

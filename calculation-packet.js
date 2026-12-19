@@ -63,7 +63,7 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
   const commissions=Array.isArray(custom)&&custom.length&&custom.every(x=>typeof x?.name==='string'&&Number.isFinite(x.rate)&&x.rate>=0&&x.rate<=100)&&Math.abs(sum(custom,x=>x.rate)-q.fee)<1e-8?custom:review?.commissions||[];
   if(commissions.length&&Math.abs(sum(commissions,c=>c.rate)-q.fee)<1e-8){
    let allocated=0;
-   commissions.forEach((c,i)=>{const value=i===commissions.length-1?cents(result.fee)-allocated:Math.round(cents(q.total)*c.rate/100);allocated+=value;fees.push([c.name+' '+fmt(c.rate)+' %',value/100]);});
+   commissions.forEach((c,i)=>{const value=i===commissions.length-1?cents(result.fee)-allocated:model.commissionCents(cents(q.total),c.rate);allocated+=value;fees.push([c.name+' '+fmt(c.rate)+' %',value/100]);});
   }else if(example&&q.fee===10){
    const first=Math.round(cents(q.total)*3/100);
    // The R04 fixture only stores a single rate. Its illustrative split
