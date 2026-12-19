@@ -40,10 +40,15 @@ window.OtR05Quote=(()=>{
   const add=button(more,'＋ Добавить позицию',()=>addPosition(draft.mode));
   add.setAttribute('aria-label','Добавить позицию');
   const tax=el(more,'small');
-  if(saved)line(terms,'Скидка по КП №'+saved.version).textContent='−'+rub(saved.discount);
+  // R06 hides the direct total row because it repeats the section header.
+  // Keep the discount visible in both layouts, alongside the saved total.
+  if(saved){
+   const rebate=el(terms,'div',null,'r06-discount');
+   line(rebate,'Скидка по КП №'+saved.version).textContent='−'+rub(saved.discount);
+  }
   const total=line(terms,'Итого по КП');
   if(editable&&!hasDraft){
-   const create=button(root,'Создать КП',()=>switchMode(activeMode()??'simple'));
+   const create=button(root,saved?'Новая редакция КП':'Создать КП',()=>switchMode(activeMode()??'simple'));
    create.className='r06-create-quote';create.dataset.editList='quote';
   }
   const original=typeof (saved??draft)?.[key]==='string'?(saved??draft)[key]:'';

@@ -327,7 +327,11 @@ function open(ctx,initial){
    & .q-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
    & .q-sale label{font-size:13px;color:var(--muted)}
    & .q-sale button{color:#ffaaa0!important;background:transparent!important}
-   & [role=status]:not(:empty){position:sticky;bottom:0;background:#1b2223;color:var(--gold);padding:9px}
+   &[open]{display:flex;flex-direction:column;overflow:hidden}
+   &>.ot-planning-nav{flex:none}
+   &>.ot-planning-body{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+   &>[role=status]:empty{display:none}
+   &>[role=status]:not(:empty){flex:none;max-height:22dvh;overflow:auto;margin:0;background:#1b2223;color:var(--gold);padding:9px}
   }
   dialog[data-order-planning][data-stage-price]{font:15px/1.35 Arial,sans-serif;overflow-wrap:anywhere;background:#1d2122}
   dialog[data-stage-price] .ot-planning-nav{display:none!important}

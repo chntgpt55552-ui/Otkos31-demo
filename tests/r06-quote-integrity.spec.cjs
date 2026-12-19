@@ -44,7 +44,13 @@ for(const width of [320,430])test('Cut materials enter one quote once, keeping m
  await bags.getByLabel('Цена, ₽',{exact:true}).fill('21,50');
  await bags.getByLabel('Количество',{exact:true}).fill('40');
  await add();await expect(rows).toHaveCount(5);
- await expect(d).toContainText('уже есть в КП');
+ const message=d.locator(':scope > [role=status]');
+ await expect(message).toContainText('уже есть в КП');
+ await expect(message).toBeInViewport();
+ const save=d.getByRole('button',{name:'Сохранить черновик',exact:true});
+ await save.scrollIntoViewIfNeeded();
+ const rect=await save.boundingBox();
+ expect(rect.y+rect.height).toBeLessThanOrEqual((await message.boundingBox()).y+1);
  await expect(bags.locator('.q-grid strong')).toHaveText('860');
  await rows.first().locator('summary').click();
  await rows.first().getByRole('button',{name:'Убрать строку'}).click();
@@ -67,7 +73,10 @@ for(const mode of ['simple','extended'])test('Saved '+mode+' discount remains vi
   Object.assign(o.quoteVersionsV1[0],{mode,discount:525,total:2000,customerPaymentTermsV1:'Предоплата по КП — 50 %.'});
  });
  await expect(sheet.locator('[data-r06-section=quote]')).toContainText('2 000 ₽');
- await expect(sheet.locator('.r05-quote-terms')).toContainText('Скидка');
+ const discount=sheet.getByText('Скидка по КП №4',{exact:true});
+ await expect(discount).toBeVisible();
+ await expect(sheet.getByText('−525 ₽',{exact:true})).toBeVisible();
+ await expect(sheet.getByRole('button',{name:'Новая редакция КП'})).toBeVisible();
  await expect(sheet.locator('.r05-q-balance strong')).toHaveText(['1 000 ₽','1 000 ₽']);
  await sheet.getByRole('button',{name:'КП для клиента',exact:true}).click();
  const client=page.getByRole('dialog',{name:'КП для клиента'});
