@@ -381,6 +381,7 @@ test('R06 chooses work units without a second stage or inferred construction cou
  const a=fact(white).first(),unit=panel.locator('.r06-progress-units');
  await expect(unit.getByRole('button',{name:'Конструкции'})).toHaveAttribute('aria-pressed','true');
  await expect(panel.locator('.r06-progress-label')).toContainText('0 / 5 шт.');
+ await expect(panel.locator('.r06-progress-label')).toContainText('0 / 27,5 п.м.');
  await unit.getByRole('button',{name:'Погонные метры'}).tap();
  await expect(panel.locator('.r06-progress-label')).toContainText('0 / 27,5 п.м.');
  await expect(a).toHaveAttribute('max','11');
@@ -403,6 +404,7 @@ test('R06 chooses work units without a second stage or inferred construction cou
  await expect(panel.locator('.r06-progress-label')).toContainText('5,5 / 27,5 п.м.');
  await unit.getByRole('button',{name:'Конструкции'}).tap();
  await expect(panel.locator('.r06-progress-label')).toContainText('1 / 5 шт.');
+ await expect(panel.locator('.r06-progress-label')).toContainText('5,5 / 27,5 п.м.');
  await expect(a).toHaveAttribute('max','1');
  await expect(fact(other)).toHaveAttribute('max','3');
  expect(await read(page)).toEqual(after);

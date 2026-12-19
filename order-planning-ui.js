@@ -10,6 +10,26 @@ const number=(input,label)=>{
  return Number(input.value);
 };
 
+// A blank, saved pair of forms can still start from the measurements.
+// A single line in either form, or any previous offer, keeps the full editor.
+function firstQuoteAvailable(order){
+ const d=order.quoteDraftsV1;
+ return !d?.simple?.length&&!d?.extended?.length&&!order.quoteVersionsV1?.length&&
+  !order.preEstimate&&!order.commercialOffer;
+}
+
+// The three customer units use the same measured pieces, never purchase allowances.
+function sillVolume(rows){
+ if(!rows?.length||rows.some(r=>!(r.length>0&&r.depth>0&&Number.isSafeInteger(r.count)&&r.count>0)))return null;
+ const sum=get=>rows.reduce((n,r)=>n+get(r)*r.count,0);
+ const values={'шт.':sum(()=>1),'п/м':sum(r=>r.length)/1000,'м²':sum(r=>r.length*r.depth)/1e6};
+ if(Object.values(values).some(n=>!(n>0&&Number.isFinite(n))))return null;
+ const caption=Object.entries(values).map(([unit,n])=>n.toLocaleString('ru-RU',{maximumFractionDigits:9})+' '+(unit==='п/м'?'п.м.':unit)).join(' · ');
+ return {values,caption};
+}
+const sillPrices={combined:['Подоконники','Общая цена','work'],install:['Монтаж подоконников','Монтаж','work'],
+ product:['Подоконники (изделие)','Изделие','material']};
+
 function materialsDraftPanel(parent,{initial,save,readCatalog,editable,readPreview,startPreview=false}){
  const add=(tag,label,host=parent)=>{
   const el=document.createElement(tag);el.textContent=label;host.append(el);return el;
@@ -325,6 +345,9 @@ function open(ctx,initial){
    & .q-grid>:not(:first-child){text-align:right}
    & div.q-grid{color:var(--muted);font-size:11px;border-bottom:1px solid var(--line)}
    & .q-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
+   & .q-form-switch{background:#202627;border:1px solid #363e3f;border-radius:12px;padding:3px;gap:4px}
+   & .q-form-switch button{min-height:48px!important;margin:0;color:#c6cfce!important;background:transparent!important;border:0!important}
+   & .q-form-switch button[aria-pressed=true]{color:#ffcf86!important;background:#3d362b!important}
    & .q-sale label{font-size:13px;color:var(--muted)}
    & .q-sale button{color:#ffaaa0!important;background:transparent!important}
    &[open]{display:flex;flex-direction:column;overflow:hidden}
@@ -339,6 +362,13 @@ function open(ctx,initial){
   dialog[data-stage-price] :is(button,input){box-sizing:border-box;min-width:0;max-width:100%;border-radius:8px;font-size:16px}
   dialog[data-stage-price] [data-quote-draft]{border-top:1px solid #3a4040;padding:12px 0 6px}
   dialog[data-stage-price] label{display:grid;grid-template-columns:1fr minmax(0,48%);gap:8px;align-items:center;color:#c7cfcd;margin-top:6px}
+  @media(max-height:700px){
+   dialog[data-stage-price] .ot-planning-body h3{margin-bottom:5px}
+   dialog[data-stage-price] .ot-planning-body [data-quote-draft]{padding:6px 0}
+   dialog[data-stage-price] .ot-planning-body [data-quote-draft] input[readonly]{min-height:28px;height:28px;padding-block:2px}
+  }
+  dialog[data-stage-price] label select{min-width:0;width:100%;margin:0;padding:5px;border:1px solid #525857;background:#101314;color:#eee;font-size:15px;min-height:48px;border-radius:8px}
+  dialog[data-stage-price] [data-quote-draft] small{display:block;color:#ced5d3;margin:6px 0;font-size:13px}
   dialog[data-stage-price] label input{margin:0;background:#101314;text-align:right;padding:8px}
   dialog[data-stage-price] label input[readonly]{color:#eee;background:transparent;border:0}
   dialog[data-stage-price] output{display:block;color:#83dfae;margin:4px 0 8px;font-weight:600}
@@ -412,15 +442,15 @@ function open(ctx,initial){
   {mode:'simple',simple:[],extended:[]};
  // First stage entry uses the same unsaved lines as “Добавить объём работ”.
  // Do not replace an existing quote or restore deleted lines on re-render.
- const firstPlan=ctx.fromProgress&&!current().quoteDraftsV1&&!current().quoteVersionsV1?.length&&
-  !current().preEstimate&&!current().commercialOffer;
+ const firstPlan=ctx.fromProgress&&firstQuoteAvailable(current());
  let measuredRows=false;
  if(initial==='quote'&&['simple','extended'].includes(ctx.consoleAction))draft.mode=ctx.consoleAction;
  if(firstPlan){
+  draft.mode='simple';
   const rows=ctx.works();
   measuredRows=rows.length>0;
   draft.simple=measuredRows?rows:[['','п/м',null,null]];
-  draft.categories={simple:draft.simple.map(()=>'work')};
+  draft.categories={...draft.categories,simple:draft.simple.map(()=>'work')};
  }
  draft.vat??=cfg.vat;
  const quoteRevision=()=>JSON.stringify([current().quoteDraftsV1??null,current().quoteVersionsV1??[]]);
@@ -1472,9 +1502,58 @@ function open(ctx,initial){
    try{total.textContent='Итого для заказчика · '+rub(review().total);}
    catch{total.textContent='Итого для заказчика · —';}
   }
-  for(const row of draft.simple){
+  for(const [index,row] of draft.simple.entries()){
    const line=el('div','',body);line.dataset.quoteDraft='';
+   const sill=measuredRows&&row[0]==='Подоконники'&&sillVolume(ctx.sills?.());
    if(measuredRows)el('strong',row[0],line);
+   if(sill){
+    const selectField=(label,items,initial)=>{
+     const control=el('select','',el('label',label,line));
+     control.setAttribute('aria-label',label);
+     for(const [id,title] of items)control.add(new Option(title,id));
+     control.value=initial;
+     return control;
+    };
+    el('small',sill.caption,line);
+    const purpose=selectField('Вид цены',Object.entries(sillPrices).map(([id,a])=>[id,a[1]]),'combined');
+    const unit=selectField('Единица',[['шт.','шт.'],['п/м','п.м.'],['м²','м²']],row[1]);
+    const qty=input(line,'Объём',row[2],'text');
+    qty.readOnly=true;qty.tabIndex=-1;qty.setAttribute('aria-label','Количество');
+    const price=input(line,'Цена',row[3]??'','text');
+    price.setAttribute('aria-label','Цена, ₽');price.inputMode='decimal';price.placeholder='0';
+    const hint='Изделие и монтаж отдельно — в «Полном КП».';
+    const formula=el('small',hint,line);
+    formula.dataset.sillFormula='';
+    // Keep typed rates local to the chosen role AND unit. Never transfer a price between them.
+    const rates=new Map();
+    const key=()=>purpose.value+'|'+unit.value;
+    price.oninput=()=>{
+     rates.set(key(),price.value);
+     const v=price.value.trim().replace(',','.');
+     row[3]=/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(v)?Number(v):null;
+     formula.textContent=hint;
+     if(Number.isFinite(row[3])){
+      const measure=row[1]==='п/м'?'п.м.':row[1];
+      try{
+       const amount=shared.lineCents(row[2],row[3]);
+       formula.textContent=model.quoteDecimal(row[2],true)+' '+measure+' × '+
+        model.quoteDecimal(row[3],true)+' ₽ = '+rub(amount/100);
+      }catch{formula.textContent='Проверьте цену.';}
+     }
+     refresh();
+    };
+    purpose.onchange=unit.onchange=()=>{
+     const [name,,kind]=sillPrices[purpose.value],u=unit.value;
+     draft.categories.simple[index]=kind;
+     row[0]=name;row[1]=u;row[2]=sill.values[u];
+     qty.value=String(row[2]).replace('.',',');
+     price.parentElement.firstChild.nodeValue='Цена за '+(u==='п/м'?'п.м.':u)+', ₽';
+     price.value=rates.get(key())??'';
+     price.oninput();
+    };
+    purpose.onchange();
+    continue;
+   }
    for(const [k,name] of ['Название','Единица','Количество','Цена, ₽'].entries()){
     if(measuredRows&&k<2)continue;
     const unit=row[1]==='п/м'?'п.м.':row[1];
@@ -1524,13 +1603,35 @@ function open(ctx,initial){
   const planMetrics=el('div','',planPreview);
   const savedDetails=fold(body,'Позиции зафиксированного КП');
   const group=el('div','',body);
+  const clientDraft=()=>model.draftQuote({...current(),quoteDraftsV1:draft});
+  function chooseMode(mode){
+   if(mode===draft.mode)return;
+   if(compactQuote&&!draft[mode]?.length&&draft[draft.mode]?.length){
+    if(mode==='simple'&&Array.isArray(draft.customerFormV1)){
+     root.OtR05Quote.preview(model.customerQuoteForms(clientDraft(),draft.customerFormV1).simple,true);
+     return;
+    }
+    root.OtR05Quote.openSale({host:d,draft,mode,insert:data=>{
+     checkQuote();
+     if(mode==='extended'&&(draft.customerFormV1||draft.pausedCustomerFormV1)&&data.copy)
+      throw Error('Связанные позиции меняются в составе КП.');
+     draft[mode]=data.rows;
+     draft.categories[mode]=data.categories??data.rows.map(()=>'other');
+     draft.mode=mode;render();
+     return body.querySelector('[data-quote-draft]');
+    }});
+    return;
+   }
+   draft.mode=mode;render();
+  }
   for(const [key,title] of [['simple','Простое КП'],['extended','Расширенное КП']]){
-   const b=button(title,()=>{draft.mode=key;render();},group);
+   const b=button(compactQuote?title.slice(0,-3):title,()=>chooseMode(key),group);
+   b.setAttribute('aria-label',title);
    b.setAttribute('aria-pressed',String(draft.mode===key));
   }
   const priceLink=button('Подобрать цену',()=>select('pricing'),group);
   if(compactQuote){
-   group.className='q-columns';group.setAttribute('role','group');group.setAttribute('aria-label','Форма КП');
+   group.className='q-columns q-form-switch';group.setAttribute('role','group');group.setAttribute('aria-label','Форма КП');
    heading.after(group);
    if(!ctx.fromProgress){
     const labels=['Листы и затраты','Предпросмотр PDF'];
@@ -1705,14 +1806,27 @@ function open(ctx,initial){
   }
   const quick=compactQuote?el('div','',list):list;
   if(compactQuote)quick.className='q-columns';
+  const more=compactQuote?fold(list,'Раскрой, транспорт и доплаты'):list;
+  if(compactQuote){
+   const add=button('＋ Добавить позицию',()=>root.OtR05Quote.openSale({
+    host:d,draft,mode:draft.mode,work:current(),catalog:ctx.saleCatalog,rub,
+    insert:data=>{
+     checkQuote();
+     if(lines.length>=300)throw Error('В КП допускается до 300 позиций.');
+     addRows(data.rows,data.categories[0]);render();
+     return body.querySelectorAll('[data-quote-draft] > details.q-sale').item(lines.length-1);
+    }
+   }),quick);
+   add.setAttribute('aria-label','Добавить позицию');
+  }
   button('+ Строка КП',()=>{
    addRows([['','шт.',1,0]]);render();
    if(compactQuote){
     const row=body.querySelectorAll('[data-quote-draft] > details.q-sale').item(lines.length-1);
     if(row){row.open=true;row.querySelector('input').focus();}
    }
-  },quick);
-  if(ctx.saleCatalog){
+  },compactQuote?more:quick);
+  if(ctx.saleCatalog&&!compactQuote){
    try{
     const items=ctx.saleCatalog();
     if(items.length){
@@ -1737,11 +1851,12 @@ function open(ctx,initial){
    const rows=ctx.works();
    if(!rows.length)throw Error('Сначала добавьте оконные замеры');
    const norm=u=>String(u).trim().toLowerCase().replace(/[.\s/]/g,'').replace(/^(?:пм|мп)$/,'м');
-   const fresh=rows.filter(([name,u])=>!lines.some(r=>r[0]===name&&norm(r[1])===norm(u)));
+   // The measured sill may already be priced by piece or area in the short form.
+   const fresh=rows.filter(([name,u])=>!lines.some(r=>name==='Подоконники'?
+    Object.values(sillPrices).some(a=>a[0]===r[0]):r[0]===name&&norm(r[1])===norm(u)));
    if(!fresh.length)throw Error('Работы из замера уже есть в КП. Проверьте объём в существующих строках.');
    addRows(fresh,'work');render();
   },quick);
-  const more=compactQuote?fold(list,'Раскрой, транспорт и доплаты'):list;
   button('Добавить материалы из выбранного раскроя',()=>{
    const {variant}=measuredPlan();
    const rows=model.pendingQuoteMaterials(variant,lines);
@@ -1930,7 +2045,13 @@ function open(ctx,initial){
    actions.append(saveDraft,freeze);
    const options=fold(body,'Расчёт и история');
    options.append(planPreview,summary,savedDetails,log,approvedHistory);
-   list.after(terms,actions,approval,options);
+   const preview=button('КП для клиента',()=>{
+    const source=clientDraft()??(saved?.rows?.length?{...saved,project:saved.project||current().name}:null);
+    if(!source)throw Error('Добавьте позиции КП.');
+    root.OtR05Quote.preview(source,false);
+   });
+   preview.hidden=!lines.length&&!(saved?.discount&&!draft.simple?.length&&!draft.extended?.length);
+   list.after(terms,preview,actions,approval,options);
   }
   refresh();
   ctx.mountLegacyQuote?.(body);
@@ -2120,5 +2241,5 @@ function open(ctx,initial){
  try{if(firstPlan)renderStagePrice();else render();document.body.append(d);d.showModal();return d;}
  catch(e){d.remove();throw e;}
 }
-root.OtOrderPlanningUI={open,productionPanel,materialsDraftPanel};
+root.OtOrderPlanningUI={open,productionPanel,materialsDraftPanel,sillVolume,firstQuoteAvailable};
 })(globalThis);

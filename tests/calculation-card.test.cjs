@@ -10,7 +10,7 @@ function render(spec,integratedMeasurements){
  const nodes=[];
  function node(tag){
   const el={
-   tag,children:[],dataset:{},style:{},classList:{add(){}},
+   tag,children:[],dataset:{},style:{},classList:{add(){},toggle(){}},
    append(child){if(typeof child==='object')child.parentElement=this;this.children.push(child);},
    prepend(child){child.parentElement=this;this.children.unshift(child);},
    setAttribute(k,v){(this.attributes??={})[k]=String(v);},addEventListener(){},remove(){},replaceChildren(){this.children=[];},

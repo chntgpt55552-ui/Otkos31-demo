@@ -12,7 +12,7 @@ const issue={...foam,id:'issue',orderId:order.id,kind:'stockOut',qty:2,amount:20
  stockCost:200,location,done:true,materialFactor:1,materialBaseUnit:foam.unit};
 const read=page=>page.evaluate(()=>window.otDatabaseSnapshot());
 const review=page=>page.locator('dialog.oc-expense-review[open]');
-const close=page=>page.getByRole('button',{name:'Закрыто · Доступно',exact:true});
+const close=page=>page.getByRole('button',{name:'Закрыть заказ',exact:true});
 async function open(page,rows,orders=[order],payment=paid){
  await page.addInitScript(db=>{
   const key='otkos31_orders_alzex_one_journal_v1';
@@ -78,7 +78,7 @@ for(const [name,rows] of [['legacy without materials',[]],['confirmed issues',[p
 }
 test('A debt still blocks closure before review',async({page})=>{
  const before=await open(page,[plan],[order],{...paid,amount:999});
- await expect(page.getByRole('button',{name:'Закрыто · Заблокировано'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Закрыть заказ · Заблокировано'})).toBeDisabled();
  await expect(page.locator('dialog[open]')).toContainText('Долг заказчика');
  expect(await read(page)).toEqual(before);
 });
@@ -124,7 +124,7 @@ test('A fully returned issue is zero and an unrelated issue cannot cover an unli
 });
 test('A pending stock order still blocks closure and cannot be bypassed by confirming a difference',async({page})=>{
  const before=await open(page,[plan,purchase,{...issue,done:false,stockCost:undefined}]);
- await expect(page.getByRole('button',{name:'Закрыто · Заблокировано'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Закрыть заказ · Заблокировано'})).toBeDisabled();
  await expect(page.locator('dialog[open]')).toContainText('Не списаны материалы');
  await expect(review(page)).toHaveCount(0);
  expect(await read(page)).toEqual(before);

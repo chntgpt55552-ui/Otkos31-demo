@@ -45,11 +45,11 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
  const change=async(name,blocked)=>{
   await page.locator('#oc-status').tap();
   if(blocked){
-   await expect(dialog.getByRole('button',{name:name+' · Заблокировано'})).toBeDisabled();
-   await tap('Закрыть',dialog);
+   await expect(dialog.getByRole('button',{name:(name==='Закрыто'?'Закрыть заказ':name)+' · Заблокировано'})).toBeDisabled();
+   await tap('Отмена',dialog);
   }else{
    confirmNext('prompt');
-   await tap(name+' · Доступно',dialog);
+   await tap(name==='Закрыто'?'Закрыть заказ':name+' · Доступно',dialog);
    await expect(page.locator('#oc-status')).toHaveText(name);
   }
  };

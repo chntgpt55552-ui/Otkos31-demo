@@ -304,7 +304,7 @@ function mount({host,order,quote,saleSummary,saleItems,salePreview,fields,groups
    const unlinked=materials&&qty>0&&a&&(!a.materialId||inactive);
    entry.deficit.hidden=!shortage&&!unlinked;
    entry.deficit.textContent=shortage?(grouped?'Общий дефицит ':'Дефицит ')+num(a.deficit)+' '+unit:
-    inactive?'В архиве':unlinked?'Нет связи':'';
+    inactive?'В архиве':unlinked?'Нет связи со складом':'';
    amount.textContent=materials&&qty===0?'0 ₽':'—';
    if(sale)entry.delta.textContent='';
    if(price==null||qty==null)continue;

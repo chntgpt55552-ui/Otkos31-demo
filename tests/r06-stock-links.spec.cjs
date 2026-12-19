@@ -36,7 +36,7 @@ test('Из замера в справочник и заявку без изме�
  const before=await read(page),items=await catalog(page);
  await expect(page.locator('#oc-progress')).toContainText('Без связи со складом · 6');
  await button(page,'Проверить материалы').tap();
- await expect(page.locator('.r05-heading:visible .r06-deficit')).toHaveText(Array(6).fill('Нет связи'));
+ await expect(page.locator('.r05-heading:visible .r06-deficit')).toHaveText(Array(6).fill('Нет связи со складом'));
  await link(page).tap();
  const dlg=picker(page);
  await expect(dlg.getByRole('checkbox')).toHaveCount(6);
@@ -134,7 +134,7 @@ for(const spent of [false,true])test('Пояснение прибыли в за�
  const before=await read(page);
  await page.locator('#oc-status').tap();
  page.once('dialog',d=>d.accept('Проверено'));
- await button(page,'Закрыто · Доступно').tap();
+ await button(page,'Закрыть заказ').tap();
  if(!spent)await button(page,'Подтверждаю нулевой расход').tap();
  await expect(page.locator('#oc-status')).toHaveText('Закрыто');
  await page.reload();

@@ -62,7 +62,7 @@ for(const kind of ['lamination','sill','wrong decor','sill only']){
   await expect(button(progress,'Передать в работу')).toHaveCount(0);
   await card.locator('#oc-status').tap();
   await expect(button(dialog,'В работе · Заблокировано')).toBeDisabled();
-  await button(dialog,'Закрыть').tap();
+  await button(dialog,'Отмена').tap();
   await check.tap();
   await expect(sheet.locator('[data-r06-section=materials]')).toHaveAttribute('aria-expanded','true');
   const row=sheet.locator('.r05-entry').filter({has:page.locator('.r06-name',{hasText:name})});
@@ -73,6 +73,8 @@ for(const kind of ['lamination','sill','wrong decor','sill only']){
   await expect(rate).toHaveValue('');
   await expect(row.locator('.r06-qty')).toHaveText(kind==='lamination'?'2 м²':'4,2 п.м.');
   await expect(row.locator('.r06-price-unit')).toHaveText('—');
+  await expect(sheet.locator('[data-budget=cost] strong')).toHaveText('Уточните затраты');
+  await expect(sheet.locator('[data-budget=profit]')).toBeHidden();
   await expect(row.locator('.r06-amount')).toHaveText('—');
   expect(await card.evaluate(c=>c.scrollWidth-c.clientWidth)).toBeLessThanOrEqual(1);
   await sheet.locator('[data-r06-section=pricing]').tap();

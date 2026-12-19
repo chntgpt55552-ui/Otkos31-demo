@@ -142,7 +142,8 @@ for(const width of [320,360,390,430,1024]){
    const status=screen.locator('#ot-status-summary'),chips=screen.locator('#ot-status-chips');
    const filters=screen.locator('#ot-filter-caption'),archive=screen.locator('#ot-archive-filter');
    const period=screen.locator('[data-ot-datebar]');
-   await expect(status).toContainText('В работе');
+   await expect(status).toHaveAccessibleName('Все статусы · выбрано В работе');
+   await expect(screen.locator('[data-quick-status="В работе"]')).toHaveAttribute('aria-pressed','true');
    await status.click();
    await chips.locator('[data-value=all]').click();
    await expect(field('status')).toHaveValue('all');

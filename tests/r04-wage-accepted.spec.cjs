@@ -209,7 +209,7 @@ test('An orphan is shown once, never offered as a payable stage, and cannot clos
  expect(await page.evaluate(()=>window.otFinancialSummary('root'))).toMatchObject({
   salaryAccrued:200,salaryPaid:200,salaryOwed:0,receivable:0,currentProfit:null,actualCost:null});
  await page.locator('#oc-status').tap();
- await expect(page.getByRole('button',{name:'Закрыто · Заблокировано'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Закрыть заказ · Заблокировано'})).toBeDisabled();
  await expect(page.locator('dialog[open]')).toContainText('этап без связи с работой');
  expect(await read(page)).toEqual(before);
 });
@@ -265,9 +265,9 @@ test('A fully paid but ambiguous legacy crew balance stays in review and cannot 
  await expect(cash).toContainText('Я должен · требуется сверка');
  await expect(cash).toContainText('Сверьте общую выплату одноимённым бригадам');
  await page.locator('#oc-status').tap();
- await expect(page.getByRole('button',{name:'Закрыто · Заблокировано'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Закрыть заказ · Заблокировано'})).toBeDisabled();
  await expect(page.locator('dialog[open]')).toContainText('Сверьте общую выплату одноимённым бригадам');
- await page.getByRole('button',{name:'Закрыть',exact:true}).last().tap();
+ await page.locator('dialog[open]').getByRole('button',{name:'Отмена',exact:true}).tap();
  await page.reload();await enter(page);
  expect(await read(page)).toEqual(before);
  expect(prompts).toEqual([]);

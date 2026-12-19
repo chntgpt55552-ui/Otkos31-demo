@@ -35,7 +35,9 @@ for(const width of [320,430])test('Cut materials enter one quote once, keeping m
   if(!await more.evaluate(n=>n.parentElement.open))await more.click();
   await click('Добавить материалы из выбранного раскроя');
  };
- await click('Расширенное КП');await add();
+ await click('Расширенное КП');
+ await page.getByRole('button',{name:'Начать с пустого КП'}).click();
+ await add();
  const rows=d.locator('[data-quote-draft] > details.q-sale');
  await expect(rows).toHaveCount(5);
  const bags=rows.filter({hasText:'Мешки'});

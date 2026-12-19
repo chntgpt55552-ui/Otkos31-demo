@@ -577,6 +577,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
  mode(enabled);
  return {
   hasWall,hasSill,sillMetres:()=>hasSill()?Number(length.value)*Number(quantity.value)/1000:0,
+  sillDimensions:()=>hasSill()?[{length:Number(length.value),depth:Number(sillDepth.value),count:Number(quantity.value)}]:[],
   focus:()=>frame.box.hidden?focus():plan.focus({preventScroll:true}),switcher,
   geometry:dimensions.apply,otherSides:dimensions.otherSides,collapse:()=>profiles?.collapse(),
   ready:()=>wallInputs().every(i=>!!i.value),

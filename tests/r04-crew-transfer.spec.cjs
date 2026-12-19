@@ -173,11 +173,11 @@ test('P0 crew switch protects typed custody, then two crews settle a real purcha
   await page.locator('#oc-status').tap();
   const picker=page.locator('dialog[open]').last();
   if(blocked){
-   await expect(picker.getByRole('button',{name:name+' · Заблокировано'})).toBeDisabled();
-   await picker.getByRole('button',{name:'Закрыть',exact:true}).tap();
+   await expect(picker.getByRole('button',{name:(name==='Закрыто'?'Закрыть заказ':name)+' · Заблокировано'})).toBeDisabled();
+   await picker.getByRole('button',{name:'Отмена',exact:true}).tap();
   }else{
    page.once('dialog',d=>d.accept('Учебная проверка'));
-   await picker.getByRole('button',{name:name+' · Доступно'}).tap();
+   await picker.getByRole('button',{name:name==='Закрыто'?'Закрыть заказ':name+' · Доступно'}).tap();
    await expect(page.locator('#oc-status')).toHaveText(name);
   }
  };

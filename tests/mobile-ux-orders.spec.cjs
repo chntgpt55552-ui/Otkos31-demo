@@ -2469,7 +2469,7 @@ test('closing requires resolving a numbered detail still issued to that order',a
  const transition=async value=>{
   await status.click();
   page.once('dialog',d=>d.accept('Учебное подтверждение'));
-  await menu.getByRole('button',{name:value+' · Доступно',exact:true}).click();
+  await menu.getByRole('button',{name:value==='Закрыто'?'Закрыть заказ':value+' · Доступно',exact:true}).click();
   await expect(status).toHaveText(value);
  };
  const openStock=async()=>{
@@ -2486,7 +2486,7 @@ test('closing requires resolving a numbered detail still issued to that order',a
  await transition('Исполнено');
  const issued=await read();
  await status.click();
- const locked=menu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true});
+ const locked=menu.getByRole('button',{name:'Закрыть заказ · Заблокировано',exact:true});
  const reason='Есть выданные номерные детали без монтажа или возврата в резерв';
  await expect(locked).toBeDisabled();
  await expect(menu).toContainText(reason);
@@ -2498,7 +2498,7 @@ test('closing requires resolving a numbered detail still issued to that order',a
  page.off('dialog',accept);
  expect(messages).toEqual([expect.stringContaining('Подтвердите переход'),reason]);
  expect(await read()).toEqual(issued);
- await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await menu.getByRole('button',{name:'Отмена',exact:true}).click();
  item=await openStock();
  page.once('dialog',d=>d.accept());
  await item.getByRole('button',{name:'Вернуть в резерв',exact:true}).click();
@@ -2912,12 +2912,12 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   const changeStatus=async (target,reason)=>{
    await status.click();
    page.once('dialog',d=>d.accept(reason));
-   await statusMenu.getByRole('button',{name:target+' · Доступно',exact:true}).click();
+   await statusMenu.getByRole('button',{name:target==='Закрыто'?'Закрыть заказ':target+' · Доступно',exact:true}).click();
    await expect(status).toHaveText(target);
   };
   const closeCheck=async()=>{
    await status.click();
-   await expect(statusMenu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
+   await expect(statusMenu.getByRole('button',{name:'Закрыть заказ · Заблокировано',exact:true})).toBeDisabled();
    await expect(statusMenu).toContainText('Долг заказчика по проекту: 3\u00a0500 ₽');
   };
   await changeStatus('Исполнено','Работы приняты');
@@ -2925,7 +2925,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   expect(accepted.db.journal).toEqual(first.db.journal);
   await closeCheck();
   await expect(statusMenu).toContainText('Не оплачены обязательства: 549,75 ₽');
-  await statusMenu.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await statusMenu.getByRole('button',{name:'Отмена',exact:true}).click();
   expect(await read()).toEqual(accepted);
   const wageRest=await draftPayment(549.75);
   await az.locator('input[data-check="'+wageRest.id+'"]').check();
@@ -2936,7 +2936,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   expect(wagesPaid.cash.balance).toBe(accepted.cash.balance-549.75);
   await open('Исполнено');await closeCheck();
   await expect(statusMenu).not.toContainText('Не оплачены обязательства');
-  await statusMenu.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await statusMenu.getByRole('button',{name:'Отмена',exact:true}).click();
   await openCardFinance(page);
   await disclose(card.locator('#oc-operation-menu'));
   await card.locator('[data-oc-route="quick:payment"]').click();

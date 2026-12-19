@@ -1534,7 +1534,7 @@ test('a descendant refund requires reopening the closed project first',async({pa
  const changeStatus=async(to,reason)=>{
   await status.click();
   page.once('dialog',d=>d.accept(reason));
-  await statusMenu.getByRole('button',{name:to+' · Доступно',exact:true}).click();
+  await statusMenu.getByRole('button',{name:to==='Закрыто'?'Закрыть заказ':to+' · Доступно',exact:true}).click();
   await expect(status).toHaveText(to);
  };
  await page.locator('#ot-status-summary').click();
@@ -1565,8 +1565,8 @@ test('a descendant refund requires reopening the closed project first',async({pa
  await expect(modal).toHaveCount(0);
  expect(await summary()).toMatchObject({accrued:1000,received:874.75,receivable:125.25});
  await status.click();
- await expect(statusMenu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
- await statusMenu.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await expect(statusMenu.getByRole('button',{name:'Закрыть заказ · Заблокировано',exact:true})).toBeDisabled();
+ await statusMenu.getByRole('button',{name:'Отмена',exact:true}).click();
  await openCardOperation(page,'quick:payment');
  await page.locator('#az-name').selectOption({index:1});
  await page.locator('#az-amount').fill('125.25');
@@ -1614,7 +1614,7 @@ test('closing a project respects parent payments and blocks reopened debt after 
  const status=page.locator('#oc-status'), menu=page.locator('dialog.oc-picker[open]').filter({hasText:'Статус · Исполнено'});
  const open=id=>page.locator('[data-orders-open="'+id+'"]').click();
  const setClosed=async()=>{
-  const action=menu.getByRole('button',{name:'Закрыто · Доступно',exact:true});
+  const action=menu.getByRole('button',{name:'Закрыть заказ',exact:true});
   await expect(action).toBeEnabled();
   page.once('dialog',d=>d.accept('Расчёт подтверждён'));
   await action.click();
@@ -1634,10 +1634,10 @@ test('closing a project respects parent payments and blocks reopened debt after 
  await expect(refund).toHaveCount(0);
  const beforeClose=await read();
  await status.click();
- await expect(menu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
+ await expect(menu.getByRole('button',{name:'Закрыть заказ · Заблокировано',exact:true})).toBeDisabled();
  await expect(menu).toContainText('Долг заказчика по проекту: 125,25 ₽');
  expect(await read()).toEqual(beforeClose);
- await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await menu.getByRole('button',{name:'Отмена',exact:true}).click();
  await openCardOperation(page,'quick:payment');
  await page.locator('#az-name').selectOption({index:1});
  await page.locator('#az-amount').fill('125.25');
@@ -2553,7 +2553,7 @@ test('first WORK candidate: one order preserves the salary budget through stage 
  const status=page.locator('#oc-status');
  const changeStatus=async to=>{
   await status.click();
-  const action=menu.getByRole('button',{name:to+' · Доступно',exact:true});
+  const action=menu.getByRole('button',{name:to==='Закрыто'?'Закрыть заказ':to+' · Доступно',exact:true});
   await expect(action).toBeEnabled();
   page.once('dialog',d=>d.accept('Контрольный переход'));
   await action.click();
@@ -2772,10 +2772,10 @@ test('first WORK candidate: one order preserves the salary budget through stage 
  expect(await project()).toMatchObject({performed:4000,salaryAccrued:700,salaryOwed:700,currentProfit:3200,finalMargin:3200});
  await changeStatus('Исполнено');
  await status.click();
- await expect(menu.getByRole('button',{name:'Закрыто · Заблокировано',exact:true})).toBeDisabled();
+ await expect(menu.getByRole('button',{name:'Закрыть заказ · Заблокировано',exact:true})).toBeDisabled();
  await expect(menu).toContainText('Долг заказчика по проекту');
  await expect(menu).toContainText('Не оплачены обязательства');
- await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await menu.getByRole('button',{name:'Отмена',exact:true}).click();
 
  const remainder=await postMoney('payment',2500);
  const wage=await postMoney('salaryPay',700,first.person);
@@ -2991,15 +2991,15 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
  const change=async(value)=>{
   await status.click();
   page.once('dialog',d=>d.accept('Учебная сверка'));
-  await menu.getByRole('button',{name:value+' · Доступно',exact:true}).click();
+  await menu.getByRole('button',{name:value==='Закрыто'?'Закрыть заказ':value+' · Доступно',exact:true}).click();
   await expect(status).toHaveText(value);
  };
  const blocked=async(value,...reasons)=>{
   const before=await read();
   await status.click();
-  await expect(menu.getByRole('button',{name:value+' · Заблокировано',exact:true})).toBeDisabled();
+  await expect(menu.getByRole('button',{name:(value==='Закрыто'?'Закрыть заказ':value)+' · Заблокировано',exact:true})).toBeDisabled();
   for(const reason of reasons)await expect(menu).toContainText(reason);
-  await menu.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await menu.getByRole('button',{name:'Отмена',exact:true}).click();
   expect(await read()).toEqual(before);
  };
  const finance=()=>openCardFinance(page);
@@ -3293,7 +3293,7 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
   for(const value of ['Исполнено','Закрыто']){
    await targetStatus.click();
    target.once('dialog',d=>d.accept('Учебная повторная сверка'));
-   await targetMenu.getByRole('button',{name:value+' · Доступно',exact:true}).click();
+   await targetMenu.getByRole('button',{name:value==='Закрыто'?'Закрыть заказ':value+' · Доступно',exact:true}).click();
    await expect(targetStatus).toHaveText(value);
    const reopened=await read(target);
    expect(reopened).toMatchObject({ledger:closed.ledger,summary:closed.summary,byOrder:closed.byOrder,

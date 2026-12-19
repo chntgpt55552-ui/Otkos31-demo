@@ -21,7 +21,9 @@ for(const width of [320,390,430])test('R06 full quote shares compact sale rows a
  await expect(rows).toHaveCount(3);
  await expect(rows.first().locator('.q-grid>*')).toHaveText(['Белые откосы','10,25 п.м.','100','1 025']);
  await button('Расширенное КП').click();
+ await page.getByRole('button',{name:'Начать с пустого КП'}).click();
  await expect(rows).toHaveCount(0);
+ await d.getByText('Раскрой, транспорт и доплаты',{exact:true}).click();
  await button('+ Строка КП').click();
  const field=name=>rows.first().getByLabel(name,{exact:true});
  await field('Название').fill('Лента');

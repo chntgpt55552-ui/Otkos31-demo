@@ -23,7 +23,7 @@ async function create(page){
 for(const width of [320,390])test.describe('Quick start '+width,()=>{
  test.use({viewport:{width,height:width===320?640:844},isMobile:true,hasTouch:true});
 
- test('measurement opens the work price action and keeps one order through reload',async({page})=>{
+ test('measurement opens the work price action and keeps one order through reload',async({page},testInfo)=>{
   const start=await create(page);
   await button(start,'Ввести замеры').tap();
   const dialog=page.locator('dialog[open]').last();
@@ -31,9 +31,12 @@ for(const width of [320,390])test.describe('Quick start '+width,()=>{
    await dialog.getByLabel(name,{exact:true}).fill(value);
   await button(dialog,'Сохранить замеры').tap();
   const progress=page.locator('#oc-progress');
-  const price=button(progress,'Указать цену работ');
+  const compact=testInfo.project.name==='R06';
+  const next=compact?page.locator('#r06-first-price'):progress;
+  if(compact)await expect(page.getByRole('tab',{name:'Расчёт',exact:true})).toHaveAttribute('aria-selected','true');
+  const price=button(next,'Указать цену работ');
   await expect(price).toBeInViewport({ratio:0.98});
-  await expect(progress).toContainText('2 окна · 10 п.м.');
+  await expect(next).toContainText('2 окна · 10 п.м.');
   await expect(start).toHaveCount(0);
   const measured=await read(page);
   expect(measured).toMatchObject({orders:[{windowTypes:[{geometry:{width:2000,height:1500,depth:200},planned:2}],windowAllocations:[{quantity:2}]}],journal:[]});

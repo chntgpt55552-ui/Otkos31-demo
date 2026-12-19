@@ -59,7 +59,7 @@
 #orders-screen .ot-list-controls .ot-date-pop button{min-height:48px;font-size:14px}
 #orders-screen .ot-date-pop [data-date-mode=custom],#orders-screen .ot-date-pop .ot-date-custom{grid-column:1/-1}
 #orders-screen .ot-date-pop .ot-date-custom[hidden]{display:none}
-#orders-screen .ot-list-controls>details[open],#orders-screen .ot-list-controls:has(.ot-independent-status[open]) .ot-independent-date{grid-column:1/-1}
+#orders-screen .ot-list-controls>details[open],#orders-screen .ot-list-controls:has(.ot-unified-filters[open]) .ot-independent-date{grid-column:1/-1}
 #orders-screen .ot-list-controls:has(.ot-unified-filters[open]) .ot-orders-search{grid-column:1/-1}
 #orders-screen .ot-list-controls .ot-orders-search{background:#1d2122!important;margin:0!important;padding:0 0 0 10px!important;gap:5px}
 #orders-screen .ot-list-controls .ot-orders-search input{font:400 14px/1.2 system-ui!important;color:#fff;min-height:48px;min-width:0;padding:0 3px!important;background:transparent!important;border:0!important}
@@ -69,7 +69,7 @@
 #orders-screen #ot-filter-caption.has-selected,#orders-screen .ot-list-controls>details[open]>summary{color:#e5b970}
 #orders-screen #ot-status-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #orders-screen #ot-status-chips button{min-height:48px;overflow-wrap:anywhere;font-size:13px}
-#orders-screen .ot-list-controls .ot-status-filter{padding:0 8px 8px}
+#orders-screen .ot-status-strip .ot-status-filter{padding:0 8px 8px}
 #orders-screen .ot-list-controls .ot-orders-filters{background:transparent;padding:0 3px 8px}
 #orders-screen .ot-list-controls .ot-orders-filters label:has(#ot-archive-filter){grid-column:1/-1}
 #orders-screen .ot-list-controls .ot-orders-filters label:not(:has(#ot-orders-month)){display:grid!important;min-width:0;gap:5px;color:#c1cac8!important;font-size:12px!important}
@@ -107,7 +107,7 @@ body:has(#orders-screen:not([hidden])) #ot-module-nav [data-module=orders][aria-
 #orders-screen #orders-tree [data-orders-kids]{margin-left:-7px}
 @media(min-width:560px){
  #orders-screen .ot-list-actions .ot-native-orders-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
- #orders-screen .ot-list-controls:not(:has(details[open])){grid-template-columns:minmax(175px,1.3fr) 1fr 1.4fr 1fr}
+ #orders-screen .ot-list-controls:not(:has(details[open])){grid-template-columns:minmax(180px,1fr) 1.4fr .8fr}
 }
 /* Orders workspace. Keep date, search and the shared filter controls mounted. */
 #orders-screen .az-body{max-width:880px;margin:auto;padding-inline:12px}
@@ -130,9 +130,37 @@ body:has(#orders-screen:not([hidden])) #ot-module-nav [data-module=orders][aria-
 #orders-screen #ot-v62-summary .wide strong{font-size:16px}
 #orders-screen #ot-v62-summary .ot-v62-note{font-size:11px;color:#b1bfbd}
 #orders-screen .ot-list-controls{gap:4px 8px;margin-bottom:1px}
-#orders-screen .ot-list-controls>.ot-independent-date,#orders-screen .ot-list-controls>.ot-independent-status:not([open]){background:none}
+#orders-screen .ot-list-controls:not(:has(details[open])){grid-template-columns:minmax(180px,1fr) 1.4fr .8fr}
+#orders-screen .ot-list-controls>.ot-independent-date{background:none}
 #orders-screen .ot-list-controls>.ot-orders-search,#orders-screen .ot-list-controls>.ot-unified-filters{border-radius:15px}
-#orders-screen .orders-quick{display:flex;justify-content:space-between;margin:3px 0 5px;border-bottom:1px solid #313735}
+/* A single status strip. The expanded list replaces the shortcuts and
+   keeps the same select/filters even for refusal, closure and older orders. */
+#orders-screen .ot-status-strip{display:flex;align-items:center;margin:3px 0 5px;border-bottom:1px solid #313735}
+#orders-screen .orders-quick{display:flex;flex:1;justify-content:space-between}
+#orders-screen .ot-status-strip .ot-independent-status{margin:0!important;padding:0!important;background:none;min-width:48px}
+#orders-screen .ot-status-strip #ot-status-summary{display:flex;min-width:48px!important;cursor:pointer;align-items:center;justify-content:center;min-height:48px;gap:4px;padding:0 3px;color:#c0cac5;font:550 clamp(12px,3.55vw,15px) system-ui;list-style:none}
+#orders-screen .ot-status-strip #ot-status-summary:before{display:none}
+#orders-screen .ot-status-strip #ot-status-summary:after{content:"⌄";margin-top:-3px}
+#orders-screen .ot-status-strip .ot-independent-status[open]{flex:1;background:#1d2122}
+#orders-screen .ot-status-strip .ot-independent-status[open] #ot-status-summary:after{content:"⌃"}
+#orders-screen .ot-status-strip:has(details[open]) .orders-quick,
+#orders-screen .ot-other-status .orders-quick button:not([data-quick-status=all]){display:none}
+#orders-screen .ot-other-status .ot-independent-status{flex:3;border-bottom:3px solid #e8bc78}
+#orders-screen .ot-status-strip .orders-quick button{min-height:48px;min-width:48px;padding-inline:0}
+@media(max-width:639px){
+ #orders-screen .ot-list-controls:not(:has(details[open])){grid-template-columns:minmax(165px,1fr) minmax(0,1.1fr) 48px;gap:5px}
+ #orders-screen .ot-list-controls .ot-unified-filters:not([open]) #ot-filter-caption{position:relative;font-size:0;gap:0}
+ #orders-screen .ot-unified-filters:not([open]) #ot-filter-caption:before{display:block;content:"";width:20px;height:16px;background:linear-gradient(currentColor,currentColor) center top / 100% 2px no-repeat,linear-gradient(currentColor,currentColor) center / 70% 2px no-repeat,linear-gradient(currentColor,currentColor) center bottom / 35% 2px no-repeat}
+ #orders-screen .ot-unified-filters:not([open]) #ot-filter-caption:after{display:none}
+ #orders-screen .ot-unified-filters:not([open]) #ot-filter-caption.has-selected:after{display:block;content:attr(data-count);position:absolute;top:2px;right:2px;width:16px;height:16px;font:700 11px/16px system-ui;color:#19170f;background:#e5b970;border:0;border-radius:50%;transform:none;margin:0;text-align:center}
+ #orders-screen .ot-list-controls:has(#ot-clear-query:not([hidden])) .ot-orders-search{grid-row:2;grid-column:1/-1}
+ #orders-screen .ot-list-controls:has(#ot-clear-query:not([hidden])) .ot-independent-date{grid-column:1/3}
+ #orders-screen .ot-list-controls .ot-orders-search:has(#ot-clear-query:not([hidden])) svg{display:none}
+}
+@media(max-width:479px){
+ #orders-screen .ot-list-controls .ot-orders-search svg{display:none}
+ #orders-screen .ot-list-controls .ot-orders-search input{padding:0!important}
+}
 #orders-screen .orders-quick button{background:none;min-height:46px;color:#afb9b7;font:550 clamp(12px,3.55vw,15px) system-ui;padding:0 2px;border:0;border-bottom:3px solid transparent;flex:auto;border-radius:0}
 #orders-screen .orders-quick button[aria-pressed=true]{border-color:#e8bc78;color:#ffcf88}
 #orders-screen #orders-tree>.az-project,#orders-screen .ot-view-group>.az-project{border:1px solid #353d3c;background:#1a1f20;border-radius:17px;margin:8px 0 12px}

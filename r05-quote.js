@@ -5,10 +5,137 @@ window.OtR05Quote=(()=>{
  'use strict';
  const key='customerPaymentTermsV1';
  const {suffix,decimal,amount,paid}=window.OtOrderPlanning.quotePayment;
+ const shared=window.OtOrderShared, model=window.OtOrderPlanning;
+ const el=(parent,tag,text,cls)=>{
+  const node=document.createElement(tag);
+  if(text!=null)node.textContent=text;
+  if(cls)node.className=cls;
+  parent.append(node);return node;
+ };
+ const button=(parent,title,action)=>{
+  const b=el(parent,'button',title);b.type='button';b.onclick=action;return b;
+ };
+ // Only commercial rows enter this dialog. A second form starts with
+ // explicit sales lines, never amounts from the cost or payroll plans.
+ function openSale({host,draft,mode,work,catalog:readCatalog,rub,insert}){
+  const creating=mode!==draft.mode;
+  const title=creating?(mode==='simple'?'Простое КП':'Расширенное КП'):'Добавить позицию';
+  const dialog=el(document.body,'dialog',null,'r05-q-dialog r06-add-sale');
+  dialog.setAttribute('aria-label',title);
+  const bar=el(dialog,'div',null,'r05-q-line');
+  el(bar,'strong',title);
+  button(bar,'Закрыть',()=>dialog.close());
+  dialog.otCanLeave=()=>{dialog.close();return false;};
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  const feedback=el(dialog,'small',null,'r05-q-error');feedback.setAttribute('role','alert');
+  function append(data){
+   try{
+    if(!host.isConnected||!dialog.open)return;
+    const item=insert(data);
+    if(!item)throw Error('Проверьте количество и цены в текущем КП.');
+    dialog.close();
+    item.scrollIntoView({block:'center'});
+   }catch(error){feedback.textContent=error.message;}
+  }
+  if(creating){
+   const from=draft.mode;
+   const source=draft[from];
+   const copy=button(dialog,from==='simple'?'Взять позиции простого КП':'Взять позиции расширенного КП',()=>{
+    try{
+     if(draft.mode!==from||draft[mode]?.length)throw Error('Форма КП изменилась. Откройте её заново.');
+     model.quote(source,{mode:from,vat:draft.vat});
+     const categories=draft.categories?.[from];
+     append({copy:true,rows:structuredClone(source),categories:categories?.length===source.length?categories.slice():null});
+    }catch(error){feedback.textContent=error.message;}
+   });
+   copy.className='r06-copy-lines';
+   el(dialog,'small','Скопируются количество и цены для клиента. Дальше формы можно менять отдельно.');
+   const blank=button(dialog,'Начать с пустого КП',()=>append({blank:true,rows:[]}));
+   blank.className='r06-empty-lines';
+   dialog.append(feedback);
+   dialog.showModal();
+   return;
+  }
+  const form=el(dialog,'form');
+  const label=(title)=>el(form,'label',title);
+  const input=(title,value='',decimal=false)=>{
+   const f=el(label(title),'input');f.value=value;f.autocomplete='off';
+   if(decimal)f.inputMode='decimal';
+   return f;
+  };
+  const rows=el(form,'select');
+  rows.setAttribute('aria-label','Источник позиции');
+  rows.add(new Option('Ввести вручную',''));
+  let catalog=[];
+  try{catalog=readCatalog?.()??[];}catch{}
+  for(const [i,m] of catalog.entries())rows.add(new Option(m.name+' · '+(Number.isFinite(m.salePrice)?rub(m.salePrice):'без цены'),String(i)));
+  rows.hidden=!catalog.length;
+  const name=input('Название'),unit=input('Единица','шт.'),qty=input('Количество','1',true),price=input('Цена для клиента, ₽','',true);
+  name.parentNode.className='wide';
+  const kind=el(label('Категория'),'select');
+  for(const [id,title] of [['other','Прочее'],['work','Работы'],['material','Материалы'],['transport','Транспорт'],['extra','Доп. расходы']])kind.add(new Option(title,id));
+  const sum=el(form,'output','');
+  const submit=el(form,'button','Добавить в КП');submit.type='submit';
+  function proposal(){
+   const read=window.otCalculationCard.progressNumber;
+   const line=[name.value,unit.value,read(qty),read(price)];
+   return model.quote([line],{mode,vat:draft.vat,project:work.name,version:'черновик'});
+  }
+  function refreshLine(){
+   feedback.textContent='';
+   try{sum.textContent='Сумма · '+rub(proposal().total);}catch{sum.textContent='';}
+  }
+  rows.onchange=()=>{
+   const m=rows.value===''?null:catalog[Number(rows.value)];
+   name.value=m?.name??'';unit.value=m?.unit??'шт.';
+   price.value=Number.isFinite(m?.salePrice)?model.quoteDecimal(m.salePrice):'';
+   kind.value=m?'material':'other';refreshLine();
+  };
+  form.oninput=refreshLine;
+  form.onsubmit=e=>{
+   e.preventDefault();
+   try{append({rows:proposal().rows,categories:[kind.value]});}
+   catch{feedback.textContent='Проверьте название, единицу, количество и цену.';}
+  };
+  dialog.append(feedback);
+  dialog.showModal();
+ }
+ function preview(q,grouped){
+  // The prepared text and the PDF are from the same immutable commercial snapshot.
+  const text=model.customerQuoteText(q);
+  const dialog=el(document.body,'dialog',null,'r05-q-dialog');
+  const title=grouped?'Простое КП из сметы':'КП для клиента';
+  dialog.setAttribute('aria-label',title);
+  const bar=el(dialog,'div',null,'r05-q-line');
+  el(bar,'strong',title);button(bar,'Закрыть',()=>dialog.close());
+  if(grouped)el(dialog,'small','Одна смета для двух форм. Измените позиции в расширенном КП.');
+  const doc=el(dialog,'div',text,'r05-q-document');
+  const actions=el(dialog,'div',null,'r05-q-switch');
+  const status=el(dialog,'small','');status.setAttribute('role','status');
+  button(actions,'Скопировать',async()=>{
+   try{await navigator.clipboard.writeText(text);status.textContent='КП скопировано';}
+   catch{
+    const range=document.createRange();range.selectNodeContents(doc);
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+    status.textContent='Скопируйте выделенный текст.';
+   }
+  });
+  button(actions,'Скачать PDF',()=>{
+   try{
+    const url=URL.createObjectURL(shared.pdfBytes(shared.renderDocumentPages({quote:q},0)));
+    const link=el(dialog,'a');link.href=url;
+    link.download=(q.mode==='simple'?'Простое':'Расширенное')+' КП — '+String(q.project??'КП').replace(/[\\/:*?"<>|]/g,'_')+'.pdf';
+    link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+   }catch(error){status.textContent=error.message;}
+  });
+  dialog.otCanLeave=()=>{dialog.close();return false;};
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  dialog.showModal();
+ }
+
  function mount({host,body,before,work,offer,editable,refresh,button,el,money,rub,switchMode,hasDraft,packet,activeMode}){
   const draft=work.quoteDraftsV1;
   const saved=!hasDraft&&offer?.discount?offer:null;
-  const shared=window.OtOrderShared, model=window.OtOrderPlanning;
   const root=el(body,'div',null,'r05-quote-mode');
   body.insertBefore(root,before??null);
   const modes=el(root,'div',null,'r05-q-switch');
@@ -94,112 +221,8 @@ window.OtR05Quote=(()=>{
   const hint=el(terms,'small','Условие КП. Поступление денег оформляется отдельно.');
   const show=button(terms,'КП для клиента',()=>{if(current)preview(current,false);});
   show.className='r05-q-client';
-  // Only commercial rows enter this dialog. A second form starts with
-  // explicit sales lines, never amounts from the cost or payroll plans.
   function addPosition(mode){
-   const creating=mode!==draft.mode;
-   const title=creating?(mode==='simple'?'Простое КП':'Расширенное КП'):'Добавить позицию';
-   const dialog=el(document.body,'dialog',null,'r05-q-dialog r06-add-sale');
-   dialog.setAttribute('aria-label',title);
-   const bar=el(dialog,'div',null,'r05-q-line');
-   el(bar,'strong',title);
-   button(bar,'Закрыть',()=>dialog.close());
-   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-   const feedback=el(dialog,'small',null,'r05-q-error');feedback.setAttribute('role','alert');
-   function append(data){
-    try{
-     if(!host.isConnected||!dialog.open)return;
-     const item=switchMode(mode,data);
-     if(!item)throw Error('Проверьте количество и цены в текущем КП.');
-     dialog.close();
-     const destination=data.copy?root:item;
-     destination.scrollIntoView({block:'center'});
-    }catch(error){feedback.textContent=error.message;}
-   }
-   if(creating){
-    const from=draft.mode;
-    const copy=button(dialog,from==='simple'?'Взять позиции простого КП':'Взять позиции расширенного КП',()=>{
-     const categories=draft.categories?.[from];
-     append({copy:true,rows:draft[from],categories:categories?.length===draft[from].length?categories:null});
-    });
-    copy.className='r06-copy-lines';
-    el(dialog,'small','Количество и продажные цены сохранятся. Обе формы можно менять отдельно.');
-   }
-   const form=el(dialog,'form');
-   if(creating)el(form,'strong','Или начните с одной позиции');
-   const label=(title)=>el(form,'label',title);
-   const input=(title,value='',decimal=false)=>{
-    const f=el(label(title),'input');f.value=value;f.autocomplete='off';
-    if(decimal)f.inputMode='decimal';
-    return f;
-   };
-   const rows=el(form,'select');
-   rows.setAttribute('aria-label','Источник позиции');
-   rows.add(new Option('Ввести вручную',''));
-   let catalog=[];
-   try{catalog=packet.catalog?.()??[];}catch{}
-   for(const [i,m] of catalog.entries())rows.add(new Option(m.name+' · '+(Number.isFinite(m.salePrice)?rub(m.salePrice):'без цены'),String(i)));
-   rows.hidden=!catalog.length;
-   const name=input('Название'),unit=input('Единица','шт.'),qty=input('Количество','1',true),price=input('Цена для клиента, ₽','',true);
-   name.parentNode.className='wide';
-   const kind=el(label('Категория'),'select');
-   for(const [id,title] of [['other','Прочее'],['work','Работы'],['material','Материалы'],['transport','Транспорт'],['extra','Доп. расходы']])kind.add(new Option(title,id));
-   const sum=el(form,'output','');
-   const submit=el(form,'button','Добавить в КП');submit.type='submit';
-   function proposal(){
-    const read=window.otCalculationCard.progressNumber;
-    const line=[name.value,unit.value,read(qty),read(price)];
-    return model.quote([line],{mode,vat:draft.vat,project:work.name,version:'черновик'});
-   }
-   function refreshLine(){
-    feedback.textContent='';
-    try{sum.textContent='Сумма · '+rub(proposal().total);}catch{sum.textContent='';}
-   }
-   rows.onchange=()=>{
-    const m=rows.value===''?null:catalog[Number(rows.value)];
-    name.value=m?.name??'';unit.value=m?.unit??'шт.';
-    price.value=Number.isFinite(m?.salePrice)?model.quoteDecimal(m.salePrice):'';
-    kind.value=m?'material':'other';refreshLine();
-   };
-   form.oninput=refreshLine;
-   form.onsubmit=e=>{
-    e.preventDefault();
-    try{append({rows:proposal().rows,categories:[kind.value]});}
-    catch{feedback.textContent='Проверьте название, единицу, количество и цену.';}
-   };
-   dialog.append(feedback);
-   dialog.showModal();
-  }
-  function preview(q,grouped){
-   // The prepared text and the PDF are from the same immutable commercial snapshot.
-   const text=model.customerQuoteText(q);
-   const dialog=el(document.body,'dialog',null,'r05-q-dialog');
-   const title=grouped?'Простое КП из сметы':'КП для клиента';
-   dialog.setAttribute('aria-label',title);
-   const bar=el(dialog,'div',null,'r05-q-line');
-   el(bar,'strong',title);button(bar,'Закрыть',()=>dialog.close());
-   if(grouped)el(dialog,'small','Одна смета для двух форм. Измените позиции в расширенном КП.');
-   const doc=el(dialog,'div',text,'r05-q-document');
-   const actions=el(dialog,'div',null,'r05-q-switch');
-   const status=el(dialog,'small','');status.setAttribute('role','status');
-   button(actions,'Скопировать',async()=>{
-    try{await navigator.clipboard.writeText(text);status.textContent='КП скопировано';}
-    catch{
-     const range=document.createRange();range.selectNodeContents(doc);
-     const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
-     status.textContent='Скопируйте выделенный текст.';
-    }
-   });
-   button(actions,'Скачать PDF',()=>{
-    try{
-     const url=URL.createObjectURL(shared.pdfBytes(shared.renderDocumentPages({quote:q},0)));
-     const link=el(dialog,'a');link.href=url;
-     link.download=(q.mode==='simple'?'Простое':'Расширенное')+' КП — '+String(q.project??work.name).replace(/[\\/:*?"<>|]/g,'_')+'.pdf';
-     link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-    }catch(error){status.textContent=error.message;}
-   });
-   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-   dialog.showModal();
+   return openSale({host,draft,mode,work,catalog:packet.catalog,rub,insert:data=>switchMode(mode,data)});
   }
   function dirty(){
    return editable&&!manual&&(field.value!==initial||unit!==initialUnit&&!!(field.value||initial));
@@ -236,7 +259,9 @@ window.OtR05Quote=(()=>{
     btn.disabled=id!==mode&&!editable&&!(id==='simple'&&linked());
    }
    for(const [id,btn] of toggles)btn.setAttribute('aria-pressed',String(id===unit));
-   terms.hidden=!saved&&!draft?.[draft.mode]?.length;
+   const blank=hasDraft&&!draft?.[mode]?.length;
+   terms.hidden=!saved&&!hasDraft;
+   terms.toggleAttribute('data-empty',blank);
    const assigned=mode==='extended'&&(draft?.customerFormV1||draft?.pausedCustomerFormV1);
    add.hidden=!!saved||!editable||!!assigned;
    add.disabled=!hasDraft||!!host.querySelector('[data-cc-sale-group] input[aria-invalid=true]');
@@ -255,5 +280,5 @@ window.OtR05Quote=(()=>{
   }
   return {check,dirty,reset,update,terms,addPosition};
  }
- return {mount};
+ return {mount,openSale,preview};
 })();
