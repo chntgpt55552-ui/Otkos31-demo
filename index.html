@@ -670,8 +670,8 @@ dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);ma
   </div>
  </nav>
 </section>
-<div id="r06-heading"><strong></strong><button type="button" id="r06-journal">Журнал заказа</button><span id="r06-plan">План</span><span id="r06-percent"></span></div>
-<div id="r06-work-stats"><progress max="100" id="r06-bar" aria-label="Выполнение заказа"></progress>
+<div id="r06-heading"><button type="button" id="r06-journal">Открыть транзакции ›</button><span id="r06-plan">План</span></div>
+<div id="r06-work-stats"><div class="r06-meter"><progress max="100" id="r06-bar" aria-label="Выполнение заказа"></progress><span id="r06-percent"></span></div>
 <div>Выполнено / план <b id="r06-done"></b></div><div>Осталось <b id="r06-left"></b></div>
 <small id="r06-partial">Только работы с известной единицей</small></div>
 <section id="r06-main" aria-label="Сводка заказа">
@@ -936,7 +936,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.35';
+window.otVersion = '127-preview31.50.36';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2335,11 +2335,37 @@ function otBindOrderNote(order){
   if(controls.hidden||note.readOnly)return;
   try{
    if(database!==base||currentOrder()!==order)throw Error('Карточка изменилась. Скопируйте примечание и откройте заказ снова.');
-   otSavePassport({comment:note.value.trim()});
+   otKeepProgressDraft(()=>otSavePassport({comment:note.value.trim()}));
    $('oc-note-message').textContent='Примечание сохранено';
   }catch(error){status.textContent=error.message;}
  };
  update();
+}
+// Only for in-place note and calculation redraws. Posting and leaving the
+// order own their own draft lifecycle. Nothing here is written to storage.
+function otKeepProgressDraft(redraw){
+ const panel=$('oc-progress'),before=panel.factMode;
+ if(!before?.fields.some(({input})=>input.value!==''))return redraw();
+ const id=activeOrder,journal=database.journal;
+ const key=({input,field,remaining})=>JSON.stringify([input.dataset.progressFact,field.unit,
+  field.factor,field.done,field.total,remaining,field.available?.map(item=>item.id)]);
+ const values=new Map();
+ for(const entry of before.fields){
+  if(entry.input.value!=='')values.set(key(entry),entry.input.value);
+ }
+ redraw();
+ const after=panel.factMode;
+ if(activeOrder!==id||database.journal!==journal||!after||after===before||before.unit!==after.unit)return;
+ if(before.cumulative)panel.querySelector('.r04-fact-mode button:last-child')?.click();
+ if(before.cumulative!==after.cumulative)return;
+ for(const entry of after.fields){
+  const value=values.get(key(entry));
+  if(value===undefined)continue;
+  const {input}=entry;
+  input.closest('article')?.querySelector('.r06-work-row')?.setAttribute('aria-expanded','true');
+  input.value=value;
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+ }
 }
 // A tab switch keeps live work inputs. A subproject, debt view or Back
 // replaces the card, so ask before dropping even an incomplete numeric edit.
@@ -2435,8 +2461,6 @@ function otBriefView(view){
    b.onclick=()=>{if(otAllowCardTransition())source.click();};children.append(b);
   }
  }
- const title={calculator:'Расчёт',finance:'Финансы',progress:'Ход работ'};
- $('r06-heading').firstElementChild.textContent=title[view]||'';
  $('r06-money-tools').setAttribute('aria-expanded',String(card.dataset.payments==='open'));
 }
 $('r06-expand').onclick=()=>{
@@ -2454,6 +2478,33 @@ $('r06-money-tools').onclick=()=>{
 };
 $('r06-journal').onclick=()=>$('oc-tab-finance').click();
 $('r06-back').onclick=()=>$('oc-tab-overview').click();
+// Android can shrink only the visual viewport while the layout stays tall.
+{
+ const sheet=$('oc-sheet'),card=$('ot-order-card'),viewport=window.visualViewport;
+ let frame;
+ const fitEditor=()=>{
+  const top=viewport?.offsetTop||0,height=viewport?.height||innerHeight;
+  sheet.classList.toggle('oc-short-screen',height<=600);
+  // Keep the last editable row and both actions reachable if only the
+  // visual viewport resized and the card still fills the layout viewport.
+  sheet.style.setProperty('--oc-keyboard-space',Math.max(0,innerHeight-height-top)+'px');
+  cancelAnimationFrame(frame);
+  frame=requestAnimationFrame(()=>{
+   const input=document.activeElement;
+   if(!sheet.contains(input)||!input.matches('input,textarea')||!input.getClientRects().length)return;
+   const box=input.getBoundingClientRect(),actions=sheet.querySelector('.cc-actions');
+   const start=Math.max(top,card.querySelector('.oc-top').getBoundingClientRect().bottom)+10;
+   let end=top+height-10;
+   if(actions?.offsetHeight&&getComputedStyle(actions).position==='sticky')
+    end=Math.min(end,actions.getBoundingClientRect().top-10);
+   if(box.bottom>end||box.top<start)card.scrollTop+=(box.top+box.bottom-start-end)/2;
+  });
+ };
+ sheet.addEventListener('focusin',fitEditor);
+ sheet.addEventListener('input',fitEditor);
+ (viewport||window).addEventListener('resize',fitEditor);
+ fitEditor();
+}
 function otOpenMaterialCosts(){
  otOpenConsoleView('calculator');
  const row=$('oc-sheet').querySelector('[data-r06-section=materials]');
@@ -3085,7 +3136,7 @@ function otProgressEntry({row,work,owner,model,item,remaining,add,fmt,mode}){
    input.setAttribute('aria-label',(cumulative?'Всего выполнено':'Факт за период')+' · '+label+' · '+unit);
    input.removeAttribute('aria-invalid');describe();syncCounter();
   };
-  mode.fields.push({input,apply});
+  mode.fields.push({input,apply,field,remaining});
   apply(mode.cumulative);
 
  }
@@ -3166,6 +3217,7 @@ function otRenderWorkRows(host,order,tx,refresh){
  const mode=window.otCalculationCard.factMode(host,add);
  const panel=host.closest('#oc-progress');
  mode.unit=panel?.dataset.progressUnit||'constructions';mode.unitUpdates=[];
+ if(panel)panel.factMode=mode;
  if(panel)panel.changeProgressUnit=unit=>{
   if(mode.unit===unit)return true;
   if(mode.fields.some(({input})=>input.value||input.validity.badInput)&&
@@ -3876,6 +3928,7 @@ function showOrderCard({id}, captureScroll = true){
  else if(!sameCard||!workProgress.dataset.progressUnit||projection(workProgress.dataset.progressUnit).percent===null)
   workProgress.dataset.progressUnit=summaryWork.openings.percent!==null?'constructions':summaryWork.unit;
  delete workProgress.changeProgressUnit;
+ delete workProgress.factMode;
  const selector=document.createElement('div');selector.className='r06-progress-units';
  selector.setAttribute('role','group');selector.setAttribute('aria-label','Единица хода работ');
  const figures=document.createElement('div');figures.className='r06-progress-figures';
@@ -3914,6 +3967,7 @@ function showOrderCard({id}, captureScroll = true){
   $('r06-done').textContent=known?numbers(p.done)+' / '+numbers(p.plan)+' '+suffix:'—';
   $('r06-left').textContent=known?numbers(p.remaining)+' '+suffix:'—';
   $('r06-work-stats').hidden=!hasWork;
+  workProgress.classList.toggle('r06-single-volume',known&&!p.unknown&&workModels.length===1);
   const scope=p.unknown?(known?'Вне расчёта '+p.unknown+' из '+workModels.length+' видов работ':'Нет общего объёма')+
    (known&&unit!==summaryWork.unit?' · '+otWorkScope(summaryWork.unit,overview)+' '+otWorkPercent(overview):''):'';
   $('r06-partial').hidden=!scope;
@@ -4156,11 +4210,11 @@ function showOrderCard({id}, captureScroll = true){
   button.dataset.ocRoute=route;button.textContent=label;host.append(button);return button;
  };
  const sheetBase=database;
- const reopen=()=>{
+ const reopen=()=>otKeepProgressDraft(()=>{
   const position=root.scrollTop;
   showOrderCard({id:o.id},false);
   root.scrollTop=position;
- };
+ });
  if(!sameCard)delete sheet.dataset.calculatorPart;
  sheet.replaceChildren();delete sheet.calculatorShow;delete sheet.readDraft;delete sheet.r04Show;delete sheet.dataset.r04View;delete sheet.changePane;delete sheet.dataset.view;
  try{
@@ -12854,10 +12908,10 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06 #r06-windows .r06-more{display:grid;grid-template-columns:1fr 1fr}
 #ot-order-card.r06 #r06-windows .r06-more button{text-align:left;padding:0}
 #ot-order-card.r06 #oc-cash-panel [data-view=analysis]{display:block;background:none;color:#edc482;border:0;border-bottom:1px solid var(--line);width:100%;min-height:44px;text-align:left;font:inherit;margin:0 0 8px}
-#ot-order-card.r06:not([data-console-view=overview]) #r06-back{display:block!important;margin-top:8px}
-#ot-order-card.r06:is([data-console-view=progress],[data-console-view=finance],[data-console-view=calculator]) #r06-heading{display:flex!important;align-items:center;justify-content:space-between;min-height:52px;font:600 17px system-ui}
+#ot-order-card.r06:not(:is([data-console-view=overview],[data-console-view=progress],[data-console-view=calculator],[data-console-view=finance])) #r06-back{display:block!important;margin-top:8px}
+#ot-order-card.r06:is([data-console-view=finance],[data-console-view=calculator]) #r06-heading{display:flex!important;align-items:center;justify-content:space-between;min-height:52px;font:600 17px system-ui}
 #ot-order-card.r06 #r06-heading>span{font-size:14px;color:var(--muted)}
-#ot-order-card.r06:not([data-console-view=progress]) #r06-percent,#ot-order-card.r06:not([data-console-view=calculator]) #r06-plan,#ot-order-card.r06:not([data-console-view=finance]) #r06-journal{display:none}
+#ot-order-card.r06:not([data-console-view=calculator]) #r06-plan,#ot-order-card.r06:not([data-console-view=finance]) #r06-journal{display:none}
 #ot-order-card.r06[data-console-view=progress] #r06-work-stats:not([hidden]){display:block!important}
 #ot-order-card.r06 #r06-work-stats>div{display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line);padding:9px 0;font-size:14px}
 #ot-order-card.r06 #oc-progress{background:transparent;padding:0;border:0;margin:0}
@@ -12887,6 +12941,7 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06 #oc-progress .r06-progress-units button[aria-pressed=true]{color:#edc482;border-color:#edc482}
 #ot-order-card.r06 #oc-progress .r04-fact-mode:not(:has(~ article .r06-work-row[aria-expanded=true] ~ .r04-facts [data-progress-fact])){display:none}
 #ot-order-card.r06 #oc-progress article:has(>.r06-work-row) .r06-row-duplicate,
+#ot-order-card.r06 #oc-progress.r06-single-volume .r06-work-row>b,
 #ot-order-card.r06 #oc-progress .r06-work-row[aria-expanded=false] small,
 #ot-order-card.r06 #r06-main #r06-work-scope:empty{display:none!important}
 #ot-order-card.r06 #oc-progress article:has(>.r06-work-row) footer button{grid-column:2}
@@ -12904,9 +12959,11 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06 #oc-summary button.oc-stat b{white-space:normal;overflow-wrap:anywhere}
 #ot-order-card.r06[data-console-view=finance][data-payments=open] #r06-money-tools:after{content:' ↑'}
 #ot-order-card.r06 #oc-progress[open]{background:transparent;padding:0;border-radius:0}
-#ot-order-card.r06 #r06-heading #r06-percent{font-size:17px;color:var(--green)}
+#ot-order-card.r06 #r06-work-stats .r06-meter{align-items:center;gap:14px;border:0;padding:14px 0 2px}
+#ot-order-card.r06 #r06-work-stats #r06-bar{flex:1;min-width:0;margin:0}
+#ot-order-card.r06 #r06-percent{font-size:17px;font-weight:600;color:var(--green)}
 #ot-order-card.r06 #r06-heading #r06-plan{font-weight:400}
-#ot-order-card.r06 #r06-heading #r06-journal{color:var(--muted)}
+#ot-order-card.r06 #r06-heading #r06-journal{margin-left:auto;color:#edc482}
 #ot-order-card.r06 #oc-progress .r06-progress-units{margin:12px 0 0}
 #ot-order-card.r06 #oc-progress .r06-work-row b{white-space:normal;flex-shrink:0}
 #ot-order-card.r06 #r06-main #oc-order-note{box-sizing:border-box;max-width:100%}
@@ -12956,4 +13013,6 @@ dialog.r05-q-dialog::backdrop{background:#000a}
 #ot-order-card.r06[data-console-view=calculator] #oc-sheet .cc-controls button{font:500 14px/1.2 system-ui;min-height:48px;white-space:normal;border-radius:10px;padding:8px}
 #ot-order-card.r06[data-console-view=calculator] #oc-sheet .cc-controls .r06-save{background:#e7bc78;color:#141717;border:0;font-weight:600}
 #ot-order-card.r06 #r06-heading,#ot-order-card.r06 #r06-work-stats{margin-inline:14px}
+#ot-order-card #oc-sheet.oc-short-screen .cc-actions{position:static}
+#ot-order-card #oc-sheet.oc-short-screen:focus-within .cc-actions{margin-bottom:var(--oc-keyboard-space)}
 </style>

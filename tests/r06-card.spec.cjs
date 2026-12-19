@@ -38,7 +38,7 @@ for(const width of [320,360,390,430]){
    await expect(card.locator('[data-r06-section][aria-expanded=true]')).toHaveCount(1);
    await fit();
   }
-  await card.locator('#r06-back').click();
+  await card.locator('#oc-tab-overview').click();
   await card.locator('[data-r06-go=progress]').click();
   await expect(card.locator('#oc-progress')).toBeVisible();
   await expect(card.locator('#r06-main')).toBeHidden();
@@ -75,7 +75,7 @@ for(const width of [320,360,390,430]){
   await card.locator('[data-r06-go=materials]').click();
   await expect(card.locator('[data-r06-section=materials]')).toHaveAttribute('aria-expanded','true');
   await expect(card.getByRole('button',{name:'Закупка по дефициту',exact:true})).toHaveCount(1);
-  await card.locator('#r06-back').click();
+  await card.locator('#oc-tab-overview').click();
   await card.locator('#r06-expand').click();
   await expect(card.locator('#oc-profit')).toBeVisible();
   await expect(card.locator('#r06-main')).toBeHidden();

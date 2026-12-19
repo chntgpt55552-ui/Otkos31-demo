@@ -55,6 +55,7 @@ test('R06 mixed project counts all metres in both summaries and keeps one volume
  };
  await post();
  await toggle.tap();
+ await expect(toggle.locator('b')).toBeVisible();
  await expect(toggle).toContainText('1 / 2 шт.');
  await expect(toggle).toContainText('Осталось 1 шт.');
  await expect(work.locator('.r06-row-duplicate:visible')).toHaveCount(0);
@@ -66,7 +67,7 @@ test('R06 mixed project counts all metres in both summaries and keeps one volume
  await card.locator('[data-progress-unit=metres]').tap();
  await expect(card.locator('#r06-done')).toHaveText('11 / 36 п.м.');
  await expect(card.locator('#r06-partial')).toBeHidden();
- await card.locator('#r06-back').tap();
+ await card.locator('#oc-tab-overview').tap();
  await expect(card.locator('#r06-work-value')).toHaveText('31%');
  await expect(card.locator('#r06-work-scope')).toHaveText('По метрам');
  await card.locator('#oc-back').tap();

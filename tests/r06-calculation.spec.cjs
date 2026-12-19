@@ -105,7 +105,7 @@ test('R06 does not turn a fixed-price scenario into a margin on opening and clos
  });
  await card.locator('[data-r06-go=calculator]').click();await show('pricing');
  await expect(goal).toBeHidden();await expect(price).toContainText('2 500 ₽');
- await card.locator('#r06-back').click();expect(await read(page)).toEqual(before);
+ await card.locator('#oc-tab-overview').click();expect(await read(page)).toEqual(before);
 });
 test('R06 measurement totals for the four rectangular types in the 23-opening sketch',async({page})=>{
  const {card,before}=await start(page,360,o=>{

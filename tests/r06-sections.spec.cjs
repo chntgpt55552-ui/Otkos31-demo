@@ -78,7 +78,7 @@ test('R06 keeps gross and returned amounts distinct from net receipts and parent
  await expect(card.locator('[data-oc-fin=payments] b')).toHaveText('425 ₽');
  await expect(card.locator('#oc-cash-panel .oc-r04-field').first()).toContainText('500 ₽');
  await expect(card.locator('#oc-cash-panel .oc-r04-field').nth(1)).toContainText('75 ₽');
- await card.locator('#r06-back').click();
+ await card.locator('#oc-tab-overview').click();
  await card.locator('#r06-children>summary').click();
  await card.locator('#r06-child-list').getByText('Учебный раздел').click();
  await card.locator('#r06-pass>summary').click();
