@@ -156,6 +156,7 @@ for(const partial of [false,true])test('Two measured openings, staged stock, '+(
  const confirmation=page.waitForEvent('dialog');
  confirmNext('confirm');
  await tap('Записать выплату',panel);
+ await expect(page.getByRole("button",{name:"Записать выплату"})).toBeHidden();
  expect((await confirmation).message()).toContain('Проёмы № 1');
  await change('Закрыто',true);
  await payment(6000,'Окончательный расчёт');

@@ -75,8 +75,16 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
  const slopes=spec?model.measurementVolume(spec).metres:null;
  const sill=sills?sum(sills,r=>r.length*r.count)/1000:null;
  const measured=slopes==null||sill==null?null:slopes+sill;
- const sales=q?.rows||[];
- const linear=sum(sales,r=>metre(r[1])?r[2]:0);
+ // Use explicit bundles for volume analytics only, never for individual amounts in the original quote.
+ let sales=q?.rows||[];
+ const mapping=q?.customerFormV1??(q?.version==='черновик'?planOrder?.quoteDraftsV1?.customerFormV1:null);
+ if(q?.mode==='extended'&&mapping){
+  try{sales=model.customerQuoteForms(q,mapping).simple.rows;}
+  catch{/* Older or incomplete mapping: keep using the source rows. */}
+ }
+ const paid=q?.pricingVolumeV1?.metres;
+ const explicit=Number.isFinite(paid)&&paid>0;
+ const linear=explicit?paid:sum(sales,r=>metre(r[1])?r[2]:0);
  const full=result?.cost==null?null:(cents(result.cost)+cents(result.fee))/100;
  const financial=[['Выручка',q?.total],['Материалы',total('materials')],['Зарплата',total('labour')]];
  for(const r of rows('extras'))financial.push([r.name,r.amount/100]);
@@ -95,7 +103,7 @@ function report({q,source,spec,sills,facts,example,prior,planOrder,sourceReview}
   direct.push([name,money(groupSum('labour')),money(groupSum('materials'))]);
  }
  if(q?.discount)volume.push(['Скидка',null,null,-q.discount,'—','—']);
- volume.push(['Всего',linear||'—',measured,q?.total,sales.every(r=>metre(r[1]))?rate(q?.total,linear):'—',rate(q?.total,measured)]);
+ volume.push(['Всего',linear||'—',measured,q?.total,explicit||sales.every(r=>metre(r[1]))?rate(q?.total,linear):'—',rate(q?.total,measured)]);
  tables.push(section('Откосы и подоконники',['Группа','КП / замер, п.м.','Выручка'],volume.map(([name,m,b,v])=>[name,fmt(m)+' / '+fmt(b),q?money(v):'—'])),
  section('Выручка на погонный метр',['Группа','По КП','По замеру'],volume.map(([name,,,,a,b])=>[name,a,b])),
  section('Без распределения общих расходов',['Группа','Зарплата','Материалы'],direct),

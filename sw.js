@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.51-065abe0794f659ac';
+const CACHE='otkos31-demo-v127-preview31.50.52-ed84125206854321';
 const ASSETS=[
  [
   "./",
-  "sha256-70QIhW3MyXsYB47tpQZJF7cePuELN/PNSvBYRfRPlrY="
+  "sha256-G4YvJ7bYYUUBSTaC6tR8ikqzOdwZgSy8NfjMIYC2xEc="
  ],
  [
   "icon-512.png",
@@ -90,7 +90,7 @@ const ASSETS=[
  ],
  [
   "cutting-engine.js",
-  "sha256-0scUw01lrrmd7k1oMhlEQ9ZtU+PD67XcffwgY7UvI6w="
+  "sha256-vHWV2Pao44swErLv08k+/zjB2QAzdd94DVyZHCd7Kcw="
  ],
  [
   "cutting-map.js",
@@ -146,7 +146,7 @@ const ASSETS=[
  ],
  [
   "order-planning.js",
-  "sha256-nXn6IVqkbGesm0oP7BFcx1r+NwyR1mD+mxfGZ/uIwHs="
+  "sha256-ii3gSctfg3P0qGa3gAHztRIJdYtblr5TGJJHgxJsVnY="
  ],
  [
   "r05-materials.js",
@@ -174,7 +174,7 @@ const ASSETS=[
  ],
  [
   "calculation-packet.js",
-  "sha256-DSLpgOFO6KRzwh1D059U6MFWdw4nK0SyHH1uirIcntk="
+  "sha256-6RCXg+SzC0rpvOsM2LRnPVp0T4rpYkJx7bxaB//7vHc="
  ],
  [
   "window-sketch-document.js",

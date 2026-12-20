@@ -89,6 +89,7 @@ test('Rework by a second crew preserves partial pay and net consumption through 
   await panel.locator('[aria-label="Счёт выплаты"]:visible').selectOption({label:'Наличные'});
   page.once('dialog',d=>d.accept());
   await panel.getByRole('button',{name:'Записать выплату'}).evaluate(b=>{b.click();b.click();});
+  await expect(panel.getByRole('button',{name:'Записать выплату'})).toBeHidden();
   expect((await read(page)).journal.at(-1)).toMatchObject({kind:'salaryPay',stageWageIdV1:wage.id,person:wage.person,amount});
  };
  const stage=async(crew,rate,tape)=>{

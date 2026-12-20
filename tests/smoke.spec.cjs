@@ -496,8 +496,8 @@ test('stage confirmation rechecks a brigade archived after the final preview',as
   window.alert=message=>{window.stageRefusal=message;};
  },{key:stageDirectoryKey,crew:stageCrew});
  await form.getByRole('button',{name:'Подтвердить и начислить'}).click();
+ await expect.poll(()=>page.evaluate(()=>window.stageRefusal)).toMatch(/бригад.*архив/i);
  expect(await stageState(page,stock)).toEqual(before);
- expect(await page.evaluate(()=>window.stageRefusal)).toMatch(/бригад.*архив/i);
  await expect(form).toBeVisible();
  await page.reload();
  expect(await stageState(page,stock)).toEqual(before);

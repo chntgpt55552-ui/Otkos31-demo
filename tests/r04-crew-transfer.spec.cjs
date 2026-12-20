@@ -189,6 +189,7 @@ test('P0 crew switch protects typed custody, then two crews settle a real purcha
  await progress.getByLabel('Счёт выплаты').filter({visible:true}).selectOption({label:'Наличные'});
  page.once('dialog',d=>d.accept());
  await progress.getByRole('button',{name:'Записать выплату'}).filter({visible:true}).tap();
+ await expect(progress.getByRole('button',{name:'Записать выплату'})).toBeHidden();
  await change('Закрыто',true);
  await page.locator('#oc-console').getByRole('tab',{name:'Финансы',exact:true}).tap();
  await page.getByRole('button',{name:/Внести оплату/}).tap();

@@ -656,6 +656,7 @@ test('Invalid account rolls back the report and two partial settlements keep a s
   await panel.getByLabel('Дата выплаты').fill('2026-03-06');
   page.once('dialog',d=>d.accept());
   await panel.getByRole('button',{name:'Записать выплату'}).click();
+  await expect(panel.getByRole('button',{name:'Записать выплату'})).toBeHidden();
   const totals=await page.evaluate(()=>window.otFinancialSummary('root'));
   expect(totals).toMatchObject({salaryAccrued:3300,salaryOwed:amount===1000?2300:0,performed:11000});
   await expect(panel).toContainText(amount===1000?'Выплата · частично':'Выплата · Исполнено');
@@ -797,6 +798,7 @@ test('Pending orders include a finished job until the last crew payment',async({
   await panel.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
   page.once('dialog',d=>d.accept());
   await panel.getByRole('button',{name:'Записать выплату'}).click();
+  await expect(panel.getByRole('button',{name:'Записать выплату'})).toBeHidden();
  }
  await expect(await pending()).toHaveCount(0);
  const {journal}=await read(page);
@@ -918,6 +920,7 @@ test('P0 stage payment respects the remaining kopecks, not another crew advance'
  const handle=async d=>{messages.push(d.message());await d.accept();};
  page.on('dialog',handle);
  await form.locator('[data-stage-save]').click();
+ await expect(form.locator('[data-stage-save]')).toBeEnabled();
  page.off('dialog',handle);
  expect(messages.at(-1)).toMatch(/остаток.*124,75/i);
  expect(await read(page)).toEqual(before);

@@ -45,6 +45,7 @@ for(const [mode,reading] of [['period','3,5'],['cumulative','5,5']]){
   await amount.pressSequentially(mode==='period'?'10,5':'10.5');
   page.once('dialog',d=>d.accept());
   await pay.evaluate(b=>{b.click();b.click();});
+  await expect(pay).toBeHidden();
   const after=await read(page);
   expect(after.journal.slice(0,before.journal.length)).toEqual(before.journal);
   expect(after.journal.slice(before.journal.length)).toEqual([expect.objectContaining({kind:'salaryPay',amount:10.5})]);

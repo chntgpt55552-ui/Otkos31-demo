@@ -54,6 +54,7 @@ test('Оплата этапа в соседних подпроектах пос�
  await r.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
  page.once('dialog',d=>d.accept());
  await r.getByRole('button',{name:'Записать выплату'}).evaluate(b=>{b.click();b.click();});
+ await expect(r.getByRole('button',{name:'Записать выплату'})).toBeHidden();
  const final=await read();
  expect(final.journal.filter(t=>t.kind==='salaryPay')).toEqual([expect.objectContaining({amount:140.5,orderId:'roomA',stageWageIdV1:partial.journal[2].id})]);
  await page.reload();
@@ -80,6 +81,7 @@ test('Оплата этапа в соседних подпроектах пос�
  await amount.fill('259,50');
  page.once('dialog',d=>d.accept());
  await r.getByRole('button',{name:'Записать выплату'}).tap();
+ await expect(r.getByRole('button',{name:'Записать выплату'})).toBeHidden();
  const settled=await read();
  expect(settled.journal.filter(t=>t.kind==='salaryPay').map(t=>[t.orderId,t.amount])).toEqual([['roomA',140.5],['roomA',259.5]]);
  await page.reload();

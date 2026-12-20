@@ -123,6 +123,8 @@ function compare(input,saved,shared=root.OtOrderShared){
   const price=f.cost*(100-f.discount)/100;
   let result;
   try{result=shared.compareCuts(spec.items,f.length,f.width);}catch(e){return {index,format,title,error:e.message};}
+  const cutting=root.OtCutting||(typeof require==='function'&&require('./cutting-engine.js'));
+  if(cutting?.improvePlan)result=cutting.improvePlan(result,spec.items,f.length,f.width);
   const last=result.sheets.at(-1), largest=last.free.reduce((a,b)=>b.w*b.h>a.w*a.h?b:a,{w:0,h:0});
   const duplicate=config.formats.some((other,i)=>i!==index&&other.width===f.width&&other.length===f.length);
   const panelKey='panel:'+title+(duplicate?':'+JSON.stringify([index,f.cost,f.discount,f.sale]):'');
@@ -1203,6 +1205,7 @@ function commercialScenario(rows,{cost,meters,fee,vat,newFee=fee,discount=0,scop
 }
 // Pure preview: each domain is independent; all amounts are integer kopecks.
 function adjustmentPreview(lines,rules){
+ const scale=root.otScaled||(typeof require==='function'&&require('./decimal-money.js'));
  const domains=['commercial','purchase','wage'];
  if(!Array.isArray(lines)||!Array.isArray(rules)||new Set(lines.map(x=>x.id)).size!==lines.length||new Set(rules.map(x=>x.id)).size!==rules.length)throw Error('Повтор идентификатора');
  const rows=lines.map(x=>{if(typeof x.id!=='string'||!x.id||!domains.includes(x.domain)||!Number.isSafeInteger(x.amount)||x.amount<0)throw Error('Некорректная позиция');number(x.qty,'количество',true);return {...x,original:x.amount};});
@@ -1219,10 +1222,18 @@ function adjustmentPreview(lines,rules){
   const bases=targets.map(x=>rule.base==='original'?x.original:x.amount),base=bases.reduce((a,b)=>a+b,0);
   let amounts;
   if(rule.mode==='fixed'){
-   const cents=Math.round(rule.value*100);if(!base&&cents)throw Error('Нет базы распределения');
-   const shares=bases.map((b,i)=>({i,raw:base?cents*b/base:0}));let rest=cents-shares.reduce((n,x)=>n+Math.floor(x.raw),0);
-   shares.sort((a,b)=>b.raw%1-a.raw%1||a.i-b.i);amounts=[];for(const x of shares)amounts[x.i]=Math.floor(x.raw)+(rest-->0?1:0);
-  }else amounts=targets.map((x,i)=>Math.round(rule.mode==='percent'?bases[i]*rule.value/100:x.qty*rule.value*100));
+   const cents=scale(2,rule.value);if(!base&&cents)throw Error('Нет базы распределения');
+   // Compare exact remainders so mathematically tied rows keep their order.
+   const divisor=bases.reduce((n,b)=>n+BigInt(b),0n)||1n;
+   const shares=bases.map((b,i)=>{
+    const part=BigInt(cents)*BigInt(b);
+    return {i,whole:Number(part/divisor),remainder:part%divisor};
+   });
+   let rest=cents-shares.reduce((n,x)=>n+x.whole,0);
+   shares.sort((a,b)=>a.remainder===b.remainder?a.i-b.i:a.remainder>b.remainder?-1:1);
+   amounts=[];
+   for(const x of shares)amounts[x.i]=x.whole+(rest-->0?1:0);
+  }else amounts=targets.map((x,i)=>rule.mode==='percent'?scale(-2,bases[i],rule.value):scale(2,x.qty,rule.value));
   const changes=targets.map((x,i)=>{const before=x.amount,delta=amounts[i]*(rule.kind==='discount'?-1:1),after=before+delta;if(!Number.isSafeInteger(after)||after<0)throw Error('Корректировка превышает сумму позиции');x.amount=after;return {id:x.id,base:bases[i],before,delta,after};});
   history.push({rule:JSON.parse(JSON.stringify(rule)),changes});
  }

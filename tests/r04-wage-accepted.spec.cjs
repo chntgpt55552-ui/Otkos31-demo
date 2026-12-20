@@ -163,6 +163,7 @@ test('A replacement crew must not distribute wages to the planned crew',async({p
  await row.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
  page.once('dialog',d=>d.accept());
  await row.getByRole('button',{name:'Записать выплату'}).click();
+ await expect(row.getByRole('button',{name:'Записать выплату'})).toBeHidden();
  const pay=(await read(page)).journal.at(-1);
  expect(pay).toMatchObject({kind:'salaryPay',person:stage.person,amount:200});
  expect(pay.brigadeAllocation.members.map(([name])=>name)).not.toContain(crew.members[0]);
@@ -188,6 +189,7 @@ test('Without crew replacement the explicit split is retained',async({page})=>{
  await row.getByLabel('Счёт выплаты').selectOption({label:'Наличные'});
  page.once('dialog',d=>d.accept());
  await row.getByRole('button',{name:'Записать выплату'}).click();
+ await expect(row.getByRole('button',{name:'Записать выплату'})).toBeHidden();
  const pay=(await read(page)).journal.at(-1);
  expect(pay).toMatchObject({kind:'salaryPay',person:stage.person,amount:200,brigadeAllocation:{members:[[crew.members[0],20000]]}});
  expect(await page.evaluate(()=>window.otFinancialSummary('child'))).toMatchObject({salaryAccrued:200,salaryPaid:200,salaryOwed:0});
@@ -327,6 +329,7 @@ test('Exact payments isolate same-named crews with different historical member s
   await row.getByLabel('Счёт выплаты').filter({visible:true}).selectOption({label:'Наличные'});
   page.once('dialog',d=>d.accept());
   await row.getByRole('button',{name:'Записать выплату'}).filter({visible:true}).tap();
+  await expect(row.getByRole('button',{name:'Записать выплату'})).toBeHidden();
  };
  await submit(first.id,100);
  let snapshot=await read(page);
