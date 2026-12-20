@@ -265,12 +265,15 @@ for(const fallback of [false,true])test('Поздний старт · этап, 
  expect(earned).toMatchObject({done:true,workId:'work',qty:3,amount:1050});
  expect(staged.find(t=>t.kind==='stockOut')).toMatchObject({stageId:earned.stageId,done:true,
   materialId:item.id,qty:0.1,stockCost:10,orderId:'p'});
- await peer.reload();
- const receipt=await draft(peer,'stock');
  const payTab=await context.newPage();
  await slowStartup(payTab);
  await payTab.goto(url);
  const pay=await draft(payTab,'pay',earned.id);
+ // Opening payroll initializes the party directory on a legacy fixture.
+ // Read that revision before drafting the next receipt. Only the journal
+ // is deliberately stale in this scenario.
+ await peer.reload();
+ const receipt=await draft(peer,'stock');
  const second=await receiveDuringStartup(payTab,peer,receipt);
  expect(second.slice(1)).toEqual(staged.slice(1));
  for(let i=0;i<2;i++){
@@ -280,8 +283,11 @@ for(const fallback of [false,true])test('Поздний старт · этап, 
   await expect(field(payTab,'Сумма выплаты')).toHaveValue('150,25');
   expect(await read(peer)).toEqual(second);
  }
- await fresh.reload();
- await submitTwice(await draft(fresh,'pay',earned.id));
+ // Reload restores the previous journal route. Retry from the order list
+ // in a new tab, then independently verify the old tab after reload.
+ const retryTab=await context.newPage();
+ await retryTab.goto(url);
+ await submitTwice(await draft(retryTab,'pay',earned.id));
  await fresh.reload();
  const saved=await fresh.evaluate(()=>{
   const db=window.otDatabaseSnapshot();
