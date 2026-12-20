@@ -143,3 +143,27 @@ test('Возврат во время выбора файла отменяет и
  expect(dialogs).toEqual([]);
  await checkReturn(page);
 });
+
+test('Устаревшая вкладка не заменяет уже проведённый возврат ни из файла, ни из копии PWA',async({page})=>{
+ const peer=await open(page,true);
+ await peer.evaluate(key=>{
+  window.seenPrimaryChange=new Promise(resolve=>{
+   const note=event=>{
+    if(event.key!==key)return;
+    window.removeEventListener('storage',note);
+    resolve(true);
+   };
+   window.addEventListener('storage',note);
+  });
+ },key);
+ await submit(page);
+ await peer.evaluate(()=>window.seenPrimaryChange);
+ const dialogs=[];
+ peer.on('dialog',d=>{dialogs.push([d.type(),d.message()]);return d.dismiss();});
+ const chooser=await choose(peer);
+ await chooser.setFiles(file(copy));
+ await expect(peer.locator('#ot-backup-message')).toContainText('База изменилась в другой вкладке');
+ await peer.locator('#ot-update-restore').tap();
+ await expect.poll(()=>dialogs).toEqual([['alert',expect.stringContaining('База изменилась в другой вкладке')]]);
+ await checkReturn(page);
+});

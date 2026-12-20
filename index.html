@@ -2211,9 +2211,17 @@ function otAssertJournalVersion(expected){
  if(window.otStorage.getItem(KEY)!==expected||expected!==expectedPrimary)
   throw Error('База изменилась в другой вкладке. Перезагрузите страницу и проверьте операцию.');
 }
-// Restore entry points live outside this closure. Reject a stale tab even
-// when the newer primary was already on disk before the file picker opened.
-window.otAssertJournalVersion=otAssertJournalVersion;
+// Recovery can deliberately replace a damaged or rolled-back local copy.
+// A storage event comes only from another document. Never let a stale tab
+// replace that document's newer work. The restore also compares its own
+// snapshot unconditionally, even if the storage event has not arrived yet.
+let peerChangedPrimary=false;
+window.addEventListener('storage',event=>{
+ if(event.key===KEY||event.key===null)peerChangedPrimary=true;
+});
+window.otCheckRestoreBase=expected=>{
+ if(peerChangedPrimary)otAssertJournalVersion(expected);
+};
 function commitDatabase(next, {allowBrigadeMigration = false, migrateStockCosts = false, cuttingLedger = null, preserveJournal = false, preserveRecoverySnapshot = false, reviewStockEdit = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
  validateWindowVariants(next);
@@ -11091,7 +11099,7 @@ $('ot-import-file').addEventListener('change',async e=>{
  try{
   const expected=selectedAt??backupSnapshot();
   assertBackupSnapshot(expected);
-  window.otAssertJournalVersion(expected[0]);
+  window.otCheckRestoreBase(expected[0]);
   let payload;try{payload=JSON.parse(await file.text());}catch{throw Error('Файл не является корректным JSON.');}
   const combined=payload?.format==='otkos31-backup'&&payload?.version===4;
   if(!combined&&file.size>ordersLimit)throw Error('Файл слишком большой (лимит 15 МБ).');
@@ -11111,7 +11119,11 @@ $('ot-import-file').addEventListener('change',async e=>{
   if(!confirm(otBackupSummary(prepared)+'\nВосстановление заменит текущие '+replace+'.'+detail+'\nПродолжить?')){
    message.textContent='Восстановление отменено.';return;
   }
-  const writeOrders=()=>{assertBackupSnapshot(expected);return otRestoreBackup(prepared);};
+  const writeOrders=()=>{
+   assertBackupSnapshot(expected);
+   window.otCheckRestoreBase(expected[0]);
+   return otRestoreBackup(prepared);
+  };
   // Web Locks cover the complete photo merge. On older browsers acquire
   // the IndexedDB guard only when the synchronous journal write is ready.
   const guardedWrite=()=>window.otWithJournalLock(writeOrders);

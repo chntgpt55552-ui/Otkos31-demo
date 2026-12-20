@@ -77,7 +77,7 @@
  function checkRestore({raw,before}){
   if(localStorage.getItem(backupKey)!==raw||localStorage.getItem(primary)!==before)
    throw Error('Копия или журнал изменились в другой вкладке. Проверьте данные заново.');
-  window.otAssertJournalVersion?.(before);
+  window.otCheckRestoreBase?.(before);
  }
  window.otRestoreUpdateBackup = expected => {
   try {
