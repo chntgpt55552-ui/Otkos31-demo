@@ -1,0 +1,145 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+test.use({viewport:{width:320,height:780},isMobile:true,hasTouch:true});
+const url='http://127.0.0.1:8080/';
+const key='otkos31_orders_alzex_one_journal_v1',dirs='otkos31_tx_directories_v1';
+const update='otkos31-update-backup-v1';
+const date='2026-03-08',sill={id:'sill',name:'Подоконник ПВХ',unit:'п.м.'};
+const purchase={id:'buy',kind:'purchase',orderId:null,procurementOrderIdV1:'a',date,
+ name:sill.name,materialId:sill.id,unit:sill.unit,materialBaseUnit:sill.unit,materialFactor:1,
+ qty:3,price:100,amount:300,paid:true,done:true,stockReceived:false,account:'Наличные',
+ location:'Основной склад',counterparty:'Учебный поставщик',stockReceiptsV1:[{id:'del',qty:2,date}]};
+const database={schemaVersion:12,devProjectsV1:true,
+ orders:[{id:'a',name:'Учебный объект',parent:null,status:'В работе',date}],journal:[purchase]};
+const directories={materialsV1:[sill]};
+const copy={format:'otkos31-backup',version:3,wageTariffs:[],cuttingLedger:{items:[]},
+ database:{...database,orders:[{...database.orders[0],name:'Из копии'}]},
+ directories:{...directories,category:['Учебная категория']}};
+const file=payload=>({name:'training.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload))});
+const snapshot=JSON.stringify({format:2,version:'127-preview31.50.42',createdAt:'2026-03-08T12:00:00Z',
+ entries:[[key,JSON.stringify(copy.database)],[dirs,JSON.stringify(copy.directories)]]});
+const read=p=>p.evaluate(([key,dirs])=>[key,key+'-previous-good',key+'-before-import',dirs]
+ .map(k=>JSON.parse(localStorage.getItem(k))),[key,dirs]);
+
+async function open(page,pwa=false){
+ await page.addInitScript(({key,dirs,database,directories,pwa,update,snapshot})=>{
+  if(localStorage.getItem(key)!==null)return;
+  localStorage.setItem(key,JSON.stringify(database));
+  localStorage.setItem(dirs,JSON.stringify(directories));
+  if(pwa)localStorage.setItem(update,snapshot);
+ },{key,dirs,database,directories,pwa,update,snapshot});
+ await page.goto(url);
+ const peer=await page.context().newPage();
+ await peer.goto(url);
+ await peer.locator('#ot-backup-button').tap();
+ await page.locator('#ot-module-nav [data-module=stock]').tap();
+ const stock=page.locator('#ot-module-page');
+ await stock.getByRole('button',{name:'Транзакции Подоконник ПВХ'}).tap();
+ await stock.locator('.ot-stock-journal-row').filter({hasText:'Закупка'}).tap();
+ const card=page.locator('#az-modal');
+ await card.getByText('Вернуть поставщику',{exact:true}).tap();
+ await card.getByLabel('Количество к возврату').fill('0,5');
+ await card.getByLabel('Причина возврата').fill('Излишек');
+ return peer;
+}
+async function submit(page){
+ page.once('dialog',d=>d.accept());
+ await page.getByRole('button',{name:'Провести возврат'}).tap();
+}
+async function choose(peer){
+ const chooser=peer.waitForEvent('filechooser');
+ await peer.locator('#ot-import').tap();
+ return chooser;
+}
+async function restore(peer,payload){
+ const chooser=await choose(peer);
+ peer.once('dialog',d=>d.accept());
+ await chooser.setFiles(file(payload));
+}
+async function checkReturn(page){
+ await expect(page.locator('#az-modal')).not.toHaveClass(/az-visible/);
+ await page.reload();
+ const [saved,previous,imported,materials]=await read(page);
+ expect([previous,imported,materials]).toEqual([database,null,directories]);
+ expect(saved.orders).toEqual(database.orders);
+ expect(saved.journal).toEqual([purchase,expect.objectContaining({
+  kind:'supplierReturn',purchaseId:'buy',name:sill.name,qty:0.5,amount:50,stockCost:50,paid:false
+ })]);
+ expect(await page.evaluate(()=>({
+  stock:window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items).rows[0],
+  supplier:window.otSupplierReport(),issues:window.otJournalIntegrity(window.otDatabaseSnapshot())
+ }))).toMatchObject({stock:{qty:1.5,value:150},supplier:{credit:50,received:0,receivable:50,issues:[]},issues:[]});
+}
+
+async function queue(page,actions){
+ const before=await read(page);
+ // Queue both real confirmations behind one exclusive lock in a known order.
+ await page.evaluate(key=>new Promise(resolve=>{
+  navigator.locks.request(key,()=>new Promise(release=>{window.releaseJournal=release;resolve();}));
+ }),key);
+ const pending=()=>page.evaluate(async key=>(await navigator.locks.query()).pending.filter(l=>l.name===key).length,key);
+ for(const [index,action] of actions.entries()){
+  await action();
+  await expect.poll(pending).toBe(index+1);
+ }
+ expect(await read(page)).toEqual(before);
+ await page.evaluate(()=>window.releaseJournal());
+}
+
+for(const restoreFirst of [true,false])test('Возврат и восстановление в двух вкладках · первым '+(restoreFirst?'восстановление':'возврат'),async({page})=>{
+ const peer=await open(page);
+ const load=()=>restore(peer,copy),send=()=>submit(page);
+ await queue(page,restoreFirst?[load,send]:[send,load]);
+ if(restoreFirst){
+  const card=page.locator('#az-modal');
+  await expect(card.locator('.ot-supplier-action [role=alert]')).toContainText('другой вкладке');
+  await expect(card.getByLabel('Количество к возврату')).toHaveValue('0,5');
+  await expect(card.getByLabel('Причина возврата')).toHaveValue('Излишек');
+  await peer.waitForFunction(()=>window.otDatabaseSnapshot?.().orders[0]?.name==='Из копии');
+  await page.reload();
+  expect(await read(page)).toEqual([copy.database,copy.database,database,copy.directories]);
+  expect(await page.evaluate(()=>window.otSupplierReport())).toMatchObject({credit:0,receivable:0,issues:[]});
+ }else{
+  await expect(peer.locator('#ot-backup-message')).toContainText(/Импорт остановлен.*изменил/i);
+  await checkReturn(page);
+ }
+});
+
+test('Копия с тем же журналом и другим справочником не меняет материал подтверждённого возврата',async({page})=>{
+ const peer=await open(page);
+ const renamed={materialsV1:[{...sill,name:'Подоконник другой'}]};
+ const before=await page.evaluate(k=>localStorage.getItem(k),key);
+ await queue(page,[()=>restore(peer,{...copy,database,directories:renamed}),()=>submit(page)]);
+ const card=page.locator('#az-modal');
+ await expect(card.locator('.ot-supplier-action [role=alert]')).toContainText('Справочник изменился');
+ await expect(card.getByLabel('Количество к возврату')).toHaveValue('0,5');
+ await page.reload();
+ expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe(before);
+ expect(await read(page)).toEqual([database,database,database,renamed]);
+ expect(await page.evaluate(()=>window.otSupplierReport())).toMatchObject({credit:0,receivable:0,issues:[]});
+});
+
+test('Возврат в очереди перед восстановлением PWA сохраняет журнал и сам снимок',async({page})=>{
+ const peer=await open(page,true);
+ const dialogs=[];
+ peer.on('dialog',d=>{dialogs.push([d.type(),d.message()]);return d.accept();});
+ await queue(page,[()=>submit(page),()=>peer.locator('#ot-update-restore').tap()]);
+ await expect.poll(()=>dialogs.filter(([type])=>type==='alert').length).toBe(1);
+ expect(dialogs.find(([type])=>type==='alert')[1]).toMatch(/изменил/i);
+ await expect(peer.locator('#ot-update-restore')).toBeEnabled();
+ expect(await peer.evaluate(k=>localStorage.getItem(k),update)).toBe(snapshot);
+ await checkReturn(page);
+});
+
+test('Возврат во время выбора файла отменяет импорт до подтверждения замены',async({page})=>{
+ const peer=await open(page);
+ const chooser=await choose(peer);
+ await submit(page);
+ await expect(page.locator('#az-modal')).not.toHaveClass(/az-visible/);
+ const dialogs=[];
+ peer.on('dialog',d=>{dialogs.push(d.message());return d.dismiss();});
+ await chooser.setFiles(file(copy));
+ await expect(peer.locator('#ot-backup-message')).toContainText(/Импорт остановлен.*изменил/i);
+ expect(dialogs).toEqual([]);
+ await checkReturn(page);
+});

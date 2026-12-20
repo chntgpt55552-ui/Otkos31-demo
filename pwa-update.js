@@ -71,14 +71,21 @@
   }
   otWriteStorage(Array.from(entries, ([key,value]) => [storage,key,value]),true);
  }
- window.otRestoreUpdateBackup = () => {
+ function restoreSnapshot(){
+  return {raw:localStorage.getItem(backupKey),before:localStorage.getItem(primary)};
+ }
+ function checkRestore({raw,before}){
+  if(localStorage.getItem(backupKey)!==raw||localStorage.getItem(primary)!==before)
+   throw Error('Копия или журнал изменились в другой вкладке. Проверьте данные заново.');
+  window.otAssertJournalVersion?.(before);
+ }
+ window.otRestoreUpdateBackup = expected => {
   try {
-   const raw=localStorage.getItem(backupKey);
-   const before=localStorage.getItem(primary);
-   const details=describe(raw);
+   const snapshot=expected??restoreSnapshot();
+   checkRestore(snapshot);
+   const details=describe(snapshot.raw);
    if(!confirm('Восстановить копию '+details+'?\nЭто может быть копия от более раннего обновления. Последующие изменения будут заменены.'))return false;
-   if(localStorage.getItem(backupKey)!==raw||localStorage.getItem(primary)!==before)
-    throw Error('Копия или журнал изменились в другой вкладке. Проверьте данные заново.');
+   checkRestore(snapshot);
    recover();location.reload();return true;
   }catch(error){refreshRestore();alert(error.message);return false;}
  };
@@ -86,8 +93,11 @@
   if(restore.disabled)return;
   restore.disabled=true;
   try{
-   if(window.otWithJournalLock)await window.otWithJournalLock(window.otRestoreUpdateBackup);
-   else window.otRestoreUpdateBackup();
+   // Anchor the restore to the click, before a queued return can commit.
+   const expected=restoreSnapshot();
+   const apply=()=>window.otRestoreUpdateBackup(expected);
+   if(window.otWithJournalLock)await window.otWithJournalLock(apply);
+   else apply();
   }catch(error){alert(error.message);}
   finally{restore.disabled=false;}
  };

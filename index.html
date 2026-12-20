@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.46';
+window.otVersion = '127-preview31.50.47';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2211,6 +2211,9 @@ function otAssertJournalVersion(expected){
  if(window.otStorage.getItem(KEY)!==expected||expected!==expectedPrimary)
   throw Error('База изменилась в другой вкладке. Перезагрузите страницу и проверьте операцию.');
 }
+// Restore entry points live outside this closure. Reject a stale tab even
+// when the newer primary was already on disk before the file picker opened.
+window.otAssertJournalVersion=otAssertJournalVersion;
 function commitDatabase(next, {allowBrigadeMigration = false, migrateStockCosts = false, cuttingLedger = null, preserveJournal = false, preserveRecoverySnapshot = false, reviewStockEdit = false} = {}){
  if (!validDatabase(next)) throw Error('Некорректная структура журнала или повтор ID');
  validateWindowVariants(next);
@@ -8107,6 +8110,11 @@ function otSupplierActions(purchase,body,receipt){
  const lot=report.purchases.get(String(purchase.id));
  if(!lot||lot.reversed||report.issues.length)return;
  const start=expectedPrimary,unit=lot.material.unit,location=purchase.location||'Основной склад';
+ const directory=window.otStorage.getItem(otDirectoryKey);
+ const checkDirectory=()=>{
+  if(window.otStorage.getItem(otDirectoryKey)!==directory)
+   throw Error('Справочник изменился в другой вкладке. Откройте закупку заново.');
+ };
  const row=report.rows.find(r=>r.id===lot.material.id);
  const owners=report.directStock.get(lot.material.id);
  const stock=owners?owners.get(otDirectOwner(purchase)):row;
@@ -8148,6 +8156,7 @@ function otSupplierActions(purchase,body,receipt){
    try{
     let apply;
     if(start!==expectedPrimary||window.otStorage.getItem(KEY)!==start)throw Error('Данные изменились. Откройте закупку заново.');
+    checkDirectory();
     if(!receipt.disabled&&receipt.checked)throw Error('Сначала сохраните получение материала.');
     const raw=value.value.trim(),n=Number(raw.replace(',','.'));
     if(!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(raw)||!Number.isFinite(n)||n<=0)
@@ -8171,6 +8180,7 @@ function otSupplierActions(purchase,body,receipt){
     await window.otWithJournalLock(()=>{
      if(!button.isConnected||!warehouseCardActive)return;
      otAssertJournalVersion(start);
+     checkDirectory();
      apply();
      window.dispatchEvent(new Event('ot-warehouse-entry-saved'));
      closeTransaction();
@@ -9388,8 +9398,42 @@ post.onclick=()=>{try{
 }catch(err){post.disabled=false;alert(err.message)}};
 d.onclose=()=>d.remove();document.body.append(d);d.showModal();
 }
-function handleAzClick(e){
- if(editor?.closing)return;
+// The editor and both journal checkboxes must use the same lock as
+// receipts, supplier returns and restores. No detached draft may commit.
+function otSaveJournalRows(journal,isCurrent){
+ const expected=expectedPrimary;
+ return window.otWithJournalLock(()=>{
+  if(!isCurrent())return false;
+  otAssertJournalVersion(expected);
+  commitDatabase({...database,journal});
+  database.journal=journal;
+  state.tx=journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));
+  return true;
+ });
+}
+async function otToggleJournalRow(box,t,preview){
+ if(!t||box.disabled)return;
+ const checked=box.checked;
+ if(t.kind==='salaryPay'&&checked&&!txSettled(t)){
+  const warning=otWagePaymentWarning(database.journal.filter(x=>String(x.id)!==String(t.id)&&String(x.orderId)===String(t.orderId)),t);
+  if(warning&&!window.confirm(warning+' Продолжить и учесть сумму как аванс?')){box.checked=false;return;}
+ }
+ box.disabled=true;
+ try{
+  const updated=database.journal.map(x=>String(x.id)===String(t.id)&&String(x.orderId)===String(t.orderId)
+   ?freezeBrigadePayment(normalizeTxFlags({...x},checked),database.journal,checked):x);
+  if(!await otSaveJournalRows(updated,()=>box.isConnected))return;
+ }catch(error){
+  box.checked=txSettled(t);
+  alert(error.message===otStageWageRequired?error.message:'Не удалось сохранить изменение: '+error.message);
+  return;
+ }finally{box.disabled=false;}
+ const y=window.scrollY;
+ renderOrders();
+ if(preview)window.scrollTo(0,y);else render();
+}
+async function handleAzClick(e){
+ if(editor?.closing||editor?.saving)return;
 if(e.target.closest('#az-reset-wage-rate')){const el=$('az-wage-rate');if(el){el.value='';editor.draft=editor.draft||{};editor.draft['az-wage-rate']='';}otRefreshWagePreview();return;}
 if(e.target.closest('#az-manage-wage-tariffs')){otManageWageTariffs();return;}
 const create=e.target.closest('[data-create-directory]');if(create){otCreateDirectory(create.dataset.createDirectory);return;}
@@ -9424,7 +9468,7 @@ const target=e.target.closest('[data-txtype],[data-toggle],[data-edit],[data-mod
   return;
  }
  otCaptureEditor();editor.kind=kind;renderEditor()}return}else if(target.dataset.toggle){const k=target.dataset.toggle;state.open=state.open.includes(k)?state.open.filter(x=>x!==k):[...state.open,k];orderCategoryExpansion[activeOrder]=[...state.open];rememberTreeUI();const y=window.scrollY;render();window.scrollTo(0,y)}else if(target.dataset.edit){otOpenOrderJournalEntry(target.dataset.edit)}else if(target.dataset.mode){state.mode=target.dataset.mode;render()}else if(target.id==='az-add'){editor={kind:({work:'accrual',salary:'salaryPlan',payments:'payment',materials:'stockOut',contract:'payment',receivable:'payment'})[otFinanceBranch]||'payment'};openTransaction()}else if(target.id==='az-cancel'){closeTransaction();render()}else if(target.id==='az-save'){const kind=(editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id))?.kind:($('az-kind').value==='bonus'?'salaryPlan':$('az-kind').value)),qty=editor.quantityShown?otJournalFieldNumber($('az-qty')):1,price=editor.quantityShown?otJournalFieldNumber($('az-price')):otJournalFieldNumber($('az-amount')),name=(editor.bonusMode?'Премия':$('az-name').value.trim());if(!name||!Number.isFinite(qty)||!Number.isFinite(price)||qty<=0||price<0||(CASH_KINDS.has(kind)&&price===0)){$('az-error').textContent='Проверьте описание, количество и цену';return}const amount=otJournalFieldNumber($('az-amount'));if($('az-amount').value.trim()===''||!Number.isFinite(amount)||amount<0||(CASH_KINDS.has(kind)&&amount<0.01)||Math.abs(amount-Math.round(amount*100)/100)>0.000001||Math.abs(amount-Math.round(qty*price*100)/100)>0.011){$('az-error').textContent='Проверьте сумму, количество и цену';return}
-let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):null;const old=existing?JSON.parse(JSON.stringify(existing)):null;const snapshot=JSON.parse(JSON.stringify(state.tx));const account=$('az-account')?.value||(existing?.account||'Наличные'),settled=editor.status!=='pending',done=settled,paid=CASH_KINDS.has(kind)?settled:false;let t=existing?{...existing}:{id:Date.now()+Math.random(),kind,origin:'Вручную'};Object.assign(t,{name,amount,qty,unit:editor.quantityShown?$('az-unit').value:'шт',price,account,date:$('az-date').value,time:$('az-time').value,category:$('az-category').value,counterparty:$('az-counterparty').value,person:$('az-person').value,comment:$('az-comment').value,project:$('az-project').value,done,paid,reconciled:false,favorite:editor.favorite??existing?.favorite??false,purpose:kind==='payment'?(document.getElementById('az-purpose')?.value||'Аванс'):null});if(kind==='payment'){const order=database.orders.find(o=>String(o.id)===String(t.project));const contract=(window.otDirectoryAPI.read().partyProfiles||[]).find(p=>p.id===otEffective(order).contractPartyId);if(contract){const payer=t.counterparty||contract.name;const profile=window.otDirectoryAPI.party(payer);const basis=$('az-payer-basis')?.value.trim()||'';if(payer!==contract.name&&(!profile||!basis)){$('az-error').textContent='Выберите карточку плательщика и укажите основание оплаты третьим лицом';return;}t.counterparty=payer;t.payerPartyId=profile?.id||contract.id;t.contractPartyId=contract.id;t.customerGroupId=otEffective(order).customerGroupId??null;t.payerBasis=basis;}}if(['purchase','stockOut'].includes(kind)){try{Object.assign(t,window.otMaterialCore.bind(t,$('az-material')?.value,old));}catch(e){$('az-error').textContent=e.message;return;}}if(kind==='transfer'){t.destination=$('az-destination')?.value;if(!t.destination||t.destination===account||account==='Основной склад'){$('az-error').textContent='Для перевода выберите разные денежные счета';state.tx=snapshot;return}}else delete t.destination;const matchingWorks=kind==='salaryPlan'?database.journal.filter(w=>w.kind==='accrual'&&w.name===name&&String(w.orderId)===String($('az-project').value)):[];if(kind==='salaryPlan'){const selectedWorkId=name==='Премия'?'':(existing?.workId|| (matchingWorks.length===1?String(matchingWorks[0].id):''));if(selectedWorkId){const work=database.journal.find(w=>w.kind==='accrual'&&String(w.id)===selectedWorkId&&String(w.orderId)===String($('az-project').value));if(!work){$('az-error').textContent='Работа для начисления не найдена в выбранном проекте';state.tx=snapshot;return}t.workId=work.id;}else delete t.workId;}if(kind==='salaryPlan'&&name!=='Премия'&&matchingWorks.length>1&&!existing?.workId){$('az-error').textContent='В заказе несколько одинаковых работ. Начисление нужно создавать из конкретной работы, чтобы не допустить двойного учёта.';state.tx=snapshot;return}if(kind==='payment')delete t.allocations;if(!CASH_KINDS.has(kind))delete t.paid;if(kind==='salaryPlan'){t.article=name==='Премия'?'Премии':(t.person||'Монтажники');t.group='Начисление зарплаты';}if(existing){state.tx=state.tx.map(x=>String(x.id)===String(t.id)?t:x)}if(!existing){t.orderId=activeOrder;t.group=({payment:'Оплата заказчика',salaryPay:'Выплата зарплаты',purchase:'Закупка материалов',stockOut:'Списание со склада',expense:'Дополнительные расходы',accrual:'Работы',salaryPlan:'Начисление зарплаты',transfer:'Переводы'})[kind]||'Дополнительные расходы';t.article=kind==='salaryPlan'&&name==='Премия'?'Премии':kind==='salaryPay'||kind==='salaryPlan'?(t.person||'Монтажники'):kind==='stockOut'||kind==='purchase'?'Основные материалы':kind==='accrual'?'Откосы':'Прочее';state.tx.push(t)}if(existing&&txSettled(old)&&Math.abs(sum(old)-amount)>0.001){$('az-error').textContent='Сумму исполненной операции нельзя изменять. Создайте корректирующую транзакцию.';state.tx=snapshot;return}// Payments are independent journal entries; do not fabricate cash transactions.
+let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):null;const old=existing?JSON.parse(JSON.stringify(existing)):null;const snapshot=JSON.parse(JSON.stringify(state.tx));const account=$('az-account')?.value||(existing?.account||'Наличные'),settled=editor.status!=='pending',done=settled,paid=CASH_KINDS.has(kind)?settled:false;let t=existing?{...existing}:{id:Date.now()+Math.random(),kind,origin:'Вручную'};Object.assign(t,{name,amount,qty,unit:editor.quantityShown?$('az-unit').value:'шт',price,account,date:$('az-date').value,time:$('az-time').value,category:$('az-category').value,counterparty:$('az-counterparty').value,person:$('az-person').value,comment:$('az-comment').value,project:$('az-project').value,done,paid,reconciled:false,favorite:editor.favorite??existing?.favorite??false,purpose:kind==='payment'?(document.getElementById('az-purpose')?.value||'Аванс'):null});if(kind==='payment'){const order=database.orders.find(o=>String(o.id)===String(t.project));const contract=(window.otDirectoryAPI.read().partyProfiles||[]).find(p=>p.id===otEffective(order).contractPartyId);if(contract){const payer=t.counterparty||contract.name;const profile=window.otDirectoryAPI.party(payer);const basis=$('az-payer-basis')?.value.trim()||'';if(payer!==contract.name&&(!profile||!basis)){$('az-error').textContent='Выберите карточку плательщика и укажите основание оплаты третьим лицом';return;}t.counterparty=payer;t.payerPartyId=profile?.id||contract.id;t.contractPartyId=contract.id;t.customerGroupId=otEffective(order).customerGroupId??null;t.payerBasis=basis;}}if(['purchase','stockOut'].includes(kind)){try{Object.assign(t,window.otMaterialCore.bind(t,$('az-material')?.value,old));}catch(e){$('az-error').textContent=e.message;return;}}if(kind==='transfer'){t.destination=$('az-destination')?.value;if(!t.destination||t.destination===account||account==='Основной склад'){$('az-error').textContent='Для перевода выберите разные денежные счета';state.tx=snapshot;return}}else delete t.destination;const matchingWorks=kind==='salaryPlan'?database.journal.filter(w=>w.kind==='accrual'&&w.name===name&&String(w.orderId)===String($('az-project').value)):[];if(kind==='salaryPlan'){const selectedWorkId=name==='Премия'?'':(existing?.workId|| (matchingWorks.length===1?String(matchingWorks[0].id):''));if(selectedWorkId){const work=database.journal.find(w=>w.kind==='accrual'&&String(w.id)===selectedWorkId&&String(w.orderId)===String($('az-project').value));if(!work){$('az-error').textContent='Работа для начисления не найдена в выбранном проекте';state.tx=snapshot;return}t.workId=work.id;}else delete t.workId;}if(kind==='salaryPlan'&&name!=='Премия'&&matchingWorks.length>1&&!existing?.workId){$('az-error').textContent='В заказе несколько одинаковых работ. Начисление нужно создавать из конкретной работы, чтобы не допустить двойного учёта.';state.tx=snapshot;return}if(kind==='payment')delete t.allocations;if(!CASH_KINDS.has(kind))delete t.paid;if(kind==='salaryPlan'){t.article=name==='Премия'?'Премии':(t.person||'Монтажники');t.group='Начисление зарплаты';}if(!existing){t.orderId=activeOrder;t.group=({payment:'Оплата заказчика',salaryPay:'Выплата зарплаты',purchase:'Закупка материалов',stockOut:'Списание со склада',expense:'Дополнительные расходы',accrual:'Работы',salaryPlan:'Начисление зарплаты',transfer:'Переводы'})[kind]||'Дополнительные расходы';t.article=kind==='salaryPlan'&&name==='Премия'?'Премии':kind==='salaryPay'||kind==='salaryPlan'?(t.person||'Монтажники'):kind==='stockOut'||kind==='purchase'?'Основные материалы':kind==='accrual'?'Откосы':'Прочее';}if(existing&&txSettled(old)&&Math.abs(sum(old)-amount)>0.001){$('az-error').textContent='Сумму исполненной операции нельзя изменять. Создайте корректирующую транзакцию.';state.tx=snapshot;return}// Payments are independent journal entries; do not fabricate cash transactions.
  if(kind==='purchase'&&!existing){state.tx=snapshot;$('az-error').textContent='Закупка должна поступать на общий склад, без привязки к заказу. Создание закупок будет доступно в модуле «Склад».';return}
  if(kind==='stockOut'&&!existing){
   try{t.location=editor.readStockLocation();delete t.account;}
@@ -9590,9 +9634,23 @@ let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):
    :[...previousJournal,savedTx,...(autoWage?[autoWage]:[])];
  if(candidate.length!==previousJournal.length+(existing?0:1)+(autoWage?1:0)){state.tx=snapshot;$('az-error').textContent='Ошибка изменения журнала';return}
  if(new Set(candidate.map(x=>String(x.id))).size!==candidate.length){state.tx=snapshot;$('az-error').textContent='Ошибка: повторяющийся номер операции';return}
- try{commitDatabase({...database,journal:candidate});database.journal=candidate}
- catch(e){database.journal=previousJournal;state.tx=snapshot;$('az-error').textContent='Ошибка сохранения: '+e.message;return}
- state.tx=database.journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));
+ const draft=editor;
+ const current=()=>editor===draft&&!draft.closing&&target.isConnected;
+ const fields=Array.from($('az-modal-content').children).filter(el=>!el.inert);
+ draft.saving=target.disabled=true;
+ for(const el of fields)el.inert=true;
+ try{
+  if(!await otSaveJournalRows(candidate,current))return;
+ }catch(error){
+  if(current()){
+   $('az-error').textContent='Ошибка сохранения: '+error.message;
+   $('az-error').scrollIntoView({block:'center'});
+  }
+  return;
+ }finally{
+  draft.saving=target.disabled=false;
+  for(const el of fields)el.inert=false;
+ }
  // Capture the unchanged work inputs after committing the receipt. The
  // journal identity guard inside otKeepProgressDraft still covers the redraw.
  const finish=()=>{closeTransaction();renderOrders();render();};
@@ -9619,7 +9677,12 @@ document.getElementById('az-modal').addEventListener('input',e=>{
  amount.suggestPurpose?.();
 });
 $('az-app').addEventListener('click',handleAzClick);document.getElementById('az-modal').addEventListener('click',handleAzClick);
-$('az-app').addEventListener('change',e=>{if(e.target.matches('[data-check]')){const t=state.tx.find(x=>String(x.id)===e.target.dataset.check);if(t){if(t.kind==='salaryPay'&&e.target.checked&&!txSettled(t)){const warning=otWagePaymentWarning(database.journal.filter(x=>String(x.id)!==String(t.id)&&String(x.orderId)===String(t.orderId)),t);if(warning&&!window.confirm(warning+' Продолжить и учесть сумму как аванс?')){e.target.checked=false;return;}}const updated=database.journal.map(x=>String(x.id)===String(t.id)&&String(x.orderId)===String(activeOrder)?freezeBrigadePayment(normalizeTxFlags({...x},e.target.checked),database.journal,e.target.checked):x);try{commitDatabase({...database,journal:updated});database.journal=updated;state.tx=updated.filter(x=>String(x.orderId)===String(activeOrder)&&otTxInPeriod(x))}catch(err){e.target.checked=txSettled(t);alert(err.message===otStageWageRequired?err.message:'Не удалось сохранить изменение. Проверьте память браузера.');return}renderOrders();render()}}if(e.target.id==='az-kind'&&editor&&editor.id==null){otCaptureEditor();editor.bonusMode=e.target.value==='bonus';editor.kind=editor.bonusMode?'salaryPlan':e.target.value;if(editor.bonusMode){editor.draft=editor.draft||{};editor.draft['az-name']='Премия';}else if(editor.draft?.['az-name']==='Премия'){delete editor.draft['az-name'];}editor.status='pending';renderEditor()}});
+$('az-app').addEventListener('change',e=>{
+ if(e.target.matches('[data-check]')){
+  const t=state.tx.find(x=>String(x.id)===e.target.dataset.check);
+  return otToggleJournalRow(e.target,t,false);
+ }
+ if(e.target.id==='az-kind'&&editor&&editor.id==null){otCaptureEditor();editor.bonusMode=e.target.value==='bonus';editor.kind=editor.bonusMode?'salaryPlan':e.target.value;if(editor.bonusMode){editor.draft=editor.draft||{};editor.draft['az-name']='Премия';}else if(editor.draft?.['az-name']==='Премия'){delete editor.draft['az-name'];}editor.status='pending';renderEditor()}});
 document.getElementById('az-modal').addEventListener('change',e=>{if(e.target.id==='az-kind'&&editor&&editor.id==null){otCaptureEditor();editor.bonusMode=e.target.value==='bonus';editor.kind=editor.bonusMode?'salaryPlan':e.target.value;if(editor.bonusMode){editor.draft=editor.draft||{};editor.draft['az-name']='Премия';}else if(editor.draft?.['az-name']==='Премия'){delete editor.draft['az-name'];}editor.status='pending';renderEditor()}});
 document.getElementById('az-modal-close').onclick=closeTransaction;document.getElementById('az-modal-save-top').onclick=()=>document.getElementById(warehouseCardActive?'ot-warehouse-save':'az-save')?.click();
 // Amount fields use one input handler above; avoid duplicate rounding and event processing.
@@ -10200,7 +10263,7 @@ document.getElementById('orders-screen').addEventListener('change',e=>{
  const box=e.target.closest('.az-preview [data-check]');if(!box)return;
  const row=box.closest('[data-preview-order]');if(!row)return;
  const t=database.journal.find(t=>String(t.id)===String(box.dataset.check)&&String(t.orderId)===String(row.dataset.previewOrder));
- if(!t)return;if(t.kind==='salaryPay'&&box.checked&&!txSettled(t)){const warning=otWagePaymentWarning(database.journal.filter(x=>String(x.id)!==String(t.id)&&String(x.orderId)===String(t.orderId)),t);if(warning&&!window.confirm(warning+' Продолжить и учесть сумму как аванс?')){box.checked=false;return;}}const updated=database.journal.map(x=>String(x.id)===String(t.id)&&String(x.orderId)===String(t.orderId)?freezeBrigadePayment(normalizeTxFlags({...x},box.checked),database.journal,box.checked):x);try{commitDatabase({...database,journal:updated});database.journal=updated;state.tx=updated.filter(x=>String(x.orderId)===String(activeOrder)&&otTxInPeriod(x))}catch(e){box.checked=txSettled(t);alert('Не удалось сохранить изменение: '+e.message);return}const y=window.scrollY;renderOrders();window.scrollTo(0,y);
+ return otToggleJournalRow(box,t,true);
 });
 document.getElementById('orders-screen').addEventListener('click',e=>{
  const target=e.target.closest('.az-preview [data-toggle],.az-preview [data-edit]');if(!target)return;
@@ -11011,13 +11074,24 @@ fullButton.addEventListener('click',async()=>{
  }catch(e){message.textContent='Ошибка общей копии: '+e.message;}
  finally{setBackupBusy(false);}
 });
-importButton.addEventListener('click',()=>$('ot-import-file').click());
+let selecting=null;
+importButton.addEventListener('click',()=>{
+ if(backupBusy)return;
+ try{
+  selecting=backupSnapshot();
+  $('ot-import-file').click();
+ }catch(error){selecting=null;message.textContent='Импорт остановлен: '+error.message;}
+});
+$('ot-import-file').addEventListener('cancel',()=>{selecting=null;});
 $('ot-import-file').addEventListener('change',async e=>{
+ const selectedAt=selecting;selecting=null;
  const file=e.target.files?.[0];e.target.value='';if(!file||backupBusy)return;
  if(file.size>fullLimit){message.textContent='Файл превышает лимит общей копии.';return;}
  setBackupBusy(true);
  try{
-  const expected=backupSnapshot();
+  const expected=selectedAt??backupSnapshot();
+  assertBackupSnapshot(expected);
+  window.otAssertJournalVersion(expected[0]);
   let payload;try{payload=JSON.parse(await file.text());}catch{throw Error('Файл не является корректным JSON.');}
   const combined=payload?.format==='otkos31-backup'&&payload?.version===4;
   if(!combined&&file.size>ordersLimit)throw Error('Файл слишком большой (лимит 15 МБ).');
