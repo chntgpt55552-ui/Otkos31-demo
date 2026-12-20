@@ -411,6 +411,14 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
     <g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6 6 6m12 12 1.4 1.4m0-14.8L18 6M6 18l-1.4 1.4"/></g>
    </svg></button>`;
  }
+ function mountThemePicker(menu){
+  if(!menu||menu.querySelector('.ot-theme-picker'))return;
+  menu.insertAdjacentHTML('beforeend',`<div class="ot-theme-picker" role="group" aria-label="Тема оформления">
+   <span aria-hidden="true">Тема оформления</span>
+   <button type="button" data-ot-theme-choice="light" aria-pressed="${theme==='light'}">Светлая</button>
+   <button type="button" data-ot-theme-choice="dark" aria-pressed="${theme==='dark'}">Тёмная</button>
+  </div>`);
+ }
  function applyTheme(value){
   document.documentElement.toggleAttribute('data-ot-theme-chosen',value==='dark'||value==='light');
   theme=value==='dark'?'dark':'light';
@@ -425,6 +433,9 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    }
   }
   sync(document);
+  for(const button of document.querySelectorAll('#ot-ux-more-menu [data-ot-theme-choice]')){
+   button.setAttribute('aria-pressed',String(button.dataset.otThemeChoice===theme));
+  }
   for(const host of document.querySelectorAll(themeHosts)){
    host.dataset.otTheme=theme;
    sync(host.shadowRoot);
@@ -432,8 +443,9 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  }
  function toggleTheme(event){
   // A slotted release button also bubbles through the site shell. Handle it once.
-  if(!event.composedPath().some(node=>node.hasAttribute?.('data-ot-theme-toggle')))return;
-  applyTheme(theme==='dark'?'light':'dark');
+  const choice=event.target.closest?.('#ot-ux-more-menu [data-ot-theme-choice]')?.dataset.otThemeChoice;
+  if(!choice&&!event.composedPath().some(node=>node.hasAttribute?.('data-ot-theme-toggle')))return;
+  applyTheme(choice||(theme==='dark'?'light':'dark'));
   try{root.otStorage.setItem(themeKey,theme);}catch{/* Session only when storage is unavailable. */}
  }
  function attachWorkspace(host){
@@ -974,5 +986,5 @@ function siteDocs(d){
   }
   return {sync,close:()=>menu(false)};
  }
- root.OtOrderSite={mount,count,f,rub,orders:siteOrders,module:siteModule};
+ root.OtOrderSite={mount,count,f,rub,orders:siteOrders,module:siteModule,mountThemePicker};
 })(window);

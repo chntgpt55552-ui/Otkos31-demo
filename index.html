@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.61';
+window.otVersion = '127-preview31.50.62';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -12790,7 +12790,7 @@ body:has(#ot-module-season-fab) #ot-module-nav{padding-right:68px;min-height:60p
 }
 #ot-module-season-fab img{display:block;max-width:100%;max-height:100%}
 body:has(#ot-ux-more-menu:not([hidden])) #ot-module-season-fab{visibility:hidden}
-</style><nav id="ot-module-nav" aria-label="Основные модули"><button data-module="home">⌂<br>Главная</button><button data-module="orders" aria-current="true">▤<br>Заказы</button><button data-module="finance">₽<br>Финансы</button><button data-module="stock">▣<br>Склад</button><button data-module="directories">☷<br>Справочники</button></nav><main id="ot-module-page" hidden></main><script src="mobile-ux-nav.js"></script><script src="mobile-ux-orders.js"></script><script>window.OtMobileUXNav.install(document,window);window.OtMobileUXOrders.install(document);</script><script>
+</style><nav id="ot-module-nav" aria-label="Основные модули"><button data-module="home">⌂<br>Главная</button><button data-module="orders" aria-current="true">▤<br>Заказы</button><button data-module="finance">₽<br>Финансы</button><button data-module="stock">▣<br>Склад</button><button data-module="directories">☷<br>Справочники</button></nav><main id="ot-module-page" hidden></main><script src="mobile-ux-nav.js"></script><script src="mobile-ux-orders.js"></script><script>window.OtMobileUXNav.install(document,window);window.OtOrderSite.mountThemePicker(document.getElementById('ot-ux-more-menu'));window.OtMobileUXOrders.install(document);</script><script>
 (function(){const page=document.getElementById('ot-module-page'),nav=document.getElementById('ot-module-nav');let current='orders';
 const otReadDirectories=()=>window.otDirectoryAPI.read(),otDirectoryValues=(...args)=>window.otDirectoryAPI.values(...args),otRefArchived=(...args)=>window.otDirectoryAPI.archived(...args),otDirectoryKey='otkos31_tx_directories_v1';const otArchiveKey=x=>String(x??'').trim().toLocaleLowerCase('ru-RU');
 function otJournalRow(el,parent,title,subtitle,value,done,finance=false){const row=el('button','',parent);row.type='button';row.className='ot-stock-journal-row'+(finance?' ot-finance-journal-row':'');const mark=el('span',done?'✓':'',row);mark.className='ot-stock-journal-mark'+(done?' is-done':'');mark.setAttribute('aria-hidden','true');const info=el('span','',row);info.className='ot-stock-journal-info';el('strong',title,info);el('small',subtitle,info);const amount=el('span',value,row);amount.className='ot-stock-journal-qty';return row;}
@@ -15593,10 +15593,30 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
  color:#2454bc;background:#f2f6ff;border:1px solid #d5e0f6;border-radius:9px
 }
 .ot-theme-toggle[aria-pressed=true] .moon,.ot-theme-toggle[aria-pressed=false] .sun{display:none}
-@media print{button[data-ot-theme-toggle]{display:none!important}}
+@media print{button[data-ot-theme-toggle],#ot-ux-more-menu{display:none!important}}
 @media screen {
 @layer ot-workspace {
- html[data-ot-theme=light] body:has(#orders-screen.ot-site-list:not([hidden]),#ot-module-page[data-site-module]:not([hidden])) :is(#ot-ux-more-menu,#ot-ux-more-menu button){
+ @media(max-width:430px){
+  #ot-ux-more-menu:not([hidden]){
+   box-sizing:border-box;max-width:calc(100vw - 16px);max-height:calc(100dvh - 78px - env(safe-area-inset-bottom));
+   overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 24px #071a3833
+  }
+  #ot-ux-more-menu .ot-theme-picker{
+   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-top:10px;
+   border-top:1px solid var(--ot-line,#dbe4f0);margin-top:5px;font:600 14px/1.3 system-ui
+  }
+  #ot-ux-more-menu .ot-theme-picker span{
+   grid-column:1/-1;font-size:13px;font-weight:500;opacity:.85;padding:0 8px 4px
+  }
+  #ot-ux-more-menu .ot-theme-picker button{
+   min-height:46px;font:inherit;padding:8px 12px;text-align:center;cursor:pointer;color:inherit!important
+  }
+  #ot-ux-more-menu .ot-theme-picker button[aria-pressed=true]{
+   background:#2458df!important;color:#fff!important
+  }
+  #ot-ux-more-menu .ot-theme-picker button:focus-visible{outline:2px solid var(--ot-link,#184abf);outline-offset:-2px}
+ }
+ html[data-ot-theme=light] body:has(#orders-screen.ot-site-list:not([hidden]),#ot-module-page[data-site-module]:not([hidden])) :is(#ot-ux-more-menu,#ot-ux-more-menu>button){
   background:white!important;color:#263953!important;border-color:#dbe4f0!important
  }
  html[data-ot-theme=light] #ot-site-orders #ot-v62-summary{
@@ -15719,12 +15739,47 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
  }
  /* Leave historical layouts unchanged until a preference is explicitly chosen. */
  html[data-ot-theme=light][data-ot-theme-chosen]{
+  /* The classic console uses a separate palette outside the overview. */
+  & #ot-order-card.r06:not(.site-card):not([data-console-view=overview]){
+   --ink:#142138!important;--line:#dbe4f0!important;--muted:#526985!important;
+   --blue:#184abf!important;--green:#10704d!important;--red:#b52240!important;
+   --r04-paper:white;--r04-line:var(--line);--r04-muted:var(--muted);--r04-positive:var(--green);
+   background:white!important;color:var(--ink)!important;color-scheme:light!important;
+   & :is(#r06-brand,.oc-tabs,#oc-tab-content,#oc-progress,#oc-sheet,#oc-summary,.oc-top,#r06-heading,#r06-work-stats){
+    color:var(--ink)!important;background-color:white!important;border-color:var(--line)!important
+   }
+   & :where(#oc-title,#r06-work-stats b,#oc-summary .oc-stat,#oc-summary .oc-stat b,.r06-work-row,.r06-work-row span){
+    color:var(--ink)!important
+   }
+   & :is(#oc-status,#r06-percent,[data-oc-fin=payments] b){color:var(--green)!important}
+   & :where(#r06-caption,#r06-plan,#r06-work-stats>div,.oc-tabs button,#oc-summary .oc-stat small){color:var(--muted)!important}
+   & :is(#r06-brand,#ot-show-site,#r06-expand,#oc-back,#r06-journal,#r06-back,#r06-money-tools,.oc-tabs button[aria-selected=true]){
+    color:var(--blue)!important
+   }
+   & .oc-tabs button[aria-selected=true]{border-bottom-color:var(--blue)!important}
+   & #r06-receipt{color:var(--green)!important;background:#e4f6ed!important;border-color:#acd9c6!important}
+   & :is(#oc-progress,#oc-sheet,#oc-cash-panel,#oc-full,.oc-quick){
+    & :where(div,summary,section,details,article,form,table,th,td,label,span,strong,b,output,p,h2,h3,h4,small){
+     background-color:transparent!important;color:var(--ink)!important;border-color:var(--line)!important
+    }
+    & :where(input:not([type=color]),textarea,select,button:not(.r06-work-row)){
+     background-color:#f2f6ff!important;color:var(--blue)!important;border-color:#cfdefa!important
+    }
+    & :is(.r06-save-panel,.cc-actions,.r06-quote-head,.r06-column-head,.r06-save-bar){background:white!important}
+    & :is(button[aria-pressed=true],.r06-save,.oc-plan-start,.cc-primary){
+     background:#2458df!important;color:white!important;
+     & :is(span,strong){color:white!important}
+    }
+   }
+   & #oc-tab-content :is(.positive,.r06-positive,.r06-gain,[data-r06-section=pricing] strong,[data-oc-fin=payments] b,.r04-done){color:var(--green)!important}
+   & #oc-tab-content :is(.negative,.r06-negative,.r06-loss,.cc-error,.oc-alert,.oc-stock-warning,.r05-shortage,[data-oc-fin=obligations] b,[role=alert],[aria-invalid=true]){color:var(--red)!important}
+  }
   & :where(body,#orders-screen:not(.ot-site-list),#ot-module-page:not([data-site-module]),#az-app){
    background:#f2f5fa!important;color:#142138!important;color-scheme:light!important;
    --ink:#142138!important;--line:#dbe4f0!important;--muted:#526985!important;--green:#10704d!important;--red:#b52240!important
   }
   & :where(#ot-release-label,#ot-site-journal-back){color:#395477!important}
-  & :where(#ot-module-nav,#ot-module-nav button,#ot-ux-more-menu,#ot-ux-more-menu button,#ot-release-label button){
+  & :where(#ot-module-nav,#ot-module-nav button,#ot-ux-more-menu,#ot-ux-more-menu>button,#ot-release-label button){
    background:white!important;color:#425875!important;border-color:#dbe4f0!important
   }
   & #ot-module-nav button[aria-current=true]{color:#184abf!important}

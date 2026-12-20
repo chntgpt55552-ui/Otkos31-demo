@@ -148,3 +148,80 @@ test('DEV-006 · switching classic overview colours does not switch layouts',asy
  expect(await page.evaluate(()=>localStorage.getItem('ot_order_layout_v1'))).toBe('classic');
  expect(await read(page)).toEqual(before);
 });
+
+for(const width of [320,390,430]){
+ test('DEV-006 · explicit theme choice in More is visible and idempotent at '+width,async({page})=>{
+  await start(page,width);
+  const before=await read(page);
+  const more=page.locator('#ot-module-nav [data-ux-more]');
+  const group=page.getByRole('group',{name:'Тема оформления'});
+  const light=group.getByRole('button',{name:'Светлая',exact:true});
+  const dark=group.getByRole('button',{name:'Тёмная',exact:true});
+  const active=async (chosen,other)=>{
+   await expect(chosen).toHaveAttribute('aria-pressed','true');
+   await expect(other).toHaveAttribute('aria-pressed','false');
+   await expect(chosen).toHaveCSS('background-color','rgb(36, 88, 223)');
+   await expect(chosen).toHaveCSS('color',white);
+   for(const option of [chosen,other]){
+    const box=await option.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width);
+   }
+  };
+  await more.tap();
+  await active(light,dark);
+  await dark.tap();await dark.tap();
+  await active(dark,light);
+  await theme(page,orders,'dark');
+  await page.reload();
+  await more.tap();
+  await active(dark,light);
+  await page.locator('#ot-ux-more-menu [data-ux-target=directories]').tap();
+  const panel=page.locator('#ot-module-page');
+  await expect(panel).toHaveAttribute('data-site-module','directories');
+  await expect(panel).toHaveCSS('background-color','rgb(14, 22, 36)');
+  await more.tap();
+  await light.tap();
+  await active(light,dark);
+  await theme(page,modules,'light');
+  await expect(panel).toHaveCSS('background-color','rgb(242, 245, 250)');
+  await expect(panel).toHaveAttribute('data-site-module','directories');
+  await page.keyboard.press('Escape');
+  await expect(group).toBeHidden();
+  await page.locator('#ot-module-nav [data-module=finance]').tap();
+  await expect(panel.locator('[data-finance-journal]')).toBeVisible();
+  await toggle(page,modules).tap();
+  await more.tap();
+  await active(dark,light);
+  await light.tap();
+  await expect(panel.locator('[data-finance-journal]')).toBeVisible();
+  expect(await saved(page)).toBe('light');
+  expect(await read(page)).toEqual(before);
+ });
+}
+
+test('DEV-006 · classic calculation, work and finance honour the selected palette',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('ot_order_layout_v1','classic'));
+ await start(page,360,true);
+ const before=await read(page);
+ await page.locator('#ot-module-nav [data-ux-more]').tap();
+ await page.locator('[data-ot-theme-choice=light]').tap();
+ await page.reload();
+ await page.locator('[data-orders-open="training-1024"]').click();
+ const order=page.locator('#ot-order-card');
+ for(const name of ['Расчёт','Ход работ','Финансы']){
+  const tab=order.getByRole('tab',{name,exact:true});
+  await tab.tap();
+  for(const mode of ['light','dark','light']){
+   if(await saved(page)!==mode)await toggle(page,'#r06-brand').tap();
+   await expect(tab).toHaveAttribute('aria-selected','true');
+   await expect(order).toHaveCSS('color-scheme',mode);
+   await expect(order).toHaveCSS('background-color',mode==='dark'?'rgb(14, 22, 36)':white);
+   await expect(order.locator('#oc-tab-content')).toHaveCSS('background-color',mode==='dark'?panel:white);
+   if(mode==='light')await expect(tab).toHaveCSS('color','rgb(24, 74, 191)');
+  }
+ }
+ expect(await page.evaluate(()=>localStorage.getItem('ot_order_layout_v1'))).toBe('classic');
+ expect(await read(page)).toEqual(before);
+});
