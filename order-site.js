@@ -392,6 +392,104 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   & .original-contour path[stroke="#60778e"]{stroke:#9cc8ff}
  }
 }
+/* Approved R30 card, shared by both themes. */
+.r30-calc{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;font:14px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
+.r30-calc :is(button,input){min-height:48px;min-width:48px;white-space:normal;overflow-wrap:anywhere}
+.r30-calc :is(span,b,strong,small,h2){min-width:0}
+.r30-calc button:not(.button){padding:0;border:0;background:transparent}
+.r30-box{border:1px solid var(--line);border-radius:13px;background:var(--panel,#fff);box-shadow:0 2px 6px #20396306}
+.r30-box+.r30-box{margin-top:10px}
+.r30-box h2{font-size:17px;font-weight:720;line-height:1.28}
+.r30-title,.r30-info,.r30-toggle,.r30-link,.r30-alert,.r30-footer{display:flex;align-items:center;gap:8px;min-height:48px;width:100%;text-align:left}
+.r30-title{padding:10px 13px;min-height:50px;border-bottom:1px solid var(--line);justify-content:space-between}
+.r30-title strong{font-size:18px;text-align:right}
+.r30-rows{padding:0 12px 8px}
+.r30-box .r30-toggle,.r30-info{border-bottom:1px solid var(--line)!important;font-weight:700}
+.r30-box .r30-toggle{gap:7px}
+.r30-box h2 .r30-toggle{border-bottom:0!important;padding:0 13px;font-size:inherit}
+.r30-toggle svg{color:var(--muted)}
+.r30-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.r30-toggle b,.r30-info strong{margin-left:auto;text-align:right}
+.r30-box h2 b{color:var(--muted);font-size:12px}
+.r30-info{padding:9px 0!important;font-weight:400}
+.r30-info small{color:var(--muted);font-size:12px}
+.r30-info small:last-child{display:block;margin-top:3px}
+.r30-info svg,.r30-link{color:var(--link,var(--blue))}
+.r30-link{font-weight:650;justify-content:center}
+.r30-box .r30-alert{color:var(--red);background:color-mix(in srgb,var(--red) 8%,transparent)!important;border:1px solid color-mix(in srgb,var(--red) 27%,transparent)!important;padding:6px 10px!important;margin:8px 0;border-radius:9px;font-weight:700;font-size:12px}
+.r30-alert span{flex:1}
+.r30-calc [data-r30-body]{padding-bottom:10px}
+.r30-box> [data-r30-body]{padding:10px 12px;border-top:1px solid var(--line)}
+.r30-line{display:grid;align-items:center;width:100%;grid-template-columns:1.55fr .86fr .78fr .91fr;gap:5px;text-align:right;font-size:12px;min-height:48px;border-bottom:1px solid var(--line)!important}
+.r30-line span:first-child{text-align:left;font-weight:600}
+.r30-line.r30-columns{font-size:11px;color:var(--muted);min-height:36px;font-weight:600}
+.r30-note{color:var(--muted);font-size:12px;line-height:1.45;margin:9px 0}
+.r30-modes{display:grid;grid-template-columns:1fr 1fr;padding:3px;background:var(--field,#f1f5fb);border-radius:11px;font-weight:650}
+.r30-modes button[aria-pressed=true]{background:var(--panel,#fff);color:var(--link,var(--blue));opacity:1;border-radius:9px;box-shadow:0 1px 5px #14213818}
+.r30-calc label{display:grid;gap:5px;font-weight:600;margin:12px 0}
+.r30-calc input{width:100%;background:var(--field,#fff);color:inherit;border:1px solid var(--line);border-radius:9px;font-size:16px;padding:8px 10px}
+.r30-footer{position:sticky;bottom:0;background:var(--panel,#fff);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px #20396308;grid-column:1/-1;z-index:2}
+.r30-footer small{font-size:11px;flex:1}
+.r30-footer button[data-r30-undo]{border:1px solid var(--line);border-radius:9px}
+.r30-footer .button{font-size:14px;max-width:60%;padding-inline:10px}
+.r30-calc :is(button,input){scroll-margin-block:10px 100px}
+.metric-unit{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+@media(min-width:1000px){.r30-calc{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.r30-line{font-size:13px}}
+@media(max-width:625px){
+ .r30-order .main-content{padding:10px 14px 32px;font-family:system-ui,sans-serif}
+ .r30-order .metrics{gap:7px;margin-bottom:10px}
+ .r30-order .metric{padding:9px 10px 10px;min-height:94px;border-radius:12px}
+ .r30-order .metric-top{font-size:11px;gap:6px}
+ .r30-order .metric-icon{width:26px;height:26px}
+ .r30-order .metric-icon svg,.r30-order .tabs svg{width:15px;height:15px}
+ .r30-order .metric>strong{font-size:21px}
+ .r30-order .metric :is(small,.metric-unit){font-size:11px}
+ .r30-order .metric:nth-child(3)>strong{color:var(--gain,#0d8056)}
+ .r30-order .metric.loss>strong{color:var(--red)}
+ .r30-order .tabs{padding:0 2px;gap:2px;margin-bottom:10px}
+ .r30-order .tabs button{font-size:13px;min-height:48px}
+ .r30-order .back-link{margin-bottom:5px}
+ .r30-order .heading-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+ .r30-order .heading-actions button{min-height:48px;padding-inline:5px;white-space:normal}
+ .r30-order h1{font-size:22px}
+ .r30-order .order-meta{font-size:12px;gap:8px}
+ .r30-active .site-page{margin-inline:-14px}.r30-calc>div:not(.r30-footer){margin-inline:14px}
+}
+@media(max-width:365px){
+ .r30-order .main-content{padding-inline:9px}.r30-active .site-page{margin-inline:-9px}.r30-calc>div:not(.r30-footer){margin-inline:9px}.r30-footer{gap:6px;padding-inline:9px}
+ .r30-footer .button{font-size:12px;padding-inline:6px;gap:3px}
+ .r30-box h2,.r30-title strong{font-size:15px}
+ .r30-box h2 b,.r30-line{font-size:11px}
+ .r30-box .r30-toggle{gap:4px}
+ .r30-rows{padding-inline:9px}
+ .r30-order .metric>strong{font-size:18px}
+}
+:host([data-ot-theme="dark"]) .r30-order{--gain:#69deb1}
+.r30-brand{display:none}
+@media(max-width:625px){
+ .r30-order .topbar{height:61px;padding-inline:14px}
+ .r30-order .breadcrumb>*:not(.r30-brand),.r30-order .topbar .menu-toggle{display:none!important}
+ .r30-order .breadcrumb button.r30-brand{display:flex;align-items:center;text-align:left;gap:10px;min-height:48px;color:var(--ink);font:750 17px/1.2 system-ui}
+ .r30-brand .brand-icon{width:33px;height:33px;border-radius:9px;box-shadow:none}
+ .r30-brand .brand-blue{color:var(--link,#6086fa)}
+ .r30-brand small{display:block;font:10px/1.4 system-ui;margin-top:3px;white-space:nowrap}
+ .r30-order .top-actions{gap:6px}
+ .r30-order .topbar .bell{width:48px;height:48px}
+ .r30-order .order-meta span{gap:3px}
+ .r30-order .order-meta svg{width:14px;height:14px}
+ .r30-order .order-heading{gap:10px;margin-bottom:10px}
+ .r30-order .heading-actions button{font-size:14px;border-radius:9px}
+ .r30-order .metric>strong{font-weight:730}
+ .r30-order .order-kicker{font-size:12px}
+ .r30-order .status{font-size:11px;border-radius:6px}
+ .r30-order .order-meta{font-size:11.5px}
+ .r30-order .tabs button.current{background:transparent}
+ .r30-order .tabs{scrollbar-width:none}
+ .r30-order .back-link{min-height:24px}
+}
+
+.r30-active .main-content{padding-bottom:0}
+.r30-order .heading-actions button:only-child{grid-column:1/-1}
 
 `;
  // Theme is a device preference. Keep all mounted editors, drafts and filters intact.
@@ -589,26 +687,92 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   return '<div class="table-scroll"><table><thead><tr>'+labels.map(label=>'<th scope="col">'+label+'</th>').join('')+
    '</tr></thead><tbody>'+body+rebate+'</tbody></table></div>';
  }
+ // R30 is a projection. All edits, including the margin goal, use the mounted sheet.
  function siteCost(d){
-  const c=d.siteCost,q=d.siteQuote;
-  const title='<strong class="panel-total">'+rub(c.total)+'</strong>';
-  const note=c.invalid?'Проверьте смету в полном редакторе.':c.incomplete?'Себестоимость неполная. Проверьте закупочные цены.':
-   'Материалы, монтаж и остальные затраты по заказу';
-  const group=(name,rows,key,empty)=>'<div class="subsection-title">'+name+'</div>'+
-   sitePricingRows(rows,false,'native-cost-'+key,empty);
-  const contents=group('Материалы',c.materials,'materials','Материалы появятся после добавления замеров и комплектации.')+
-   group('Монтаж',c.labour,'labour','Монтаж пока не рассчитан.')+
-   group('Прочие затраты',c.extras,'other','Прочих затрат пока нет.')+
-   (c.unassigned.length?group('Без категории',c.unassigned,'other',''):'')+
-   (c.checkStock?'<div class="empty">Проверьте складские остатки.</div>':'');
-  const edit=c.pricing?pencil('native-pricing','Изменить цену и маржу'):'';
-  const stats=[['Цена под ключ',rub(q.total)],['Маржа',Number.isFinite(c.margin)?f(c.margin)+'% · '+rub(c.profit):'—'],
-   ['Цена за погонный метр',rub(q.perMetre)],['Цена за конструкцию',rub(q.perOpening)]];
-  const fields='<div class="project-fields money-fields">'+stats.map(([label,value])=>
-   '<div><small>'+label+'</small><strong>'+value+'</strong></div>').join('')+'</div>';
-  return '<div class="section-stack">'+panel('Себестоимость',note,title,contents)+
-   panel('Цена и маржа',[q.basis,c.vat?'НДС в цене '+rub(c.vat):''].filter(Boolean).join(' · '),edit,fields)+
-   '<div class="row-actions">'+button('native-cost-other',icon('Ruler')+'Полный расчёт','button secondary small')+'</div></div>';
+  const c=d.siteCost,q=d.siteQuote,a=d.siteAssets;
+  const symbol=path=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>';
+  const images={
+   materials:icon('Boxes',18),
+   labour:symbol('<path d="m14 7 3 3 4-4a6 6 0 0 1-7 8l-7 7-4-4 7-7a6 6 0 0 1 8-7Z"/>'),
+   other:symbol('<path d="M3 5h12v13H3zM15 10h4l3 4v4h-7"/><circle cx="7" cy="18" r="2"/><circle cx="19" cy="18" r="2"/>')
+  };
+  const decimal=value=>Number.isFinite(value)?value.toLocaleString('ru-RU',{maximumFractionDigits:9}):'—';
+  const lines=(rows,key,label)=>{
+   if(!rows.length)return '<p class="r30-note">Нет позиций</p>';
+   const row=r=>{
+    const amount=Number.isSafeInteger(r.amount)?f(r.amount/100):'—';
+    const qty=r.unit==='сумма'||!Number.isFinite(r.qty)?'—':decimal(r.qty)+' '+esc(r.unit);
+    const cells='<span'+(r.shortage?' class="danger"':'')+'>'+esc(r.name)+'</span><span>'+qty+
+     '</span><span>'+(r.unit==='сумма'?'—':decimal(r.price))+'</span><strong>'+amount+'</strong>';
+    return r.editable?button(key==='sale'?'native-quote':'native-cost-'+key,cells,'r30-line',
+     'aria-label="Редактировать '+esc(r.name)+'" data-group="'+esc(r.group)+'" data-index="'+esc(r.index)+'"'):
+     '<div class="r30-line">'+cells+'</div>';
+   };
+   return '<div class="r30-line r30-columns"><span>'+label+'</span><span>Кол-во</span><span>Цена ₽</span><span>Сумма ₽</span></div>'+rows.map(row).join('');
+  };
+  const toggle=(key,name,value,body,alert='')=>{
+   const main=!images[key];
+   const header='<button type="button" class="r30-toggle" aria-expanded="false" aria-controls="r30-'+key+'" data-r30-toggle="'+key+'">'+
+    (images[key]||'')+'<span>'+name+'</span><b>'+value+'</b>'+icon('ChevronDown',main?17:15)+'</button>';
+   const contents=alert+'<div hidden id="r30-'+key+'" data-r30-body="'+key+'">'+body+'</div>';
+   return main?'<section class="r30-box"><h2>'+header+'</h2>'+contents+'</section>':header+contents;
+  };
+  const sum=rows=>{
+   if(!rows.every(row=>Number.isSafeInteger(row.amount)))return '—';
+   const cents=rows.reduce((n,r)=>n+r.amount,0);
+   return Number.isSafeInteger(cents)&&!c.invalid?rub(cents/100):'—';
+  };
+  const note=text=>'<p class="r30-note">'+esc(text)+'</p>';
+  const info=(label,value)=>'<div class="r30-info"><span>'+label+'</span><strong>'+value+'</strong></div>';
+  const procurement=a?.editable&&a.shortages&&a.canProcure&&!a.stockError;
+  const shortage=a?.shortages&&!a.stockError?button(procurement?'native-supply-create':'materials',
+   icon('AlertTriangle')+'<span>Дефицит материалов · '+a.shortages+' поз.</span>'+icon('ChevronRight'),'r30-alert'):'';
+  const stock=a?.stockError||c.checkStock?note('Проверьте складские остатки.'):a?.unlinked?
+   button('materials','Нет связи со складом · '+a.unlinked+' поз. '+icon('ChevronRight'),'r30-link'):'';
+  const materials=toggle('materials','Материалы',sum(c.materials),
+   lines(c.materials,'materials','Название')+stock+(procurement?button('native-supply-create','Заявка на закупку'):''),
+   shortage);
+  const labour=toggle('labour','Монтаж',sum(c.labour),lines(c.labour,'labour','Вид работ'));
+  const other=toggle('other','Прочие расходы',sum([...c.extras,...c.unassigned]),
+   (c.extras.length||!c.unassigned.length?lines(c.extras,'other','Название'):'')+
+   (c.unassigned.length?lines(c.unassigned,'other','Без категории'):''));
+  const fee='<span><b>Комиссия</b> <small>'+(Number.isFinite(c.feeRate)?f(c.feeRate)+' %':'')+
+   '</small><small>От выручки КП</small></span><strong>'+rub(c.fee)+'</strong>';
+  const commission=c.canCommission?button('native-commission',fee+icon('Pencil'),'r30-info','aria-label="Редактировать комиссию"'):
+   '<div class="r30-info">'+fee+'</div>';
+  const vat=c.vat||q.vat?info('НДС в цене КП'+(q.vat?' · '+f(q.vat)+' %':''),rub(c.vat)):'';
+  const warning=c.invalid?note('Проверьте смету в полном редакторе.'):c.incomplete?note('Себестоимость неполная. Уточните закупочные цены.'):
+   q.invalid?note('Проверьте КП. Удержания не рассчитаны.'):'';
+  const cost='<section class="r30-box"><div class="r30-title"><h2>Себестоимость</h2><strong class="panel-total">'+rub(c.total)+
+   '</strong></div><div class="r30-rows">'+warning+materials+labour+other+commission+vat+'</div></section>';
+  const modes=[['simple','Простое'],['extended','Расширенное']];
+  const mode=modes.find(([key])=>key===q.mode)?.[1]||'—';
+  const switcher=q.mode?'<div class="r30-modes" role="group" aria-label="Вид КП">'+modes.map(([key,label],i)=>
+   button('native-quote',label,'','value="'+key+'" data-site-quote-mode aria-pressed="'+(q.mode===key)+'"'+
+    (d.locked||!q.switchable[i]||q.mode===key?' disabled':''))).join('')+'</div>':'';
+  const sale=toggle('sale','КП и цена',mode,switcher+
+   (Number.isFinite(q.approved)?info('Утверждено · КП №'+esc(q.version),rub(q.approved)):'')+
+   info(esc(q.basis||'КП'),rub(q.total))+
+   (q.perMetre!=null&&q.perMetre!==d.perMetre?info('За п.м по КП',rub(q.perMetre)):'')+
+   (q.perOpening!=null&&q.perOpening!==d.perOpening?info('За конструкцию по КП',rub(q.perOpening)):'')+
+   lines(q.rows,'sale','Позиция')+(q.discount?info('Скидка',rub(-q.discount)):'')+
+   (q.add||q.create?button('native-quote-add',icon('Plus')+(q.create?'Создать редакцию КП':'Добавить строку'),'r30-link'):'')+
+   (q.document?button('native-quote-doc','Просмотреть КП заказчика '+icon('ChevronRight'),'r30-link'):'')+
+   button('native-quote','Полный редактор КП','r30-link'));
+  const pct=n=>Number.isFinite(n)?f(Math.round(n*10)/10)+' %':'—';
+  const state=c.goal?.state();
+  const target=toggle('target','Подбор цены',pct(c.markup)+' наценка',
+   info('Наценка к себестоимости',pct(c.markup))+info('Маржа по КП',pct(c.margin)+' · '+rub(c.profit))+
+   (state?'<label>Целевая маржа, %<input data-r30-goal inputmode="decimal" autocomplete="off" placeholder="—" value="'+esc(c.goal.initial)+'"></label>'+
+    info('Рекомендуемая цена<small>С учётом комиссии и НДС</small>','<span data-r30-price>'+esc(state.price)+'</span>')+
+    '<p class="r30-note" data-r30-hint role="status">'+esc(state.hint)+'</p>':'')+
+   (c.pricing?button('native-pricing','Цена и маржа '+icon('ChevronRight'),'r30-link'):'')+
+   button('native-cost-other','Полный расчёт '+icon('ChevronRight'),'r30-link'));
+  const undo=symbol('<path d="M3 5v7h7M3 12a9 9 0 1 1 2.7 6.4"/>');
+  const footer=state?'<div class="r30-footer"><button type="button" disabled data-r30-undo aria-label="Отменить правки">'+undo+
+   '</button><small data-r30-feedback role="status">Изменений нет</small><button type="button" disabled class="button primary" data-r30-save>'+
+   symbol('<path d="m5 12 4 4L19 6"/>')+'Сохранить черновик</button></div>':'';
+  return '<div class="r30-calc"><div>'+cost+'</div><div>'+sale+target+'</div>'+footer+'</div>';
  }
  function siteQuote(d){
   const q=d.siteQuote;
@@ -736,9 +900,26 @@ function siteDocs(d){
  function mount(host,callbacks){
   const shadow=attachWorkspace(host);
   let data,entries=[],picked=0,current='overview',shown='';
+  const expanded=new Set();
+  function disclose(toggle,open){
+   const key=toggle.dataset.r30Toggle;
+   if(open)expanded.add(key);else expanded.delete(key);
+   toggle.setAttribute('aria-expanded',String(open));
+   find('#r30-'+key).hidden=!open;
+  }
+  function updateGoal(value){
+   const goal=data.siteCost.goal;
+   goal.input(value);
+   const state=goal.state();
+   find('[data-r30-price]').textContent=state.price;
+   find('[data-r30-hint]').textContent=state.hint;
+   find('[data-r30-undo]').disabled=!state.dirty;
+   find('[data-r30-save]').disabled=!state.dirty||!state.valid;
+   find('[data-r30-feedback]').textContent=state.dirty?(state.valid?'Есть изменения':'Проверьте маржу'):'Изменений нет';
+  }
   const find=s=>shadow.querySelector(s);
   const style=document.createElement('style');style.textContent=css;shadow.append(style);
-  const shell=document.createElement('div');shell.className='shell';shadow.append(shell);
+  const shell=document.createElement('div');shell.className='shell r30-order';shadow.append(shell);
   function paintSketch(){
    const target=find('.sketch-content'),item=entries[picked];
    if(!target||!item)return;
@@ -768,6 +949,7 @@ function siteDocs(d){
   function render(next){
    const previous=data?.id===next.id&&!next.fresh?openingKey(entries[picked]):null;
    shell.classList.remove('menu-open');
+   if(data?.id!==next.id||next.fresh)expanded.clear();
    shown='';data=next;entries=catalogue(data);
    const matches=previous===null?[]:entries.map((entry,i)=>openingKey(entry)===previous?i:-1).filter(i=>i>=0);
    // If a group was removed or cannot be identified uniquely, choose the first.
@@ -782,7 +964,9 @@ function siteDocs(d){
     ${button('new',icon('Plus',19)+' Новый заказ','button primary sidebar-add')}
     <div class="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav class="main-nav" aria-label="Разделы">${menu}</nav>
     <div class="side-bottom"><div class="workspace-badge"><span class="workspace-icon">${icon('Settings2',19)}</span><div><strong>Рабочее пространство</strong><small>ОТКОС31</small></div></div></div></aside>
-    <div class="surface"><header class="topbar"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')+button('orders','Заказы','')+icon('ChevronRight',14)}<strong>${orderNumber}</strong></div>
+    <div class="surface"><header class="topbar"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')+
+     button('menu','<span class="brand-icon">'+icon('Grid2X2',20)+'</span><span>ОТКОС<span class="brand-blue">31</span><small>Управление заказами</small></span>','r30-brand','aria-label="Меню" aria-expanded="false"')+
+     button('orders','Заказы','')+icon('ChevronRight',14)}<strong>${orderNumber}</strong></div>
     <div class="top-actions"><span class="saved"><span class="online"></span><span class="save-state">Данные сохранены</span></span>
     <div class="alerts">${button('materials',icon('Bell',20)+(d.warning?'<i></i>':''),'icon-btn bell','aria-label="Уведомления о дефиците"')}</div>${themeButton()}</div></header>
     <main class="main-content">${button('orders',icon('ChevronLeft')+' Все заказы','back-link','aria-label="К заказам"')}
@@ -796,6 +980,12 @@ function siteDocs(d){
     <nav class="tabs" role="tablist" aria-label="Карточка заказа">${tabs.map(([key,title,symbol])=>button(key,icon(symbol)+title,'','role="tab" aria-selected="false"')).join('')}</nav>
     <div class="site-overview" role="tabpanel" aria-label="Обзор">${overview()}</div><div class="site-page" role="tabpanel" hidden></div><div class="site-editor-back" hidden></div><slot name="workspace"></slot>
     </main></div>`;
+   if(Number.isFinite(d.perOpening)){
+    const unit=document.createElement('span');unit.className='metric-unit';
+    unit.textContent=rub(d.perOpening)+'/констр.';
+    find('.metrics .metric:nth-child(2)').append(unit);
+   }
+   find('.metrics .metric:nth-child(3)').classList.toggle('loss',d.rate<0);
    paintSketch();
   }
   function sync(view,part,dirty,wanted,returnTo){
@@ -808,8 +998,10 @@ function siteDocs(d){
     docs:data.siteAssets&&siteDocs,materials:data.siteAssets&&siteMaterials};
    const tab=key=>tabs.find(([name])=>name===key)?.[1];
    const display=wanted&&Object.hasOwn(pages,wanted)&&pages[wanted]&&current===wanted?wanted:'';
+   shell.classList.toggle('r30-active',display==='calculator');
    if(shown!==display){
     page.innerHTML=display?pages[display](data):'';
+    for(const node of page.querySelectorAll('[data-r30-toggle]'))disclose(node,expanded.has(node.dataset.r30Toggle));
     page.setAttribute('aria-label',tab(display)||'');
     shown=display;
    }
@@ -835,7 +1027,7 @@ function siteDocs(d){
   }
   function menu(open){
    find('.sidebar').classList.toggle('open',open);shell.classList.toggle('menu-open',open);
-   find('.menu-toggle').setAttribute('aria-expanded',String(open));
+   for(const node of shadow.querySelectorAll('.topbar [data-site-action="menu"]'))node.setAttribute('aria-expanded',String(open));
    if(open)find('.brand').focus({preventScroll:true});
   }
   shadow.addEventListener('change',e=>{
@@ -844,14 +1036,31 @@ function siteDocs(d){
    if(node.matches('select[data-site-quote-mode]')&&callbacks.allowed('native-quote'))callbacks.go('native-quote',node);
   });
   shadow.addEventListener('keydown',e=>{
-   if(e.key==='Escape'&&shell.classList.contains('menu-open')){menu(false);find('.menu-toggle').focus();return;}
+   if(e.key==='Escape'&&shell.classList.contains('menu-open')){menu(false);find('.r30-brand').offsetWidth?find('.r30-brand').focus():find('.menu-toggle').focus();return;}
    if(e.target.getAttribute('role')!=='tab')return;
    const buttons=[...shadow.querySelectorAll('.tabs button')],i=buttons.indexOf(e.target);
    const to={ArrowLeft:(i+buttons.length-1)%buttons.length,ArrowRight:(i+1)%buttons.length,Home:0,End:buttons.length-1}[e.key];
    if(to==null)return;
    e.preventDefault();buttons[to].click();find('.tabs .current')?.focus({preventScroll:true});
   });
+  shadow.addEventListener('input',event=>{
+   if(event.target.matches('[data-r30-goal]'))updateGoal(event.target.value);
+  });
   shadow.addEventListener('click',event=>{
+   const local=event.target.closest?.('[data-r30-toggle],[data-r30-undo],[data-r30-save]');
+   if(local){
+    event.stopPropagation();
+    if(local.disabled)return;
+    if(local.dataset.r30Toggle)disclose(local,local.getAttribute('aria-expanded')!=='true');
+    else if(local.hasAttribute('data-r30-undo')){
+     const input=find('[data-r30-goal]');
+     input.value=data.siteCost.goal.initial;updateGoal(input.value);
+    }else{
+     const message=data.siteCost.goal.save();
+     if(message&&find('[data-r30-feedback]'))find('[data-r30-feedback]').textContent=message;
+    }
+    return;
+   }
    const node=event.target.closest?.('[data-site-action]');if(!node)return;
    event.stopPropagation();
    const key=node.dataset.siteAction;

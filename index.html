@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.62';
+window.otVersion = '127-preview31.50.63';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2502,6 +2502,12 @@ function otAllowCardTransition(){
  }
  const sheet=$('oc-sheet');
  if(sheet.dataset.dirty!=='true')return true;
+ const compact=$('ot-order-card').dataset.sitePage==='calculator'&&$('ot-site-host').shadowRoot?.querySelector('[data-r30-feedback]');
+ if(compact){
+  compact.textContent='Сохраните или отмените правки перед переходом.';
+  compact.scrollIntoView({block:'nearest'});
+  return false;
+ }
  const notice=$('oc-notice');
  notice.textContent='Сохраните или отмените правки расчёта перед переходом.';
  notice.hidden=false;
@@ -2566,7 +2572,8 @@ function otSiteSync(){
  if(view!=='overview')delete root.dataset.siteExtra;
  otSiteProgress(root);
  const edited=sheet.dataset.dirty==='true'||!$('oc-note-buttons').hidden;
- if(edited)delete root.dataset.sitePage;
+ const compactGoal=root.dataset.sitePage==='calculator'&&root.siteModel?.siteCost?.goal?.state().dirty;
+ if(edited&&!compactGoal)delete root.dataset.sitePage;
  const showing=otSite.sync(view,sheet.dataset.calculatorPart,edited||otHasPendingWork(),root.dataset.sitePage,root.dataset.siteReturn);
  if(!showing)delete root.dataset.sitePage;
 }
@@ -2823,13 +2830,17 @@ function otSiteCostAction(key,node,card,sheet){
   click(sheet.querySelector('.r06-create-quote')||sheet.querySelector('.r06-line-tools button'));
   return true;
  }
+ if(key==='native-commission'){
+  click(sheet.querySelector('[data-console-open="commission"]'));
+  return true;
+ }
  if(key==='native-pricing'){
   otOpenCostSection('pricing');
   focus(sheet.querySelector('.r06-price-panel input:not(:disabled)'));
   return true;
  }
  if(key==='native-quote'){
-  if(node?.matches('select[data-site-quote-mode]')){
+  if(node?.matches('select[data-site-quote-mode],button[data-site-quote-mode]')){
    const modes=sheet.querySelectorAll('.r05-quote-mode .r05-q-switch button');
    const target=modes[['simple','extended'].indexOf(node.value)];
    if(target){
@@ -5131,9 +5142,10 @@ function showOrderCard({id}, captureScroll = true){
  // The site is a view of this order. A draft quote cannot create receivables.
  const site=window.OtOrderSite;
  const price=hasWork?accrued:approvedPrice??quoteAmount;
- let paid=null;
+ let paid=null,paidOpenings=null;
  if(offer&&price===approvedPrice)try{
-  paid=model.quotePricingVolume(offer,offer.pricingVolumeV1,offer.customerFormV1).metres;
+  const volume=model.quotePricingVolume(offer,offer.pricingVolumeV1,offer.customerFormV1);
+  paid=volume.metres;paidOpenings=volume.openings;
  }catch{/* Unknown commercial quantity: no invented price per metre. */}
  const closed=!!o.archived||o.status==='Закрыто';
  const countKnown=measureSpec?.rows.filter(r=>r.measurementKind!=='parts').reduce((n,r)=>n+Number(r.count),0)??0;
@@ -5148,6 +5160,7 @@ function showOrderCard({id}, captureScroll = true){
   dueTitle:o.due?'Срок до':o.installDate?'Монтаж':'Замер',crew:(names.length?names:(Array.isArray(o.installers)?o.installers:[o.installer]).filter(Boolean)).join(', '),
   status:o.status,party:effective.customer||party,start:o.date,note:o.comment,
   closed,archived:!!o.archived,locked:closed||otStageAccess(o.id)==='locked'||String(o.status||'').startsWith('Отказ'),
+  perOpening:paidOpenings>0&&Number.isFinite(price)?price/paidOpenings:null,
   price,perMetre:paid>0&&Number.isFinite(price)?price/paid:null,priceNote:hasWork?'Начислено':offer?'КП №'+offer.version:approvedPrice!=null?'По коммерческому предложению':price!=null?'Черновик КП':'КП не рассчитано',
   openings:countKnown,volume,volumeNote,
   receivable:hasWork||projectDebt.accrued>0?projectDebt.receivable:null,
@@ -5237,11 +5250,40 @@ function showOrderCard({id}, captureScroll = true){
       const result=model.savedQuoteFinance(o,commercial,grouped.total);
       cost.total=(grouped.total+Math.round(result.fee*100))/100;
       cost.margin=result.margin;cost.profit=result.profit;cost.vat=result.vat;
-      if(result.fee)cost.extras.push({name:'Комиссия',amount:Math.round(result.fee*100)});
+      cost.fee=result.fee;
+      cost.feeRate=commercial.fee??model.terms(o.importedTermsV1??o.calculationV1?.terms).fee;
+      cost.markup=cost.total>0&&Number.isFinite(result.profit)?result.profit/cost.total*100:null;
      }
     }
    }
   }catch{cost.invalid=true;}
+  cost.canCommission=canEdit&&!!sheet.querySelector('[data-console-open="commission"]:not(:disabled)');
+  // The compact input forwards to the same working scenario. Never write a second
+  // price, duplicate the margin formula or silently discard invalid native fields.
+  const goal=sheet.querySelectorAll('.r06-price-panel input')[1];
+  const apply=sheet.querySelector('.cc-controls .r06-save');
+  if(pricing&&goal&&apply&&!goal.disabled&&!goal.closest('[hidden].r05-grid')&&!cost.invalid&&!cost.incomplete){
+   const panel=goal.closest('.r06-price-panel'),initial=goal.value;
+   const state=()=>({
+    price:panel.querySelector('.r06-price-line:last-of-type strong')?.textContent||'—',
+    hint:panel.querySelector('small')?.textContent||'',
+    dirty:goal.value!==initial,valid:!apply.disabled
+   });
+   cost.goal={
+    initial,state,
+    input(value){
+     if(!sheet.contains(goal)||root.dataset.sitePage!=='calculator'||root.siteModel!==modelForSite)return;
+     goal.value=value;
+     goal.dispatchEvent(new Event('input',{bubbles:true}));
+    },
+    save(){
+     if(root.siteModel!==modelForSite||root.dataset.sitePage!=='calculator'||!sheet.contains(apply)||
+        !otNavigation.active('card')||apply.disabled||goal.value===initial)return;
+     apply.click();
+     if(sheet.contains(apply))return sheet.querySelector('.cc-note')?.textContent;
+    }
+   };
+  }
   // Use consolidated shortages so duplicate rows cannot each consume the same stock.
   if(cost.materials.length)try{
    const ids=new Set(window.OtR05Supply.needsFor(o,cost.materials).needs.map(row=>row.id));

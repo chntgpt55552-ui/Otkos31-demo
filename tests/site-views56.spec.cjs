@@ -27,7 +27,7 @@ for(const width of [320,400,1280]){
   };
   await tab(card,'Расчёт');
   await expect(content.locator('.panel-total')).toHaveText('32 110 ₽');
-  await expect(content.getByRole('heading',{name:'Цена и маржа'})).toBeVisible();
+  for(const name of ['КП и цена','Подбор цены'])await expect(content.getByRole('heading',{name})).toBeVisible();
   await fit();
   await tab(card,'Материалы');
   await expect(content.getByRole('heading',{name:'Заявки поставщикам'})).toBeVisible();
@@ -97,6 +97,7 @@ test('DEV-006 · pencils open corresponding original inputs and quote preview',a
  await row.click();
  const card=page.locator('#ot-order-card');
  await tab(card,'Расчёт');
+ await card.locator('[data-r30-toggle=materials]').click();
  await button(card,'Редактировать F-профиль').click();
  await expect(card.getByRole('textbox',{name:'Закупка, ₽/п.м · F-профиль',exact:true})).toBeFocused();
  await tab(card,'Материалы');
