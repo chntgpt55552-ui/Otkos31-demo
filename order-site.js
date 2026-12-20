@@ -301,6 +301,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  .sidebar:not(.open){visibility:hidden}
  .tabs button.current{background:#f4f7ff}
 }
+.metric-billed{display:block;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
 .site-page{min-width:0}
 .site-page .panel-head{flex-wrap:wrap}
 .site-page .table-scroll{overscroll-behavior-x:contain}
@@ -641,7 +642,12 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   const groupTree=d.finance.groups.map(group=>{
    const rows=group.rows.filter(t=>filter==='all'||(filter==='posted')===t.settled);
    if(!rows.length)return '';
-   const total=rows.reduce((n,t)=>n+t.cents,0);
+   const totals=[true,false].map(done=>{
+    const part=rows.filter(t=>t.settled===done);
+    if(!part.length)return '';
+    const cents=part.reduce((n,t)=>n+t.cents,0);
+    return (done?'Исполнено · ':'Ожидается · ')+(Number.isSafeInteger(cents)?rub(cents/100):'—');
+   }).filter(Boolean).join('<br>');
    const html=rows.map(t=>{
     const edit=t.edit&&d.finance.canPost?button('native-entry',icon('Pencil',16),'icon-btn',
      'aria-label="Редактировать '+esc(t.label||group.title)+'" data-key="'+esc(t.key)+'"'):'';
@@ -650,19 +656,22 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
      '<strong>'+rub(t.cents/100)+'</strong>'+edit+'</div>';
    }).join('');
    return '<details class="tree-group" open><summary>'+icon('ChevronDown',16)+'<strong>'+esc(group.title)+'</strong><span>'+
-    (Number.isSafeInteger(total)?rub(total/100):'—')+'</span></summary><div class="tree-body">'+html+'</div></details>';
+    totals+'</span></summary><div class="tree-body">'+html+'</div></details>';
   }).join('');
   return groupTree||'<div class="empty">Нет транзакций по выбранному фильтру.</div>';
  }
  function siteFinance(d){
   const money=(label,n)=>'<div><small>'+label+'</small><strong>'+rub(n)+'</strong></div>';
-  const fields='<div class="project-fields money-fields">'+money('Поступило',d.received)+money('К получению',d.receivable)+
-   money('Оплаченные расходы',d.finance.expenses)+money('Начислено за монтаж',d.finance.wages)+'</div>';
+  const fields='<div class="project-fields money-fields">'+money('Поступило от заказчика',d.finance.gross)+
+   money('Возврат заказчику',d.finance.refunds)+money('К получению',d.receivable)+
+   (d.finance.supplierRefunds?money('Возврат от поставщика',d.finance.supplierRefunds):'')+
+   money('Оплаченные расходы без возврата',d.finance.expenses)+money('Чистое движение',d.finance.net)+
+   money('Начислено за монтаж',d.finance.wages)+'</div>';
   const add=d.finance.canPost?button('native-transaction',icon('Plus')+' Транзакция','button secondary small'):'';
   const filter='<select data-site-filter aria-label="Исполнение транзакций"><option value="all">Все</option>'+
    '<option value="posted">Исполнено</option><option value="pending">Не исполнено</option></select>';
   const issues=d.finance.review?'<p class="danger">Требуется сверка выплат бригадам.</p>':'';
-  return '<div class="section-stack">'+panel('Оплаты по заказу',d.group?'Расчёты с заказчиком по проекту, расходы и монтаж по подпроекту':'',add,fields+issues)+
+  return '<div class="section-stack">'+panel('Оплаты по заказу',d.group?'Движение денег и долг по проекту, монтаж по подпроекту':'',add,fields+issues)+
     panel('Дерево транзакций','',filter,'<div class="tree-root" data-site-tree>'+siteTransactions(d)+'</div>')+
     '<div class="row-actions">'+button('native-finance','Платежи и аналитика')+button('native-ledger','Журнал транзакций')+'</div></div>';
  }
@@ -688,6 +697,15 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    '</tr></thead><tbody>'+body+rebate+'</tbody></table></div>';
  }
  // R30 is a projection. All edits, including the margin goal, use the mounted sheet.
+ function quoteComparison(q){
+  if(!q.comparison)return '';
+  const row=(name,total,b)=>'<p class="r30-note"><b>'+esc(name)+' · '+rub(total)+'</b><br>'+
+   esc([b.mode==='simple'?'Простое':'Расширенное','Комиссия '+f(b.fee)+' %','НДС '+f(b.vat)+' %',
+    'Скидка '+rub(b.discount),
+    b.metres?f(b.metres)+' п.м · '+rub(total/b.metres)+'/п.м':'Метраж не задан',
+    b.openings?f(b.openings)+' констр. · '+rub(total/b.openings)+'/констр.':'Количество не задано'].join(' · '))+'</p>';
+  return row('КП №'+q.version,q.approved,q.comparison.approved)+row('Черновик КП',q.total,q.comparison.proposed);
+ }
  function siteCost(d){
   const c=d.siteCost,q=d.siteQuote,a=d.siteAssets;
   const symbol=path=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>';
@@ -718,7 +736,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    return main?'<section class="r30-box"><h2>'+header+'</h2>'+contents+'</section>':header+contents;
   };
   const sum=rows=>{
-   if(!rows.every(row=>Number.isSafeInteger(row.amount)))return '—';
+   if(!c.hasEstimate||!rows.every(row=>Number.isSafeInteger(row.amount)))return '—';
    const cents=rows.reduce((n,r)=>n+r.amount,0);
    return Number.isSafeInteger(cents)&&!c.invalid?rub(cents/100):'—';
   };
@@ -729,9 +747,11 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    icon('AlertTriangle')+'<span>Дефицит материалов · '+a.shortages+' поз.</span>'+icon('ChevronRight'),'r30-alert'):'';
   const stock=a?.stockError||c.checkStock?note('Проверьте складские остатки.'):a?.unlinked?
    button('materials','Нет связи со складом · '+a.unlinked+' поз. '+icon('ChevronRight'),'r30-link'):'';
+  const journalPlan=a?.fromJournal&&Number.isFinite(a.planTotal)?
+   note('План из журнала · '+rub(a.planTotal)+' · в смету не включён'):'';
   const materials=toggle('materials','Материалы',sum(c.materials),
    lines(c.materials,'materials','Название')+stock+(procurement?button('native-supply-create','Заявка на закупку'):''),
-   shortage);
+   journalPlan+shortage);
   const labour=toggle('labour','Монтаж',sum(c.labour),lines(c.labour,'labour','Вид работ'));
   const other=toggle('other','Прочие расходы',sum([...c.extras,...c.unassigned]),
    (c.extras.length||!c.unassigned.length?lines(c.extras,'other','Название'):'')+
@@ -742,7 +762,8 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    '<div class="r30-info">'+fee+'</div>';
   const vat=c.vat||q.vat?info('НДС в цене КП'+(q.vat?' · '+f(q.vat)+' %':''),rub(c.vat)):'';
   const warning=c.invalid?note('Проверьте смету в полном редакторе.'):c.incomplete?note('Себестоимость неполная. Уточните закупочные цены.'):
-   q.invalid?note('Проверьте КП. Удержания не рассчитаны.'):'';
+   !c.hasEstimate?note('Смета не составлена.'):q.invalid?note('Проверьте КП. Удержания не рассчитаны.'):
+   q.comparison?note('Подбор и удержания по черновику. Условия КП №'+q.version+' сохранены.') : '';
   const cost='<section class="r30-box"><div class="r30-title"><h2>Себестоимость</h2><strong class="panel-total">'+rub(c.total)+
    '</strong></div><div class="r30-rows">'+warning+materials+labour+other+commission+vat+'</div></section>';
   const modes=[['simple','Простое'],['extended','Расширенное']];
@@ -751,10 +772,9 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    button('native-quote',label,'','value="'+key+'" data-site-quote-mode aria-pressed="'+(q.mode===key)+'"'+
     (d.locked||!q.switchable[i]||q.mode===key?' disabled':''))).join('')+'</div>':'';
   const sale=toggle('sale','КП и цена',mode,switcher+
-   (Number.isFinite(q.approved)?info('Утверждено · КП №'+esc(q.version),rub(q.approved)):'')+
-   info(esc(q.basis||'КП'),rub(q.total))+
-   (q.perMetre!=null&&q.perMetre!==d.perMetre?info('За п.м по КП',rub(q.perMetre)):'')+
-   (q.perOpening!=null&&q.perOpening!==d.perOpening?info('За конструкцию по КП',rub(q.perOpening)):'')+
+   (quoteComparison(q)||info(esc(q.basis||'КП'),rub(q.total)))+
+   (!q.comparison&&q.perMetre!=null&&q.perMetre!==d.perMetre?info('За п.м по КП',rub(q.perMetre)):'')+
+   (!q.comparison&&q.perOpening!=null&&q.perOpening!==d.perOpening?info('За конструкцию по КП',rub(q.perOpening)):'')+
    lines(q.rows,'sale','Позиция')+(q.discount?info('Скидка',rub(-q.discount)):'')+
    (q.add||q.create?button('native-quote-add',icon('Plus')+(q.create?'Создать редакцию КП':'Добавить строку'),'r30-link'):'')+
    (q.document?button('native-quote-doc','Просмотреть КП заказчика '+icon('ChevronRight'),'r30-link'):'')+
@@ -762,7 +782,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   const pct=n=>Number.isFinite(n)?f(Math.round(n*10)/10)+' %':'—';
   const state=c.goal?.state();
   const target=toggle('target','Подбор цены',pct(c.markup)+' наценка',
-   info('Наценка к себестоимости',pct(c.markup))+info('Маржа по КП',pct(c.margin)+' · '+rub(c.profit))+
+   info('Наценка к себестоимости',pct(c.markup))+info(q.comparison?'Маржа по черновику':'Маржа по КП',pct(c.margin)+' · '+rub(c.profit))+
    (state?'<label>Целевая маржа, %<input data-r30-goal inputmode="decimal" autocomplete="off" placeholder="—" value="'+esc(c.goal.initial)+'"></label>'+
     info('Рекомендуемая цена<small>С учётом комиссии и НДС</small>','<span data-r30-price>'+esc(state.price)+'</span>')+
     '<p class="r30-note" data-r30-hint role="status">'+esc(state.hint)+'</p>':'')+
@@ -784,11 +804,11 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   const add=q.add||q.create?button('native-quote-add',icon('Plus')+(q.create?(q.rows.length?'Новая редакция КП':'Создать КП'):'Добавить строку'),'button secondary small'):'';
   const edit=q.pricing?pencil('native-pricing','Изменить цену и маржу'):'';
   const actions=add||edit?'<div class="subsection-title with-action">Позиции КП<div class="row-actions">'+add+edit+'</div></div>':'';
-  const note=[d.party,d.number,q.basis,Number.isFinite(q.approved)?'Утверждено по КП №'+q.version+' · '+rub(q.approved):''].filter(Boolean).join(' · ');
+  const note=[d.party,d.number,q.comparison?'':q.basis].filter(Boolean).join(' · ');
   const empty=q.invalid?'Проверьте позиции и условия КП.':q.total!=null?'Сохранён только итог КП.':'Добавьте замеры или позицию КП.';
   const lines=sitePricingRows(q.rows,q.mode==='simple','native-quote',empty,q.discount);
   const total='<div class="quote-total"><span>Итого по заказу</span><strong>'+rub(q.total)+'</strong></div>';
-  return panel('Коммерческое предложение',note,head,actions+lines+total)+
+  return panel('Коммерческое предложение',note,head,quoteComparison(q)+actions+lines+total)+
    '<div class="row-actions below">'+button('native-quote',icon('FileText')+'Полный редактор КП','button secondary small')+'</div>';
  }
 
@@ -831,7 +851,7 @@ function siteMaterials(d){
    (r.shortage?'<small class="danger">'+(r.shared?'Общий дефицит ':'−')+siteAssetQty(r.shortage,r.shortageUnit)+'</small>':'')+
    '</td><td>'+siteAssetPrice(r.price)+'</td><td>'+siteAssetPrice(r.amount)+'</td><td>'+edit+'</td></tr>';
  }).join('');
- const empty=a.manual?'Ручная ведомость доступна в составе материалов. В смету она автоматически не включается.':
+ const empty=a.fromJournal?'История потребности сохранена в журнале.':a.manual?'Ручная ведомость доступна в составе материалов. В смету она автоматически не включается.':
   'Материалы появятся после замеров. Дополнительную позицию можно выбрать из справочника.';
  const plan=lines?siteAssetTable(['Материал','Количество','Цена','Сумма',''],lines):
   '<div class="empty">'+esc(a.stockError?'План материалов недоступен.':empty)+'</div>';
@@ -851,7 +871,9 @@ function siteMaterials(d){
  const orders=(a.purchaseError?siteAssetNote('Проверьте складской журнал и данные о поступлениях.'):'')+
   (requests?'<div class="tree-root">'+requests+'</div>':a.purchaseError?'':'<div class="empty">Заявок пока нет.</div>');
  return '<div class="section-stack">'+
-  panel('Материалы заказа','План рассчитан по замерам, количеству конструкций и нормам справочника.',buttons,warnings+plan)+
+  panel('Материалы заказа',a.fromJournal?
+   'План из журнала'+(a.rows.length?' · '+rub(a.planTotal)+'. Для заявки нужна смета с материалами.':' · нет открытой потребности.'):
+   a.rows.length?'План по смете.':'',buttons,warnings+plan)+
   panel('Заявки поставщикам','Заявку можно сформировать по дефициту, распечатать и принимать частями.','',orders)+
   '<div class="row-actions">'+action('materials','Состав и цены')+action('supply','Закупки и поступления')+'</div></div>';
 }
@@ -974,12 +996,17 @@ function siteDocs(d){
     <h1>${esc(d.name)}</h1><div class="order-meta">${meta.map(s=>'<span>'+s+'</span>').join('')}</div></div>
     <div class="heading-actions">${button('quote',icon('FileText')+' Открыть КП')+(!d.archived?button('status','Сменить статус '+icon('ChevronDown',16),'button primary'):'')}</div></div>
     <div class="metrics">${metric('Ruler','blue','Объём работ',d.volume,d.volumeNote)+
-      metric('Wallet','violet','Цена заказчику',rub(d.price),Number.isFinite(d.perMetre)?rub(d.perMetre)+' / п.м':d.priceNote)+
+      metric('Wallet','violet',d.priceLabel||'Цена заказчику',rub(d.price),Number.isFinite(d.perMetre)?rub(d.perMetre)+' / п.м':d.priceNote)+
       metric('BarChart3','green',d.actual?'Фактическая маржа':'Плановая маржа',Number.isFinite(d.rate)?f(Math.round(d.rate*10)/10)+'%':'—',d.incomplete?'Неполная себестоимость':rub(d.profit)+' прибыли')+
       metric('CreditCard','amber','К получению',rub(d.receivable),rub(d.received)+' получено'+(d.group?' по проекту':''))}</div>
     <nav class="tabs" role="tablist" aria-label="Карточка заказа">${tabs.map(([key,title,symbol])=>button(key,icon(symbol)+title,'','role="tab" aria-selected="false"')).join('')}</nav>
     <div class="site-overview" role="tabpanel" aria-label="Обзор">${overview()}</div><div class="site-page" role="tabpanel" hidden></div><div class="site-editor-back" hidden></div><slot name="workspace"></slot>
     </main></div>`;
+   if(d.billed!=null){
+    const bill=document.createElement('span');bill.className='metric-billed';
+    bill.textContent='Начислено · '+rub(d.billed);
+    find('.metrics .metric:nth-child(2)').append(bill);
+   }
    if(Number.isFinite(d.perOpening)){
     const unit=document.createElement('span');unit.className='metric-unit';
     unit.textContent=rub(d.perOpening)+'/констр.';
@@ -1033,7 +1060,10 @@ function siteDocs(d){
   shadow.addEventListener('change',e=>{
    const node=e.target;
    if(node.matches('[data-site-filter]'))find('[data-site-tree]').innerHTML=siteTransactions(data,node.value);
-   if(node.matches('select[data-site-quote-mode]')&&callbacks.allowed('native-quote'))callbacks.go('native-quote',node);
+   if(node.matches('select[data-site-quote-mode]')){
+    try{if(callbacks.allowed('native-quote'))callbacks.go('native-quote',node);}
+    finally{if(node.isConnected)node.value=data.siteQuote.mode;}
+   }
   });
   shadow.addEventListener('keydown',e=>{
    if(e.key==='Escape'&&shell.classList.contains('menu-open')){menu(false);find('.r30-brand').offsetWidth?find('.r30-brand').focus():find('.menu-toggle').focus();return;}

@@ -885,9 +885,11 @@ window.otCalculationCard=function otCalculationCard(host,{order,offer,spec,sills
  }
  for(const f of fields){f.input.defaultValue=f.input.value;f.input.addEventListener('input',()=>{f.resetNorm=false;refresh();});}
  apply.onclick=()=>{
+  delete apply.dataset.saveError;
   refresh();if(!changes||apply.disabled)return;
   try{save(changes);}catch(error){
    delete note.dataset.priceEcho;delete note.dataset.quoteOnly;
+   apply.dataset.saveError=error.message;
    note.textContent=error.message;
    note.scrollIntoView({block:'nearest'});
   }

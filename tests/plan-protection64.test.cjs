@@ -46,3 +46,13 @@ test('a closed ancestor freezes both sides of any journal edit, but not unrelate
  const moved=orders.map(o=>o.id==='a'?{...o,parent:null}:o);
  assert.throws(()=>guard(prev,{orders:moved,journal:[{...old,amount:1}]}),/закрытый проект/);
 });
+test('a sill-only plan or standalone commercial draft cannot be treated as pure income',()=>{
+ const rows=[{kind:'accrual',orderId:'floor'}];
+ for(const source of [
+  {importedSillsV1:[{label:'П01',material:'На заказ',count:1,length:1100,depth:200}]},
+  {quoteDraftsV1:{mode:'simple',simple:[['Откосы','п.м',1,1000]],extended:[]}},
+  {materialsDraftV1:[{name:'Профиль',qty:1,unit:'п.м'}]}
+ ]){
+  assert.deepEqual(project([{id:'floor',...source}],rows,1000),{value:null,review:true,plans:0});
+ }
+});

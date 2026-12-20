@@ -22,6 +22,10 @@ function uniqueIndex(entries,field){
 const tidy=n=>Number(n.toPrecision(14));
 // Allocate coverage in the material's base unit, without posting reservations.
 // The same computation feeds the warehouse total, order card and supplier form.
+function openPlan(t,order){
+ return t.kind==='materialPlan'&&!t.done&&!t.customerOwned&&!t.cutSource&&t.orderId!=null&&
+  t.qty!==0&&!order?.archived&&!['Исполнено','Выполнено','Закрыто','Отказ'].includes(order?.status);
+}
 function coverage({items,journal,report,baseQuantity,pendingQuantity,quantityExceeds,purchaseCents,
  orderInfo=root.otStockOrderInfo,posted=t=>t.done===true}){
  const byId=uniqueIndex(items,m=>m.id),byName=uniqueIndex(items,m=>key(m.name));
@@ -44,7 +48,7 @@ function coverage({items,journal,report,baseQuantity,pendingQuantity,quantityExc
   const pendingOut=out&&!posted(t);
   // An unlinked estimate must first be reviewed in its order. It is not
   // safe to infer a stock ID from its display name or block other orders.
-  if(plan&&(t.done||!t.materialId||t.orderId==null||t.qty===0))continue;
+  if(plan&&(!t.materialId||!openPlan(t)))continue;
   if(t.kind==='stockReturn'&&!posted(t))continue;
   const ref=purchase?t.procurementOrderIdV1??t.orderId:t.orderId;
   const id=ref==null?null:String(ref);
@@ -204,5 +208,5 @@ function snapshot(order){
   return create({...options,items,journal:[],report:{rows:[],issues:['Склад недоступен']}});
  }
 }
-root.OtR05Materials={snapshot,create,directMaterial,coverage};
+root.OtR05Materials={snapshot,create,directMaterial,coverage,openPlan};
 })(globalThis);

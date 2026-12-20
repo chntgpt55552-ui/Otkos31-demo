@@ -18,38 +18,41 @@ function offer(d,supplier,materialId,unit){
 function needsFor(order,rows){
  const snapshot=root.OtR05Materials.snapshot(order);
  const {d,items}=root.otMaterialCore.read();
- const grouped=new Map(),unlinked=new Set(),needs=[];
+ // Keep the row identity until rendering. Equal names can use incompatible units.
+ const grouped=new Map(),excluded=new Set(),needs=[];
  for(const row of rows){
-  if(row.qty===0)continue;
+  if(row.qty===0||row.kind==='materialPlan'&&!root.OtR05Materials.openPlan(row,order))continue;
   const info=snapshot.lookup(row);
   const item=items.find(m=>m.id===info.materialId);
   if(!item||root.otDirectoryAPI.archived(d,'material',item.id)||
      !Number.isFinite(info.unitFactor)||info.unitFactor<=0||!Number.isFinite(row.qty)||row.qty<0||
      !Number.isFinite(info.deficit)){
-   unlinked.add(row.name);continue;
+   excluded.add(row);continue;
   }
   const group=grouped.get(item.id);
   if(!group){
-   grouped.set(item.id,{item,row,info,qty:row.qty,base:row.qty/info.unitFactor});
+   grouped.set(item.id,{item,row,rows:[row],info,qty:row.qty,base:row.qty/info.unitFactor});
   }else{
    if(!!group.info.direct!==!!info.direct)throw Error('Разные способы закупки для одного материала. Проверьте справочник.');
+   group.rows.push(row);
    group.base+=row.qty/info.unitFactor;
    group.qty=group.row.unit===row.unit&&group.qty!==null?group.qty+row.qty:null;
   }
  }
- for(const {item,row,info,base,qty} of grouped.values()){
+ for(const {item,row,rows:members,info,base,qty} of grouped.values()){
   const unit=qty===null?item.unit:row.unit;
   const plan=round(qty??base);
   const s=snapshot.lookup({...row,materialId:item.id,unit,qty:plan});
   const u=root.otMaterialCore.units(item).find(x=>x.name===unit);
   if(!u||s.materialId!==item.id||u.factor!==s.unitFactor||!Number.isFinite(s.deficit)){
-   unlinked.add(row.name);continue;
+   for(const member of members)excluded.add(member);
+   continue;
   }
   if(!(s.deficit>0))continue;
   needs.push({id:item.id,name:item.name,unit,factor:u.factor,plan,direct:!!info.direct,
     deficit:round(s.deficit),incoming:s.incoming,available:s.available,step:u.step});
  }
- return {d,items,needs,unlinked:[...unlinked]};
+ return {d,items,needs,excluded,unlinked:[...excluded].map(r=>r.name)};
 }
 const terms=o=>[o?.price??null,o?.discount??0,o?.mode??'percent'];
 const signature=(need,o)=>JSON.stringify([need,terms(o)]);
@@ -111,13 +114,13 @@ const parse=input=>{
 function linkControls({order,rows,fresh,onSaved}){
  let snapshot;
  try{snapshot=needsFor(order,rows);}catch{return;}
- const {items,unlinked,d}=snapshot;
+ const {items,unlinked,d,excluded}=snapshot;
  if(!unlinked.length)return;
  const expected=JSON.stringify(d);
  const normalize=root.OtOrderPlanning.planKeys.key;
  const groups=new Map();
  for(const r of rows){
-  if(!(r.qty>0)||!unlinked.includes(r.name))continue;
+  if(!(r.qty>0)||!excluded.has(r))continue;
   const key=normalize(r.name);
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(r);
@@ -194,9 +197,9 @@ function open({order,rows,fresh,onSaved}){
  };
  try{
   check();
-  const {d,needs,unlinked}=needsFor(order,rows);
+  const {d,needs,unlinked,excluded}=needsFor(order,rows);
   el(dialog,'small',order.name+' · учтены остатки и ожидаемые поставки.');
-  if(unlinked.length)el(dialog,'small','Проверьте материал и единицу в справочнике. В заявку не входят '+unlinked.join(', ')+'.');
+  if(unlinked.length)el(dialog,'small','Проверьте материал и единицу в справочнике. В заявку не входят '+[...excluded].map(r=>r.name+' · '+(Number.isFinite(r.qty)?qty(r.qty)+' ':'')+(r.unit||'без единицы')).join(', ')+'.');
   if(!needs.length){
    el(dialog,'p',unlinked.length?'Нет подтверждённых позиций для закупки.':'Дефицита нет.');cancel(dialog,'Закрыть');
   }else{
