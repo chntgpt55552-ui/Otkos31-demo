@@ -959,10 +959,15 @@ test('Orders TEST updates 31.50.21, cleans stock examples once, works offline an
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator('[data-orders-open]')).toHaveCount(1);
-  await page.locator('[data-quick-status=measure]').click();
+  // The upgraded, offline journal opens in the default site layout.
+  // Click its visible controls, and check the same native order tree.
+  const journal=page.locator('#ot-site-orders .filter-row');
+  await expect(journal).toBeVisible();
+  await journal.getByRole('button',{name:'Замеры',exact:true}).click();
   await expect(page.locator('[data-orders-open]')).toHaveCount(0);
-  await page.locator('[data-quick-status=all]').click();
+  await journal.getByRole('button',{name:'Все',exact:true}).click();
   await expect(page.locator('[data-orders-open]')).toHaveCount(1);
+  expect((await snapshot(page))[0]).toBe(after);
   await context.setOffline(false);
   release.switchTo(old);
   await page.locator('#ot-update-button').click();
