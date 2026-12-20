@@ -1,0 +1,543 @@
+{
+  "schemaVersion": 1,
+  "devProjectsV1": true,
+  "orders": [
+    {
+      "id": "training-1024",
+      "number": "ЗК-1024",
+      "name": "Учебный объект «Северный»",
+      "parent": null,
+      "status": "В работе",
+      "address": "Белгород · секция А, 2 этаж",
+      "due": "2026-12-27",
+      "date": "2026-12-18",
+      "installer": "Бригада № 1",
+      "counterparty": "Учебный заказчик",
+      "comment": "Монтаж по помещениям. Цвет откосов — белый.",
+      "windowTypes": [
+        {
+          "id": "open-1",
+          "name": "Гостиная",
+          "count": 3,
+          "width": 1480,
+          "height": 1420,
+          "depth": 250,
+          "geometry": "rectangle",
+          "mode": "simple",
+          "parts": [
+            {
+              "side": "Левая",
+              "length": 1420,
+              "depth": 250
+            },
+            {
+              "side": "Правая",
+              "length": 1420,
+              "depth": 250
+            },
+            {
+              "side": "Верхняя",
+              "length": 1480,
+              "depth": 250
+            }
+          ]
+        },
+        {
+          "id": "open-2",
+          "name": "Спальня",
+          "count": 2,
+          "width": 1260,
+          "height": 1420,
+          "depth": 250,
+          "geometry": "rectangle",
+          "mode": "simple",
+          "parts": [
+            {
+              "side": "Левая",
+              "length": 1420,
+              "depth": 250
+            },
+            {
+              "side": "Правая",
+              "length": 1420,
+              "depth": 250
+            },
+            {
+              "side": "Верхняя",
+              "length": 1260,
+              "depth": 250
+            }
+          ]
+        },
+        {
+          "id": "open-3",
+          "name": "Кабинет",
+          "count": 2,
+          "width": 1210,
+          "height": 1380,
+          "depth": 250,
+          "geometry": "rectangle",
+          "mode": "simple",
+          "parts": [
+            {
+              "side": "Левая",
+              "length": 1380,
+              "depth": 250
+            },
+            {
+              "side": "Правая",
+              "length": 1380,
+              "depth": 250
+            },
+            {
+              "side": "Верхняя",
+              "length": 1210,
+              "depth": 250
+            }
+          ]
+        },
+        {
+          "id": "open-4",
+          "name": "Кухня",
+          "count": 1,
+          "width": 1360,
+          "height": 1400,
+          "depth": 250,
+          "geometry": "rectangle",
+          "mode": "simple",
+          "parts": [
+            {
+              "side": "Левая",
+              "length": 1400,
+              "depth": 250
+            },
+            {
+              "side": "Правая",
+              "length": 1400,
+              "depth": 250
+            },
+            {
+              "side": "Верхняя",
+              "length": 1360,
+              "depth": 250
+            }
+          ]
+        }
+      ],
+      "importedSillsV1": [
+        {
+          "label": "Проём №1",
+          "material": "Эконом",
+          "length": 1480,
+          "depth": 300,
+          "count": 1
+        },
+        {
+          "label": "Проём №2",
+          "material": "Эконом",
+          "length": 1480,
+          "depth": 300,
+          "count": 1
+        },
+        {
+          "label": "Проём №3",
+          "material": "Эконом",
+          "length": 1480,
+          "depth": 300,
+          "count": 1
+        },
+        {
+          "label": "Проём №4",
+          "material": "Эконом",
+          "length": 1260,
+          "depth": 300,
+          "count": 1
+        },
+        {
+          "label": "Проём №5",
+          "material": "Эконом",
+          "length": 1260,
+          "depth": 300,
+          "count": 1
+        },
+        {
+          "label": "Проём №6",
+          "material": "Эконом",
+          "length": 1210,
+          "depth": 300,
+          "count": 1
+        },
+        {
+          "label": "Проём №7",
+          "material": "Эконом",
+          "length": 1210,
+          "depth": 300,
+          "count": 1
+        },
+        {
+          "label": "Проём №8",
+          "material": "Эконом",
+          "length": 1360,
+          "depth": 300,
+          "count": 1
+        }
+      ],
+      "openingKitV1": {
+        "items": [
+          {
+            "id": "sill1",
+            "no": 1,
+            "rowId": "open-1",
+            "copy": 1,
+            "choice": {
+              "wall": "white",
+              "brand": "Эконом"
+            },
+            "sill": {
+              "label": "Проём №1",
+              "material": "Эконом",
+              "length": 1480,
+              "depth": 300,
+              "count": 1
+            }
+          },
+          {
+            "id": "sill2",
+            "no": 2,
+            "rowId": "open-1",
+            "copy": 2,
+            "choice": {
+              "wall": "white",
+              "brand": "Эконом"
+            },
+            "sill": {
+              "label": "Проём №2",
+              "material": "Эконом",
+              "length": 1480,
+              "depth": 300,
+              "count": 1
+            }
+          },
+          {
+            "id": "sill3",
+            "no": 3,
+            "rowId": "open-1",
+            "copy": 3,
+            "choice": {
+              "wall": "white",
+              "brand": "Эконом"
+            },
+            "sill": {
+              "label": "Проём №3",
+              "material": "Эконом",
+              "length": 1480,
+              "depth": 300,
+              "count": 1
+            }
+          },
+          {
+            "id": "sill4",
+            "no": 4,
+            "rowId": "open-2",
+            "copy": 1,
+            "choice": {
+              "wall": "white",
+              "brand": "Эконом"
+            },
+            "sill": {
+              "label": "Проём №4",
+              "material": "Эконом",
+              "length": 1260,
+              "depth": 300,
+              "count": 1
+            }
+          },
+          {
+            "id": "sill5",
+            "no": 5,
+            "rowId": "open-2",
+            "copy": 2,
+            "choice": {
+              "wall": "white",
+              "brand": "Эконом"
+            },
+            "sill": {
+              "label": "Проём №5",
+              "material": "Эконом",
+              "length": 1260,
+              "depth": 300,
+              "count": 1
+            }
+          },
+          {
+            "id": "sill6",
+            "no": 6,
+            "rowId": "open-3",
+            "copy": 1,
+            "choice": {
+              "wall": "white",
+              "brand": "Эконом"
+            },
+            "sill": {
+              "label": "Проём №6",
+              "material": "Эконом",
+              "length": 1210,
+              "depth": 300,
+              "count": 1
+            }
+          },
+          {
+            "id": "sill7",
+            "no": 7,
+            "rowId": "open-3",
+            "copy": 2,
+            "choice": {
+              "wall": "white",
+              "brand": "Эконом"
+            },
+            "sill": {
+              "label": "Проём №7",
+              "material": "Эконом",
+              "length": 1210,
+              "depth": 300,
+              "count": 1
+            }
+          },
+          {
+            "id": "sill8",
+            "no": 8,
+            "rowId": "open-4",
+            "copy": 1,
+            "choice": {
+              "wall": "white",
+              "brand": "Эконом"
+            },
+            "sill": {
+              "label": "Проём №8",
+              "material": "Эконом",
+              "length": 1360,
+              "depth": 300,
+              "count": 1
+            }
+          }
+        ]
+      },
+      "importedCostsV1": [
+        [
+          "Сэндвич-панель 2000×3000",
+          "лист",
+          2,
+          2200
+        ],
+        [
+          "F-профиль",
+          "п.м",
+          36,
+          117
+        ],
+        [
+          "Монтажная пена",
+          "балл.",
+          5,
+          510
+        ],
+        [
+          "Cosmofen",
+          "шт.",
+          2,
+          500
+        ],
+        [
+          "Подоконник под комплектацию",
+          "м²",
+          3.23,
+          900
+        ],
+        [
+          "Заглушки подоконника",
+          "компл.",
+          8,
+          50
+        ],
+        [
+          "Монтаж белых откосов",
+          "п.м",
+          33.26,
+          350
+        ],
+        [
+          "Установка подоконников",
+          "шт.",
+          8,
+          400
+        ],
+        [
+          "Доставка на объект",
+          "рейс",
+          1,
+          1800
+        ]
+      ],
+      "importedTermsV1": {
+        "fee": 0,
+        "vat": 0
+      },
+      "quoteDraftsV1": {
+        "mode": "simple",
+        "simple": [
+          [
+            "Сэндвич-панель 2000×3000",
+            "лист",
+            2,
+            3600
+          ],
+          [
+            "F-профиль",
+            "п.м",
+            36,
+            170
+          ],
+          [
+            "Монтажная пена",
+            "балл.",
+            5,
+            550
+          ],
+          [
+            "Cosmofen",
+            "шт.",
+            2,
+            550
+          ],
+          [
+            "Подоконник под комплектацию",
+            "м²",
+            3.23,
+            1200
+          ],
+          [
+            "Заглушки подоконника",
+            "компл.",
+            8,
+            50
+          ],
+          [
+            "Монтаж белых откосов",
+            "п.м",
+            33.26,
+            750
+          ],
+          [
+            "Установка подоконников",
+            "шт.",
+            8,
+            1000
+          ],
+          [
+            "Доставка на объект",
+            "рейс",
+            1,
+            2000
+          ]
+        ],
+        "extended": [],
+        "fee": 0,
+        "vat": 0
+      },
+      "quoteVersionsV1": [
+        {
+          "version": 1,
+          "mode": "simple",
+          "vat": 0,
+          "fee": 0,
+          "total": 56391,
+          "rows": [
+            [
+              "Сэндвич-панель 2000×3000",
+              "лист",
+              2,
+              3600
+            ],
+            [
+              "F-профиль",
+              "п.м",
+              36,
+              170
+            ],
+            [
+              "Монтажная пена",
+              "балл.",
+              5,
+              550
+            ],
+            [
+              "Cosmofen",
+              "шт.",
+              2,
+              550
+            ],
+            [
+              "Подоконник под комплектацию",
+              "м²",
+              3.23,
+              1200
+            ],
+            [
+              "Заглушки подоконника",
+              "компл.",
+              8,
+              50
+            ],
+            [
+              "Монтаж белых откосов",
+              "п.м",
+              33.26,
+              750
+            ],
+            [
+              "Установка подоконников",
+              "шт.",
+              8,
+              1000
+            ],
+            [
+              "Доставка на объект",
+              "рейс",
+              1,
+              2000
+            ]
+          ],
+          "pricingVolumeV1": {
+            "metres": 33.26,
+            "openings": 8
+          }
+        }
+      ]
+    }
+  ],
+  "journal": [
+    {
+      "id": "training-sum",
+      "orderId": "training-1024",
+      "date": "2026-12-18",
+      "kind": "accrual",
+      "name": "Стоимость по КП №1",
+      "unit": "заказ",
+      "qty": 1,
+      "price": 56391,
+      "amount": 56391,
+      "done": false
+    },
+    {
+      "id": "seed-cash",
+      "orderId": "training-1024",
+      "date": "2026-12-19",
+      "kind": "payment",
+      "name": "Предоплата",
+      "amount": 18000,
+      "done": true,
+      "paid": true,
+      "account": "Наличные"
+    }
+  ]
+}
