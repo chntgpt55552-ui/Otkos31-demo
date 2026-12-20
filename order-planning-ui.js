@@ -489,7 +489,7 @@ function open(ctx,initial){
   if(withPricing)acceptPricing(patch.pricingScenarioV1);
  }
  let previewUrl=null;
- let tab=initial;
+ let tab=ctx.readOnly?'docs':initial;
  const priceScenarios={},pendingPriceSaves=new Map();
  function clearPreview(){if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}}
  function render(){
@@ -497,6 +497,11 @@ function open(ctx,initial){
   body.replaceChildren();
   d.dataset.planningTab=tab;
   d.setAttribute('aria-label',{plan:'Листы и затраты',quote:'Коммерческое предложение',pricing:'Цена и маржинальность',docs:'Предпросмотр PDF',import:'Импорт замеров'}[tab]??'Расчёт заказа');
+  if(ctx.readOnly){
+   for(const b of Object.values(nav))b.hidden=true;
+   el('p','Только просмотр. Для изменения расчёта откройте проект повторно.',body);
+   return renderDocuments();
+  }
   if(tab==='import')return renderImport();
   for(const [key,b] of Object.entries(nav))b.setAttribute('aria-pressed',String(tab===key));
   if(compactQuote&&tab!=='quote'){
@@ -2238,7 +2243,7 @@ function open(ctx,initial){
   try{finishPricing();}catch(e){alert(e.message);}
   finally{clearPreview();d.remove();ctx.close?.();}
  };
- try{if(firstPlan)renderStagePrice();else render();document.body.append(d);d.showModal();return d;}
+ try{if(firstPlan&&!ctx.readOnly)renderStagePrice();else render();document.body.append(d);d.showModal();return d;}
  catch(e){d.remove();throw e;}
 }
 root.OtOrderPlanningUI={open,productionPanel,materialsDraftPanel,sillVolume,firstQuoteAvailable};

@@ -909,7 +909,7 @@ window.otCalculationCard.commercialGroup=([name,unit],tag,mode)=>{
  const group=window.OtOrderPlanning.calculationCostGroups({total:0,rows:[{name,amount:0}]}).groups.find(g=>g.rows.length)?.id;
  return group==='materials'?'materials':'other';
 };
-window.otCalculationCard.editable=order=>!!order&&!order.archived&&
+window.otCalculationCard.editable=order=>!!order&&!order.archived&&window.otCalculationCard.pathEditable?.(order.id)!==false&&
  !['Закрыто','Закрыт','Отказ','Отказан','Отказанные'].includes(order.status);
 
 // For irregular groups the table cannot infer a single height, width and depth.

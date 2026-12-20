@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.63';
+window.otVersion = '127-preview31.50.64';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1902,9 +1902,19 @@ function otClosedOrderInPath(orderId,ordersById,applies=()=>true){
  }
  return false;
 }
+// A status-only reopening must remain possible. A different editor or a
+// reparenting in the same commit must never bypass the original closed tree.
+const otPlanFields=['importedCostsV1','importedCostLinksV1','importedTermsV1','importedMaterialRowsV1',
+ 'calculationV1','normCostOverridesV1','pricingScenarioV1','quoteDraftsV1','quoteVersionsV1',
+ 'preEstimate','commercialOffer','windowTypes','openingKitV1','importedSillsV1','jointEstimateV1','cuttingSettingsV1'];
 function otStatusGuard(before,after){
  const oldById=new Map(before.orders.map(o=>[String(o.id),o]));
+ const nextById=new Map(after.orders.map(o=>[String(o.id),o]));
  for(const o of after.orders){
+  const was=oldById.get(String(o.id));
+  if(otPlanFields.some(k=>!otSameData(was?.[k],o[k]))&&
+    (otClosedOrderInPath(o.id,oldById)||otClosedOrderInPath(o.id,nextById,id=>oldById.get(id)?.status==='Закрыто')))
+   throw Error('Для изменения расчёта сначала повторно откройте закрытый проект.');
   const old=oldById.get(String(o.id));
   if(!old)continue;
   if(old.status!==o.status){
@@ -3709,7 +3719,8 @@ function otWorkScope(unit,p){
 }
 function otCardJournalFacts(o){
  const tx=otScopedEntries(database.orders,database.journal,o.id,true);
- const summary=financialSummary(tx,database.orders);
+ const ids=new Set(tx.map(t=>String(t.orderId)));
+ const summary=financialSummary(tx,database.orders,database.orders.filter(x=>x===o||ids.has(String(x.id))));
  const hasWork=tx.some(t=>t.kind==='accrual');
  const hasActual=summary.actualCost!==null||(hasWork&&summary.performed>0);
  return {tx,summary,hasWork,actualProfit:hasActual?summary.currentProfit:null};
@@ -3787,13 +3798,14 @@ function otStageAccess(orderId,byId=new Map(database.orders.map(o=>[String(o.id)
  for(let id=String(orderId??'');id&&!seen.has(id);){
   seen.add(id);
   const o=byId.get(id);
-  if(!o||o.archived||o.status==='Закрыто'||o.status==='Отказ')return 'locked';
+  if(!o||o.archived||['Закрыто','Закрыт','Отказ','Отказан','Отказанные'].includes(o.status))return 'locked';
   if(o.status==='Исполнено'||o.status==='Выполнено')accepted=true;
   if(o.parent==null||o.parent==='')return accepted?'accepted':'active';
   id=String(o.parent);
  }
  return 'locked';
 }
+window.otCalculationCard.pathEditable=id=>otStageAccess(id)!=='locked';
 // A stepper edits the existing draft field only. Native keyboard entry and
 // the existing validators/confirmation remain the single posting path.
 function otProgressStepper(input,{floor=()=>0,integer=false,step=()=>1,name}={}){
@@ -4622,7 +4634,7 @@ function showOrderCard({id}, captureScroll = true){
  }catch(e){console.warn('Расчёт заказа:',e.message);}
  const actualCost=summary.actualCost;
  const hasPayment=tx.some(t=>['payment','customerRefund'].includes(t.kind)&&txSettled(t));
- const predicted=tx.some(t=>t.constructorBudgetV1)?finalMargin:forecast?.profit??(hasWork?finalMargin:null);
+ const predicted=summary.forecastReview?null:tx.some(t=>t.constructorBudgetV1)?finalMargin:forecast?.profit??(hasWork?finalMargin:null);
  const numbers=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
  const metrics=(host,rows,actions={})=>{
   host.replaceChildren();
@@ -4964,7 +4976,7 @@ function showOrderCard({id}, captureScroll = true){
  ]);
  const profitBasis=document.createElement('small');
  profitBasis.className='oc-muted';profitBasis.dataset.profitBasis='';
- profitBasis.textContent=forecast?.profit!=null
+ profitBasis.textContent=summary.forecastReview?'Прогноз недоступен до сверки сметы и журнала. Плановая прибыль показана отдельно.':forecast?.profit!=null
   ?'Прогноз по КП №'+offer.version+' и '+(o.fullReviewV1?.summary?.stockCostCents===null?'известным затратам (предварительно)':'текущему плану затрат')+'.'
   :predicted!=null?'Прогноз по начислениям из журнала.':'Для прогноза нужны КП с затратами или начисления.';
  profitBasis.textContent+=' Факт по журналу. Оплаты учитываются отдельно.';
@@ -5663,7 +5675,7 @@ function otOpenOrderPlanning(initial,onClose,fromProgress=false,consoleAction){
  const load=()=>database.orders.find(o=>String(o.id)===String(order.id));
  const save=patch=>{
   if(String(activeOrder)!==String(order.id)||!load()||load().archived)throw Error('Карточка заказа изменилась');
-  if((patch.pricingScenarioV1!==undefined||consoleAction)&&!window.otCalculationCard.editable(load()))
+  if(!window.otCalculationCard.editable(load()))
    throw Error('Расчёт недоступен для изменения в текущем статусе.');
   if(patch.quoteVersionsV1){
    const o=load(),saved=patch.quoteVersionsV1.at(-1);
@@ -5700,6 +5712,7 @@ function otOpenOrderPlanning(initial,onClose,fromProgress=false,consoleAction){
  };
  return window.OtOrderPlanningUI.open({
   load,measure,save,works:workRows,import:importRows,fromProgress,consoleAction,
+  readOnly:!window.otCalculationCard.editable(order),
   saleCatalog:()=>otPacketContext(load()).catalog(),
   brigades:()=>structuredClone((otReadDirectories().brigadesV1||[]).filter(b=>!b.archived&&(load().brigadeIds||[]).map(String).includes(String(b.id)))),
 
@@ -8443,7 +8456,38 @@ function otSettlementProject(order, ordersById) {
  return order;
 }
 
-function financialSummary(arr, orders=[]) {
+// The manual journal cannot say which part of a separate estimate its
+// expenses replace. Only a linked constructor budget can reconcile both.
+function otForecastProjection(orders,entries,journalForecast){
+ const byId=new Map();
+ for(const t of entries){
+  if(!['accrual','orderDiscount','salaryPlan','stockOut','stockReturn','expense','tax'].includes(t.kind))continue;
+  const id=String(t.orderId);
+  if(!byId.has(id))byId.set(id,[]);
+  byId.get(id).push(t);
+ }
+ let cents=journalForecast==null?null:otScaled(2,journalForecast),plans=0;
+ for(const o of orders){
+  const rows=byId.get(String(o.id));
+  if(rows?.some(t=>t.kind==='accrual'&&t.constructorPlanV1))continue;
+  if(rows){
+   if(o.quoteVersionsV1?.length||o.importedCostsV1?.length||o.calculationV1||o.commercialOffer||
+      o.preEstimate||o.importedTermsV1||o.windowTypes?.length)return {value:null,review:true,plans};
+   continue;
+  }
+  if(o.archived||String(o.status).startsWith('Отказ'))continue;
+  try{
+   const model=window.OtOrderPlanning,offer=model.orderQuote(o);
+   if(!offer)continue;
+   const cost=otCardPlan(o),plan=cost==null?null:model.savedQuoteFinance(o,offer,cost);
+   if(plan?.profit==null||o.fullReviewV1?.summary?.stockCostCents===null)return {value:null,review:true,plans};
+   plans++;
+   if(cents!==null)cents+=otScaled(2,plan.profit);
+  }catch{return {value:null,review:true,plans};}
+ }
+ return {value:cents===null?null:cents/100,review:false,plans};
+}
+function financialSummary(arr, orders=[], forecastOrders=null) {
  const totalKind = (kind, settled = false) =>
   otTotalCents(arr.filter(t => t.kind === kind && (!settled || txSettled(t)))) / 100;
  const cash = cashTotalsFor(arr);
@@ -8494,13 +8538,15 @@ function financialSummary(arr, orders=[]) {
   customerAdvances+=Math.max(0,paid-earned);
  }
  const obligations = otScaled(2, salaryOwed) + otScaled(2, unpaidOther);
+ const journalForecast=forecastKnown?finalMargin/100:null;
+ const projection=forecastOrders&&otForecastProjection(forecastOrders,arr,journalForecast);
  return {accrued:accrued / 100, performed:performedKnown ? performed / 100 : null, received:cash.customerIncome,
   cashIncome:cash.income, customerRefunds:cash.customerRefunds, supplierRefunds:cash.supplierRefunds, expensesPaid:cash.expenses, warehousePurchasesPaid:cash.purchases,
   salaryAccrued, salaryPaid, salaryOwed, unpaidOther, receivable:receivable / 100, customerAdvances:performedKnown ? customerAdvances / 100 : null,
   obligations:obligations / 100, actualMargin:cash.balance, afterPayouts:(otScaled(2, cash.balance) - obligations) / 100,
   actualCost:hasActualCost&&actualCostKnown?actualCostCents/100:null,
   currentProfit:currentKnown ? currentProfit / 100 : null,
-  finalMargin:forecastKnown ? finalMargin / 100 : null, unresolvedStockCosts,
+  finalMargin:projection?projection.value:journalForecast, forecastReview:!!projection?.review, forecastPlans:projection?.plans||0, unresolvedStockCosts,
   totalLiabilities:obligations / 100,
   plannedIncome:(otScaled(2,totalKind('payment')) - otScaled(2,totalKind('payment',true))) / 100,
   plannedExpenses:otTotalCents(arr.filter(t => !txSettled(t) && ['expense','purchase','toolPurchase','salaryPay'].includes(t.kind))) / 100};
@@ -8510,7 +8556,7 @@ function otJointAnalytics(rootId){
  const ids=new Set([String(root.id)]);for(let i=0;i<database.orders.length;i++)for(const o of database.orders)if(ids.has(String(o.parent)))ids.add(String(o.id));
  const orders=database.orders.filter(o=>ids.has(String(o.id))),entries=database.journal.filter(t=>t.orderId!=null&&ids.has(String(t.orderId)));
  if(new Set(entries.map(t=>String(t.id))).size!==entries.length)throw Error('Повтор транзакции в проекте');
- const summary=financialSummary(entries,orders);
+ const summary=financialSummary(entries,orders,orders);
  const rows=orders.map(o=>{const tx=entries.filter(t=>String(t.orderId)===String(o.id));return {id:o.id,name:o.name,status:o.status,archived:!!o.archived,summary:financialSummary(tx),profit:orderProfitFor(tx,o)};});
  const plan=root.jointEstimateV1,offer=root.jointQuoteVersionsV1?.at(-1);
  const plannedIds=new Set((plan?.orderIds||[]).map(String)),offerIds=new Set((offer?.sources||[]).map(p=>String(p.id)));
@@ -8534,14 +8580,16 @@ function orderTotalsFooter(arr){
 function calcDetails(label,value,detail){return `<details><summary><span>${escape(label)}</span><strong>${money(value)}</strong></summary><div class="az-calc-detail">${detail}</div></details>`}
 function calcView(){
  const calcTx=database.journal.filter(t=>String(t.orderId)===String(activeOrder));
- const p=orderProfitFor(calcTx,database.orders.find(o=>String(o.id)===String(activeOrder))), paidSalary=financialSummary(calcTx).salaryPaid;
+ const owner=database.orders.find(o=>String(o.id)===String(activeOrder));
+ const p=orderProfitFor(calcTx,owner),paidSalary=financialSummary(calcTx).salaryPaid;
+ const projected=otForecastProjection(owner?[owner]:[],calcTx,p.forecast);
  const historicalNote=p.historicalPaidWorks.requiresReconciliation?`<div class="az-calc-note">Исторически оплаченные работы: ${money(p.historicalPaidWorks.cents/100)} (${p.historicalPaidWorks.count}). Требуется сверка с журналом. Сумма не добавлена к начислениям, выплатам или себестоимости; прибыль отражает только журнал.</div>`:'';
  const stockDetails=`Списано со склада: ${money(p.stockUsed)}. Осталось по плану: ${money(p.stockExpected)}. Закупка на общий склад не считается повторным расходом заказа.`;
  const brigadeDetails=brigadeMemberBalances(database.journal.filter(t=>String(t.orderId)===String(activeOrder))).map(g=>`<div class="az-calc-note"><strong>${escape(g.crew)}${g.brigadeId!=null?' · ID '+escape(String(g.brigadeId)):''}</strong>${[...g.members.values()].map(m=>`<div>${escape(m.name)}: начислено ${money(m.earned/100)}, выплачено ${money(m.paid/100)}, ${m.earned>=m.paid?'остаток':'аванс'} ${money(Math.abs(m.earned-m.paid)/100)}</div>`).join('')}<div>Без распределения: ${money(g.unallocated/100)}. Общие выплаты: ${money(g.commonPaid/100)}. Остаток без распределения: ${money(brigadeCommonBalance(g).due/100)}. Общий аванс: ${money(brigadeCommonBalance(g).advance/100)}.</div><small>Общие выплаты сначала погашают нераспределённое начисление, затем остатки участников пропорционально.</small></div>`).join('');
  const debtView=otDebtView(calcTx);
  const wageDetails=`Зарплата по прогнозу: ${money(p.salaryAll)}. Начислено: ${money(financialSummary(calcTx).salaryAccrued)}. Выплачено: ${money(paidSalary)}. К выплате: ${money(debtView.salaryOwed)}${debtView.review.length?' · требуется сверка':''}. По выполненным видам работ сопоставлено: ${money(p.salaryMatched)}.`;
  const workRows=calcTx.filter(t=>t.kind==='accrual').map(t=>`<div class="az-calc-line"><span>${escape(t.name)}<small style="display:block;color:#999">${txSettled(t)?'✓ Выполнено':'Не выполнено'}</small></span><strong>${money(sum(t))}</strong></div>`).join('')||'<p class="az-calc-note">Виды работ пока не добавлены.</p>';
- return `<div class="az-calc-section"><h3>Финансовый результат · за всё время заказа</h3><div class="az-calc-grid"><div class="az-calc-kpi"><small>Прибыль сейчас</small><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong><p class="az-calc-note">${p.current===null?'Проверьте этапы работ и себестоимость':p.completedCount+' из '+p.workCount+' видов работ выполнено'}</p></div><div class="az-calc-kpi"><small>Прогноз прибыли</small><strong class="${p.forecast>=0?'az-green':'az-red'}">${money(p.forecast)}</strong><p class="az-calc-note">Предварительно, без неизвестных будущих затрат и налогов</p></div></div></div>
+ return `<div class="az-calc-section"><h3>Финансовый результат · за всё время заказа</h3><div class="az-calc-grid"><div class="az-calc-kpi"><small>Прибыль сейчас</small><strong class="${p.current===null?'az-gold':p.current>=0?'az-green':'az-red'}">${p.current===null?'—':money(p.current)}</strong><p class="az-calc-note">${p.current===null?'Проверьте этапы работ и себестоимость':p.completedCount+' из '+p.workCount+' видов работ выполнено'}</p></div><div class="az-calc-kpi"><small>Прогноз прибыли</small><strong class="${projected.value===null?'':projected.value>=0?'az-green':'az-red'}">${money(projected.value)}</strong><p class="az-calc-note">${projected.review?'Нужна сверка сметы и журнала':projected.plans?'По КП и смете':'Предварительно, без неизвестных будущих затрат и налогов'}</p></div></div></div>
  <div class="az-calc-section"><h3>Стоимость работ · ${money(p.planned)}</h3>${workRows}<p class="az-calc-note">Подтверждать выполнение можно галочкой у каждого вида работ в «Дереве» или «Все операции».</p></div>
  <div class="az-calc-section"><h3>Себестоимость · ${money(p.salaryAll===null?null:p.salaryAll+p.stockUsed+p.stockExpected+p.extraAll+p.taxAll)}</h3>${historicalNote}${calcDetails('Зарплата монтажникам',p.salaryAll,wageDetails+brigadeDetails)}${calcDetails('Материалы',p.stockUsed+p.stockExpected,stockDetails)}${calcDetails('Дополнительные расходы',p.extraAll,'Плановые и внесённые дополнительные расходы. При частичном выполнении требуется распределение по работам.')}${calcDetails('Учтённые налоги',p.taxAll,'Налоговая модель пока не настроена; ноль не означает отсутствие налоговых обязательств.')}</div>
  <div class="az-calc-section"><h3>Выполнение</h3><div class="az-calc-line"><span>Подтверждено работ</span><strong>${money(p.earned)}</strong></div><div class="az-calc-line"><span>Осталось выполнить</span><strong>${money(p.earned===null?null:p.planned-p.earned)}</strong></div><div class="az-calc-line"><span>Списано материалов</span><strong>${money(p.stockUsed)}</strong></div><p class="az-calc-note">Прибыль считается по выполненным видам работ, а не по полученным авансам. Если затраты не распределены по работам, текущая прибыль не показывается как достоверная.</p></div>`;
@@ -8689,27 +8737,16 @@ function renderOrders(){
  // to the whole project and is counted once, even when only one floor matches.
  const scopedIds=new Set(shown.map(o=>String(o.id)));
  const scopedTx=database.journal.filter(t=>t.orderId!=null&&scopedIds.has(String(t.orderId)));
- const scopedSummary=financialSummary(scopedTx,database.orders);
+ const scopedSummary=financialSummary(scopedTx,database.orders,shown);
  const scopedDebt=otDebtView(scopedTx,scopedSummary);
  const projects=new Set(shown.map(o=>payments.summary(o.id)));
  const customerDebt=Array.from(projects).reduce((cents,project)=>cents+otScaled(2,project.receivable),0)/100;
- // Use the journal forecast shared with the order card. Only orders without
- // financial plan rows can contribute a saved quote and estimate instead.
- const forecasts=shown.filter(o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)&&!scopedTx.some(t=>String(t.orderId)===String(o.id)&&['accrual','orderDiscount','salaryPlan','stockOut','stockReturn','expense','tax'].includes(t.kind))).map(o=>{
-  try{
-   const model=window.OtOrderPlanning,offer=model.orderQuote(o);
-   if(!offer)return null;
-   const cost=otCardPlan(o);
-   return cost===null?null:model.savedQuoteFinance(o,offer,cost);
-  }catch{return null;}
- }).filter(Boolean);
- const forecast=scopedSummary.finalMargin===null?null:
-  forecasts.reduce((cents,f)=>cents+otScaled(2,f.profit),otScaled(2,scopedSummary.finalMargin))/100;
- const incomplete=scopedTx.some(t=>t.kind==='stockOut'&&!txSettled(t))||shown.length>0;
+ const forecast=scopedSummary.finalMargin;
  const warning='Неполный расчёт по журналу';
- const forecastNote=forecast===null?'Проверьте этапы работ и стоимость складских списаний.':
-  forecasts.length?`<details><summary>${warning}</summary>Учтены плановые сметы заказов без начислений и затрат: ${forecasts.length}.</details>`:
-  incomplete?warning:'';
+ const forecastNote=scopedSummary.forecastReview?'Нужна сверка сметы и журнала':
+  forecast===null?'Проверьте этапы работ и стоимость складских списаний.':
+  scopedSummary.forecastPlans?`<details><summary>По КП и смете · ${scopedSummary.forecastPlans}</summary>${warning}. Учтены сметы без начислений и затрат.</details>`:
+  shown.length?warning:'';
  const positive=n=>n>=0?'az-green':'az-red';
  const summaryBox=(label,value,klass,wide=false,note='')=>`<div class="ot-v62-box ${wide?'wide':''}"><small>${label}</small><strong class="${klass}">${money(value)}</strong>${note?`<div class="ot-v62-note">${note}</div>`:''}</div>`;
  $('ot-v62-summary').innerHTML=summaryBox('Мне должны',customerDebt,'az-green',false,'По проектам целиком')+summaryBox('Я должен',scopedDebt.obligations,'az-red',false,scopedDebt.review.length?'Требуется сверка':'')+summaryBox('Прогноз чистой прибыли',forecast,forecast===null?'':positive(forecast),true,forecastNote);
@@ -8735,7 +8772,7 @@ function renderOrders(){
  // Единый журнал: начисления и реальные платежи различаются по kind и done.
  // Складские списания и внутренние переводы не являются повторным денежным расходом.
  const journal=database.journal;
- const companySummary=financialSummary(journal,database.orders);
+ const companySummary=financialSummary(journal,database.orders,database.orders);
  const {received,cashIncome,accrued,performed,expensesPaid,warehousePurchasesPaid,salaryAccrued,salaryPaid,receivable,actualMargin,finalMargin,plannedIncome,plannedExpenses}=companySummary;
  const {salaryOwed,obligations,afterPayouts}=otDebtView(journal,companySummary);
  const showPlan=financeMode==='plan';
@@ -11829,7 +11866,7 @@ window.otFinancialSummary = (orderId = null) => {
   const supplier = otSupplierSummary(report);
   const reversal = [...report.claims.values()].filter(c => c.entry.kind === 'purchaseReversal')
    .reduce((n, c) => n + c.credit - c.cost, 0) / 100;
-  const summary = financialSummary(database.journal,database.orders);
+  const summary = financialSummary(database.journal,database.orders,database.orders);
   const adjustment = supplier.difference + reversal;
   return {...summary, supplierReceivable:supplier.receivable, supplierValuationDifference:supplier.difference,
    purchaseReversalDifference:reversal, stockIssues:supplier.issues,
@@ -11837,7 +11874,8 @@ window.otFinancialSummary = (orderId = null) => {
    finalMargin:supplier.issues.length || summary.finalMargin === null ? null : otScaled(2, summary.finalMargin + adjustment) / 100};
  }
  if (!database.orders.some(o => String(o.id) === String(orderId))) throw Error('Не найден заказ');
- return financialSummary(database.journal.filter(t => String(t.orderId) === String(orderId)));
+ const selected=database.orders.filter(o=>String(o.id)===String(orderId));
+ return financialSummary(database.journal.filter(t => String(t.orderId) === String(orderId)),[],selected);
 };
 
 window.addEventListener('load',()=>{
