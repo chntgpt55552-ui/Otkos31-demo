@@ -1,0 +1,150 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const reference=require('./fixtures/site-card-55.json');
+const url='http://127.0.0.1:8080/';
+const preference='ot_ui_theme_v1';
+const orders='#ot-site-orders #ot-release-label',card='#ot-site-host',modules='#ot-site-module-shell';
+const white='rgb(255, 255, 255)',panel='rgb(23, 34, 53)';
+const toggle=(page,host)=>page.locator(host+' [data-ot-theme-toggle]');
+const saved=page=>page.evaluate(key=>localStorage.getItem(key),preference);
+const read=page=>page.evaluate(()=>({
+ database:window.otDatabaseSnapshot(),
+ stored:localStorage.getItem('otkos31_orders_alzex_one_journal_v1')
+}));
+test.use({hasTouch:true,isMobile:true});
+async function start(page,width,classic=false){
+ await page.setViewportSize({width,height:820});
+ await page.addInitScript(seed=>{
+  const key='otkos31_orders_alzex_one_journal_v1';
+  if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(seed));
+ },reference);
+ await page.goto(url);
+ if(!classic)await expect(page.getByRole('heading',{name:'Журнал заказов'})).toBeVisible();
+}
+async function theme(page,host,mode){
+ const button=toggle(page,host);
+ await expect(page.locator('html')).toHaveAttribute('data-ot-theme',mode);
+ await expect(button).toBeVisible();
+ await expect(button).toHaveAttribute('aria-label','Тёмная тема');
+ await expect(button).toHaveAttribute('aria-pressed',String(mode==='dark'));
+ const box=await button.boundingBox();
+ expect(box.x).toBeGreaterThanOrEqual(-1);
+ expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width+1);
+}
+for(const width of [320,390,1280]){
+ test('DEV-006 · theme persists across reload and workspace changes at '+width,async({page})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await start(page,width);const before=await read(page);
+  const list=page.locator('#ot-site-orders .panel').first();
+  await theme(page,orders,'light');
+  await expect(list).toHaveCSS('background-color',white);
+  await toggle(page,orders).tap();
+  await theme(page,orders,'dark');
+  await expect(list).toHaveCSS('background-color',panel);
+  expect(await saved(page)).toBe('dark');
+  await page.reload();
+  await theme(page,orders,'dark');
+  await expect(list).toHaveCSS('background-color',panel);
+  await page.locator('#ot-module-nav [data-module="stock"]').click();
+  const workspace=page.locator('#ot-module-page'),stock=workspace.locator('[data-stock-balances]');
+  await theme(page,modules,'dark');
+  await expect(workspace).toHaveCSS('background-color','rgb(14, 22, 36)');
+  await expect(stock).toHaveCSS('background-color',panel);
+  const search=workspace.getByLabel('Поиск материала');
+  await search.fill('панель');
+  await toggle(page,modules).tap();
+  await theme(page,modules,'light');
+  await expect(stock).toHaveCSS('background-color',white);
+  await expect(search).toHaveValue('панель');
+  expect(await saved(page)).toBe('light');
+  expect(await read(page)).toEqual(before);expect(errors).toEqual([]);
+ });
+}
+test('DEV-006 · changing the card theme preserves the unposted work entry and light print colours',async({page})=>{
+ await start(page,390);const before=await read(page);
+ await page.locator('[data-orders-open="training-1024"]').click();
+ await theme(page,card,'light');
+ const order=page.locator('#ot-order-card');
+ await order.getByRole('tab',{name:'Ход работ',exact:true}).click();
+ const fact=order.getByRole('textbox',{name:'Факт за период · Гостиная · шт.',exact:true});
+ const issue=order.getByRole('button',{name:'Списать материал',exact:true});
+ await fact.fill('1');
+ for(const mode of ['dark','light','dark']){
+  await toggle(page,card).tap();
+  await theme(page,card,mode);
+  await expect(fact).toHaveValue('1');
+  await expect(issue).toBeDisabled();
+ }
+ await fact.fill('');
+ await expect(issue).toBeEnabled();
+ await order.getByRole('tab',{name:'Обзор',exact:true}).click();
+ const overview=order.locator('.panel').first();
+ await expect(overview).toHaveCSS('background-color',panel);
+ await page.emulateMedia({media:'print'});
+ await expect(overview).toHaveCSS('background-color',white);
+ await page.emulateMedia({media:'screen'});
+ await expect(overview).toHaveCSS('background-color',panel);
+ expect(await read(page)).toEqual(before);
+});
+test('DEV-006 · theme still switches when preference writes fail',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(key=>{
+  const write=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(name,value){
+   if(this===localStorage&&name===key)throw new DOMException('Preference blocked','QuotaExceededError');
+   return write.call(this,name,value);
+  };
+ },preference);
+ await start(page,390);const before=await read(page);
+ await toggle(page,orders).tap();
+ await theme(page,orders,'dark');
+ expect(await saved(page)).toBeNull();
+ await page.locator('[data-orders-open="training-1024"]').click();
+ await theme(page,card,'dark');
+ await toggle(page,card).tap();
+ await theme(page,card,'light');
+ expect(await read(page)).toEqual(before);expect(errors).toEqual([]);
+});
+test('DEV-006 · another tab receives both theme changes without reloading the order',async({page,context})=>{
+ await start(page,390);const before=await read(page);
+ const second=await context.newPage();
+ await second.goto(url);
+ await second.locator('[data-orders-open="training-1024"]').click();
+ await theme(second,card,'light');
+ await toggle(page,orders).click();
+ await theme(second,card,'dark');
+ await expect(second.locator('#ot-site-host .panel').first()).toHaveCSS('background-color',panel);
+ await toggle(second,card).click();
+ await theme(page,orders,'light');
+ expect(await read(page)).toEqual(before);expect(await read(second)).toEqual(before);
+});
+test('DEV-006 · chosen measurement and its editor follow the theme',async({page})=>{
+ await start(page,390);const before=await read(page);
+ await page.locator('[data-orders-open="training-1024"]').click();
+ const order=page.locator('#ot-order-card');
+ await order.getByRole('button',{name:'Проём 02',exact:true}).click();
+ await toggle(page,card).press('Space');
+ await theme(page,card,'dark');
+ await expect(order.locator('.blueprint svg')).toHaveAttribute('aria-label',/1260.*1420/);
+ await order.getByRole('button',{name:'Редактировать замер',exact:true}).click();
+ const form=page.locator('dialog.ot-window-editor');
+ await expect(form).toHaveCSS('background-color',panel);
+ await expect(form.locator('[data-measure-id="open-2"]')).toHaveJSProperty('open',true);
+ await page.keyboard.press('Escape');
+ await expect(form).toBeHidden();
+ expect(await read(page)).toEqual(before);
+});
+test('DEV-006 · switching classic overview colours does not switch layouts',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('ot_order_layout_v1','classic'));
+ await start(page,320,true);
+ const before=await read(page);
+ await toggle(page,'#ot-release-label').click();
+ await page.locator('[data-orders-open="training-1024"]').click();
+ await theme(page,'#r06-brand','dark');
+ await expect(page.locator('#r06-main')).toHaveCSS('background-color',panel);
+ await toggle(page,'#r06-brand').click();
+ await theme(page,'#r06-brand','light');
+ await expect(page.locator('#r06-main')).toHaveCSS('background-color',white);
+ expect(await page.evaluate(()=>localStorage.getItem('ot_order_layout_v1'))).toBe('classic');
+ expect(await read(page)).toEqual(before);
+});

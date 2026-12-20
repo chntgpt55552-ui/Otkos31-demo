@@ -323,7 +323,131 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  .site-page .transaction button{justify-self:end;grid-column:2}
  .site-page .tree-group summary{flex-wrap:wrap}
 }
+.ot-theme-toggle{display:inline-grid;place-items:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:11px;color:#2454bc;background:#f2f6ff;cursor:pointer}
+.ot-theme-toggle:is(:focus-visible,:hover){background:#e5edff}
+.ot-theme-toggle[aria-pressed=true]{color:#ffcf80;background:#20324c;border-color:#405472}
+.ot-theme-toggle[aria-pressed=true]:is(:focus-visible,:hover){background:#294162}
+.ot-theme-toggle[aria-pressed=true] .moon,.ot-theme-toggle[aria-pressed=false] .sun{display:none}
+.module-shell .ot-theme-toggle{margin-inline-start:auto}
+@media print{.ot-theme-toggle{display:none}}
+/* Only the screen palette changes. Printed documents retain the original ink. */
+@media screen {
+ @media(max-width:359px){
+  .site-list .list-top .breadcrumb strong{display:none}
+ }
+ :host([data-ot-theme="dark"]:not(#ot-site-module-shell)){background-color:#0e1624}
+ :host([data-ot-theme="dark"]){
+  color-scheme:dark;--ink:#edf3fd;--muted:#acbdd5;--line:#31435d;--red:#ff9bad;
+  --panel:#172235;--field:#202e45;--link:#91b6ff;--selected:#203e6b;
+  color:var(--ink);
+  & .shell:not(.module-shell){background-color:#0e1624}
+  & :is(.topbar,.metric,.tabs,.panel,.alert-pop,.alert-pop button,.tree-group,.doc-tile,.dialog){background-color:var(--panel)}
+  & :is(.breadcrumb,.top-actions,.saved,.breadcrumb button,.icon-btn,.back-link,.order-kicker,.order-meta,.order-meta svg,
+    .metric-top,.tabs button,.sketch-caption,.overview-progress span,.empty,.site-list .list-note,.tree-group summary svg){color:var(--muted)}
+  & :is(.sketch-top,.project-fields strong,.subsection-title,.button.secondary){color:var(--ink)}
+  & :is(.text-button,.doc-tile>svg,.breadcrumb button:hover,.back-link:hover,.text-button:hover){color:var(--link)}
+  & :is(button,input,select,textarea,summary):focus-visible{outline-color:var(--link)}
+  & .bell i{border-color:var(--panel);background:#ff9367}
+  & .button.secondary{background-color:var(--field);border-color:#435876}
+  & :is(.button.secondary:hover:not(:disabled),.doc-tile:hover,.icon-btn:hover:not(:disabled)){
+   background-color:#284164;border-color:#587db1;color:#d4e5ff
+  }
+  & :is(.tabs button:hover,.alert-pop button:hover,tbody tr:hover,.subsection-title,.tree-group summary,th){background-color:var(--field)}
+  & .tabs button.current{background-color:#1b3354;color:#aacaff;border-bottom-color:#6e9eff}
+  & :is(th,td,.transaction){border-color:var(--line)}
+  & th{color:#c6d6ef}
+  & :is(.search,.field input,.field textarea,.field select,select,.stepper form input,.filtered-input){
+   background-color:var(--field);color:var(--ink);border-color:#435876
+  }
+  & .search{color:var(--muted)}
+  & select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23acbdd5' stroke-width='1.5'/%3E%3C/svg%3E")}
+  & :is(.green,.stepper .fact-save){color:#74e0b5}
+  & .green{background-color:#103d37}
+  & .violet{background-color:#362c59;color:#cfbaff}
+  & .amber{background-color:#48331f;color:#ffd18d}
+  & .slate{background-color:#2b3c55;color:#c5d5ec}
+  & :is(.red,.deficit-call,.banner.warning,.banner.error){background-color:#472434;color:var(--red);border-color:#754054}
+  & .deficit-call:hover{background-color:#572938}
+  & :is(.avatar,.blue,.type-tag){background-color:var(--selected);color:#abccff}
+  & .quote-total{background-color:#193659;color:#c4ddff}
+  & .progress-track,& .timeline>div:not(:last-child)::before{background-color:var(--line)}
+  & .timeline-dot{background-color:#8298bb;border-color:var(--panel);box-shadow:0 0 0 1px #59708d}
+  & .timeline-dot.first{background-color:var(--link);box-shadow:0 0 0 1px #6b9bff}
+  & :is(.opening-tabs button,.filter){background-color:var(--field);border-color:#3b4e6a;color:#c0d0e7}
+  & :is(.opening-tabs button:hover,.filter:hover){background-color:#2a3c56}
+  & :is(.opening-tabs button.active,.filter.selected){background-color:var(--selected);border-color:#577eba;color:#c5deff}
+  & .blueprint{
+   background-color:#101f36;border-color:#334e72;
+   background-image:linear-gradient(to right,#36578080 1px,transparent 1px),linear-gradient(to bottom,#36578080 1px,transparent 1px),
+    linear-gradient(to right,#314d743b 1px,transparent 1px),linear-gradient(to bottom,#314d743b 1px,transparent 1px)
+  }
+  & .blueprint text{fill:#c5ddff}
+  & .blueprint text.drawing-note{fill:#accbfa}
+  & .sketch-lines path{stroke:#90b6eb}
+  & .sketch-lines .frame{fill:#1e385c;stroke:#9cc8ff}
+  & .sketch-lines .frame-inner{stroke:#70aaff}
+  & .sketch-lines .cross{stroke:#7495c3}
+  & .original-contour :is(rect,path)[fill="#fff"]{fill:#142a45;stroke:#90b6eb}
+  & .original-contour rect[fill="#dce5ee"]{fill:#263f61;stroke:#90b6eb}
+  & .original-contour path[stroke="#60778e"]{stroke:#9cc8ff}
+ }
+}
+
 `;
+ // Theme is a device preference. Keep all mounted editors, drafts and filters intact.
+ const themeKey='ot_ui_theme_v1';
+ const themeHosts='#ot-site-orders,#ot-site-host,#ot-site-module-shell';
+ function readTheme(){
+  try{return root.otStorage.getItem(themeKey);}
+  catch{return null;}
+ }
+ let theme='light';
+ const themeTitle=()=>theme==='dark'?'Включить светлую тему':'Включить тёмную тему';
+ function themeButton(){
+  return `<button type="button" class="ot-theme-toggle" data-ot-theme-toggle aria-label="Тёмная тема"
+   aria-pressed="${theme==='dark'}" title="${themeTitle()}">
+   <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+    <path class="moon" d="M20.8 13.2A9 9 0 0 1 10.8 3.2a9 9 0 1 0 10 10Z"/>
+    <g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6 6 6m12 12 1.4 1.4m0-14.8L18 6M6 18l-1.4 1.4"/></g>
+   </svg></button>`;
+ }
+ function applyTheme(value){
+  document.documentElement.toggleAttribute('data-ot-theme-chosen',value==='dark'||value==='light');
+  theme=value==='dark'?'dark':'light';
+  const dark=theme==='dark';
+  document.documentElement.dataset.otTheme=theme;
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta)meta.content=dark?'#172235':'#ffffff';
+  function sync(scope){
+   for(const button of scope?.querySelectorAll('[data-ot-theme-toggle]')||[]){
+    button.setAttribute('aria-pressed',String(dark));
+    button.title=themeTitle();
+   }
+  }
+  sync(document);
+  for(const host of document.querySelectorAll(themeHosts)){
+   host.dataset.otTheme=theme;
+   sync(host.shadowRoot);
+  }
+ }
+ function toggleTheme(event){
+  // A slotted release button also bubbles through the site shell. Handle it once.
+  if(!event.composedPath().some(node=>node.hasAttribute?.('data-ot-theme-toggle')))return;
+  applyTheme(theme==='dark'?'light':'dark');
+  try{root.otStorage.setItem(themeKey,theme);}catch{/* Session only when storage is unavailable. */}
+ }
+ function attachWorkspace(host){
+  host.dataset.otTheme=theme;
+  return host.attachShadow({mode:'open'});
+ }
+ for(const header of document.querySelectorAll('#ot-release-label,#r06-brand')){
+  header.insertAdjacentHTML('beforeend',themeButton());
+ }
+ document.addEventListener('click',toggleTheme);
+ applyTheme(readTheme());
+ root.addEventListener('storage',event=>{
+  if(event.key===themeKey||event.key===null)applyTheme(readTheme());
+ });
  const icon=(name,size=17)=>icons[name].replaceAll('SIZE',String(size));
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
@@ -598,7 +722,7 @@ function siteDocs(d){
 }
 
  function mount(host,callbacks){
-  const shadow=host.attachShadow({mode:'open'});
+  const shadow=attachWorkspace(host);
   let data,entries=[],picked=0,current='overview',shown='';
   const find=s=>shadow.querySelector(s);
   const style=document.createElement('style');style.textContent=css;shadow.append(style);
@@ -648,7 +772,7 @@ function siteDocs(d){
     <div class="side-bottom"><div class="workspace-badge"><span class="workspace-icon">${icon('Settings2',19)}</span><div><strong>Рабочее пространство</strong><small>ОТКОС31</small></div></div></div></aside>
     <div class="surface"><header class="topbar"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')+button('orders','Заказы','')+icon('ChevronRight',14)}<strong>${orderNumber}</strong></div>
     <div class="top-actions"><span class="saved"><span class="online"></span><span class="save-state">Данные сохранены</span></span>
-    <div class="alerts">${button('materials',icon('Bell',20)+(d.warning?'<i></i>':''),'icon-btn bell','aria-label="Уведомления о дефиците"')}</div><span class="avatar" title="ОТКОС31">О</span></div></header>
+    <div class="alerts">${button('materials',icon('Bell',20)+(d.warning?'<i></i>':''),'icon-btn bell','aria-label="Уведомления о дефиците"')}</div>${themeButton()}</div></header>
     <main class="main-content">${button('orders',icon('ChevronLeft')+' Все заказы','back-link','aria-label="К заказам"')}
     <div class="order-heading"><div class="heading-text"><div class="order-kicker"><span>${orderNumber}</span><span class="status ${tone}"><i></i>${esc(status)}</span></div>
     <h1>${esc(d.name)}</h1><div class="order-meta">${meta.map(s=>'<span>'+s+'</span>').join('')}</div></div>
@@ -738,7 +862,7 @@ function siteDocs(d){
   // Native controls stay in the document (including search, the order tree,
  // import and the updater). Only the layout around them is new.
  function siteOrders(host,go){
-  const shadow=host.attachShadow({mode:'open'});
+  const shadow=attachWorkspace(host);
   const find=s=>shadow.querySelector(s);
   const style=document.createElement('style');style.textContent=css+
    '.site-list .page-heading p{margin-bottom:0}.site-list .table-scroll{overscroll-behavior-x:contain}'+
@@ -802,7 +926,7 @@ function siteDocs(d){
  // Shared workspace chrome, with no second data source. Native module
  // pages and their editors remain in the document outside this shadow.
  function siteModule(host,go){
-  const shadow=host.attachShadow({mode:'open'}),find=s=>shadow.querySelector(s);
+  const shadow=attachWorkspace(host),find=s=>shadow.querySelector(s);
   const style=document.createElement('style');style.textContent=css+
    ':host{display:block;background:transparent;pointer-events:none}:host([hidden]){display:none!important}'+
    '.module-shell{min-height:0;pointer-events:none}.module-shell .sidebar,.module-shell .topbar,.module-shell .nav-scrim{pointer-events:auto}'+
@@ -817,7 +941,7 @@ function siteDocs(d){
     ${button('new',icon('Plus',18)+' Новый заказ','button primary sidebar-add')}
     <div class="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav class="main-nav" aria-label="Разделы">${items}</nav>
     <div class="side-bottom"><div class="workspace-badge"><span class="workspace-icon">${icon('Settings2',19)}</span><div><strong>Рабочее пространство</strong><small>ОТКОС31</small></div></div></div></aside>
-    <div class="surface"><header class="topbar"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')}<strong data-module-title></strong></div></header></div>`;
+    <div class="surface"><header class="topbar"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')}<strong data-module-title></strong></div>${themeButton()}</header></div>`;
   shadow.append(style,shell);
   const mobile=matchMedia('(max-width:865px)'),sidebar=find('.sidebar'),toggle=find('.menu-toggle');
   function menu(on){
