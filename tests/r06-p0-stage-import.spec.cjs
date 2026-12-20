@@ -55,8 +55,14 @@ test('P0 new payment uses the same local instant on a Moscow month boundary',asy
  const modal=page.locator('#az-modal');
  await modal.locator('#az-amount').fill('4000');
  await modal.getByRole('button',{name:'Получено',exact:true}).tap();
- await modal.locator('#az-save').tap();await page.reload();
- expect((await read(page)).journal.find(t=>t.kind==='payment')).toMatchObject({date:'2027-02-01',time:'00:15',amount:4000});
+ await modal.locator('#az-save').tap();
+ await expect(modal).not.toHaveClass(/az-visible/);
+ const payments=async()=> (await read(page)).journal.filter(t=>t.kind==='payment');
+ const saved=await payments();
+ expect(saved).toHaveLength(1);
+ expect(saved[0]).toMatchObject({date:'2027-02-01',time:'00:15',amount:4000});
+ await page.reload();
+ expect(await payments()).toEqual(saved);
 });
 test('P0 damaged wage, ordinary payment or calendar date stops restore before confirmation',async({page})=>{
  await start(page);

@@ -76,9 +76,23 @@ for(const first of ['журнал','склад','IndexedDB'])test('Общий ж
   }
   expect(await read(page)).toEqual(before);
  }finally{await page.evaluate(()=>window.releaseWriter());}
- const flags=()=>Promise.all(tabs.map(p=>p.locator('#az-modal.az-visible').isVisible()));
- await expect.poll(async()=>(await flags()).filter(Boolean).length).toBe(1);
- const rejected=(await flags()).indexOf(true);
+ // Check the durable winner in both tabs as well as which draft stayed open.
+ // Include both states in the failure report if a tab sees an obsolete copy.
+ const results=()=>Promise.all(tabs.map(p=>p.evaluate(key=>{
+  const rows=JSON.parse(localStorage.getItem(key)).journal;
+  return {open:document.querySelector('#az-modal').classList.contains('az-visible'),
+   payments:rows.filter(t=>t.kind==='payment').map(t=>t.amount),
+   receipts:(rows.find(t=>t.id==='buy').stockReceiptsV1||[]).map(r=>r.qty)};
+ },key)));
+ const paid={payments:[500.25],receipts:[]},received={payments:[],receipts:[0.3]};
+ const outcomes=[[{...paid,open:false},{...paid,open:true}],[{...received,open:true},{...received,open:false}]];
+ if(fallback)await expect.poll(async()=>(await results()).filter(s=>s.open).length).toBe(1);
+ const winner=fallback?(await results()).findIndex(s=>!s.open):Number(first==='склад');
+ await expect.poll(results).toEqual(outcomes[winner]);
+ const outcome=await results();
+ const rejected=outcome.findIndex(s=>s.open);
+ await expect(tabs[rejected].locator('#az-modal')).toBeVisible();
+ await expect(tabs[1-rejected].locator('#az-modal')).toBeHidden();
  if(!fallback)expect(rejected).toBe(first==='журнал'?1:0);
  const loser=tabs[rejected],modal=loser.locator('#az-modal');
  await expect(modal.locator(rejected?'#ot-receipt-error':'#az-error')).toContainText('База изменилась в другой вкладке');
@@ -102,6 +116,36 @@ for(const first of ['журнал','склад','IndexedDB'])test('Общий ж
  if(rejected===0)expect(final[0]).toEqual(saved[0]);
  else expect(final[1]).toEqual(saved[1]);
  expect(await fresh.evaluate(()=>window.otFinancialSummary().received)).toBe(500.25);
+});
+for(const first of ['журнал','склад'])test('До закрытия редактора вторая запись ждёт · '+first,async({page,context})=>{
+ const peer=await openTabs(page,context);
+ const tabs=[page,peer],winner=Number(first==='склад');
+ const buttons=await Promise.all(tabs.map((p,i)=>draft(p,i===0)));
+ const owner=tabs[winner],other=tabs[1-winner];
+ // Delay only the browser's Back transition. Keep the real Web Lock,
+ // commit, storage events and competing save intact.
+ await owner.evaluate(()=>{
+  const back=history.back.bind(history);
+  history.back=()=>{window.finishTransition=()=>{history.back=back;back();};};
+ });
+ await buttons[winner].tap();
+ await owner.waitForFunction(()=>typeof window.finishTransition==='function');
+ try{
+  await buttons[1-winner].tap();
+  const locks=await other.evaluate(async key=>{
+   const state=await navigator.locks.query();
+   return [state.held,state.pending].map(group=>group.filter(l=>l.name===key).length);
+  },key);
+  expect(locks).toEqual([1,1]);
+  await expect(buttons[1-winner]).toBeDisabled();
+ }finally{await owner.evaluate(()=>window.finishTransition());}
+ await expect(owner.locator('#az-modal')).toBeHidden();
+ await expect(other.locator(winner?'#az-error':'#ot-receipt-error')).toContainText('База изменилась в другой вкладке');
+ await expect(buttons[1-winner]).toBeEnabled();
+ const rows=await read(owner);
+ expect(await read(other)).toEqual(rows);
+ expect(rows.filter(t=>t.kind==='payment').map(t=>t.amount)).toEqual(winner?[]:[500.25]);
+ expect((rows.find(t=>t.id==='buy').stockReceiptsV1||[]).map(r=>r.qty)).toEqual(winner?[0.3]:[]);
 });
 test('Флажок в журнале откатывается, если приёмка записана первой',async({page,context})=>{
  const plan={id:'plan',orderId:'p',date,kind:'payment',name:payment,purpose:'Аванс',

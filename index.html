@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.48';
+window.otVersion = '127-preview31.50.49';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -8197,7 +8197,7 @@ function otSupplierActions(purchase,body,receipt){
      checkDirectory();
      apply();
      window.dispatchEvent(new Event('ot-warehouse-entry-saved'));
-     closeTransaction();
+     return closeTransaction();
     });
    }catch(e){error.textContent=e.message;}
    finally{if(button.isConnected)button.disabled=false;}
@@ -8337,7 +8337,7 @@ otNavigation.register('warehouseTransaction',{
     otAssertJournalVersion(openedPrimary);
     if(window.otStorage.getItem(otDirectoryKey)!==openedDirectory)
      throw Error('Справочник изменился в другой вкладке. Откройте операцию заново.');
-    apply();
+    return apply();
    });
   }catch(e){
    msg.textContent=e.message;
@@ -8361,7 +8361,7 @@ otNavigation.register('warehouseTransaction',{
  }
  const changes=patch(),action=purchase?{receive,pay:!paid&&payment.checked,
   ...(receive?{receiveOn:receiptDate.value,receiptId,expectedReceived:receivedQty,receiveQty}:{})}:confirmed;
- return ()=>{window.otEditWarehouseEntry(t.id,changes,action);closeTransaction();};
+ return ()=>{window.otEditWarehouseEntry(t.id,changes,action);return closeTransaction();};
  }).id='ot-warehouse-save';}
  },
  hide(){warehouseCardActive=false;$('az-modal').querySelectorAll('[data-txtype]').forEach(b=>b.disabled=false);$('az-modal').classList.remove('az-visible');$('az-modal').querySelector('.az-modal-tabs').hidden=false;$('az-modal-save-top').hidden=false;}
@@ -9425,7 +9425,7 @@ d.onclose=()=>d.remove();document.body.append(d);d.showModal();
 }
 // The editor and both journal checkboxes must use the same lock as
 // receipts, supplier returns and restores. No detached draft may commit.
-function otSaveJournalRows(journal,isCurrent){
+function otSaveJournalRows(journal,isCurrent,afterSave){
  const expected=expectedPrimary;
  return window.otWithJournalLock(()=>{
   if(!isCurrent())return false;
@@ -9433,6 +9433,10 @@ function otSaveJournalRows(journal,isCurrent){
   commitDatabase({...database,journal});
   database.journal=journal;
   state.tx=journal.filter(x=>String(x.orderId)===String(activeOrder)&&window.otTxInPeriod(x));
+  // Keep the Web Lock through the editor's history transition. Handing it
+  // off in this same task can race storage propagation to the queued tab.
+  // All writes, including the IndexedDB fallback, stay synchronous.
+  if(afterSave)return Promise.resolve(afterSave()).then(()=>true);
   return true;
  });
 }
@@ -9661,11 +9665,17 @@ let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):
  if(new Set(candidate.map(x=>String(x.id))).size!==candidate.length){state.tx=snapshot;$('az-error').textContent='Ошибка: повторяющийся номер операции';return}
  const draft=editor;
  const current=()=>editor===draft&&!draft.closing&&target.isConnected;
+ const afterSave=()=>{
+  let closed;
+  const finish=()=>{closed=closeTransaction();renderOrders();render();};
+  if(kind==='payment'&&draft.cardPayment)otKeepProgressDraft(finish);else finish();
+  return closed;
+ };
  const fields=Array.from($('az-modal-content').children).filter(el=>!el.inert);
  draft.saving=target.disabled=true;
  for(const el of fields)el.inert=true;
  try{
-  if(!await otSaveJournalRows(candidate,current))return;
+  await otSaveJournalRows(candidate,current,afterSave);
  }catch(error){
   if(current()){
    $('az-error').textContent='Ошибка сохранения: '+error.message;
@@ -9676,10 +9686,6 @@ let existing=editor.id!=null?state.tx.find(x=>String(x.id)===String(editor.id)):
   draft.saving=target.disabled=false;
   for(const el of fields)el.inert=false;
  }
- // Capture the unchanged work inputs after committing the receipt. The
- // journal identity guard inside otKeepProgressDraft still covers the redraw.
- const finish=()=>{closeTransaction();renderOrders();render();};
- if(kind==='payment'&&editor.cardPayment)otKeepProgressDraft(finish);else finish();
 }}
 // Keep the amount, quantity and unit price consistent in the transaction editor.
 document.getElementById('az-modal').addEventListener('input',e=>{
