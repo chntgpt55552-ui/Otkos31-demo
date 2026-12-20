@@ -1930,9 +1930,10 @@ function otStatusGuard(before,after){
    if(JSON.stringify(own(before))!==JSON.stringify(own(after)))throw Error('Сначала повторно откройте закрытый объект');
   }
  }
- // Compare both sides, including removals and reassignment. Reopening the
- // parent or moving the child in the same commit cannot grant write access.
- const protectedPath=id=>id!=null&&(otClosedOrderInPath(id,oldById)||
+ // Compare both sides, including removals and reassignment. Moving a child
+ // cannot bypass a locked ancestor. Preserve a validated full reopening.
+ const protectedPath=id=>id!=null&&(
+  otClosedOrderInPath(id,oldById,key=>nextById.get(key)?.status!=='Исполнено')||
   otClosedOrderInPath(id,nextById,key=>oldById.get(key)?.status==='Закрыто'));
  const previous=new Map(before.journal.map(t=>[String(t.id),t]));
  function checkChange(t){

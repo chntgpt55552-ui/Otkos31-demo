@@ -7,7 +7,9 @@ require('../order-finance-breakdown.js');
 require('../brigade-card.js');
 const {productionFacts}=require('../work-analytics.js');
 const html=fs.readFileSync('index.html','utf8');
-const guard=vm.runInNewContext(html.slice(html.indexOf('const otReopenBeforeRefund='),html.indexOf('function otStatusIcon('))+'\notStatusGuard');
+const guard=vm.runInNewContext(
+ html.slice(html.indexOf('function otSameData('),html.indexOf('function otProtectPosted('))+
+ html.slice(html.indexOf('const otReopenBeforeRefund='),html.indexOf('function otStatusIcon('))+'\notStatusGuard');
 
 test('An existing issue cannot post under a closed ancestor. Old movements and unrelated edits still load',()=>{
  const orders=[{id:0,status:'Закрыто'},{id:'a',parent:'0',status:'Исполнено'},{id:'b',status:'В работе'}];
