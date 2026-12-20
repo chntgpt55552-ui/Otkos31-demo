@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.69';
+window.otVersion = '127-preview31.50.70';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2647,6 +2647,13 @@ const otConsoleSections={measure:'measure',materials:'costs',costs:'costs',quote
 // One set of editors and transaction handlers for both densities.
 let otSiteEnabled=true;
 try{otSiteEnabled=window.otStorage.getItem('ot_order_layout_v1')!=='classic';}catch{}
+// The classic workspace is independent of the order card. Legacy Site
+// workspace remains available as an opt-in compatibility preference;
+// the saved card layout and all database fields retain their meaning.
+function otSiteShellEnabled(){
+ try{return otSiteEnabled&&window.otStorage.getItem('ot_shell_layout_v1')==='site';}
+ catch{return false;}
+}
 const otBrief=()=>otSiteEnabled||ocMode!=='full';
 let otSite=null;
 function otLayoutChange(enabled){
@@ -3115,7 +3122,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  document.addEventListener('ot-site-journal-route',event=>{
   if(['analysis','classic'].includes(event.detail)&&!list.hidden)onAction(event.detail);
  });
- let tools=false,mounted=false,enabled=otSiteEnabled;
+ let tools=false,mounted=false,enabled=otSiteShellEnabled();
  function onAction(key,status){
   if(key==='filter'){
    select.value=status;select.dispatchEvent(new Event('change',{bubbles:true}));
@@ -3175,7 +3182,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   ui.sync(select.value,select.selectedOptions[0]?.textContent||'Все',hints.join(' · '));
  }
  function apply(){
-  if(enabled!==otSiteEnabled){enabled=otSiteEnabled;tools=false;}
+  const currentShell=otSiteShellEnabled();
+  if(enabled!==currentShell){enabled=currentShell;tools=false;}
   const show=enabled&&!tools;
   back.hidden=!tools||!enabled;
   if(show===mounted)return;
@@ -3216,7 +3224,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  new MutationObserver(sample).observe(header,{childList:true});
  sample();
  new MutationObserver(update).observe(tree,{childList:true});
- new MutationObserver(()=>{if(enabled!==otSiteEnabled)update();}).observe(card,{attributes:true,attributeFilter:['class']});
+ new MutationObserver(()=>{if(enabled!==otSiteShellEnabled())update();}).observe(card,{attributes:true,attributeFilter:['class']});
  update();
 },{once:true});
 
@@ -13619,9 +13627,7 @@ async function siteModuleGo(key){
  if(key==='analysis'||key==='classic')document.dispatchEvent(new CustomEvent('ot-site-journal-route',{detail:key}));
 }
 function syncModuleSite(){
- let enabled=true;
- try{enabled=window.otStorage.getItem('ot_order_layout_v1')!=='classic';}catch{}
- const show=enabled&&!page.hidden&&Boolean(window.OtOrderSite?.module);
+ const show=otSiteShellEnabled()&&!page.hidden&&Boolean(window.OtOrderSite?.module);
  if(!show){
   delete page.dataset.siteModule;
   if(moduleSiteHost){moduleSiteHost.hidden=true;moduleSiteUI.close();}

@@ -531,8 +531,15 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  const themeKey='ot_ui_theme_v1';
  const themeHosts='#ot-site-orders,#ot-site-host,#ot-site-module-shell';
  function readTheme(){
-  try{return root.otStorage.getItem(themeKey);}
-  catch{return null;}
+  try{
+   const saved=root.otStorage.getItem(themeKey);
+   if(saved==='light'||saved==='dark')return saved;
+   // An unconfigured classic-shell + new-card installation starts in
+   // the original graphite theme. Explicit device choices always win.
+   if(root.otStorage.getItem('ot_shell_layout_v1')!=='site'&&
+      root.otStorage.getItem('ot_order_layout_v1')!=='classic')return 'dark';
+   return null;
+  }catch{return null;}
  }
  let theme='light';
  const themeTitle=()=>theme==='dark'?'Включить светлую тему':'Включить тёмную тему';

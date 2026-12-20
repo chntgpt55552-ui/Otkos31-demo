@@ -1,5 +1,5 @@
-// The site layout is the default. Keep running both historical workspaces,
-// including their full lifecycle tests, through real saved preferences.
+// The default combines the classic workspace with the new order card.
+// Keep testing both former layouts through explicit saved preferences.
 const classic={name:'ot_order_layout_v1',value:'classic'};
 const saved=(...preferences)=>({storageState:{cookies:[],origins:[
  {origin:'http://127.0.0.1:8080',localStorage:[classic,...preferences]}
@@ -9,7 +9,8 @@ const detailed=['r04-*.spec.cjs','r05-*.spec.cjs','touch-contour.spec.cjs','work
 module.exports={
  testDir:'.',
  projects:[
-  {name:'Site',testMatch:['site-*.spec.cjs']},
+  {name:'Site',use:{storageState:{cookies:[],origins:[{origin:'http://127.0.0.1:8080',localStorage:[{name:'ot_shell_layout_v1',value:'site'}]}]}},testMatch:['site-*.spec.cjs']},
+  {name:'Hybrid',testMatch:['classic-shell70.spec.cjs']},
   {name:'R06',use:saved(),testMatch:[...standard,'r06-*.spec.cjs','r04-order-cycle.spec.cjs','r04-quick-start.spec.cjs','r05-linked.spec.cjs','r05-quote.spec.cjs','r05-directory.spec.cjs']},
   {name:'Detailed',testMatch:detailed,use:saved({name:'ot_order_card_view',value:'full'})}
  ],
