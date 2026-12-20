@@ -678,10 +678,11 @@ dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);ma
 <div>Выполнено / план <b id="r06-done"></b></div><div>Осталось <b id="r06-left"></b></div>
 <small id="r06-partial">Только работы с известной единицей</small></div>
 <section id="r06-main" aria-label="Сводка заказа">
+ <div id="r06-quick"><button type="button" data-r06-go="quickQuote"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v6h5M9 13h6m-6 4h4"/></svg>Открыть КП</button></div>
  <button data-r06-go="progress"><span>Ход работ<small id="r06-work-scope"></small><progress id="r06-work-bar" max="100" aria-label="Выполнение"></progress></span><b id="r06-work-value"></b></button>
- <button data-r06-go="calculator"><span>Расчёт<small id="r06-basis"></small></span><b id="r06-result"></b><small id="r06-draft-delta" hidden></small></button>
+ <button data-r06-go="calculator"><span>Расчёт<small id="r06-basis"></small></span><span class="r06-return"><b id="r06-result"></b><small id="r06-margin" hidden></small></span><small id="r06-draft-delta" hidden></small></button>
  <button data-r06-go="materials"><span>Материалы</span><b id="r06-stock"></b></button>
- <details id="r06-windows"><summary><span>Замеры и раскрой</span><b id="r06-measure"></b></summary>
+ <details id="r06-windows"><summary><span id="r06-sketch" hidden></span><span>Замеры и раскрой</span><b id="r06-measure"></b></summary>
   <div class="r06-more"><button data-r06-go="measure">Замеры</button><button data-r06-go="cut">Раскрой</button></div>
  </details>
  <details id="r06-children"><summary><span>Подпроекты</span><b id="r06-count"></b></summary><div id="r06-child-list"></div></details>
@@ -940,7 +941,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.53';
+window.otVersion = '127-preview31.50.54';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2574,7 +2575,9 @@ function otBriefView(view){
   first.title=label.dataset.original.replace(' ›','');
  }
  const place=(node,id)=>otPlaceControl(node,brief?$(id):null);
- place(card.querySelector('.oc-measure-line'),'r06-windows');
+ // Reuse the original button and its route, disabled state and return focus.
+ place(card.querySelector('.oc-measure-line'),'r06-quick');
+ place(volume,'r06-windows');
  place($('oc-opening-kit'),'r06-windows');
  place($('oc-photos'),'r06-windows');
  place($('oc-note-form'),'r06-pass');
@@ -2631,12 +2634,13 @@ $('r06-back').onclick=()=>$('oc-tab-overview').click();
  (viewport||window).addEventListener('resize',fitEditor);
  fitEditor();
 }
-function otOpenMaterialCosts(){
+function otOpenCostSection(section){
  otOpenConsoleView('calculator');
- const row=$('oc-sheet').querySelector('[data-r06-section=materials]');
+ const row=$('oc-sheet').querySelector('[data-r06-section="'+section+'"]');
  if(row?.getAttribute('aria-expanded')==='false')row.click();
- if(!row)otOpenConsoleView('materials');
+ if(!row)otOpenConsoleView(section);
 }
+function otOpenMaterialCosts(){otOpenCostSection('materials');}
 $('r06-main').addEventListener('click',e=>{
  const button=e.target.closest('[data-r06-go]');
  if(!button||!otAllowCardTransition())return;
@@ -2644,7 +2648,8 @@ $('r06-main').addEventListener('click',e=>{
  if(view==='cut')$('oc-console').querySelector('[data-view=cut]').click();
  else{
   const materials=view==='materials'&&$('oc-sheet').calculatorShow;
-  if(materials)otOpenMaterialCosts();
+  if(view==='quickQuote')otOpenCostSection('quote');
+  else if(materials)otOpenMaterialCosts();
   else otOpenConsoleView(view);
   otRevealCardSection($('ot-order-card'));
  }
@@ -3515,6 +3520,19 @@ function otRenderWorkRows(host,order,tx,refresh){
 }
 // Read-only projection. Edit actions still enter the original guarded
 // measurement routes, including existing locks and draft confirmation.
+// Preview the first measured item only. Totals and the complete gallery stay independent.
+function otOverviewSketch(spec,sills){
+ const host=$('r06-sketch'),opening=spec?.rows?.[0],row=opening||sills?.[0];
+ host.replaceChildren();host.hidden=true;
+ if(!row)return;
+ try{
+  const heading=opening?row.name||(row.measurementKind==='parts'?'Детали':'Проём'):row.label||'Подоконник';
+  const parts=opening?otWindowSpec([row]):[];
+  if(opening&&!parts.length)return;
+  otMeasureSketch(host,{row,heading,parts,sill:!opening});
+  host.title=heading;host.hidden=false;
+ }catch(error){host.replaceChildren();console.warn('Эскиз обзора:',error.message);}
+}
 function otMeasureSketch(host,item){
  const row=item.row,ns='http://www.w3.org/2000/svg';
  const svg=document.createElementNS(ns,'svg');
@@ -4230,6 +4248,9 @@ function showOrderCard({id}, captureScroll = true){
   const quoted=!fixed&&offer!=null;
   const shown=quoted?forecast?.profit??null:profit;
   result.textContent=rubles(shown);
+  const rate=quoted?forecast?.margin:margin,marginLabel=$('r06-margin');
+  marginLabel.hidden=incomplete||!Number.isFinite(shown)||!Number.isFinite(rate);
+  marginLabel.textContent=marginLabel.hidden?'':'Маржа '+rate.toLocaleString('ru-RU',{maximumFractionDigits:2})+' %';
   result.className=shown==null?'':shown<0?'negative':'positive';
   const origin=fixed&&!actual?'Прибыль по закреплённому бюджету':quoted?'Прибыль по КП №'+offer.version:
    !fixed&&draft?'Прибыль по черновику':items[1][1];
@@ -4240,10 +4261,10 @@ function showOrderCard({id}, captureScroll = true){
   const currentPlan=confirmedBudget?'Текущий план':'План';
   $('r06-plan').textContent=comparison||draft&&!offer?currentPlan+' · черновик КП':
    offer?currentPlan+' · КП №'+offer.version:currentPlan;
-  result.parentElement.querySelector('.oc-stock-warning')?.remove();
+  result.closest('button').querySelector('.oc-stock-warning')?.remove();
   if(stockWarning){
    const warning=document.createElement('small');warning.className='oc-stock-warning';
-   warning.textContent=stockWarning;result.after(warning);
+   warning.textContent=stockWarning;diff.before(warning);
   }
   const length=n=>n>0?n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:3})+' п.м.':'—';
   const detail=$('oc-plan-detail');
@@ -4394,6 +4415,7 @@ function showOrderCard({id}, captureScroll = true){
  try{
   let sills=null;
   try{sills=otProjectSillSpec(database.orders,o.id,model.validateSills);}catch(_){}
+  otOverviewSketch(measureSpec,sills);
   root.classList.toggle('r06',otBrief());
   window.otCalculationCard(sheet,{order:o,spec:measureSpec,offer,sills,integratedMeasurements:true,packet:otPacketContext(o,{...summary,actualProfit}),
    favoriteCosts:event=>otToggleCardFavorite(event,o.id,'cost'),
@@ -14014,4 +14036,83 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 @media(max-width:479px){
  #orders-screen .ot-list-actions:not(:has(details[open])){grid-template-columns:auto 48px}
 }
+</style>
+
+<style id="r06-site-overview">
+/* XPS-000003 · the overview is the first surface using the orders site's palette. */
+#ot-order-card.r06[data-console-view=overview]{
+ --line:#dae4f1;--muted:#516782;--green:#007458;--ink:#152945;--blue:#215ad6;--red:#b63433;
+ background:#f3f7fc!important;color:var(--ink);color-scheme:light
+}
+#ot-order-card.r06[data-console-view=overview] #r06-brand{
+ box-sizing:border-box;max-width:720px;margin:auto;color:var(--blue);font:800 15px system-ui;letter-spacing:.3px;border-color:var(--line)
+}
+#ot-order-card.r06[data-console-view=overview] #r06-brand span{display:flex;align-items:center;gap:8px}
+#ot-order-card.r06[data-console-view=overview] #r06-brand span:before{
+ content:'';width:22px;height:22px;border-radius:6px;background:linear-gradient(90deg,transparent 44%,white 44% 54%,transparent 54%),linear-gradient(transparent 44%,white 44% 54%,transparent 54%),var(--blue);
+ border:4px solid var(--blue);box-sizing:border-box
+}
+#ot-order-card.r06[data-console-view=overview] :is(#r06-expand,#oc-back){background:none;color:var(--blue)!important;min-height:48px}
+#ot-order-card.r06[data-console-view=overview] .oc-top #oc-title{color:var(--ink);letter-spacing:-.4px}
+#ot-order-card.r06[data-console-view=overview] #r06-caption{color:var(--muted)}
+#ot-order-card.r06[data-console-view=overview] .oc-top #oc-status{background:#e0f4ee;padding:4px 9px;border-radius:15px;min-height:48px;font-weight:650}
+#ot-order-card.r06[data-console-view=overview] :is(.oc-dashboard,#oc-tab-content){padding-inline:0}
+#ot-order-card.r06[data-console-view=overview] .oc-dashboard #oc-console .oc-tabs{border:0;background:#e4ecf8;border-radius:14px;padding:3px;box-sizing:border-box}
+#ot-order-card.r06[data-console-view=overview] .oc-dashboard #oc-console .oc-tabs button{border:0;border-radius:11px;color:#425875!important;font-weight:600;min-width:0}
+#ot-order-card.r06[data-console-view=overview] .oc-dashboard #oc-console .oc-tabs button[aria-selected=true]{color:var(--blue)!important;background:white!important;box-shadow:0 1px 5px #12356420}
+#ot-order-card.r06[data-console-view=overview] #oc-summary:not([hidden]){gap:7px;margin:9px 0}
+#ot-order-card.r06[data-console-view=overview] #oc-summary button.oc-stat{
+ box-sizing:border-box;min-width:0;min-height:62px;background:white;border:1px solid var(--line);border-radius:14px;padding:8px 10px;overflow-wrap:anywhere;box-shadow:0 2px 4px #1b385107
+}
+#ot-order-card.r06[data-console-view=overview] #oc-summary .oc-stat small{font-size:clamp(12px,3.35vw,14px);color:var(--muted)}
+#ot-order-card.r06[data-console-view=overview] #oc-summary .oc-stat b{color:var(--ink)!important;font-size:clamp(16px,4.7vw,21px);font-weight:700;white-space:normal}
+#ot-order-card.r06[data-console-view=overview] #oc-summary [data-oc-fin=payments] b{color:var(--green)!important}
+#ot-order-card.r06[data-console-view=overview] #oc-summary [data-oc-fin=receivable] b{color:#925200!important}
+#ot-order-card.r06[data-console-view=overview] #oc-summary [data-oc-fin=obligations] b{color:var(--red)!important}
+#ot-order-card.r06 #r06-quick{display:flex;gap:8px;background:#f3f7fc;padding:0 0 9px}
+#ot-order-card.r06 #r06-quick>*{flex:1;min-width:0}
+#ot-order-card.r06 #r06-quick .oc-measure-line:has(#oc-add-window[hidden]){display:none}
+#ot-order-card.r06 #r06-quick button:not([hidden]){
+ display:flex;align-items:center;justify-content:center;gap:5px;font:650 clamp(14px,3.8vw,16px)/1.2 system-ui;min-height:48px;margin:0;
+ background:var(--blue);color:white;border:1px solid var(--blue);border-radius:13px;padding:5px;box-sizing:border-box
+}
+#ot-order-card.r06 #r06-quick button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round}
+#ot-order-card.r06 #r06-quick #oc-add-window:not([hidden]){width:100%;background:white;color:var(--blue);border-color:#b1c9f4}
+#ot-order-card.r06 #r06-quick #oc-add-window[aria-label="Добавить окно"]:after{content:'Замер'}
+#ot-order-card.r06[data-console-view=overview] #r06-main{background:white;border-radius:0 0 15px 15px;box-shadow:0 2px 8px #1b38510b}
+#ot-order-card.r06 #r06-main>button,#ot-order-card.r06 #r06-main>details>summary{
+ color:var(--ink);min-height:50px;padding:7px 12px;gap:6px;font-weight:600;border-color:var(--line)
+}
+#ot-order-card.r06 #r06-main>button:first-of-type{border-radius:15px 15px 0 0}
+#ot-order-card.r06 #r06-main>details:last-child>summary{border:0}
+#ot-order-card.r06 #r06-main .r06-return{max-width:49%;margin-left:auto;text-align:right;overflow-wrap:anywhere;font-size:14px}
+#ot-order-card.r06 #r06-main :is(#r06-margin,#r06-sketch)[hidden]{display:none}
+#ot-order-card.r06 #r06-main #r06-work-value{color:var(--blue)}
+#ot-order-card.r06 #r06-main #r06-work-bar{width:110px;height:5px}
+#ot-order-card.r06 #r06-main :is(.negative,.oc-stock-warning){color:var(--red)}
+#ot-order-card.r06 #r06-main #r06-draft-delta{color:#8f5200}
+#ot-order-card.r06 #r06-main #r06-windows:has(#r06-sketch:not([hidden]))>summary{
+ display:grid!important;grid-template-columns:68px minmax(0,1fr) 10px;gap:2px 10px
+}
+#ot-order-card.r06 #r06-main #r06-sketch{grid-row:1/3;display:block;background:#edf5ff;border:1px solid #d5e5fb;border-radius:10px;overflow:hidden}
+#ot-order-card.r06 #r06-sketch svg{display:block;width:100%;height:auto}
+#ot-order-card.r06 #r06-sketch svg text{display:none}
+#ot-order-card.r06 #r06-sketch svg :is(rect,path,polygon){stroke:var(--blue);stroke-width:4}
+#ot-order-card.r06 #r06-sketch svg rect:not([fill="#fff"]){fill:#accdff}
+#ot-order-card.r06 #r06-sketch:not([hidden])~#r06-measure{grid-area:2/2;max-width:none;margin:0;text-align:left;color:var(--muted);font:500 13px/1.3 system-ui}
+#ot-order-card.r06 #r06-windows:has(#r06-sketch:not([hidden]))>summary:after{grid-column:3;grid-row:1/3}
+#ot-order-card.r06 #r06-main details[open]>summary{color:var(--blue);background:#eff5ff}
+#ot-order-card.r06 #r06-main details[open]>:not(summary){padding-inline:12px;box-sizing:border-box}
+#ot-order-card.r06 #r06-main :is(.r06-more,#r06-child-list) button,#ot-order-card.r06 #r06-main .oc-summary-link,#ot-order-card.r06 #r06-main #oc-photos>summary{color:var(--blue);min-height:48px}
+#ot-order-card.r06 #r06-main .oc-summary-link:after{color:var(--blue)}
+#ot-order-card.r06 #r06-main :is(#oc-note-form,#oc-management,#oc-photos-content){background:#19232f;color:#f2f6fc;--muted:#bbcbdf;--line:#455869;--green:#75dab0;color-scheme:dark;border-radius:10px}
+#ot-order-card.r06[data-console-view=overview] :is(button,summary):focus-visible{outline:2px solid #2053bb;outline-offset:-3px}
+#ot-order-card.r06[data-console-view=overview] :is(button,summary):active{filter:brightness(.93)}
+@media(max-width:359px){
+ #ot-order-card.r06 #r06-main>button,#ot-order-card.r06 #r06-main>details>summary{padding:6px 9px;font-size:14px}
+ #ot-order-card.r06[data-console-view=overview] #oc-summary button.oc-stat{padding:7px}
+}
+#ot-order-card.r06[data-console-view=overview] .oc-dashboard #oc-console{border:0}
+#ot-order-card.r06 #r06-main>button:has(>.oc-stock-warning)>.r06-return,#ot-order-card.r06 #r06-main>button:has(#r06-draft-delta:not([hidden]))>.r06-return{max-width:100%}
+#ot-order-card.r06 #r06-main>button>small.oc-stock-warning{color:var(--red)}
 </style>
