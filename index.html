@@ -8624,8 +8624,14 @@ function otSettlementProject(order, ordersById) {
 // The manual journal cannot say which part of a separate estimate its
 // expenses replace. Only a linked constructor budget can reconcile both.
 function otForecastProjection(orders,entries,journalForecast){
- const byId=new Map();
+ const byId=new Map(),unmatchedMaterials=new Set();
  for(const t of entries){
+  // A standalone requirement has no allocation to a posted cost. Even a
+  // completed flag alone is not evidence that a corresponding cost was booked.
+  if(t.kind==='materialPlan'&&!t.constructorPlanV1&&!t.customerOwned&&!t.cutSource&&t.qty>0){
+   unmatchedMaterials.add(String(t.orderId));
+   continue;
+  }
   if(!['accrual','orderDiscount','salaryPlan','stockOut','stockReturn','expense','tax'].includes(t.kind))continue;
   const id=String(t.orderId);
   if(!byId.has(id))byId.set(id,[]);
@@ -8634,6 +8640,8 @@ function otForecastProjection(orders,entries,journalForecast){
  let cents=journalForecast==null?null:otScaled(2,journalForecast),plans=0,review=false;
  for(const o of orders){
   const rows=byId.get(String(o.id));
+  if(unmatchedMaterials.has(String(o.id))&&rows?.some(t=>t.kind==='accrual'))
+   return {value:null,review:true,plans};
   if(rows?.some(t=>t.kind==='accrual'&&t.constructorPlanV1))continue;
   if(rows){
    if(o.quoteVersionsV1?.length||o.importedCostsV1?.length||o.calculationV1||o.commercialOffer||

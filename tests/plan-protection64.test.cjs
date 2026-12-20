@@ -56,3 +56,17 @@ test('a sill-only plan or standalone commercial draft cannot be treated as pure 
   assert.deepEqual(project([{id:'floor',...source}],rows,1000),{value:null,review:true,plans:0});
  }
 });
+test('a standalone stock requirement is not a reconciled constructor budget',()=>{
+ const orders=[{id:'floor'}],sale={kind:'accrual',orderId:'floor'};
+ const line={kind:'materialPlan',orderId:'floor',qty:36,price:117,amount:4212};
+ for(const plan of [line,{...line,done:true},{...line,amount:null,price:null}]){
+  for(const amount of [56391,55391]){
+   const rows=[sale,plan,...(amount<56391?[{kind:'expense',amount:1000,orderId:'floor'}]:[])];
+   assert.deepEqual(project(orders,rows,amount),{value:null,review:true,plans:0});
+  }
+ }
+ for(const change of [{customerOwned:true},{cutSource:'cut'},{qty:0},{orderId:'different'}]){
+  assert.equal(project(orders,[sale,{kind:'expense',orderId:'floor',amount:1,done:true},{...line,...change}],1000).value,1000);
+ }
+ assert.equal(project(orders,[{...sale,constructorPlanV1:true},{...line,constructorPlanV1:true}],24281).value,24281);
+});

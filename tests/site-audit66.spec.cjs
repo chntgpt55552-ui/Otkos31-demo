@@ -230,3 +230,27 @@ for(const units of ['none','шт.','п.м']){
   expect(await read(page)).toEqual(before);
  });
 }
+
+for(const expense of [0,1000]){
+ test('P0 · journal-only material cost cannot be ignored after billing · '+expense,async({page})=>{
+  const data=db(),{id,date,name,status}=data.orders[0];
+  data.orders=[{id,date,name,status,parent:null}];
+  data.journal=[data.journal[0],{id:'plan',orderId:id,materialId:'p',kind:'materialPlan',
+   name:'F-профиль',qty:36,unit:'п.м',price:117,amount:4212,done:false,date}];
+  if(expense)data.journal.push({id:'extra',orderId:id,date,kind:'expense',done:true,paid:true,
+   amount:expense,account:'Наличные',name:'Расход'});
+  await open(page,data,true);
+  const old=await read(page);
+  const totals=await page.evaluate(id=>[window.otFinancialSummary(id),window.otFinancialSummary(),
+   window.otHomeData().finance,window.otJointAnalytics(id).summary],id);
+  for(const result of totals)expect(result).toMatchObject({accrued:56391,forecastReview:true,finalMargin:null});
+  await expect(page.locator('#ot-v62-summary .wide strong')).toHaveText('—');
+  await page.locator('[data-orders-open="training-1024"]').click();
+  await tab(page,'Материалы');
+  await expect(site(page)).toContainText('План из журнала · 4 212 ₽');
+  await tab(page,'Финансы');
+  await site(page).locator('[data-site-action=native-finance]').click();
+  await expect(page.locator('#oc-full')).toContainText('Прогноз прибыли —');
+  expect(await read(page)).toEqual(old);
+ });
+}
