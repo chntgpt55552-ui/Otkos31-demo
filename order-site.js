@@ -431,6 +431,11 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
 .r30-calc input{width:100%;background:var(--field,#fff);color:inherit;border:1px solid var(--line);border-radius:9px;font-size:16px;padding:8px 10px}
 .r30-footer{position:sticky;bottom:0;background:var(--panel,#fff);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px #20396308;grid-column:1/-1;z-index:2}
 .r30-footer small{font-size:11px;flex:1}
+.r30-footer:has([data-r30-reload]:not([hidden])){flex-wrap:wrap}
+.r30-footer:has([data-r30-reload]:not([hidden])) small{order:-2;flex-basis:100%;font-size:13px;overflow-wrap:anywhere}
+.r30-footer [data-r30-reload]{color:inherit;text-decoration:underline;min-height:48px;flex:1}
+.r30-footer [data-r30-reload][hidden]{display:none}
+.r30-footer:has([data-r30-reload]:not([hidden])) [data-r30-save]{flex-basis:100%;max-width:100%}
 .r30-footer button[data-r30-undo]{border:1px solid var(--line);border-radius:9px}
 .r30-footer .button{font-size:14px;max-width:60%;padding-inline:10px}
 .r30-calc :is(button,input){scroll-margin-block:10px 100px}
@@ -790,7 +795,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    button('native-cost-other','Полный расчёт '+icon('ChevronRight'),'r30-link'));
   const undo=symbol('<path d="M3 5v7h7M3 12a9 9 0 1 1 2.7 6.4"/>');
   const footer=state?'<div class="r30-footer"><button type="button" disabled data-r30-undo aria-label="Отменить правки">'+undo+
-   '</button><small data-r30-feedback role="status">Изменений нет</small><button type="button" disabled class="button primary" data-r30-save>'+
+   '</button><small data-r30-feedback role="status">Изменений нет</small><button type="button" data-r30-reload hidden>Перечитать заказ</button><button type="button" disabled class="button primary" data-r30-save>'+
    symbol('<path d="m5 12 4 4L19 6"/>')+'Сохранить черновик</button></div>':'';
   return '<div class="r30-calc"><div>'+cost+'</div><div>'+sale+target+'</div>'+footer+'</div>';
  }
@@ -937,6 +942,7 @@ function siteDocs(d){
    find('[data-r30-hint]').textContent=state.hint;
    find('[data-r30-undo]').disabled=!state.dirty;
    find('[data-r30-save]').disabled=!state.dirty||!state.valid;
+   find('[data-r30-reload]').hidden=true;
    find('[data-r30-feedback]').textContent=state.dirty?(state.valid?'Есть изменения':'Проверьте маржу'):'Изменений нет';
   }
   const find=s=>shadow.querySelector(s);
@@ -1077,17 +1083,26 @@ function siteDocs(d){
    if(event.target.matches('[data-r30-goal]'))updateGoal(event.target.value);
   });
   shadow.addEventListener('click',event=>{
+   if(event.target.closest?.('[data-r30-reload]')){
+    callbacks.reload();return;
+   }
    const local=event.target.closest?.('[data-r30-toggle],[data-r30-undo],[data-r30-save]');
    if(local){
     event.stopPropagation();
     if(local.disabled)return;
-    if(local.dataset.r30Toggle)disclose(local,local.getAttribute('aria-expanded')!=='true');
+    if(local.dataset.r30Toggle){
+     disclose(local,local.getAttribute('aria-expanded')!=='true');
+     callbacks.remember([...expanded]);
+    }
     else if(local.hasAttribute('data-r30-undo')){
      const input=find('[data-r30-goal]');
      input.value=data.siteCost.goal.initial;updateGoal(input.value);
     }else{
      const message=data.siteCost.goal.save();
-     if(message&&find('[data-r30-feedback]'))find('[data-r30-feedback]').textContent=message;
+     if(message&&find('[data-r30-feedback]')){
+      find('[data-r30-feedback]').textContent=message;
+      find('[data-r30-reload]').hidden=!/другой вкладке|перезагрузи/i.test(message);
+     }
     }
     return;
    }
@@ -1108,7 +1123,13 @@ function siteDocs(d){
    }
    callbacks.go(key,node);
   });
-  return {render,sync,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
+  function restoreSections(keys){
+   expanded.clear();
+   if(Array.isArray(keys))for(const key of ['materials','labour','other','sale','target'])
+    if(keys.includes(key))expanded.add(key);
+   for(const node of shadow.querySelectorAll('[data-r30-toggle]'))disclose(node,expanded.has(node.dataset.r30Toggle));
+  }
+  return {render,sync,restoreSections,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
  }
   // Native controls stay in the document (including search, the order tree,
  // import and the updater). Only the layout around them is new.

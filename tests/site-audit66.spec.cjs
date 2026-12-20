@@ -35,6 +35,10 @@ test('P1 · conflicting tabs retain the rejected value and show the actual cause
  expect(await site(next).locator('[data-r30-feedback]').innerText()).toMatch(/в другой вкладке/);
  await expect(site(next).locator('[data-r30-goal]')).toHaveValue('25');
  expect(await next.evaluate(k=>JSON.parse(localStorage.getItem(k)).orders[0].pricingScenarioV1.simple.value,key)).toBe(35);
+ next.once('dialog',d=>d.accept());
+ await site(next).getByRole('button',{name:'Перечитать заказ'}).click();
+ await expect(site(next).locator('[data-r30-goal]')).toHaveValue('35');
+ await expect(site(next).locator('[data-r30-goal]')).toBeVisible();
 });
 for(const condition of ['empty','plan','done','zero']){
  test('P1 · manual estimate and demand · '+condition,async({page})=>{
@@ -118,7 +122,10 @@ test('P1 · veto format switch and preview without discarding progress',async({p
 test('P1 · reload preserves all seven site tabs and the selected editor',async({page})=>{
  await open(page);
  for(const label of ['Обзор','Расчёт','Ход работ','Материалы','Финансы','КП','Документы']){
-  await tab(page,label);await page.reload();
+  await tab(page,label);
+  if(label==='Расчёт')await site(page).locator('[data-r30-toggle=other]').click();
+  await page.reload();
+  if(label==='Расчёт')await expect(site(page).locator('[data-r30-body=other]')).toBeVisible();
   expect.soft(await card(page).locator('.tabs .current').innerText()).toBe(label);
   if(!['Обзор','Ход работ'].includes(label))expect.soft(await site(page).isVisible(),label).toBeTruthy();
  }
@@ -194,5 +201,32 @@ for(const variant of ['sills','draft']){
   await tab(page,'Финансы');
   await site(page).locator('[data-site-action=native-finance]').click();
   await expect(page.locator('#oc-full')).toContainText('Прогноз прибыли —');
+ });
+}
+
+for(const units of ['none','шт.','п.м']){
+ test('P1 · journal plan total is in rubles, deficit only for compatible units · '+units,async({page})=>{
+  const data=db(),{id,date,name,status}=data.orders[0];
+  data.orders=[{id,date,name,status,parent:null}];
+  const row={id:'p1',orderId:id,kind:'materialPlan',date,name:'F-профиль',
+   qty:36,price:117,amount:4212,unit:'п.м',materialId:'p',done:false};
+  data.journal=[row];
+  if(units!=='none')data.journal.push({...row,id:'p2',qty:2,unit:units,amount:234});
+  await open(page,data);
+  const before=await read(page);
+  await tab(page,'Материалы');
+  const expected='План из журнала · '+(units==='none'?'4 212':'4 446')+' ₽';
+  await expect(site(page)).toContainText(expected);
+  await expect(site(page)).toContainText(units==='п.м'?'Общий дефицит 38 п.м':'−36 п.м');
+  await expect(site(page).locator('.material-details').first()).toContainText('На складе');
+  const supply=await page.evaluate(()=>{
+   const {orders:[o],journal}=window.otDatabaseSnapshot();
+   const {needs,excluded}=window.OtR05Supply.needsFor(o,journal);
+   return [needs.map(n=>n.deficit),[...excluded].map(r=>[r.id,r.qty,r.unit])];
+  });
+  expect(supply).toEqual([[units==='п.м'?38:36],units==='шт.'?[['p2',2,'шт.']]:[]]);
+  await tab(page,'Расчёт');
+  await expect(site(page)).toContainText(expected);
+  expect(await read(page)).toEqual(before);
  });
 }

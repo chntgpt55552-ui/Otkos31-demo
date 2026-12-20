@@ -92,7 +92,9 @@ function coverage({items,journal,report,baseQuantity,pendingQuantity,quantityExc
     if(t.materialAction!=='damage'&&!damage.has(String(t.returnOf)))own.consumed+=signed;
    }
   }catch(e){
-   if(groups.has(item?.id))groups.get(item.id).error=e.message;
+   // Keep invalid demand in issues and exclude that row. It does not
+   // invalidate a compatible plan. Broken stock movements still block costing.
+   if(!plan&&groups.has(item?.id))groups.get(item.id).error=e.message;
    issues.push(e.message+' — '+(t.name||'Без названия')+' (транзакция '+t.id+')');
   }
  }

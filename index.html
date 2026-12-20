@@ -1060,6 +1060,12 @@ const otNavigation = (() => {
    current=[...current.slice(0,-1),layer];
    writeHistory(current,true);
   },
+  rememberSections(id,sections){
+   const top=current.at(-1);
+   if(pendingBack||top?.screen!=='card'||String(id)!==String(top.id))return;
+   current=[...current.slice(0,-1),{...top,sections}];
+   writeHistory(current,true);
+  },
   active: screen => current.at(-1)?.screen === screen,
   open, back, start,
  };
@@ -2473,7 +2479,7 @@ function otBindOrderNote(order){
 // The recovery slot belongs to this tab, never to the journal. Keep only the
 // input values and a digest of the saved revision. A different writer invalidates it.
 const otRecoveryKey=KEY+'-pending-card-v1';
-let otRecoveryBase=null;
+let otRecoveryBase=null,otExplicitReload=false;
 function otPrepareRecovery(){
  if(!otSiteEnabled||otRecoveryBase?.raw===expectedPrimary)return;
  const base=otRecoveryBase={raw:expectedPrimary,stamp:null};
@@ -2483,7 +2489,7 @@ function otPrepareRecovery(){
  }).catch(()=>{});
 }
 function otPendingCard(){
- if(!otSiteEnabled||!otNavigation.active('card'))return null;
+ if(otExplicitReload||!otSiteEnabled||!otNavigation.active('card'))return null;
  const root=$('ot-order-card'),panel=$('oc-progress');
  const goal=root.dataset.sitePage==='calculator'&&root.siteModel?.siteCost?.goal?.state().dirty?
   $('ot-site-host').shadowRoot.querySelector('[data-r30-goal]')?.value:null;
@@ -2668,6 +2674,14 @@ function otSitePlace(card){
   otSite=window.OtOrderSite.mount(host,{
    allowed:key=>otNavigation.active('card')&&otAllowCardTransition()&&
     (!['edit','add','kit','status','cut'].includes(key)||otConfirmProgressLeave()),
+   remember:sections=>otNavigation.rememberSections(activeOrder,sections),
+   reload(){
+    if(!otNavigation.active('card'))return;
+    if(!confirm('Перечитать заказ и сбросить несохранённый ввод в этой вкладке?'))return;
+    otExplicitReload=true;
+    try{sessionStorage.removeItem(otRecoveryKey);}catch{}
+    location.reload();
+   },
    fallback:otMeasureSketch,go:otSiteGo
   });
   const monitor=new MutationObserver(otSiteSync);
@@ -5450,10 +5464,11 @@ function showOrderCard({id}, captureScroll = true){
  try{
   const saved=sheet.querySelector('#oc-supply')?.r04Materials;
   const plans=tx.filter(t=>t.kind==='materialPlan'&&String(t.orderId)===String(o.id));
-  const rows=saved?.length?saved:plans.filter(t=>window.OtR05Materials.openPlan(t,o))
-   .map(t=>({...t,amount:otLineCents(t)}));
+  // Sum original journal rows in rubles. The cost grid receives kopecks.
+  const openPlans=saved?.length?[]:plans.filter(t=>window.OtR05Materials.openPlan(t,o));
+  const rows=saved?.length?saved:openPlans.map(t=>({...t,amount:otLineCents(t)}));
   assets.fromJournal=!saved?.length&&plans.length>0;
-  if(assets.fromJournal&&rows.length)assets.planTotal=otTotalCents(rows)/100;
+  if(openPlans.length)assets.planTotal=otTotalCents(openPlans)/100;
   const cells=sheet.querySelectorAll('[data-cost-group="materials"] .cc-item[data-kind="materials"]');
   assets.rows=rows.map((r,i)=>({
    name:r.name,unit:r.unit,qty:r.unit==='сумма'?null:r.qty,price:r.unit==='сумма'?null:r.price,
@@ -6051,7 +6066,10 @@ otNavigation.register('card', {
    otSiteSync();
   }
   if(view||layer.sitePage||layer.pane==='finance')otRevealCardSection($('ot-order-card'));
-  if(otSiteEnabled)otOfferRecovery();
+  if(otSiteEnabled){
+   otSite.restoreSections(layer.sections);
+   otOfferRecovery();
+  }
  },
  hide(parent,layer){
   otDetachOrderLedger();
