@@ -99,6 +99,7 @@ test('full stock returns remove cost evidence but never erase a separate cost',(
  const stock={kind:'stockOut',orderId:'p',amount:702,done:true};
  const refund=n=>({kind:'stockReturn',orderId:'p',amount:-n,done:true});
  const partial=[sale,stock,refund(234)],full=[...partial,refund(468)];
+ assert.equal(project(orders,[...partial,{...refund(468),done:false}],9532).value,9532);
  assert.deepEqual(project(orders,partial,9532),{value:9532,review:false,plans:0});
  assert.deepEqual(project(orders,full,10000),{value:null,review:true,plans:0});
  assert.deepEqual(project(orders,[...full,{kind:'expense',orderId:'a',amount:300}],9700),{value:9700,review:false,plans:0});

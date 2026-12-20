@@ -7615,9 +7615,12 @@ if(route==='windows'){
      const cy=j===0?16:j===2?224:120;
      // Include the gap between each caption and its edge in the touch target.
      const reach=Math.abs((j%2?cx:cy)-(j%2?x+dx/2:y+dy/2));
-     const hit=draw(group,'rect',{x:cx-40,y:cy-24,width:80,height:48,fill:'transparent'});
+     // The 370 × 280 viewBox is scaled down on a phone. Keep a minimum
+     // 80-unit hit box inside its margins without changing the printed edge.
+     const hit=draw(group,'rect',{x:cx-40,y:cy-40,width:80,height:80,fill:'transparent'});
      if(j===0||j===2){
-      hit.setAttribute('height',reach+24);if(j===2)hit.setAttribute('y',cy-reach);
+      const h=Math.max(80,reach+36);
+      hit.setAttribute('height',h);hit.setAttribute('y',j===0?cy-36:cy+36-h);
      }else{
       hit.setAttribute('width',reach+40);if(j===1)hit.setAttribute('x',cx-reach);
      }
@@ -8651,7 +8654,7 @@ function otForecastProjection(orders,entries,journalForecast,ordersById=new Map(
   // A return carries a negative amount. A fully reversed issue no longer
   // supplies evidence of cost for an otherwise uncosted manual sale.
   if(rows.some(t=>['salaryPlan','expense','tax'].includes(t.kind)&&otLineCents(t)>0)||
-     otTotalCents(rows.filter(t=>t.kind==='stockOut'||t.kind==='stockReturn'))>0)
+     otTotalCents(rows.filter(t=>t.kind==='stockOut'||(t.kind==='stockReturn'&&t.done===true)))>0)
    costProjects.add(project(id));
  }
  let cents=journalForecast==null?null:otScaled(2,journalForecast),plans=0,review=false;
@@ -15559,8 +15562,25 @@ body:has(#orders-screen.ot-site-list:not([hidden])) #ot-module-nav [data-module=
  #ot-site-orders :is(#ot-orders-query,#ot-clear-query,.ot-create-menu>summary){
   min-height:48px;min-width:48px;box-sizing:border-box;
  }
+ /* The native editors and their modal dialogs live outside the site shadow root. */
+ #ot-order-card.site-card :is(#oc-sheet,#oc-tab-content) :is(button,summary,select,textarea,input:not([type=checkbox],[type=radio])),
+ body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog,.ot-status-menu,.ot-stage)
+  :is(button,summary,select,textarea,input:not([type=checkbox],[type=radio]),label.r05-include),
  #ot-order-card.site-card[data-console-view=progress] :is(#oc-progress,.s56-intro) :is(button,input,select){
   min-height:48px!important;min-width:48px;box-sizing:border-box;
+ }
+ #ot-order-card.site-card summary,body:has(#ot-order-card.open.site-card) dialog.r05-supply summary{align-content:center}
+ /* Keep the original checkbox as the only target and retain its compact indicator. */
+ #ot-order-card.site-card #az-app .az-row>input.az-check{
+  flex:0 0 48px;width:48px;min-width:48px;height:48px;margin:0;
+  background:transparent!important;border:0!important;box-sizing:border-box;
+ }
+ #ot-order-card.site-card #az-app .az-row>input.az-check::before{
+  content:"";position:absolute;inset:13px;border:2px solid #8797ae;border-radius:5px;
+ }
+ #ot-order-card.site-card #az-app .az-row>input.az-check:checked::before{background:#2458e8;border-color:#2458e8}
+ #ot-order-card.site-card #az-app .az-row>input.az-check:checked::after{
+  inset:13px;color:white;font:700 16px/22px system-ui;text-align:center;
  }
  #ot-order-card.site-card[data-console-view=progress] #oc-tab-content #oc-progress .ot-progress-stepper{
   grid-template-columns:48px minmax(48px,1fr) 48px;gap:2px;
