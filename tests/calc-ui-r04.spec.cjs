@@ -959,13 +959,18 @@ test('Orders TEST updates 31.50.21, cleans stock examples once, works offline an
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator('[data-orders-open]')).toHaveCount(1);
-  // The upgraded, offline journal opens in the default site layout.
-  // Click its visible controls, and check the same native order tree.
-  const journal=page.locator('#ot-site-orders .filter-row');
+  // The approved default is the classic workspace with the new order card.
+  // Exercise the real visible classic filters after the offline PWA upgrade.
+  await expect(page.locator('#ot-site-orders')).toBeHidden();
+  const journal=page.locator('#orders-screen .orders-quick');
   await expect(journal).toBeVisible();
-  await journal.getByRole('button',{name:'Замеры',exact:true}).click();
+  const measure=journal.getByRole('button',{name:'Замеры',exact:true});
+  const all=journal.getByRole('button',{name:'Все',exact:true});
+  await measure.click();
+  await expect(measure).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('[data-orders-open]')).toHaveCount(0);
-  await journal.getByRole('button',{name:'Все',exact:true}).click();
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('[data-orders-open]')).toHaveCount(1);
   expect((await snapshot(page))[0]).toBe(after);
   await context.setOffline(false);
