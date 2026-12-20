@@ -88,7 +88,16 @@ function append({order,rows,request,journal}){
   return Object.assign(t,root.otMaterialCore.bind(t,n.id,null));
  });
  // The shared guard compares quantities in the material's base units.
- const checked={rows:needs.map(n=>({id:n.id,deficit:n.deficit/n.factor})),issues:root.otPurchaseNeeds(journal,items).issues};
+ // An open plan in an unknown unit was excluded by coverage. Recheck
+ // only this order's selected products without those incompatible plans.
+ // Keep all stock movements, historic conversions and the journal itself.
+ const selectedItems=new Map(lines.map(t=>[t.materialId,items.find(m=>m.id===t.materialId)]));
+ const checkRows=journal.filter(t=>{
+  if(t.kind!=='materialPlan'||String(t.orderId)!==String(order.id)||t.materialFactor!=null)return true;
+  const item=selectedItems.get(t.materialId);
+  return !item||root.otMaterialCore.units(item).some(u=>u.name===t.unit);
+ });
+ const checked={rows:needs.map(n=>({id:n.id,deficit:n.deficit/n.factor})),issues:root.otPurchaseNeeds(checkRows,items).issues};
  return root.OtCutStock.purchaseGroup({journal,needs:checked,requestId,supplier,lines,
   baseQuantity:t=>root.otMaterialCore.convert(items.find(m=>m.id===t.materialId),t.qty,t.unit)});
 }

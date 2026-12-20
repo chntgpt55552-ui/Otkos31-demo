@@ -8653,6 +8653,10 @@ function otForecastProjection(orders,entries,journalForecast){
     if(!rows.some(t=>t.kind==='salaryPlan'&&t.workId!=null&&
       rows.some(w=>w.kind==='accrual'&&String(w.id)===String(t.workId))))return {value:null,review,plans};
    }
+   // A manual sale by itself supplies no cost basis. In particular a
+   // payment, customer discount or refund cannot establish the missing cost.
+   if(rows.some(t=>t.kind==='accrual')&&!rows.some(t=>['salaryPlan','stockOut','expense','tax'].includes(t.kind)))
+    return {value:null,review:true,plans};
    continue;
   }
   if(o.archived||String(o.status).startsWith('Отказ'))continue;
@@ -8930,7 +8934,7 @@ function renderOrders(){
  const customerDebt=Array.from(projects).reduce((cents,project)=>cents+otScaled(2,project.receivable),0)/100;
  const forecast=scopedSummary.forecastReview?null:scopedSummary.finalMargin;
  const warning='Неполный расчёт по журналу';
- const forecastNote=scopedSummary.forecastReview?'Нужна сверка сметы и журнала':
+ const forecastNote=scopedSummary.forecastReview?'Нужна сверка затрат по смете и журналу':
   forecast===null?'Проверьте этапы работ и стоимость складских списаний.':
   scopedSummary.forecastPlans?`<details><summary>По КП и смете · ${scopedSummary.forecastPlans}</summary>${warning}. Учтены сметы без начислений и затрат.</details>`:
   shown.length?warning:'';
