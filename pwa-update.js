@@ -86,14 +86,14 @@
   if(keys.length!==entries.size||keys.some(k=>!entries.has(k)||entries.get(k)!==localStorage.getItem(k)))
    throw Error('Данные изменились во время восстановления. Проверьте их и откройте копию заново.');
  }
- window.otRestoreUpdateBackup = expected => {
+ window.otRestoreUpdateBackup = (expected,deferReload=false) => {
   try {
    const snapshot=expected??restoreSnapshot();
    checkRestore(snapshot);
    const details=describe(snapshot.raw);
    if(!confirm('Восстановить копию '+details+'?\nЭто может быть копия от более раннего обновления. Последующие изменения будут заменены.'))return false;
    checkRestore(snapshot);
-   recover();location.reload();return true;
+   recover();if(!deferReload)location.reload();return true;
   }catch(error){refreshRestore();alert(error.message);return false;}
  };
  restore.onclick=async()=>{
@@ -102,9 +102,10 @@
   try{
    // Anchor the restore to the click, before a queued return can commit.
    const expected=restoreSnapshot();
-   const apply=()=>window.otRestoreUpdateBackup(expected);
-   if(window.otWithJournalLock)await window.otWithJournalLock(apply);
-   else apply();
+   const apply=()=>window.otRestoreUpdateBackup(expected,true);
+   const saved=window.otWithJournalLock
+    ?await window.otWithJournalLock(apply,()=>checkRestore(expected)):apply();
+   if(saved)location.reload();
   }catch(error){alert(error.message);}
   finally{restore.disabled=false;}
  };

@@ -1575,6 +1575,7 @@ test('a descendant refund requires reopening the closed project first',async({pa
  const payment=(await read()).journal.at(-1);
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-app input[data-check="'+payment.id+'"]').check();
+ await expect(page.locator('#az-app input[data-check="'+payment.id+'"]')).toBeEnabled();
  await expectInlineLedger(page);
  await changeStatus('Закрыто','Расчёт завершён');
  const final=await read();
@@ -1647,6 +1648,7 @@ test('closing a project respects parent payments and blocks reopened debt after 
  expect(payment).toMatchObject({kind:'payment',orderId:root.id,amount:125.25});
  await page.locator('#az-app [data-mode=list]').click();
  await page.locator('#az-app input[data-check="'+payment.id+'"]').check();
+ await expect(page.locator('#az-app input[data-check="'+payment.id+'"]')).toBeEnabled();
  await expectInlineLedger(page);
  const settled=await read();
  await status.click();
@@ -2582,6 +2584,7 @@ test('first WORK candidate: one order preserves the salary budget through stage 
   const az=page.locator('#az-app');
   await az.locator('[data-mode=list]').click();
   await az.locator('input[data-check="'+t.id+'"]').check();
+  await expect(az.locator('input[data-check="'+t.id+'"]')).toBeEnabled();
   await expectInlineLedger(page);
   return t.id;
  };
@@ -3033,6 +3036,7 @@ test('DEV-006 joint cut, two crews and project settlement survive backup, recove
   expect(draft).toMatchObject({orderId:order.id,kind:crew?'salaryPay':'payment',amount});
   await az.locator('[data-mode=list]').click();
   await az.locator('input[data-check="'+draft.id+'"]').check();
+  await expect(az.locator('input[data-check="'+draft.id+'"]')).toBeEnabled();
   await expect(az.locator('input[data-check="'+draft.id+'"]')).toBeChecked();
  };
  await open(root);

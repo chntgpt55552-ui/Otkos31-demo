@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.49-c140b36f6af8483c';
+const CACHE='otkos31-demo-v127-preview31.50.50-67c80152b562806e';
 const ASSETS=[
  [
   "./",
-  "sha256-X/fvtRDZFwTMyDwTS0ywPg+wNCbMkwX4AHKHcocHkXA="
+  "sha256-4mgNjmFjkSbThD+8zlg42euw5PU+cqfWnrJlkljsSUc="
  ],
  [
   "icon-512.png",
@@ -262,7 +262,7 @@ const ASSETS=[
  ],
  [
   "pwa-update.js",
-  "sha256-HtxcD5WAj9P2/2h4qy8NAGiCO2mxPcXRBy8HHNjfbtE="
+  "sha256-t0xco5H33i0wxBbgCjW5GgIc1bOw1OZuVlcyzqZ39IM="
  ]
 ];
 const ROOT=new URL('./',self.registration.scope).href;

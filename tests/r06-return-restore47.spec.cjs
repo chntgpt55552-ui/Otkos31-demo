@@ -71,25 +71,56 @@ async function checkReturn(page){
  }))).toMatchObject({stock:{qty:1.5,value:150},supplier:{credit:50,received:0,receivable:50,issues:[]},issues:[]});
 }
 
-async function queue(page,actions){
+// Hold an actual readwrite transaction while each tab enqueues its write.
+// Count transactions rather than assuming a timeout is long enough.
+async function holdFallback(page){
+ await page.evaluate(key=>new Promise((resolve,reject)=>{
+  const req=indexedDB.open('otkos31-write-lock',1);
+  req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{
+   const db=req.result,tx=db.transaction('writers','readwrite'),store=tx.objectStore('writers');
+   db.close();
+   let held=true;
+   window.releaseJournal=()=>{held=false;};
+   const next=()=>{store.get(key).onsuccess=()=>{resolve();if(held)next();};};
+   next();
+  };
+ }),key);
+}
+async function queue(page,actions,fallback=false){
  const before=await read(page);
- // Queue both real confirmations behind one exclusive lock in a known order.
- await page.evaluate(key=>new Promise(resolve=>{
+ if(fallback)await holdFallback(page);
+ else await page.evaluate(key=>new Promise(resolve=>{
   navigator.locks.request(key,()=>new Promise(release=>{window.releaseJournal=release;resolve();}));
  }),key);
- const pending=()=>page.evaluate(async key=>(await navigator.locks.query()).pending.filter(l=>l.name===key).length,key);
- for(const [index,action] of actions.entries()){
-  await action();
-  await expect.poll(pending).toBe(index+1);
- }
- expect(await read(page)).toEqual(before);
- await page.evaluate(()=>window.releaseJournal());
+ const pending=fallback
+  ?async()=> (await Promise.all(page.context().pages().map(tab=>tab.evaluate(()=>window.queuedWrites)))).reduce((sum,n)=>sum+n,0)
+  :()=>page.evaluate(async key=>(await navigator.locks.query()).pending.filter(l=>l.name===key).length,key);
+ try{
+  const start=await pending();
+  for(const [index,action] of actions.entries()){
+   await action();
+   await expect.poll(pending).toBe(start+index+1);
+  }
+  expect(await read(page)).toEqual(before);
+ }finally{await page.evaluate(()=>window.releaseJournal());}
 }
 
-for(const restoreFirst of [true,false])test('Возврат и восстановление в двух вкладках · первым '+(restoreFirst?'восстановление':'возврат'),async({page})=>{
+for(const fallback of [false,true])for(const restoreFirst of [true,false])
+test('Возврат и восстановление в двух вкладках · первым '+(restoreFirst?'восстановление':'возврат')+(fallback?' · IndexedDB':''),async({page,context})=>{
+ if(fallback)await context.addInitScript(()=>{
+  Object.defineProperty(navigator,'locks',{value:undefined});
+  window.queuedWrites=0;
+  const transaction=IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction=function(...args){
+   const tx=transaction.apply(this,args);
+   if(this.name==='otkos31-write-lock'&&args[1]==='readwrite')window.queuedWrites++;
+   return tx;
+  };
+ });
  const peer=await open(page);
  const load=()=>restore(peer,copy),send=()=>submit(page);
- await queue(page,restoreFirst?[load,send]:[send,load]);
+ await queue(page,restoreFirst?[load,send]:[send,load],fallback);
  if(restoreFirst){
   const card=page.locator('#az-modal');
   await expect(card.locator('.ot-supplier-action [role=alert]')).toContainText('другой вкладке');
@@ -197,4 +228,25 @@ test('Копия PWA в очереди не затирает справочни�
  await expect(peer.locator('#ot-update-restore')).toBeEnabled();
  expect(await read(peer)).toEqual([database,database,database,renamed]);
  expect(await peer.evaluate(k=>localStorage.getItem(k),update)).toBe(snapshot);
+});
+
+for(const fallback of [false,true])test('Номер записи защищает восстановление при задержке обновления localStorage · '+(fallback?'IndexedDB':'Web Locks'),async({page,context})=>{
+ if(fallback)await context.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
+ const peer=await open(page);
+ // Model a renderer that has not received the other tab's localStorage
+ // changes yet. Writes still go to the real origin. Neither lock is mocked.
+ await page.evaluate(()=>{
+  const values=new Map(Object.entries(localStorage)),get=Storage.prototype.getItem;
+  Storage.prototype.getItem=function(k){
+   return this===localStorage?(values.get(k)??null):get.call(this,k);
+  };
+ });
+ await restore(peer,copy);
+ await peer.waitForFunction(()=>window.otDatabaseSnapshot?.().orders[0]?.name==='Из копии');
+ await submit(page);
+ await expect(page.locator('.ot-supplier-action [role=alert]')).toContainText('другой вкладке');
+ await expect(page.getByLabel('Количество к возврату')).toHaveValue('0,5');
+ await page.reload();
+ expect(await read(page)).toEqual([copy.database,copy.database,database,copy.directories]);
+ expect(await page.evaluate(()=>window.otSupplierReport())).toMatchObject({credit:0,receivable:0,issues:[]});
 });

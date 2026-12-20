@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.49';
+window.otVersion = '127-preview31.50.50';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2182,30 +2182,60 @@ function otProtectStagedWages(previous, next){
    throw Error(otStageWageRequired);
  }
 }
-// Serialize the read/check/write section shared by warehouse cards, order
-// operations and restores. The journal remains in its original storage.
-window.otWithJournalLock=async function(action){
- if(navigator.locks?.request)return navigator.locks.request(KEY,action);
- // Older browsers serialize readwrite transactions over the same store.
- // Keep this fallback synchronous. Prepare attachments before acquiring it.
- // This store is only a mutex. No business data or lock records are written.
+// A released lock does not mean another renderer has received the latest
+// localStorage bytes. Remember the writer revision seen by this document.
+// Only the counter lives in IndexedDB. No order or backup data is copied.
+const otWriterKey=document.documentElement.hasAttribute('data-phone-preview')?'preview:'+KEY:KEY;
+const otWriteUnavailable=()=>Error('Не удалось подтвердить запись. Перезагрузите страницу и сверьте журнал перед повтором.');
+function otWriterTransaction(mode,run){
  return new Promise((resolve,reject)=>{
-  const busy=()=>reject(Error('Не удалось защитить запись. Повторите сохранение в одной вкладке.'));
+  const busy=()=>reject(otWriteUnavailable());
   const request=indexedDB.open('otkos31-write-lock',1);
   request.onupgradeneeded=()=>request.result.createObjectStore('writers');
   request.onerror=busy;
   request.onsuccess=()=>{
    const db=request.result;
    try{
-    const tx=db.transaction('writers','readwrite');
+    const tx=db.transaction('writers',mode),store=tx.objectStore('writers');
     tx.onabort=busy;
-    tx.objectStore('writers').get(KEY).onsuccess=()=>{
-     try{resolve(action());}catch(e){reject(e);}
+    const read=store.get(otWriterKey);
+    read.onsuccess=()=>{
+     try{run(read.result??0,store,tx,resolve,reject);}
+     catch(error){reject(error);tx.abort();}
     };
-   }catch(e){reject(e);}
+   }catch(error){reject(error);}
    finally{db.close();}
   };
  });
+}
+const otWriterReady=otWriterTransaction('readonly',(revision,store,tx,resolve)=>{
+ tx.oncomplete=()=>resolve({revision});
+}).catch(()=>null);
+async function otWriteAtRevision(action,check){
+ const state=await otWriterReady;
+ if(!state)throw otWriteUnavailable();
+ return otWriterTransaction('readwrite',(revision,store,tx,resolve,reject)=>{
+  if(revision!==state.revision){
+   // Prefer a more specific error when the changed data is already visible.
+   check?.();
+   throw Error('База изменилась в другой вкладке. Перезагрузите страницу и проверьте операцию.');
+  }
+  if(!Number.isSafeInteger(revision+1))throw otWriteUnavailable();
+  // Reserve before writing. A failed storage operation or cancellation must
+  // not advance the revision. Resolve only after the transaction completes.
+  store.put(revision+1,otWriterKey).onsuccess=()=>{
+   try{
+    const value=action();
+    if(value===false){resolve(false);tx.abort();return;}
+    tx.oncomplete=()=>{state.revision=revision+1;resolve(value);};
+   }catch(error){reject(error);tx.abort();}
+  };
+ });
+}
+window.otWithJournalLock=async function(action,check,attachments){
+ const commit=()=>otWriteAtRevision(action,check);
+ const write=()=>attachments?attachments.apply(commit):commit();
+ return navigator.locks?.request?navigator.locks.request(KEY,write):write();
 };
 function otAssertJournalVersion(expected){
  if(window.otStorage.getItem(KEY)!==expected||expected!==expectedPrimary)
@@ -8191,14 +8221,14 @@ function otSupplierActions(purchase,body,receipt){
      if(!confirm('Вернуть '+otReceiptQty(n)+' '+unit+' поставщику на '+money(movement.amount)+'? Деньги учитываются отдельно.'))return;
      apply=()=>window.otReturnToSupplier(request);
     }
+    const check=()=>{otAssertJournalVersion(start);checkDirectory();};
     await window.otWithJournalLock(()=>{
-     if(!button.isConnected||!warehouseCardActive)return;
-     otAssertJournalVersion(start);
-     checkDirectory();
+     if(!button.isConnected||!warehouseCardActive)return false;
+     check();
      apply();
      window.dispatchEvent(new Event('ot-warehouse-entry-saved'));
      return closeTransaction();
-    });
+    },check);
    }catch(e){error.textContent=e.message;}
    finally{if(button.isConnected)button.disabled=false;}
   };
@@ -8333,7 +8363,7 @@ otNavigation.register('warehouseTransaction',{
    const apply=prepare();
    for(const el of fields)el.inert=true;
    await window.otWithJournalLock(()=>{
-    if(!b.isConnected||!warehouseCardActive||!modal.classList.contains('az-visible'))return;
+    if(!b.isConnected||!warehouseCardActive||!modal.classList.contains('az-visible'))return false;
     otAssertJournalVersion(openedPrimary);
     if(window.otStorage.getItem(otDirectoryKey)!==openedDirectory)
      throw Error('Справочник изменился в другой вкладке. Откройте операцию заново.');
@@ -11147,13 +11177,11 @@ $('ot-import-file').addEventListener('change',async e=>{
    window.otCheckRestoreBase(expected[0]);
    return otRestoreBackup(prepared);
   };
-  // Web Locks cover the complete photo merge. On older browsers acquire
-  // the IndexedDB guard only when the synchronous journal write is ready.
-  const guardedWrite=()=>window.otWithJournalLock(writeOrders);
-  let result;
-  if(!attachmentRestore)result={ordersChanged:await guardedWrite(),added:0};
-  else if(navigator.locks?.request)result=await window.otWithJournalLock(()=>attachmentRestore.apply(writeOrders));
-  else result=await attachmentRestore.apply(guardedWrite);
+  // The outer Web Lock covers the photo merge. Only the synchronous order
+  // write enters the revision transaction. A conflict rolls back new photos.
+  const result=attachmentRestore
+   ?await window.otWithJournalLock(writeOrders,()=>assertBackupSnapshot(expected),attachmentRestore)
+   :{ordersChanged:await window.otWithJournalLock(writeOrders,()=>assertBackupSnapshot(expected)),added:0};
   if(!result.ordersChanged&&!result.added){message.textContent='Эта копия уже восстановлена.';return;}
   message.textContent='Восстановлено. Перезагрузка...';
   await otNavigation.back('backup');

@@ -2874,6 +2874,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   const warnings=[];
   page.once('dialog',d=>{warnings.push(d.message());return d.accept();});
   await az.locator('input[data-check="'+draft.id+'"]').check();
+  await expect(az.locator('input[data-check="'+draft.id+'"]')).toBeEnabled();
   expect(warnings).toEqual([expect.stringContaining('учесть сумму как аванс')]);
   advanceBeforeStage=await read();
   expect(advanceBeforeStage.db.journal.at(-1)).toMatchObject({id:draft.id,kind:'salaryPay',paid:true,amount:250.25,
@@ -2929,6 +2930,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   expect(await read()).toEqual(accepted);
   const wageRest=await draftPayment(549.75);
   await az.locator('input[data-check="'+wageRest.id+'"]').check();
+  await expect(az.locator('input[data-check="'+wageRest.id+'"]')).toBeEnabled();
   const wagesPaid=await read();
   expect(wagesPaid.summary).toMatchObject({salaryAccrued:800,salaryPaid:800,salaryOwed:0,obligations:0,receivable:3500});
   expect(wagesPaid.db.journal.at(-1)).toMatchObject({kind:'salaryPay',paid:true,brigadeAllocation:{unallocated:54975,members:[],advance:0}});
@@ -2951,6 +2953,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   expect(customerRest).toMatchObject({kind:'payment',amount:3500});
   expect((await read()).summary.receivable).toBe(3500);
   await az.locator('input[data-check="'+customerRest.id+'"]').check();
+  await expect(az.locator('input[data-check="'+customerRest.id+'"]')).toBeEnabled();
   const paid=await read();
   expect(paid.summary).toMatchObject({performed:4000,received:4000,receivable:0,salaryOwed:0,obligations:0});
   expect(paid.cash.balance).toBe(wagesPaid.cash.balance+3500);
@@ -3061,6 +3064,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   const advance=await draftPayment(950.25),warnings=[];
   page.once('dialog',d=>{warnings.push(d.message());return d.accept();});
   await az.locator('input[data-check="'+advance.id+'"]').check();
+  await expect(az.locator('input[data-check="'+advance.id+'"]')).toBeEnabled();
   expect(warnings).toEqual([expect.stringContaining('учесть сумму как аванс')]);
   const paid=await read();
   advanced=paid.db.journal.at(-1);
@@ -3115,6 +3119,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
   const onDialog=d=>{warnings.push(d.message());return d.dismiss();};
   page.on('dialog',onDialog);
   await az.locator('input[data-check="'+rest.id+'"]').check();
+  await expect(az.locator('input[data-check="'+rest.id+'"]')).toBeEnabled();
   page.off('dialog',onDialog);
   expect(warnings).toEqual([]);
   const settled=await read();
