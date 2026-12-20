@@ -2654,6 +2654,7 @@ function otSiteShellEnabled(){
  try{return otSiteEnabled&&window.otStorage.getItem('ot_shell_layout_v1')==='site';}
  catch{return false;}
 }
+window.otSiteShellEnabled=otSiteShellEnabled;
 const otBrief=()=>otSiteEnabled||ocMode!=='full';
 let otSite=null;
 function otLayoutChange(enabled){
@@ -13627,7 +13628,7 @@ async function siteModuleGo(key){
  if(key==='analysis'||key==='classic')document.dispatchEvent(new CustomEvent('ot-site-journal-route',{detail:key}));
 }
 function syncModuleSite(){
- const show=otSiteShellEnabled()&&!page.hidden&&Boolean(window.OtOrderSite?.module);
+ const show=window.otSiteShellEnabled?.()===true&&!page.hidden&&Boolean(window.OtOrderSite?.module);
  if(!show){
   delete page.dataset.siteModule;
   if(moduleSiteHost){moduleSiteHost.hidden=true;moduleSiteUI.close();}
