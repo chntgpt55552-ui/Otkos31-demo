@@ -115,6 +115,9 @@ async function serveTest(startsWithPrevious=false){
 }
 
 test('packaged TEST adds exactly one R04 after a same-version update and opens it offline',{tag:'@r04-release'},async({page,context})=>{
+ // This packaged PWA uses a random port, outside the configured profile.
+ // Exercise the existing R06 shortcuts and expansion controls after upgrade.
+ await page.addInitScript(()=>localStorage.setItem('ot_order_layout_v1','classic'));
  const release=await serveTest(true);
  try{
   await page.setViewportSize({width:320,height:800});
@@ -644,6 +647,9 @@ for(const width of [320,430]){
 }
 
 test('packaged TEST starts with only R04 and keeps it across reloads',async({page})=>{
+ // This packaged PWA uses a random port, outside the configured profile.
+ // Exercise the existing R06 shortcuts and expansion controls after upgrade.
+ await page.addInitScript(()=>localStorage.setItem('ot_order_layout_v1','classic'));
  const release=await serveTest();
  try{
   await page.setViewportSize({width:320,height:800});
@@ -885,6 +891,9 @@ test('R04 calculator preserves decimal inputs and builds the latest preview only
 
 test('R06 packaged TEST updates actual 31.50.20, opens compact calculation offline, and rolls back schema 11',{tag:'@r04-release'},async({page,context})=>{
  test.setTimeout(90000);
+ // This packaged PWA uses a random port, outside the configured profile.
+ // Exercise the existing R06 shortcuts and expansion controls after upgrade.
+ await page.addInitScript(()=>localStorage.setItem('ot_order_layout_v1','classic'));
  const release=await serveTest();
  const old='b64702b5274800d1fff9f769728a1079cd1b7970';
  try{

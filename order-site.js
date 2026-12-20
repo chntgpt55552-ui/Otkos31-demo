@@ -46,7 +46,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
- const icons={"Ruler":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-ruler\" aria-hidden=\"true\"><path d=\"M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z\"></path><path d=\"m14.5 12.5 2-2\"></path><path d=\"m11.5 9.5 2-2\"></path><path d=\"m8.5 6.5 2-2\"></path><path d=\"m17.5 15.5 2-2\"></path></svg>","Wallet":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-wallet\" aria-hidden=\"true\"><path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"></path><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"></path></svg>","BarChart3":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chart-column\" aria-hidden=\"true\"><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"></path><path d=\"M18 17V9\"></path><path d=\"M13 17V5\"></path><path d=\"M8 17v-3\"></path></svg>","CreditCard":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-credit-card\" aria-hidden=\"true\"><rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\"></rect><line x1=\"2\" x2=\"22\" y1=\"10\" y2=\"10\"></line></svg>","LayoutDashboard":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-layout-dashboard\" aria-hidden=\"true\"><rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"></rect><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"></rect></svg>","Activity":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-activity\" aria-hidden=\"true\"><path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"></path></svg>","Boxes":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-boxes\" aria-hidden=\"true\"><path d=\"M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z\"></path><path d=\"m7 16.5-4.74-2.85\"></path><path d=\"m7 16.5 5-3\"></path><path d=\"M7 16.5v5.17\"></path><path d=\"M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z\"></path><path d=\"m17 16.5-5-3\"></path><path d=\"m17 16.5 4.74-2.85\"></path><path d=\"M17 16.5v5.17\"></path><path d=\"M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z\"></path><path d=\"M12 8 7.26 5.15\"></path><path d=\"m12 8 4.74-2.85\"></path><path d=\"M12 13.5V8\"></path></svg>","FileText":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-file-text\" aria-hidden=\"true\"><path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"></path><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"></path><path d=\"M10 9H8\"></path><path d=\"M16 13H8\"></path><path d=\"M16 17H8\"></path></svg>","Archive":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-archive\" aria-hidden=\"true\"><rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"></rect><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"></path><path d=\"M10 12h4\"></path></svg>","Grid2X2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-grid2x2 lucide-grid-2x2\" aria-hidden=\"true\"><path d=\"M12 3v18\"></path><path d=\"M3 12h18\"></path><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"></rect></svg>","ClipboardList":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clipboard-list\" aria-hidden=\"true\"><rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"></rect><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"></path><path d=\"M12 11h4\"></path><path d=\"M12 16h4\"></path><path d=\"M8 11h.01\"></path><path d=\"M8 16h.01\"></path></svg>","CalendarDays":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar-days\" aria-hidden=\"true\"><path d=\"M8 2v3\"></path><path d=\"M16 2v3\"></path><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"></rect><path d=\"M3 9h18\"></path><path d=\"M8 13h.01\"></path><path d=\"M12 13h.01\"></path><path d=\"M16 13h.01\"></path><path d=\"M8 17h.01\"></path><path d=\"M12 17h.01\"></path><path d=\"M16 17h.01\"></path></svg>","ChevronDown":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-down\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"></path></svg>","ChevronLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-left\" aria-hidden=\"true\"><path d=\"m15 18-6-6 6-6\"></path></svg>","ChevronRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg>","MapPin":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-map-pin\" aria-hidden=\"true\"><path d=\"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0\"></path><circle cx=\"12\" cy=\"10\" r=\"3\"></circle></svg>","Menu":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-menu\" aria-hidden=\"true\"><path d=\"M4 5h16\"></path><path d=\"M4 12h16\"></path><path d=\"M4 19h16\"></path></svg>","Bell":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bell\" aria-hidden=\"true\"><path d=\"M10.268 21a2 2 0 0 0 3.464 0\"></path><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"></path></svg>","Plus":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-plus\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"M12 5v14\"></path></svg>","Pencil":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-pencil\" aria-hidden=\"true\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"></path><path d=\"m15 5 4 4\"></path></svg>","AlertTriangle":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-triangle-alert\" aria-hidden=\"true\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"></path><path d=\"M12 9v4\"></path><path d=\"M12 17h.01\"></path></svg>","BookOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-book-open\" aria-hidden=\"true\"><path d=\"M12 5v16\"></path><path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\"></path></svg>","Settings2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-settings2 lucide-settings-2\" aria-hidden=\"true\"><path d=\"M14 17H5\"></path><path d=\"M19 7h-9\"></path><circle cx=\"17\" cy=\"17\" r=\"3\"></circle><circle cx=\"7\" cy=\"7\" r=\"3\"></circle></svg>","X":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-x\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path></svg>","Trash2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash2 lucide-trash-2\" aria-hidden=\"true\"><path d=\"M10 11v6\"></path><path d=\"M14 11v6\"></path><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"></path><path d=\"M3 6h18\"></path><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"></path></svg>"};
+ const icons={"Ruler":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-ruler\" aria-hidden=\"true\"><path d=\"M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z\"></path><path d=\"m14.5 12.5 2-2\"></path><path d=\"m11.5 9.5 2-2\"></path><path d=\"m8.5 6.5 2-2\"></path><path d=\"m17.5 15.5 2-2\"></path></svg>","Wallet":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-wallet\" aria-hidden=\"true\"><path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"></path><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"></path></svg>","BarChart3":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chart-column\" aria-hidden=\"true\"><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"></path><path d=\"M18 17V9\"></path><path d=\"M13 17V5\"></path><path d=\"M8 17v-3\"></path></svg>","CreditCard":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-credit-card\" aria-hidden=\"true\"><rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\"></rect><line x1=\"2\" x2=\"22\" y1=\"10\" y2=\"10\"></line></svg>","LayoutDashboard":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-layout-dashboard\" aria-hidden=\"true\"><rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"></rect><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"></rect><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"></rect></svg>","Activity":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-activity\" aria-hidden=\"true\"><path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"></path></svg>","Boxes":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-boxes\" aria-hidden=\"true\"><path d=\"M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z\"></path><path d=\"m7 16.5-4.74-2.85\"></path><path d=\"m7 16.5 5-3\"></path><path d=\"M7 16.5v5.17\"></path><path d=\"M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z\"></path><path d=\"m17 16.5-5-3\"></path><path d=\"m17 16.5 4.74-2.85\"></path><path d=\"M17 16.5v5.17\"></path><path d=\"M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z\"></path><path d=\"M12 8 7.26 5.15\"></path><path d=\"m12 8 4.74-2.85\"></path><path d=\"M12 13.5V8\"></path></svg>","FileText":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-file-text\" aria-hidden=\"true\"><path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"></path><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"></path><path d=\"M10 9H8\"></path><path d=\"M16 13H8\"></path><path d=\"M16 17H8\"></path></svg>","Archive":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-archive\" aria-hidden=\"true\"><rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"></rect><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"></path><path d=\"M10 12h4\"></path></svg>","Grid2X2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-grid2x2 lucide-grid-2x2\" aria-hidden=\"true\"><path d=\"M12 3v18\"></path><path d=\"M3 12h18\"></path><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"></rect></svg>","ClipboardList":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clipboard-list\" aria-hidden=\"true\"><rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"></rect><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"></path><path d=\"M12 11h4\"></path><path d=\"M12 16h4\"></path><path d=\"M8 11h.01\"></path><path d=\"M8 16h.01\"></path></svg>","CalendarDays":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar-days\" aria-hidden=\"true\"><path d=\"M8 2v3\"></path><path d=\"M16 2v3\"></path><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"></rect><path d=\"M3 9h18\"></path><path d=\"M8 13h.01\"></path><path d=\"M12 13h.01\"></path><path d=\"M16 13h.01\"></path><path d=\"M8 17h.01\"></path><path d=\"M12 17h.01\"></path><path d=\"M16 17h.01\"></path></svg>","ChevronDown":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-down\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"></path></svg>","ChevronLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-left\" aria-hidden=\"true\"><path d=\"m15 18-6-6 6-6\"></path></svg>","ChevronRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg>","MapPin":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-map-pin\" aria-hidden=\"true\"><path d=\"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0\"></path><circle cx=\"12\" cy=\"10\" r=\"3\"></circle></svg>","Menu":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-menu\" aria-hidden=\"true\"><path d=\"M4 5h16\"></path><path d=\"M4 12h16\"></path><path d=\"M4 19h16\"></path></svg>","Bell":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bell\" aria-hidden=\"true\"><path d=\"M10.268 21a2 2 0 0 0 3.464 0\"></path><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"></path></svg>","Plus":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-plus\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"M12 5v14\"></path></svg>","Pencil":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-pencil\" aria-hidden=\"true\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"></path><path d=\"m15 5 4 4\"></path></svg>","AlertTriangle":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-triangle-alert\" aria-hidden=\"true\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"></path><path d=\"M12 9v4\"></path><path d=\"M12 17h.01\"></path></svg>","BookOpen":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-book-open\" aria-hidden=\"true\"><path d=\"M12 5v16\"></path><path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\"></path></svg>","Settings2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-settings2 lucide-settings-2\" aria-hidden=\"true\"><path d=\"M14 17H5\"></path><path d=\"M19 7h-9\"></path><circle cx=\"17\" cy=\"17\" r=\"3\"></circle><circle cx=\"7\" cy=\"7\" r=\"3\"></circle></svg>","X":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-x\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path></svg>","ShoppingCart":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-shopping-cart\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"21\" r=\"1\"></circle><circle cx=\"19\" cy=\"21\" r=\"1\"></circle><path d=\"M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12\"></path></svg>","ArrowDownToLine":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-arrow-down-to-line\" aria-hidden=\"true\"><path d=\"M12 17V3\"></path><path d=\"m6 11 6 6 6-6\"></path><path d=\"M19 21H5\"></path></svg>","Calendar":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar\" aria-hidden=\"true\"><path d=\"M8 2v3\"></path><path d=\"M16 2v3\"></path><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"></rect><path d=\"M3 9h18\"></path></svg>","ArrowRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-arrow-right\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"m12 5 7 7-7 7\"></path></svg>","Settings":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-settings\" aria-hidden=\"true\"><path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"></path><circle cx=\"12\" cy=\"12\" r=\"3\"></circle></svg>","File":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"SIZE\" height=\"SIZE\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-file\" aria-hidden=\"true\"><path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"></path><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"></path></svg>"};
  const css=`:host{font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;color:#142138;background:#f2f5fa;font-size:16px;line-height:1.45;font-synthesis:none;--ink:#142138;--muted:#607088;--line:#e0e7f1;--blue:#2458e8;--blue-dark:#1846c9;--white:#fff;--sidebar:#0e192c;--red:#ad253c}
 *{box-sizing:border-box}
 body{margin:0;min-width:320px}
@@ -301,6 +301,28 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  .sidebar:not(.open){visibility:hidden}
  .tabs button.current{background:#f4f7ff}
 }
+.site-page{min-width:0}
+.site-page .panel-head{flex-wrap:wrap}
+.site-page .table-scroll{overscroll-behavior-x:contain}
+.site-page .row-actions{flex-wrap:wrap}
+.site-page .table-scroll td .row-actions{flex-wrap:nowrap}
+.site-page :is(.panel-total,.panel-head h2,.panel-head p,.tree-group summary,.money-fields strong){min-width:0;overflow-wrap:anywhere}
+.site-page :is(.money-fields strong,.tree-group summary span){font-variant-numeric:tabular-nums}
+.site-page .panel-head select{max-width:100%}
+.site-editor-back .back-link{margin-block:0 10px}
+
+.site-page .section-stack{grid-template-columns:minmax(0,1fr)}
+.site-page :is(.section-stack>*,.printable-section,.panel,.doc-tile,.doc-grid,.panel-head>div,.row-actions,.transaction,.tree-root){min-width:0;max-width:100%}
+.site-page .doc-grid{grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr))}
+.site-page .doc-tile :is(strong,small){overflow-wrap:anywhere}
+@media(max-width:375px){
+ .site-page .project-fields{grid-template-columns:minmax(0,1fr)}
+ .site-page .transaction{grid-template-columns:minmax(0,1fr) max-content}
+ .site-page .transaction>div{grid-column:1/-1}
+ .site-page .transaction>strong{justify-self:end}
+ .site-page .transaction button{justify-self:end;grid-column:2}
+ .site-page .tree-group summary{flex-wrap:wrap}
+}
 `;
  const icon=(name,size=17)=>icons[name].replaceAll('SIZE',String(size));
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -372,9 +394,203 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   const loose=entries.filter(e=>e.sill&&!(String(e.owner)===String(data.id)&&linked.has(e.row.label)));
   return windows.concat(loose.map((e,i)=>({...e,label:'Подоконник '+String(i+1).padStart(2,'0'),code:'П'+(i+1),title:e.row.label,finish:e.row.material})));
  }
+  function siteTransactions(d,filter='all'){
+  const groupTree=d.finance.groups.map(group=>{
+   const rows=group.rows.filter(t=>filter==='all'||(filter==='posted')===t.settled);
+   if(!rows.length)return '';
+   const total=rows.reduce((n,t)=>n+t.cents,0);
+   const html=rows.map(t=>{
+    const edit=t.edit&&d.finance.canPost?button('native-entry',icon('Pencil',16),'icon-btn',
+     'aria-label="Редактировать '+esc(t.label||group.title)+'" data-key="'+esc(t.key)+'"'):'';
+    return '<div class="transaction"><div><strong>'+esc(t.label||group.title)+'</strong><small>'+esc(t.detail)+'</small></div>'+
+     '<span class="value-pill '+(t.settled?'green':'amber')+'">'+(t.settled?'Исполнено':'Не исполнено')+'</span>'+
+     '<strong>'+rub(t.cents/100)+'</strong>'+edit+'</div>';
+   }).join('');
+   return '<details class="tree-group" open><summary>'+icon('ChevronDown',16)+'<strong>'+esc(group.title)+'</strong><span>'+
+    (Number.isSafeInteger(total)?rub(total/100):'—')+'</span></summary><div class="tree-body">'+html+'</div></details>';
+  }).join('');
+  return groupTree||'<div class="empty">Нет транзакций по выбранному фильтру.</div>';
+ }
+ function siteFinance(d){
+  const money=(label,n)=>'<div><small>'+label+'</small><strong>'+rub(n)+'</strong></div>';
+  const fields='<div class="project-fields money-fields">'+money('Поступило',d.received)+money('К получению',d.receivable)+
+   money('Оплаченные расходы',d.finance.expenses)+money('Начислено за монтаж',d.finance.wages)+'</div>';
+  const add=d.finance.canPost?button('native-transaction',icon('Plus')+' Транзакция','button secondary small'):'';
+  const filter='<select data-site-filter aria-label="Исполнение транзакций"><option value="all">Все</option>'+
+   '<option value="posted">Исполнено</option><option value="pending">Не исполнено</option></select>';
+  const issues=d.finance.review?'<p class="danger">Требуется сверка выплат бригадам.</p>':'';
+  return '<div class="section-stack">'+panel('Оплаты по заказу',d.group?'Расчёты с заказчиком по проекту, расходы и монтаж по подпроекту':'',add,fields+issues)+
+    panel('Дерево транзакций','',filter,'<div class="tree-root" data-site-tree>'+siteTransactions(d)+'</div>')+
+    '<div class="row-actions">'+button('native-finance','Платежи и аналитика')+button('native-ledger','Журнал транзакций')+'</div></div>';
+ }
+
+ // The native sheet owns all edits, version changes and document generation.
+ function sitePricingRows(rows,simple,action,empty,discount){
+  if(!rows.length)return '<div class="empty">'+esc(empty)+'</div>';
+  const labels=simple?['Позиция','Количество','Сумма','']:['Позиция','Количество','Цена','Сумма',''];
+  const amount=value=>'<td><span class="nowrap">'+rub(value)+'</span></td>';
+  const decimal=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:9});
+  const body=rows.map(row=>{
+   const title=esc('Редактировать '+row.name);
+   const edit=row.editable?button(action,icon('Pencil',16),'icon-btn','aria-label="'+title+'" title="'+title+
+    '" data-group="'+esc(row.group)+'" data-index="'+esc(row.index)+'"'):'';
+   const qty=Number.isFinite(row.qty)&&row.unit!=='сумма'?decimal(row.qty)+' '+esc(row.unit):'—';
+   const price=Number.isFinite(row.price)&&row.unit!=='сумма'?decimal(row.price)+' ₽':'—';
+   return '<tr><td'+(row.shortage?' class="danger"':'')+'>'+esc(row.name)+'</td><td>'+qty+'</td>'+
+    (simple?'':'<td><span class="nowrap">'+price+'</span></td>')+amount(Number.isSafeInteger(row.amount)?row.amount/100:null)+
+    '<td>'+(edit?'<div class="row-actions">'+edit+'</div>':'')+'</td></tr>';
+  }).join('');
+  const rebate=discount>0?'<tr><td>Скидка</td><td>—</td>'+(simple?'':'<td>—</td>')+amount(-discount)+'<td></td></tr>':'';
+  return '<div class="table-scroll"><table><thead><tr>'+labels.map(label=>'<th scope="col">'+label+'</th>').join('')+
+   '</tr></thead><tbody>'+body+rebate+'</tbody></table></div>';
+ }
+ function siteCost(d){
+  const c=d.siteCost,q=d.siteQuote;
+  const title='<strong class="panel-total">'+rub(c.total)+'</strong>';
+  const note=c.invalid?'Проверьте смету в полном редакторе.':c.incomplete?'Себестоимость неполная. Проверьте закупочные цены.':
+   'Материалы, монтаж и остальные затраты по заказу';
+  const group=(name,rows,key,empty)=>'<div class="subsection-title">'+name+'</div>'+
+   sitePricingRows(rows,false,'native-cost-'+key,empty);
+  const contents=group('Материалы',c.materials,'materials','Материалы появятся после добавления замеров и комплектации.')+
+   group('Монтаж',c.labour,'labour','Монтаж пока не рассчитан.')+
+   group('Прочие затраты',c.extras,'other','Прочих затрат пока нет.')+
+   (c.unassigned.length?group('Без категории',c.unassigned,'other',''):'')+
+   (c.checkStock?'<div class="empty">Проверьте складские остатки.</div>':'');
+  const edit=c.pricing?pencil('native-pricing','Изменить цену и маржу'):'';
+  const stats=[['Цена под ключ',rub(q.total)],['Маржа',Number.isFinite(c.margin)?f(c.margin)+'% · '+rub(c.profit):'—'],
+   ['Цена за погонный метр',rub(q.perMetre)],['Цена за конструкцию',rub(q.perOpening)]];
+  const fields='<div class="project-fields money-fields">'+stats.map(([label,value])=>
+   '<div><small>'+label+'</small><strong>'+value+'</strong></div>').join('')+'</div>';
+  return '<div class="section-stack">'+panel('Себестоимость',note,title,contents)+
+   panel('Цена и маржа',[q.basis,c.vat?'НДС в цене '+rub(c.vat):''].filter(Boolean).join(' · '),edit,fields)+
+   '<div class="row-actions">'+button('native-cost-other',icon('Ruler')+'Полный расчёт','button secondary small')+'</div></div>';
+ }
+ function siteQuote(d){
+  const q=d.siteQuote;
+  const options=[['simple','Простое'],['extended','Расширенное']];
+  const mode=q.mode&&q.switchable.length?'<select data-site-quote-mode aria-label="Формат коммерческого предложения"'+
+   (q.switchable.some((enabled,i)=>enabled&&options[i][0]!==q.mode)?'':' disabled')+'>'+
+   options.map(([key,label],i)=>'<option value="'+key+'"'+(key===q.mode?' selected':'')+(q.switchable[i]?'':' disabled')+'>'+label+'</option>').join('')+'</select>':'';
+  const head='<div class="row-actions">'+mode+(q.document?button('native-quote-doc',icon('FileText')+'Сформировать','button primary small'):'')+'</div>';
+  const add=q.add||q.create?button('native-quote-add',icon('Plus')+(q.create?(q.rows.length?'Новая редакция КП':'Создать КП'):'Добавить строку'),'button secondary small'):'';
+  const edit=q.pricing?pencil('native-pricing','Изменить цену и маржу'):'';
+  const actions=add||edit?'<div class="subsection-title with-action">Позиции КП<div class="row-actions">'+add+edit+'</div></div>':'';
+  const note=[d.party,d.number,q.basis,Number.isFinite(q.approved)?'Утверждено по КП №'+q.version+' · '+rub(q.approved):''].filter(Boolean).join(' · ');
+  const empty=q.invalid?'Проверьте позиции и условия КП.':q.total!=null?'Сохранён только итог КП.':'Добавьте замеры или позицию КП.';
+  const lines=sitePricingRows(q.rows,q.mode==='simple','native-quote',empty,q.discount);
+  const total='<div class="quote-total"><span>Итого по заказу</span><strong>'+rub(q.total)+'</strong></div>';
+  return panel('Коммерческое предложение',note,head,actions+lines+total)+
+   '<div class="row-actions below">'+button('native-quote',icon('FileText')+'Полный редактор КП','button secondary small')+'</div>';
+ }
+
+function siteAssetTable(headers,body){
+ return '<div class="table-scroll"><table><thead><tr>'+
+  headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+
+  '</tr></thead><tbody>'+body+'</tbody></table></div>';
+}
+function siteAssetQty(n,unit){
+ return Number.isFinite(n)?esc(n.toLocaleString('ru-RU',{maximumFractionDigits:12}))+' '+esc(unit):'—';
+}
+function siteAssetPrice(n){
+ return '<span class="nowrap">'+esc(rub(n))+'</span>';
+}
+function siteAssetNote(text){
+ return '<div class="banner warning">'+icon('AlertTriangle',18)+'<span>'+esc(text)+'</span></div>';
+}
+function siteMaterials(d){
+ const a=d.siteAssets;
+ const action=(key,text,style='button secondary small',attr='')=>button('native-'+key,text,style,attr);
+ const buttons=a.editable?'<div class="row-actions">'+
+  (a.canAdd?action('materials-add',icon('Plus')+'Добавить'):'')+
+  (a.canLink?action('materials-link','Связать со складом'):'')+
+  action('supply-create',icon('ShoppingCart')+' Сформировать закупку','button primary small',
+   a.shortages&&a.canProcure&&!a.stockError?'':'disabled')+'</div>':'';
+ const warnings=(a.stockError?siteAssetNote('Проверьте план и складской журнал.'):
+  (a.shortages?siteAssetNote('Дефицит · '+a.shortages+' поз. Откройте строку, чтобы проверить план, склад и поступления.'):'')+
+  (a.unlinked?siteAssetNote('Нет связи со складом · '+a.unlinked+' поз. Проверьте материал и единицу измерения.'):''));
+ const lines=a.rows.map((r,i)=>{
+  const qty=n=>siteAssetQty(n,r.unit);
+  const label=esc('Редактировать '+r.name);
+  const edit=a.editable&&r.editable?action('materials-edit',icon('Pencil',16),'icon-btn',
+   'data-index="'+i+'" aria-label="'+label+'" title="'+label+'"'):'';
+  const stock='<small>'+(r.direct?'На заказе ':'На складе ')+qty(r.stock)+' · Списано '+qty(r.spent)+
+   (r.direct?' · Покупка на заказ':'')+'</small>'+
+   (r.incoming>0?'<small>В заявках ожидается '+qty(r.incoming)+'</small>':'');
+  const detail=r.unlinked||r.reason?'<small>'+esc(r.reason||'Проверьте связь со складом')+'</small>':stock;
+  return '<tr><td><details class="material-details"><summary'+(r.shortage||r.unlinked?' class="danger"':'')+'>'+
+   esc(r.name)+'</summary>'+detail+'</details></td><td>'+qty(r.qty)+
+   (r.shortage?'<small class="danger">'+(r.shared?'Общий дефицит ':'−')+siteAssetQty(r.shortage,r.shortageUnit)+'</small>':'')+
+   '</td><td>'+siteAssetPrice(r.price)+'</td><td>'+siteAssetPrice(r.amount)+'</td><td>'+edit+'</td></tr>';
+ }).join('');
+ const empty=a.manual?'Ручная ведомость доступна в составе материалов. В смету она автоматически не включается.':
+  'Материалы появятся после замеров. Дополнительную позицию можно выбрать из справочника.';
+ const plan=lines?siteAssetTable(['Материал','Количество','Цена','Сумма',''],lines):
+  '<div class="empty">'+esc(a.stockError?'План материалов недоступен.':empty)+'</div>';
+ const requests=a.purchases.map(p=>{
+  const body=p.lines.map(r=>{
+   const qty=n=>siteAssetQty(n,r.unit);
+   const link=action('supply-receipt',r.pending&&!d.locked?'Приёмка':'Открыть','button secondary small',
+    'data-index="'+r.index+'"');
+   return '<tr><td>'+esc(r.name)+'</td><td>'+qty(r.qty)+'</td><td>'+qty(r.received)+
+    (r.returned>0?'<small>Возврат '+qty(r.returned)+'</small>':'')+'</td><td>'+siteAssetPrice(r.price)+
+    (r.discount>0?'<small>Скидка '+esc(rub(r.discount))+'</small>':'')+'</td><td>'+link+'</td></tr>';
+  }).join('');
+  return '<details class="tree-group" open><summary>'+icon('ChevronDown',16)+'<strong>'+
+   esc([p.supplier,date(p.date)].filter(Boolean).join(' · '))+'</strong><span>'+esc(rub(p.total))+
+   '</span></summary><div class="tree-body">'+siteAssetTable(['Материал','Заказано','Принято','Цена',''],body)+'</div></details>';
+ }).join('');
+ const orders=(a.purchaseError?siteAssetNote('Проверьте складской журнал и данные о поступлениях.'):'')+
+  (requests?'<div class="tree-root">'+requests+'</div>':a.purchaseError?'':'<div class="empty">Заявок пока нет.</div>');
+ return '<div class="section-stack">'+
+  panel('Материалы заказа','План рассчитан по замерам, количеству конструкций и нормам справочника.',buttons,warnings+plan)+
+  panel('Заявки поставщикам','Заявку можно сформировать по дефициту, распечатать и принимать частями.','',orders)+
+  '<div class="row-actions">'+action('materials','Состав и цены')+action('supply','Закупки и поступления')+'</div></div>';
+}
+function siteDocs(d){
+ const a=d.siteAssets,docs=a.documents;
+ const kinds=[
+  ['КП · Простое','Позиции и итог для заказчика','FileText'],
+  ['КП · Расширенное','Единицы, количества и продажные цены','ClipboardList'],
+  ['Счёт на оплату','Строки КП для переноса в Excel','CreditCard'],
+  ['Заявка на закупку','Потребность по текущему плану','ShoppingCart'],
+  ['Задание монтажникам','Проёмы, размеры и комплектация','Ruler'],
+  ['Задание бухгалтеру','Платежи, начисления и зарплата','FileText'],
+  ['Задание на ламинацию','Размеры и площадь ламинируемых деталей','Boxes'],
+  ['Отчёт по заказу','Экономика и выполнение работ','Activity']
+ ];
+ const action=(key,index,label,cls='button secondary small')=>button('native-docs-'+key,label,cls,'data-index="'+index+'"');
+ const tiles=kinds.map(([title,note,symbol],i)=>action('tile',i,
+  '<span class="metric-icon blue">'+icon(symbol,19)+'</span><span><strong>'+esc(title)+'</strong><small>'+
+  esc(i>=4&&!docs.some(q=>q.version!=='legacy'&&q.canExport)?'Нужна зафиксированная версия КП':note)+'</small></span>'+icon('Plus',16),'doc-tile')).join('');
+ const download=i=>action('download',i,icon('ArrowDownToLine',16)+' Скачать');
+ const list=docs.map((q,i)=>{
+  const title=q.canExport?action('version',i,esc(q.title),'text-button'):esc(q.title);
+  const kind=q.mode==='simple'?'Простое КП':q.mode==='extended'?'Расширенное КП':'Сохранённое КП';
+  return '<tr><td>'+title+'<small>'+esc(kind+' · '+rub(q.total))+'</small></td><td>'+esc(date(q.date)||'—')+
+   '</td><td>'+(q.canExport?download(i):'Нет строк для PDF')+'</td></tr>';
+ }).join('');
+ const history=(a.docError?siteAssetNote('Проверьте ранее сохранённое КП.'):'')+
+  (list?siteAssetTable(['Документ','Дата',''],list):'<div class="empty">Зафиксированные версии КП появятся здесь.</div>');
+ let preview='';
+ const q=docs[0];
+ if(q?.rows?.length){
+  const simple=q.mode==='simple';
+  const rows=q.rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+siteAssetQty(r.qty,r.unit)+'</td>'+
+   (simple?'':'<td>'+siteAssetPrice(r.price)+'</td>')+'<td>'+siteAssetPrice(r.amount)+'</td></tr>').join('')+
+   (q.discount?'<tr><td>Скидка</td><td>—</td>'+(simple?'':'<td>—</td>')+'<td>'+siteAssetPrice(-q.discount)+'</td></tr>':'');
+  const buttons='<div class="row-actions no-print">'+download(0)+action('version',0,icon('ArrowDownToLine',16)+' Просмотр PDF','button primary small')+'</div>';
+  preview='<div class="printable-section">'+panel(esc(q.title),'',buttons,
+   '<div class="doc-subtitle">'+esc(q.project)+'</div>'+
+   siteAssetTable(simple?['Позиция','Количество','Сумма']:['Позиция','Количество','Цена','Сумма'],rows)+
+   '<div class="quote-total"><strong>Итого '+esc(rub(q.total))+'</strong></div>')+'</div>';
+ }
+ return '<div class="section-stack">'+panel('Сформировать документ','','','<div class="doc-grid">'+tiles+'</div>')+
+  panel('Документы заказа','',button('native-docs','Все документы и PDF','button secondary small'),history)+preview+'</div>';
+}
+
  function mount(host,callbacks){
   const shadow=host.attachShadow({mode:'open'});
-  let data,entries=[],picked=0,current='overview';
+  let data,entries=[],picked=0,current='overview',shown='';
   const find=s=>shadow.querySelector(s);
   const style=document.createElement('style');style.textContent=css;shadow.append(style);
   const shell=document.createElement('div');shell.className='shell';shadow.append(shell);
@@ -402,12 +618,12 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    const info=panel('Объект и заказчик','',d.locked?'':pencil('passport','Редактировать реквизиты заказа'),
     '<div class="project-fields">'+[['Заказчик',d.party],['Начало',date(d.start)],['Примечание',d.note]].map(([k,v])=>'<div><small>'+k+'</small><strong>'+esc(v||'—')+'</strong></div>').join('')+'</div>','below');
    return `<div class="overview-grid">${sketch}<div class="right-stack">${progress}${log}</div></div>${info}
-    <div class="row-actions below">${button('measure',icon('Ruler')+'Замеры и раскрой')+(!d.archived?button('kit','Эскизы и комплектация'):'')+button('passport','Данные заказа')+button('children','Подпроекты · '+d.children)}</div>`;
+    <div class="row-actions below">${button('measure',icon('Ruler')+'Замеры и раскрой')+(!d.archived?button('kit','Эскизы и комплектация'):'')+button('photos','Фото проёмов')+button('passport','Данные заказа')+button('children','Подпроекты · '+d.children)}</div>`;
   }
   function render(next){
    if(data?.id!==next.id||next.fresh)picked=0;
    shell.classList.remove('menu-open');
-   data=next;entries=catalogue(data);if(!entries[picked])picked=0;
+   shown='';data=next;entries=catalogue(data);if(!entries[picked])picked=0;
    const d=data;
    const menu=nav.map(([key,title,name])=>button(key,icon(name,19)+'<span>'+title+'</span>'+(key==='orders'?'<span class="nav-dot"></span>':''),key==='orders'?'chosen':'')).join('');
    const meta=[d.address&&icon('MapPin',16)+' '+esc(d.address),date(d.due)&&icon('CalendarDays',16)+' '+esc(d.dueTitle)+' '+date(d.due),esc(d.crew)].filter(Boolean);
@@ -430,15 +646,31 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
       metric('BarChart3','green',d.actual?'Фактическая маржа':'Плановая маржа',Number.isFinite(d.rate)?f(Math.round(d.rate*10)/10)+'%':'—',d.incomplete?'Неполная себестоимость':rub(d.profit)+' прибыли')+
       metric('CreditCard','amber','К получению',rub(d.receivable),rub(d.received)+' получено'+(d.group?' по проекту':''))}</div>
     <nav class="tabs" role="tablist" aria-label="Карточка заказа">${tabs.map(([key,title,symbol])=>button(key,icon(symbol)+title,'','role="tab" aria-selected="false"')).join('')}</nav>
-    <div class="site-overview" role="tabpanel" aria-label="Обзор">${overview()}</div><slot name="workspace"></slot>
+    <div class="site-overview" role="tabpanel" aria-label="Обзор">${overview()}</div><div class="site-page" role="tabpanel" hidden></div><div class="site-editor-back" hidden></div><slot name="workspace"></slot>
     </main></div>`;
    paintSketch();
   }
-  function sync(view,part,dirty){
+  function sync(view,part,dirty,wanted,returnTo){
    if(!data)return;
    current=({calculation:'calculator',supply:'materials',transactions:'finance',analysis:'finance',measure:'calculator',costs:'calculator'})[view]||view;
    if(view==='calculator'&&part==='quote')current='quote';
    find('.site-overview').hidden=current!=='overview';
+   const page=find('.site-page'),back=find('.site-editor-back');
+   const pages={calculator:data.siteCost&&siteCost,quote:data.siteQuote&&siteQuote,finance:data.finance&&siteFinance,
+    docs:data.siteAssets&&siteDocs,materials:data.siteAssets&&siteMaterials};
+   const tab=key=>tabs.find(([name])=>name===key)?.[1];
+   const display=wanted&&Object.hasOwn(pages,wanted)&&pages[wanted]&&current===wanted?wanted:'';
+   if(shown!==display){
+    page.innerHTML=display?pages[display](data):'';
+    page.setAttribute('aria-label',tab(display)||'');
+    shown=display;
+   }
+   page.hidden=!display;
+   back.hidden=!returnTo||!!display||current==='overview'||!tab(returnTo);
+   if(!back.hidden&&back.dataset.return!==returnTo){
+    back.dataset.return=returnTo;
+    back.innerHTML=button(returnTo,icon('ChevronLeft')+'Вернуться · '+esc(tab(returnTo)),'back-link');
+   }
    find('.save-state').textContent=dirty?'Не сохранено':'Данные сохранены';
    find('.saved>span').classList.toggle('online',!dirty);
    for(const node of shadow.querySelectorAll('.tabs button')){
@@ -451,12 +683,18 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
       rail.scrollLeft=current==='overview'?0:node.offsetLeft-(rail.clientWidth-node.offsetWidth)/2;
     }else node.removeAttribute('aria-current');
    }
+   return !!display;
   }
   function menu(open){
    find('.sidebar').classList.toggle('open',open);shell.classList.toggle('menu-open',open);
    find('.menu-toggle').setAttribute('aria-expanded',String(open));
    if(open)find('.brand').focus({preventScroll:true});
   }
+  shadow.addEventListener('change',e=>{
+   const node=e.target;
+   if(node.matches('[data-site-filter]'))find('[data-site-tree]').innerHTML=siteTransactions(data,node.value);
+   if(node.matches('select[data-site-quote-mode]')&&callbacks.allowed('native-quote'))callbacks.go('native-quote',node);
+  });
   shadow.addEventListener('keydown',e=>{
    if(e.key==='Escape'&&shell.classList.contains('menu-open')){menu(false);find('.menu-toggle').focus();return;}
    if(e.target.getAttribute('role')!=='tab')return;
@@ -481,9 +719,73 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
     if(entry&&!data.locked&&String(entry.owner)===String(data.id))data.gallery.edit(entry);
     return;
    }
-   callbacks.go(key);
+   callbacks.go(key,node);
   });
   return {render,sync,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
  }
- root.OtOrderSite={mount,count,f,rub};
+  // Native controls stay in the document (including search, the order tree,
+ // import and the updater). Only the layout around them is new.
+ function siteOrders(host,go){
+  const shadow=host.attachShadow({mode:'open'});
+  const find=s=>shadow.querySelector(s);
+  const style=document.createElement('style');style.textContent=css+
+   '.site-list .page-heading p{margin-bottom:0}.site-list .table-scroll{overscroll-behavior-x:contain}'+
+   '.site-list .list-tools{display:flex;align-items:start;gap:8px;flex-wrap:wrap;margin-top:12px}'+
+   '.site-list .list-note{padding:0 17px 12px;color:#526985;font-size:.81rem}'+
+   '.site-list .list-top{min-height:56px;height:auto;gap:6px;padding-inline:12px;flex-wrap:wrap}'+
+   '.site-list .breadcrumb{font-size:.875rem;gap:5px}.site-list .main-content{padding-bottom:100px}'+
+   '.site-list .sidebar{z-index:9100}.site-list .nav-scrim{z-index:9090}'+
+   '.site-list .filter{min-height:35px}.site-list .list-top .top-actions{margin-left:auto}'+
+   '@media(min-width:866px){.site-list .list-top{min-height:65px;padding-inline:25px}}';
+  const shell=document.createElement('div');shell.className='shell site-list';
+  const menuItems=nav.map(([key,title,symbol])=>button(key,icon(symbol,19)+'<span>'+(key==='classic'?'Все инструменты':title)+'</span>'+(key==='orders'?'<span class="nav-dot"></span>':''),key==='orders'?'chosen':'')).join('');
+  const create=icon('Plus',18)+' Новый заказ';
+  shell.innerHTML=`<button class="nav-scrim" data-site-action="close" aria-label="Закрыть меню"></button>
+   <aside class="sidebar"><button data-site-action="orders" class="brand" aria-label="ОТКОС31, заказы"><span class="brand-icon">${icon('Grid2X2',21)}</span><span>ОТКОС<span class="brand-blue">31</span><small>Управление заказами</small></span></button>
+    ${button('new',create,'button primary sidebar-add')}
+    <div class="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav class="main-nav" aria-label="Разделы">${menuItems}</nav>
+    <div class="side-bottom"><div class="workspace-badge"><span class="workspace-icon">${icon('Settings2',19)}</span><div><strong>Рабочее пространство</strong><small>ОТКОС31</small></div></div></div></aside>
+   <div class="surface">
+    <header class="topbar list-top"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')}<strong>Заказы</strong></div>
+     <div class="top-actions"><slot name="release"></slot></div></header>
+    <main class="main-content">
+     <div class="page-heading"><div><h1>Заказы</h1><p>Замеры, монтаж и закрытые заказы</p></div>${button('new',create,'button primary')}</div>
+     <section class="panel"><div class="panel-head"><div><h2>Журнал заказов</h2></div><slot name="search"></slot></div>
+      <div class="filter-row" role="group" aria-label="Статус заказа"></div><div class="list-note" hidden></div>
+      <div class="table-scroll"><slot name="tree"></slot></div>
+     </section>
+     <div class="list-tools">${button('classic',icon('Settings2')+' Все инструменты','button secondary small')}<slot name="actions"></slot></div>
+     <slot name="sample"></slot><slot name="totals"></slot>
+    </main></div><slot name="season"></slot>`;
+  shadow.append(style,shell);
+  function menu(on){
+   shell.classList.toggle('menu-open',on);
+   find('.sidebar').classList.toggle('open',on);
+   find('.menu-toggle').setAttribute('aria-expanded',String(on));
+   if(on)find('.brand').focus({preventScroll:true});
+  }
+  shadow.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&shell.classList.contains('menu-open')){menu(false);find('.menu-toggle').focus();}
+  });
+  shadow.addEventListener('click',e=>{
+   const node=e.target.closest?.('[data-site-action]');if(!node)return;
+   const key=node.dataset.siteAction;
+   if(key==='menu'){menu(true);return;}
+   menu(false);
+   if(key==='orders'||key==='close'){find('.menu-toggle').focus({preventScroll:true});return;}
+   go(key,node.dataset.filter);
+  });
+  // Only decorate buttons already emitted by the filtered order tree.
+  const filters=[['all','Все'],['Новый замер','Новый замер'],['measure','Замеры'],['В работе','В работе'],['Исполнено','Выполнено'],['Закрыто','Закрыто'],['Отказ','Отказ']];
+  function sync(selected,caption,note){
+   const list=filters.some(([key])=>key===selected)?filters:filters.concat([[selected,caption]]);
+   const focused=shadow.activeElement?.dataset.filter;
+   find('.filter-row').innerHTML=list.map(([key,name])=>button('filter',esc(name),key===selected?'filter selected':'filter','aria-pressed="'+(key===selected)+'" data-filter="'+esc(key)+'"')).join('');
+   if(focused)Array.from(find('.filter-row').children).find(n=>n.dataset.filter===focused)?.focus({preventScroll:true});
+   const info=find('.list-note');info.hidden=!note;info.textContent=note;
+  }
+  return {sync,focus:()=>find('.main-content [data-site-action="classic"]').focus({preventScroll:true})};
+ }
+
+ root.OtOrderSite={mount,count,f,rub,orders:siteOrders};
 })(window);

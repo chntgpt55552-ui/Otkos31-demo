@@ -45,7 +45,8 @@ test('DEV-006 · site tabs and quick quote use the mounted order editors',async(
  for(const name of [...tabs.slice(1),tabs[0]]){
   await card.getByRole('tab',{name,exact:true}).click();
   await expect(card.locator('.tabs .current')).toHaveText(name);
-  if(name!=='Обзор')await expect(card.locator('#oc-tab-content')).toBeVisible();
+  if(name==='Ход работ')await expect(card.locator('#oc-progress')).toBeVisible();
+  else if(name!=='Обзор')await expect(card.locator('.site-page')).toBeVisible();
  }
  await button(card,'Проём 02').click();
  await button(card,'Редактировать замер').click();

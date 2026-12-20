@@ -250,6 +250,8 @@ test('photos: standalone phone preview uses isolated attachments on the same ori
 
 test('photos: real order card and backup panel integrate without writing orders or the journal',async({page})=>{
  const fixture=require('./fixtures/calc-ui-r04.json'),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ // The isolated photo server has its own origin. Retain the R06 regression.
+ await page.addInitScript(()=>localStorage.setItem('ot_order_layout_v1','classic'));
  await page.setViewportSize({width:320,height:844});
  await page.addInitScript(([k,db])=>{if(localStorage.getItem(k)===null)localStorage.setItem(k,JSON.stringify(db));},[key,fixture]);
  await page.goto(home+'app/');
