@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.56';
+window.otVersion = '127-preview31.50.57';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2570,7 +2570,7 @@ function otSiteSync(){
  const showing=otSite.sync(view,sheet.dataset.calculatorPart,edited||otHasPendingWork(),root.dataset.sitePage,root.dataset.siteReturn);
  if(!showing)delete root.dataset.sitePage;
 }
-let otSiteLeaving=false;
+let otSiteLeaving=false,otSiteJournalAction=null;
 async function otSiteExit(key){
  if(otSiteLeaving)return;
  otSiteLeaving=true;
@@ -2583,7 +2583,11 @@ async function otSiteExit(key){
   }
   if($('orders-screen').hidden)return;
   if(key==='new')$('ot-create-measure').click();
-  if(key==='stock'||key==='directories')otNavigation.open('module',{id:key});
+  else if(['stock','directories','transactions','analysis'].includes(key)){
+   // Sidebar entries are workspace-level destinations, as on the Site.
+   // Dispatch through the same existing journal navigation, not a local tab.
+   otSiteJournalAction?.(key);
+  }
  }finally{otSiteLeaving=false;}
 }
 const otSitePanels=new Set(['calculator','quote','finance','materials','docs']);
@@ -2965,6 +2969,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  back.id='ot-site-journal-back';back.type='button';back.hidden=true;back.textContent='Журнал заказов';
  const host=document.createElement('div');host.id='ot-site-orders';host.hidden=true;
  const ui=factory(host,onAction);
+ otSiteJournalAction=onAction;
  let tools=false,mounted=false,enabled=otSiteEnabled;
  function onAction(key,status){
   if(key==='filter'){
@@ -3076,7 +3081,7 @@ function otSiteGo(key,node){
   if(otHasPendingWork()&&!otConfirmProgressLeave())return;
   return otSiteNative(key,node,card,sheet);
  }
- if(['orders','stock','directories','new'].includes(key))return otSiteExit(key);
+ if(['orders','stock','directories','transactions','analysis','new'].includes(key))return otSiteExit(key);
  if(key==='classic')return otLayoutChange(false);
  if(key==='status')return $('oc-status').click();
  if(key==='add')return $('oc-add-window').click();
@@ -15246,4 +15251,34 @@ body:has(#ot-order-card.open.site-card) #az-modal :is(input:not([type=checkbox],
 body:has(#ot-order-card.open.site-card) #az-modal :is(.az-muted,small,.az-form-card span,.az-form-card strong){color:#526680!important}
 body:has(#ot-order-card.open.site-card) #az-modal :is(#az-modal-save-top,#az-save,.az-modal-tabs button.active,.az-modal-tabs button.az-active){color:white!important;background:#2458e8!important}
 body:has(#ot-order-card.open.site-card) #az-modal :is(#az-error,.az-red,[role=alert]){color:#ad253c!important}
+</style>
+
+<style id="site-order-commercial-dialogs">
+/* Same surface, field and action tokens as otkos31-orders v1. The native
+   dialogs retain their own grids, validation, focus, document and submit code. */
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog){
+ color-scheme:light;background:#fff!important;color:#142138!important;
+ border:1px solid #e0e7f1!important;border-radius:13px!important;
+ box-shadow:0 25px 80px #0718305a;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif
+}
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog)::backdrop{background:#08172d73}
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is(small,label){color:#607088}
+body:has(#ot-order-card.open.site-card) dialog.r05-supply label.r05-include{color:#142138}
+body:has(#ot-order-card.open.site-card) dialog.r05-supply :is(footer,.r05-request-line){background:#fff;border-color:#e0e7f1}
+body:has(#ot-order-card.open.site-card) dialog.r05-supply input[type=checkbox]{accent-color:#2458e8}
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is(input:not([type=checkbox],[type=radio]),select,textarea){
+ color:#142138;background:#fff;border:1px solid #dce5f1;border-radius:7px;caret-color:#184abf
+}
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) button{
+ background:#fff;color:#263953;border:1px solid #dbe4f0;border-radius:8px;min-height:44px
+}
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is(.r05-submit,.r06-copy-lines,form button[type=submit],.r05-q-switch button:last-child){
+ background:#2458e8;color:#fff;border-color:#2458e8
+}
+body:has(#ot-order-card.open.site-card) dialog.r05-q-dialog .r05-q-switch{background:#f2f5fa}
+body:has(#ot-order-card.open.site-card) dialog.r05-q-dialog .r05-q-document{background:#fff;border:1px solid #e0e7f1;color:#142138}
+body:has(#ot-order-card.open.site-card) dialog.r06-add-sale output{color:#137653}
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is([role=alert],.r05-q-error){color:#ad253c}
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) button:disabled{opacity:.57;cursor:default}
+body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is(button,input,select,summary):focus-visible{outline:2px solid #2966ec;outline-offset:3px}
 </style>

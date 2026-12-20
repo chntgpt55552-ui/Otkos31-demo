@@ -377,6 +377,15 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
     ${sill?'<text x="103" y="209" text-anchor="middle" class="drawing-note">Подоконник · '+f(sill.depth)+' мм</text>':''}
     <text x="221" y="142" class="drawing-note">${f(depth)} мм</text></g></svg>`;
  }
+ // Keep the selected drawing tied to its source, never its position in a list.
+ function openingKey(entry){
+  if(!entry)return null;
+  const row=entry.row;
+  return JSON.stringify([String(entry.owner??''),entry.sill?'sill':'opening',
+   String(row.id??entry.id??row.label??''),entry.sill?row.material:null,
+   entry.sill?row.length:null,entry.sill?row.depth:null,
+   Array.isArray(row.copyNos)?[...row.copyNos].sort((a,b)=>a-b):null]);
+ }
  function catalogue(data){
   const linked=new Set(),entries=data.gallery.entries;
   const windows=entries.filter(e=>!e.sill).map((e,i)=>{
@@ -621,9 +630,12 @@ function siteDocs(d){
     <div class="row-actions below">${button('measure',icon('Ruler')+'Замеры и раскрой')+(!d.archived?button('kit','Эскизы и комплектация'):'')+button('photos','Фото проёмов')+button('passport','Данные заказа')+button('children','Подпроекты · '+d.children)}</div>`;
   }
   function render(next){
-   if(data?.id!==next.id||next.fresh)picked=0;
+   const previous=data?.id===next.id&&!next.fresh?openingKey(entries[picked]):null;
    shell.classList.remove('menu-open');
-   shown='';data=next;entries=catalogue(data);if(!entries[picked])picked=0;
+   shown='';data=next;entries=catalogue(data);
+   const matches=previous===null?[]:entries.map((entry,i)=>openingKey(entry)===previous?i:-1).filter(i=>i>=0);
+   // If a group was removed or cannot be identified uniquely, choose the first.
+   picked=matches.length===1?matches[0]:0;
    const d=data;
    const menu=nav.map(([key,title,name])=>button(key,icon(name,19)+'<span>'+title+'</span>'+(key==='orders'?'<span class="nav-dot"></span>':''),key==='orders'?'chosen':'')).join('');
    const meta=[d.address&&icon('MapPin',16)+' '+esc(d.address),date(d.due)&&icon('CalendarDays',16)+' '+esc(d.dueTitle)+' '+date(d.due),esc(d.crew)].filter(Boolean);
@@ -776,7 +788,7 @@ function siteDocs(d){
    go(key,node.dataset.filter);
   });
   // Only decorate buttons already emitted by the filtered order tree.
-  const filters=[['all','Все'],['Новый замер','Новый замер'],['measure','Замеры'],['В работе','В работе'],['Исполнено','Выполнено'],['Закрыто','Закрыто'],['Отказ','Отказ']];
+  const filters=[['all','Все'],['Новый замер','Новый замер'],['measure','Замеры'],['В работе','В работе'],['Исполнено','Выполнено (принято)'],['Закрыто','Закрыто'],['Отказ','Отказ']];
   function sync(selected,caption,note){
    const list=filters.some(([key])=>key===selected)?filters:filters.concat([[selected,caption]]);
    const focused=shadow.activeElement?.dataset.filter;

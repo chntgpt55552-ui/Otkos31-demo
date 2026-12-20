@@ -104,7 +104,10 @@ test('DEV-006 · pencils open corresponding original inputs and quote preview',a
  await expect(card.getByRole('textbox',{name:'Количество, п.м · F-профиль',exact:true})).toBeFocused();
  await button(card,'Открыть КП').click();
  await button(card,'Сформировать').click();
- await expect(page.getByRole('dialog',{name:'КП для клиента'})).toBeVisible();
+ const preview=page.getByRole('dialog',{name:'КП для клиента'});
+ await expect(preview).toBeVisible();
+ await expect(preview).toHaveCSS('background-color','rgb(255, 255, 255)');
+ await expect(preview.getByRole('button',{name:'Скачать PDF'})).toHaveCSS('background-color','rgb(36, 88, 232)');
  expect(await read(page)).toEqual(before);
 });
 test('DEV-006 · new order card exposes the existing photo controls without a database change',async({page})=>{
@@ -116,5 +119,51 @@ test('DEV-006 · new order card exposes the existing photo controls without a da
  await expect(card.locator('#oc-photos [data-order-photos]')).toBeVisible();
  await tab(card,'Расчёт');
  await expect(card.locator('#oc-photos')).toBeHidden();
+ expect(await read(page)).toEqual(before);
+});
+
+test('DEV-006 · sidebar opens the workspace transaction journal, not the current order tab',async({page})=>{
+ const row=await start(page,390),before=await read(page);
+ await row.click();
+ const card=page.locator('#ot-order-card');
+ await button(card,'Меню').click();
+ await button(card,'Транзакции').click();
+ await expect(card).toBeHidden();
+ await expect(page.locator('#ot-module-nav [data-module="finance"]')).toHaveAttribute('aria-current','true');
+ await expect(page.locator('#ot-module-page')).toBeVisible();
+ expect(await read(page)).toEqual(before);
+});
+test('DEV-006 · global navigation respects a pending work entry',async({page})=>{
+ const row=await start(page,390),before=await read(page);
+ await row.click();
+ const card=page.locator('#ot-order-card');
+ await tab(card,'Ход работ');
+ const fact=card.getByRole('textbox',{name:'Факт за период · Гостиная · шт.',exact:true});
+ await fact.fill('1');
+ await button(card,'Меню').click();
+ page.once('dialog',dialog=>dialog.dismiss());
+ await button(card,'Транзакции').click();
+ await expect(card).toBeVisible();
+ await expect(fact).toHaveValue('1');
+ await fact.fill('');
+ expect(await read(page)).toEqual(before);
+});
+test('DEV-006 · selected drawing follows the source opening on redraw, not the row index',async({page})=>{
+ const row=await start(page,390),before=await read(page);
+ await row.click();
+ const card=page.locator('#ot-order-card');
+ await button(card,'Проём 02').click();
+ await expect(card.locator('.blueprint svg')).toHaveAttribute('aria-label',/1260.*1420/);
+ // Reorder only the real card projection: this is not a database write or a second model.
+ await page.evaluate(()=>{
+  const model=document.getElementById('ot-order-card').siteModel;
+  const entries=[...model.gallery.entries];
+  [entries[0],entries[1]]=[entries[1],entries[0]];
+  otSite.render({...model,fresh:false,gallery:{...model.gallery,entries}});
+  otSiteSync();
+ });
+ await expect(card.locator('.sketch-top strong')).toContainText('Спальня');
+ await expect(card.locator('.blueprint svg')).toHaveAttribute('aria-label',/1260.*1420/);
+ await expect(card.locator('.opening-tabs .active')).toHaveText('Проём 01');
  expect(await read(page)).toEqual(before);
 });
