@@ -4,7 +4,8 @@ const reference=require('./fixtures/site-card-55.json');
 const url='http://127.0.0.1:8080/';
 const preference='ot_ui_theme_v1';
 const orders='#ot-site-orders #ot-release-label',card='#ot-site-host',modules='#ot-site-module-shell';
-const white='rgb(255, 255, 255)',panel='rgb(23, 34, 53)';
+const white='rgb(255, 255, 255)',graphite='rgb(19, 23, 24)',panel='rgb(27, 34, 35)';
+const gold='rgb(237, 196, 130)',onGold='rgb(23, 23, 23)';
 const toggle=(page,host)=>page.locator(host+' [data-ot-theme-toggle]');
 const saved=page=>page.evaluate(key=>localStorage.getItem(key),preference);
 const read=page=>page.evaluate(()=>({
@@ -50,7 +51,7 @@ for(const width of [320,390,1280]){
   await page.locator('#ot-module-nav [data-module="stock"]').click();
   const workspace=page.locator('#ot-module-page'),stock=workspace.locator('[data-stock-balances]');
   await theme(page,modules,'dark');
-  await expect(workspace).toHaveCSS('background-color','rgb(14, 22, 36)');
+  await expect(workspace).toHaveCSS('background-color',graphite);
   await expect(stock).toHaveCSS('background-color',panel);
   const search=workspace.getByLabel('Поиск материала');
   await search.fill('панель');
@@ -62,6 +63,25 @@ for(const width of [320,390,1280]){
   expect(await read(page)).toEqual(before);expect(errors).toEqual([]);
  });
 }
+test('DEV-006 · graphite and gold apply only to the dark order card',async({page})=>{
+ await start(page,390);
+ await page.locator('[data-orders-open="training-1024"]').click();
+ const order=page.locator(card);
+ const action=order.getByRole('button',{name:'Сменить статус',exact:true});
+ const quote=order.getByRole('button',{name:'Открыть КП',exact:true});
+ const gain=order.locator('.metric>strong').filter({hasText:'43,1%'});
+ for(const mode of ['dark','light']){
+  await toggle(page,card).tap();
+  await theme(page,card,mode);
+  const dark=mode==='dark';
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content',dark?'#131718':'#ffffff');
+  await expect(order).toHaveCSS('background-color',dark?graphite:'rgb(242, 245, 250)');
+  await expect(action).toHaveCSS('background-color',dark?gold:'rgb(36, 88, 232)');
+  await expect(action).toHaveCSS('color',dark?onGold:white);
+  await expect(quote).toHaveCSS('background-color',dark?'rgb(36, 44, 45)':white);
+  await expect(gain).toHaveCSS('color',dark?'rgb(117, 218, 176)':'rgb(13, 128, 86)');
+ }
+});
 test('DEV-006 · changing the card theme preserves the unposted work entry and light print colours',async({page})=>{
  await start(page,390);const before=await read(page);
  await page.locator('[data-orders-open="training-1024"]').click();
@@ -74,6 +94,8 @@ test('DEV-006 · changing the card theme preserves the unposted work entry and l
  for(const mode of ['dark','light','dark']){
   await toggle(page,card).tap();
   await theme(page,card,mode);
+  const arrow=await order.locator('.r06-work-row').first().evaluate(el=>getComputedStyle(el,'::after').borderRightColor);
+  expect(arrow).toBe(mode==='dark'?gold:'rgb(36, 88, 232)');
   await expect(fact).toHaveValue('1');
   await expect(issue).toBeDisabled();
  }
@@ -162,8 +184,8 @@ for(const width of [320,390,430]){
   const active=async (chosen,other)=>{
    await expect(chosen).toHaveAttribute('aria-pressed','true');
    await expect(other).toHaveAttribute('aria-pressed','false');
-   await expect(chosen).toHaveCSS('background-color','rgb(36, 88, 223)');
-   await expect(chosen).toHaveCSS('color',white);
+   await expect(chosen).toHaveCSS('background-color',chosen===dark?gold:'rgb(36, 88, 223)');
+   await expect(chosen).toHaveCSS('color',chosen===dark?onGold:white);
    for(const option of [chosen,other]){
     const box=await option.boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(48);
@@ -183,7 +205,7 @@ for(const width of [320,390,430]){
   await page.locator('#ot-ux-more-menu [data-ux-target=directories]').tap();
   const panel=page.locator('#ot-module-page');
   await expect(panel).toHaveAttribute('data-site-module','directories');
-  await expect(panel).toHaveCSS('background-color','rgb(14, 22, 36)');
+  await expect(panel).toHaveCSS('background-color',graphite);
   await more.tap();
   await light.tap();
   await active(light,dark);
@@ -220,7 +242,7 @@ test('DEV-006 · classic calculation, work and finance honour the selected palet
    if(await saved(page)!==mode)await toggle(page,'#r06-brand').tap();
    await expect(tab).toHaveAttribute('aria-selected','true');
    await expect(order).toHaveCSS('color-scheme',mode);
-   await expect(order).toHaveCSS('background-color',mode==='dark'?'rgb(14, 22, 36)':white);
+   await expect(order).toHaveCSS('background-color',mode==='dark'?graphite:white);
    await expect(order.locator('#oc-tab-content')).toHaveCSS('background-color',mode==='dark'?panel:white);
    if(mode==='light')await expect(tab).toHaveCSS('color','rgb(24, 74, 191)');
   }

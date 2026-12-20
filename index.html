@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.68';
+window.otVersion = '127-preview31.50.69';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -15834,7 +15834,7 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
   --r04-paper:var(--ot-panel)!important;--r04-line:var(--ot-line)!important;--r04-muted:var(--ot-muted)!important;--r04-positive:var(--ot-good)!important;
   background:var(--ot-panel)!important;color:var(--ot-text)!important;border-color:var(--ot-line)!important
  }
- html[data-ot-theme="dark"] dialog::backdrop{background:#020815b8!important}
+ html[data-ot-theme="dark"] dialog::backdrop{background:#080909b8!important}
  html[data-ot-theme="dark"] :where(#az-modal,#az-modal-content,#ot-project-constructor,.r05-q-dialog .r05-q-switch){
   background:var(--ot-bg)!important
  }
@@ -15873,7 +15873,7 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
   background:var(--ot-bg)!important;color:var(--ot-muted)!important
  }
  html[data-ot-theme="dark"] :where(dialog,#az-modal,#ot-project-constructor) :where(input[type=checkbox],input[type=radio]){
-  accent-color:#2458e8!important
+  accent-color:var(--ot-link)!important
  }
  html[data-ot-theme="dark"] :where(dialog,#az-modal,#ot-project-constructor) :where(
   .ok-type-name,.ok-number,.ok-geometry,.ok-link,.ok-type-name span,.ok-item span,[role=status],.az-form-icon,.kg-project-title span){
@@ -15885,19 +15885,19 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
   .r05-q-dialog form button[type=submit],.r05-q-switch button:last-child,#az-modal-save-top,#az-save,
   .az-modal-tabs button.active,.az-modal-tabs button.az-active,.constructor-actions button:last-child,
   .constructor-start button:first-child,.oc-plan-start,.ot-operation-actions button[type=submit],.ot-operation-post){
-  background:#2458e8!important;color:white!important;border-color:#2458e8!important
+  background:var(--ot-link)!important;color:var(--ot-on-gold)!important;border-color:var(--ot-link)!important
  }
  html[data-ot-theme="dark"] dialog.oc-picker button span{background:transparent!important;color:inherit!important}
  html[data-ot-theme="dark"] dialog :where(button[aria-pressed=true],button.ok-primary,button.ot-window-save,button[data-stage-save]) :where(span,small,strong){
-  color:white!important
+  color:var(--ot-on-gold)!important
  }
- html[data-ot-theme="dark"] dialog.ot-stage-reversal .ot-operation-post{background:#923a48!important;border-color:#923a48!important}
+ html[data-ot-theme="dark"] dialog.ot-stage-reversal .ot-operation-post{background:#923a48!important;color:#fff!important;border-color:#923a48!important}
  html[data-ot-theme="dark"] :where(dialog,#az-modal,#ot-project-constructor) :where(
   .az-green,.stage-stock output,[data-stage-money],[data-work-complete],.stage-left,.constructor-positive,.r06-add-sale output){
   color:var(--ot-good)!important
  }
- html[data-ot-theme="dark"] #az-modal.az-card-payment #az-status-toggle{background:#193e37!important;color:var(--ot-good)!important}
- html[data-ot-theme="dark"] #az-modal.az-card-payment #az-status-toggle.pending{background:#473525!important;color:var(--ot-warn)!important}
+ html[data-ot-theme="dark"] #az-modal.az-card-payment #az-status-toggle{background:#19352b!important;color:var(--ot-good)!important}
+ html[data-ot-theme="dark"] #az-modal.az-card-payment #az-status-toggle.pending{background:var(--ot-selected)!important;color:var(--ot-warn)!important}
  html[data-ot-theme="dark"] :where(dialog,#az-modal,#ot-project-constructor) :where(.constructor-warning,[data-stage-note],.ot-reversal-note){
   color:var(--ot-warn)!important
  }
@@ -15909,32 +15909,32 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
   outline-color:var(--ot-link)!important
  }
  html[data-ot-theme="dark"] dialog :where(.kg-mini,.ok-entry):has(:checked){
-  background:#243c65!important;box-shadow:inset 3px 0 var(--ot-link)!important
+  background:var(--ot-selected)!important;box-shadow:inset 3px 0 var(--ot-link)!important
  }
  /* Only recolour schematic lines and glass. Finish and sill colours come from the order. */
  html[data-ot-theme="dark"] dialog :is(.ok-drawing,.wm-scheme,.wm-contour,.kg-preview,.ok-thumb){
-  background-color:#101e31!important;border-color:var(--ot-line)!important;
-  background-image:linear-gradient(#709ad11c 1px,transparent 1px),linear-gradient(90deg,#709ad11c 1px,transparent 1px)!important;
+  background-color:#141a1b!important;border-color:var(--ot-line)!important;
+  background-image:linear-gradient(#aebbb71c 1px,transparent 1px),linear-gradient(90deg,#aebbb71c 1px,transparent 1px)!important;
   background-size:20px 20px!important
  }
  html[data-ot-theme="dark"] dialog .ok-dim{
-  background:var(--ot-field)!important;color:var(--ot-link)!important;border-color:#536f95!important
+  background:var(--ot-field)!important;color:var(--ot-link)!important;border-color:#647570!important
  }
  html[data-ot-theme="dark"] dialog .ok-dim input{background:transparent!important;color:var(--ot-text)!important}
  html[data-ot-theme="dark"] dialog .ok-dim:focus-within{
   border-color:var(--ot-link)!important;box-shadow:inset 0 0 0 1px var(--ot-link)!important
  }
  html[data-ot-theme="dark"] dialog :is(.ok-picture,.ok-thumb,.kg-preview,.wm-scheme) :is(
-  [stroke="#dfb985"],[stroke="#9baeb0"],[stroke="#b4ced5"]){stroke:#a8c9fa!important}
- html[data-ot-theme="dark"] dialog :is(.ok-picture,.ok-thumb,.kg-preview) [stroke="#2b3537"]{stroke:#31435d!important}
- html[data-ot-theme="dark"] dialog :is(.ok-picture,.ok-thumb,.kg-preview) path[fill="#30474e"]{fill:#274065!important}
- html[data-ot-theme="dark"] dialog :is(.ok-picture,.ok-thumb,.kg-preview) rect[fill="#446774"][stroke="#b4ced5"]{fill:#36557e!important}
+  [stroke="#dfb985"],[stroke="#9baeb0"],[stroke="#b4ced5"]){stroke:var(--ot-link)!important}
+ html[data-ot-theme="dark"] dialog :is(.ok-picture,.ok-thumb,.kg-preview) [stroke="#2b3537"]{stroke:var(--ot-line)!important}
+ html[data-ot-theme="dark"] dialog :is(.ok-picture,.ok-thumb,.kg-preview) path[fill="#30474e"]{fill:#30474e!important}
+ html[data-ot-theme="dark"] dialog :is(.ok-picture,.ok-thumb,.kg-preview) rect[fill="#446774"][stroke="#b4ced5"]{fill:#446774!important}
  html[data-ot-theme="dark"] dialog .wm-scheme path[stroke="#e6ad55"]{stroke:var(--ot-link)!important}
- html[data-ot-theme="dark"] dialog .wm-scheme rect[fill="#243031"]{fill:var(--ot-field)!important;stroke:#9cb7dc!important}
- html[data-ot-theme="dark"] dialog :is(.wm-scheme,.wm-contour) text{fill:#d9eaff!important}
- html[data-ot-theme="dark"] dialog .wm-contour text{stroke:#101e31!important}
- html[data-ot-theme="dark"] dialog .wm-contour path[stroke="#edc586"]{stroke:#a8c9fa!important}
- html[data-ot-theme="dark"] dialog .wm-contour :is(polygon,circle)[fill="#edc586"]{fill:#709fff!important;stroke:#e5f1ff!important}
+ html[data-ot-theme="dark"] dialog .wm-scheme rect[fill="#243031"]{fill:var(--ot-field)!important;stroke:#c6d3ce!important}
+ html[data-ot-theme="dark"] dialog :is(.wm-scheme,.wm-contour) text{fill:var(--ot-text)!important}
+ html[data-ot-theme="dark"] dialog .wm-contour text{stroke:#141a1b!important}
+ html[data-ot-theme="dark"] dialog .wm-contour path[stroke="#edc586"]{stroke:var(--ot-link)!important}
+ html[data-ot-theme="dark"] dialog .wm-contour :is(polygon,circle)[fill="#edc586"]{fill:var(--ot-link)!important;stroke:var(--ot-text)!important}
 }
 }
 /* The journal, shared forms and native controls are projected into the site.
@@ -15963,7 +15963,7 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
    min-height:48px;font:inherit;padding:8px 12px;text-align:center;cursor:pointer;color:inherit!important
   }
   #ot-ux-more-menu .ot-theme-picker button[aria-pressed=true]{
-   background:#2458df!important;color:#fff!important
+   background:var(--ot-link,#2458df)!important;color:var(--ot-on-gold,#fff)!important
   }
   #ot-ux-more-menu .ot-theme-picker button:focus-visible{outline:2px solid var(--ot-link,#184abf);outline-offset:-2px}
  }
@@ -15980,9 +15980,11 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
   #ot-site-orders #ot-release-label>span{max-width:88px!important}
  }
  html[data-ot-theme=dark]{
-  color-scheme:dark;--ot-bg:#0e1624;--ot-panel:#172235;--ot-field:#202e45;--ot-text:#edf3fd;
-  --ot-muted:#acbdd5;--ot-line:#31435d;--ot-link:#91b6ff;--ot-bad:#ff9cae;--ot-good:#70deaf;--ot-warn:#ffca81;
-  --ot-selected:#203e6b;background:var(--ot-bg);
+  /* Classic 31.50.46 palette. Keep print, light mode and product colours independent. */
+  color-scheme:dark;--ot-bg:#131718;--ot-panel:#1b2223;--ot-field:#242c2d;--ot-text:#edf1f0;
+  --ot-muted:#aebbb7;--ot-line:#37403f;--ot-link:#edc482;--ot-bad:#ff9797;--ot-good:#75dab0;--ot-warn:#edc482;
+  --ot-selected:#423522;--ot-on-gold:#171717;--ot-shortage:#ff8585;
+  background:var(--ot-bg);accent-color:var(--ot-link);
 
   & :where(body,#orders-screen,#ot-order-card,#ot-module-page,#az-app){
    background:var(--ot-bg)!important;color:var(--ot-text)!important;color-scheme:dark!important;
@@ -15997,8 +15999,10 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
   & :where(#ot-release-label button,#ot-site-orders .ot-list-actions :is(.ot-create-menu,#ot-orders-import),#ot-site-orders .ot-orders-search){
    background:var(--ot-field)!important;color:var(--ot-link)!important;border-color:var(--ot-line)!important
   }
-  & :is(#ot-release-label,#r06-brand) .ot-theme-toggle{color:var(--ot-warn)!important;background:#20324c!important;border-color:#405472!important}
-  & #ot-site-orders :where(.ot-create-menu>summary,#ot-orders-query,.ot-site-fields){color:var(--ot-text)!important}
+  & :is(#ot-release-label,#r06-brand) .ot-theme-toggle{color:var(--ot-warn)!important;background:var(--ot-field)!important;border-color:var(--ot-line)!important}
+  & #ot-site-orders :where(.ot-create-menu>summary,#ot-orders-query,.ot-site-fields,#orders-tree,.az-project-title),
+  & #oc-tab-content footer{color:var(--ot-text)!important}
+  & #oc-tab-content .r06-work-row::after{border-color:var(--ot-link)!important}
   & #ot-site-orders :where(#ot-clear-query,.az-side,.ot-site-name){color:var(--ot-link)!important}
   & :is(#ot-site-orders,#ot-site-host,#ot-module-page) input::placeholder{color:var(--ot-muted)!important;opacity:1}
   & #ot-site-orders :where(.az-project,.az-project-head,.az-card,.ot-view-group-title){
@@ -16009,10 +16013,11 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
    background:var(--ot-field)!important;border-color:var(--ot-line)!important
   }
   & #ot-site-orders .ot-site-status{color:var(--ot-muted)!important}
-  & #ot-site-orders .ot-site-status.blue{background:var(--ot-selected)!important;color:#abccff!important}
-  & #ot-site-orders .ot-site-status.violet{background:#362c59!important;color:#cfbaff!important}
-  & #ot-site-orders .ot-site-status.green{background:#103d37!important;color:var(--ot-good)!important}
-  & #ot-site-orders .ot-site-status.red{background:#472434!important;color:var(--ot-bad)!important}
+  & #ot-site-orders .az-project .az-project .ot-site-name{border-color:var(--ot-line)!important}
+  & #ot-site-orders .ot-site-status.blue{background:var(--ot-selected)!important;color:var(--ot-link)!important}
+  & #ot-site-orders .ot-site-status.violet{background:#393047!important;color:#dbc8f7!important}
+  & #ot-site-orders .ot-site-status.green{background:#19352b!important;color:var(--ot-good)!important}
+  & #ot-site-orders .ot-site-status.red{background:#402526!important;color:var(--ot-bad)!important}
 
   & :where(#ot-module-page,#ot-site-host>.oc-body){
    color:var(--ot-text)!important;--ink:var(--ot-text)!important;--red:var(--ot-bad)!important;
@@ -16039,16 +16044,16 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
     background:var(--ot-selected)!important;color:var(--ot-link)!important
    }
    & :where(button[aria-pressed=true],button[type=submit],.r06-save,.oc-plan-start,.cc-primary,#r06-receipt,[data-stage-entry]){
-    background:#265be0!important;color:white!important;border-color:#4278fc!important
+    background:var(--ot-link)!important;color:var(--ot-on-gold)!important;border-color:var(--ot-link)!important
    }
    & :where(button[aria-pressed=true],button[type=submit],.r06-save,.oc-plan-start,.cc-primary,[data-stage-entry]) :is(span,strong,svg){
-    color:white!important
+    color:var(--ot-on-gold)!important
    }
    & :where(section section,th,.s56-columns,.s56-state:not(.partial)){background:var(--ot-field)!important}
    & :where(label,small,.ot-stock-result-count,.ot-stock-zero,.ot-module-totals dt,.ot-module-totals-note,
     .s56-intro p,.s56-empty,.s56-columns span,.s56-state:not(.partial),th){color:var(--ot-muted)!important}
    & :where(.s56-state.partial,#r06-percent){color:var(--ot-link)!important}
-   & :where(.r04-done,.op-done){background:#103d37!important;color:var(--ot-good)!important}
+   & :where(.r04-done,.op-done){background:#19352b!important;color:var(--ot-good)!important}
    & :where(#oc-notice,#r06-partial){color:var(--ot-warn)!important}
    & [aria-invalid=true]{border-color:var(--ot-bad)!important}
   }
@@ -16061,30 +16066,37 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
    & :where(.r06-save-panel,.cc-actions,.r06-quote-head,.r06-column-head,.r06-save-bar){background:var(--ot-panel)!important}
    & :where(.s56-columns span,.s56-state){color:var(--ot-muted)!important}
    & .s56-state.partial{color:var(--ot-link)!important}
-   & :where(button[aria-pressed=true],button[type=submit]) :is(span,strong){color:white!important}
+   & :where(button[aria-pressed=true],button[type=submit]) :is(span,strong){color:var(--ot-on-gold)!important}
   }
   & #r06-work-stats>div{color:var(--ot-muted)!important}
   & #r06-work-stats b{color:var(--ot-text)!important}
-  & #r06-bar{background:var(--ot-line)!important}
+  & #r06-bar{background:var(--ot-line)!important;accent-color:var(--ot-good)}
+  & #r06-bar::-webkit-progress-value{background:var(--ot-good)!important}
   & #r06-bar::-webkit-progress-bar{background:var(--ot-line)!important}
   & :is(#ot-module-page,#oc-tab-content,#ot-site-orders) :is(.positive,.oc-gain,.r06-gain,[data-oc-fin=payments] b,
     .r04-done,.op-done,.r04-facts output:not(:empty),.ot-stock-positive,.az-green){color:var(--ot-good)!important}
   & :is(#ot-module-page,#oc-tab-content,#ot-site-orders) :is(.negative,.oc-loss,.oc-alert,.cc-error,.oc-stock-warning,.r06-loss,
     .r05-shortage,[data-oc-fin=obligations] b,[data-work-note],output[data-error],.ot-stock-negative,
     .az-red,[aria-invalid=true],[role=alert],[data-return-issue] small){color:var(--ot-bad)!important}
+  & :is(#ot-module-page,#oc-tab-content,#ot-site-orders) :is(.r05-shortage,.ot-stock-negative,.oc-stock-warning){
+   color:var(--ot-shortage)!important
+  }
   & :is(button,input,summary,select,textarea):focus-visible{outline-color:var(--ot-link)!important}
   /* Classic overview can be reopened while the dark setting is still active. */
+  & #ot-ux-more-menu>button{color:var(--ot-link)!important;background:var(--ot-panel)!important;border-color:var(--ot-line)!important}
+  & #ot-ux-more-menu .ot-theme-picker button[aria-pressed=false]{background:var(--ot-field)!important}
   & :where(#ot-ux-more-menu,#r06-main,#r06-main>button,#r06-main>details>summary,#oc-summary button.oc-stat){
    color:var(--ot-text)!important;background:var(--ot-panel)!important;border-color:var(--ot-line)!important
   }
-  & #r06-sketch svg rect[fill="#fff"]{fill:#142a45}
+  & #r06-sketch svg rect[fill="#fff"]{fill:#293432}
   & #ot-order-card:not(.site-card){
    & :is(.oc-tabs,#r06-quick){background:var(--ot-bg)!important}
    & :is(.oc-tabs button,#r06-brand,#ot-show-site,#r06-expand,#oc-back,#r06-work-value){color:var(--ot-link)!important}
    & :is(.oc-tabs button[aria-selected=true],#oc-add-window,#r06-sketch){
     background:var(--ot-selected)!important;border-color:var(--ot-line)!important;color:var(--ot-text)!important
    }
-   & #oc-status{background:#103d37!important;color:var(--ot-good)!important}
+   & :is(.oc-tabs button[aria-selected=true],#oc-add-window){background:var(--ot-link)!important;color:var(--ot-on-gold)!important}
+   & #oc-status{background:#19352b!important;color:var(--ot-good)!important}
    & #oc-summary [data-oc-fin=receivable] b{color:var(--ot-warn)!important}
   }
  }
