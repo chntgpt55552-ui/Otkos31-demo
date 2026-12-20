@@ -154,16 +154,25 @@ test('DEV-006 · selected drawing follows the source opening on redraw, not the 
  const card=page.locator('#ot-order-card');
  await button(card,'Проём 02').click();
  await expect(card.locator('.blueprint svg')).toHaveAttribute('aria-label',/1260.*1420/);
- // Reorder only the real card projection: this is not a database write or a second model.
- await page.evaluate(()=>{
+ // Use the public presentation controller with a live card's projection.
+ // The actual card controller is private; never depend on its lexical globals.
+ const picked=await page.evaluate(()=>{
   const model=document.getElementById('ot-order-card').siteModel;
+  const host=document.createElement('div'),view=window.OtOrderSite.mount(host,{
+   allowed:()=>true,go:()=>{},fallback:()=>{}
+  });
+  view.render(model);view.sync('overview','',false);
+  host.shadowRoot.querySelector('[data-site-action="pick"][data-index="1"]').click();
   const entries=[...model.gallery.entries];
   [entries[0],entries[1]]=[entries[1],entries[0]];
-  otSite.render({...model,fresh:false,gallery:{...model.gallery,entries}});
-  otSiteSync();
+  view.render({...model,fresh:false,gallery:{...model.gallery,entries}});
+  view.sync('overview','',false);
+  return {title:host.shadowRoot.querySelector('.sketch-top strong').textContent,
+   tab:host.shadowRoot.querySelector('.opening-tabs .active').textContent,
+   dimensions:host.shadowRoot.querySelector('.blueprint svg').getAttribute('aria-label')};
  });
- await expect(card.locator('.sketch-top strong')).toContainText('Спальня');
- await expect(card.locator('.blueprint svg')).toHaveAttribute('aria-label',/1260.*1420/);
- await expect(card.locator('.opening-tabs .active')).toHaveText('Проём 01');
+ expect(picked.title).toContain('Спальня');
+ expect(picked.tab).toContain('Проём 01');
+ expect(picked.dimensions).toMatch(/1260.*1420/);
  expect(await read(page)).toEqual(before);
 });

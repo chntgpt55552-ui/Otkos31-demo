@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.57';
+window.otVersion = '127-preview31.50.58';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2970,6 +2970,10 @@ document.addEventListener('DOMContentLoaded',()=>{
  const host=document.createElement('div');host.id='ot-site-orders';host.hidden=true;
  const ui=factory(host,onAction);
  otSiteJournalAction=onAction;
+ // Workspace navigation can request the original journal tools after returning.
+ document.addEventListener('ot-site-journal-route',event=>{
+  if(['analysis','classic'].includes(event.detail)&&!list.hidden)onAction(event.detail);
+ });
  let tools=false,mounted=false,enabled=otSiteEnabled;
  function onAction(key,status){
   if(key==='filter'){
@@ -13298,9 +13302,44 @@ function drawWorkAnalytics() {
   el('p','Результат по прямым затратам: '+result,card);
  }
 }
+// The workspace header is a sibling, so native edit forms may replace
+// their children freely without remounting navigation or changing records.
+let moduleSiteHost=null,moduleSiteUI=null;
+async function siteModuleGo(key){
+ const route=key==='transactions'?'finance':key;
+ if(['stock','finance','directories'].includes(route)){
+  nav.querySelector('[data-module="'+route+'"]')?.click();return;
+ }
+ if(!['orders','new','analysis','classic'].includes(key))return;
+ await otNavigation.back('module');
+ if(!page.hidden)return;
+ if(key==='new')document.getElementById('ot-create-measure').click();
+ if(key==='analysis'||key==='classic')document.dispatchEvent(new CustomEvent('ot-site-journal-route',{detail:key}));
+}
+function syncModuleSite(){
+ let enabled=true;
+ try{enabled=window.otStorage.getItem('ot_order_layout_v1')!=='classic';}catch{}
+ const show=enabled&&!page.hidden&&Boolean(window.OtOrderSite?.module);
+ if(!show){
+  delete page.dataset.siteModule;
+  if(moduleSiteHost){moduleSiteHost.hidden=true;moduleSiteUI.close();}
+  return;
+ }
+ if(!moduleSiteHost){
+  moduleSiteHost=document.createElement('div');moduleSiteHost.id='ot-site-module-shell';
+  moduleSiteHost.hidden=true;page.after(moduleSiteHost);
+  moduleSiteUI=window.OtOrderSite.module(moduleSiteHost,siteModuleGo);
+ }
+ page.dataset.siteModule=current;
+ const heading=page.querySelector(':scope > h2:first-child');
+ if(heading&&current==='finance'&&heading.textContent==='Финансы')heading.textContent='Транзакции';
+ if(heading&&current==='directories'&&heading.textContent==='Справочники')heading.textContent='Справочник';
+ moduleSiteUI.sync(current);moduleSiteHost.hidden=false;
+}
 function draw(){
  drawModule();
  otModuleSeasonFab();
+ syncModuleSite();
 }
 function drawModule(){page.replaceChildren();page.hidden=current==='orders';if(page.hidden)return;if(current==='home'){try{drawHome()}catch(e){el('p','Ошибка главного экрана: '+e.message)}return}el('h2',current==='stock'?'Склад':current==='finance'?'Финансы':'Справочники');try{if(current==='finance'){financeModuleTotals();
 const acc=el('section','');
@@ -15281,4 +15320,66 @@ body:has(#ot-order-card.open.site-card) dialog.r06-add-sale output{color:#137653
 body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is([role=alert],.r05-q-error){color:#ad253c}
 body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) button:disabled{opacity:.57;cursor:default}
 body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is(button,input,select,summary):focus-visible{outline:2px solid #2966ec;outline-offset:3px}
+</style>
+
+<style id="site-workspace-modules">
+/* Site palette on the original module page, including its stock and journal
+   drill-downs. Classic layout, transactions and database ownership are unchanged. */
+#ot-site-module-shell{position:fixed;inset:0;z-index:9003;pointer-events:none}
+#ot-site-module-shell[hidden]{display:none!important}
+/* The desktop Orders sidebar is otherwise a higher descendant layer.
+   Conceal only the inactive visual surface, never the saved journal tree. */
+body:has(#ot-module-page[data-site-module]:not([hidden])) #orders-screen{display:none!important}
+
+#ot-module-page[data-site-module]{
+ --ink:#142138;--muted:#607088;--line:#e0e7f1;--blue:#2458e8;
+ background:#f2f5fa!important;color:var(--ink);color-scheme:light;
+ font:16px/1.45 Inter,"Segoe UI",Roboto,Arial,sans-serif;
+ top:65px;left:224px;padding:24px clamp(16px,2.4vw,36px) 36px;
+ overflow-wrap:anywhere;box-sizing:border-box
+}
+#ot-module-page[data-site-module]>*:not(#ot-module-season-fab){max-width:1498px;margin-inline:auto}
+#ot-module-page[data-site-module]>h2{font-size:clamp(22px,3vw,30px);line-height:1.2;font-weight:750;margin:0 auto 17px;padding:0}
+#ot-module-page[data-site-module] :is(section,.ot-stock-section){color:var(--ink);background:white;border:1px solid var(--line);border-radius:11px;padding:14px 16px;margin-block:10px}
+#ot-module-page[data-site-module] section section{background:#f8faff}
+#ot-module-page[data-site-module] :is(h3,strong){color:var(--ink)}
+#ot-module-page[data-site-module] :is(small,label,.ot-stock-result-count,.ot-stock-journal-info small,.ot-module-totals dt,.ot-module-totals dd small,.ot-module-totals-note){color:var(--muted)}
+#ot-module-page[data-site-module] :is(input:not([type=checkbox],[type=radio]),select,textarea){
+ color:var(--ink);background:white;border:1px solid #dbe4f0;border-radius:8px;min-height:44px;font:inherit;max-width:100%;box-sizing:border-box
+}
+#ot-module-page[data-site-module] :is(input[type=checkbox],input[type=radio]){accent-color:var(--blue)}
+#ot-module-page[data-site-module] button:not(#ot-module-season-fab){
+ color:#263953;background:white;border:1px solid #dbe4f0;border-radius:8px;min-height:44px;font:inherit;max-width:100%;box-sizing:border-box
+}
+#ot-module-page[data-site-module] button[aria-pressed=true]:not(#ot-module-season-fab),
+#ot-module-page[data-site-module] button[type=submit]:not(#ot-module-season-fab){color:white;background:var(--blue);border-color:var(--blue)}
+#ot-module-page[data-site-module] :is(summary,button,input,select,textarea):focus-visible{outline:2px solid #2966ec;outline-offset:-2px}
+#ot-module-page[data-site-module] :is(details,article,.ot-stock-material-group,.ot-material-row,.ot-stock-journal-row,.ot-finance-journal-row,[data-return-issue],.oc-history-review){border-color:var(--line)}
+#ot-module-page[data-site-module] details>summary{color:#263953;font-weight:650;min-height:44px;align-content:center;box-sizing:border-box}
+#ot-module-page[data-site-module] .ot-module-totals dd{color:var(--ink);font-size:1.02rem}
+#ot-module-page[data-site-module] .ot-module-totals dl>div{padding-block:7px;border-bottom:1px solid var(--line)}
+#ot-module-page[data-site-module] .ot-module-totals dl>div:last-child{border-bottom:0}
+#ot-module-page[data-site-module] .ot-material-row>button{background:transparent;border:0;margin:0;padding:4px;min-height:48px;color:#2458aa}
+#ot-module-page[data-site-module] .ot-material-row>.ot-material-name{color:var(--ink);font-size:.92rem;text-align:left}
+#ot-module-page[data-site-module] .ot-material-row>button[aria-expanded=true]{background:#e8efff;color:#184abf}
+#ot-module-page[data-site-module] .ot-stock-shortcuts button{font-size:.84rem;margin:0}
+#ot-module-page[data-site-module] .ot-stock-shortcuts svg,#ot-module-page[data-site-module] .ot-material-title svg{color:#607088}
+#ot-module-page[data-site-module] :is(.ot-stock-positive,.az-green){color:#137653}
+#ot-module-page[data-site-module] :is(.ot-stock-negative,.az-red,[aria-invalid=true],[role=alert]){color:#ad253c}
+#ot-module-page[data-site-module] .ot-stock-zero{color:#607088}
+#ot-module-page[data-site-module] :is(button.ot-finance-journal-row,button.ot-stock-journal-row){background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink);margin:0;padding:12px 4px;overflow-wrap:anywhere}
+#ot-module-page[data-site-module] .ot-stock-journal-mark{border-color:#9bb2d2;color:white}
+#ot-module-page[data-site-module] .ot-stock-journal-mark.is-done{background:#137653;border-color:#137653}
+#ot-module-page[data-site-module] .ot-stock-journal-qty{white-space:normal;text-align:right}
+#ot-module-page[data-site-module] [data-return-issue]{color:var(--muted)}
+#ot-module-page[data-site-module] [data-return-issue] small{color:#ad253c}
+body:has(#ot-module-page[data-site-module]:not([hidden])) #ot-module-nav{background:white;border-color:#e0e7f1}
+body:has(#ot-module-page[data-site-module]:not([hidden])) #ot-module-nav button{background:white;color:#607088}
+body:has(#ot-module-page[data-site-module]:not([hidden])) #ot-module-nav button[aria-current=true]{color:#184abf}
+@media(min-width:866px) and (max-width:1110px){#ot-module-page[data-site-module]{left:186px}}
+@media(max-width:865px){#ot-module-page[data-site-module]{left:0;top:56px;padding-top:17px}}
+@media(max-width:625px){#ot-module-page[data-site-module]{padding-inline:12px}
+ #ot-module-page[data-site-module] :is(section,.ot-stock-section){padding:12px}
+ #ot-module-page[data-site-module] .ot-stock-journal-info{overflow-wrap:anywhere}
+}
 </style>

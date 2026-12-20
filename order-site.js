@@ -799,5 +799,56 @@ function siteDocs(d){
   return {sync,focus:()=>find('.main-content [data-site-action="classic"]').focus({preventScroll:true})};
  }
 
- root.OtOrderSite={mount,count,f,rub,orders:siteOrders};
+ // Shared workspace chrome, with no second data source. Native module
+ // pages and their editors remain in the document outside this shadow.
+ function siteModule(host,go){
+  const shadow=host.attachShadow({mode:'open'}),find=s=>shadow.querySelector(s);
+  const style=document.createElement('style');style.textContent=css+
+   ':host{display:block;background:transparent;pointer-events:none}:host([hidden]){display:none!important}'+
+   '.module-shell{min-height:0;pointer-events:none}.module-shell .sidebar,.module-shell .topbar,.module-shell .nav-scrim{pointer-events:auto}'+
+   '.module-shell .sidebar{height:calc(100dvh - 73px - env(safe-area-inset-bottom,0px));z-index:5}'+
+   '.module-shell .topbar{justify-content:flex-start}.module-shell .breadcrumb{gap:7px}'+
+   '.module-shell .menu-toggle{min-width:44px;min-height:44px}'+
+   '@media(max-width:865px){.module-shell .sidebar{height:100dvh}}';
+  const shell=document.createElement('div');shell.className='shell module-shell';
+  const items=nav.map(([key,title,symbol])=>button(key,icon(symbol,19)+'<span>'+(key==='classic'?'Все инструменты':title)+'</span>','')).join('');
+  shell.innerHTML=`<button class="nav-scrim" data-site-action="close" aria-label="Закрыть меню"></button>
+    <aside class="sidebar"><button data-site-action="orders" class="brand" aria-label="ОТКОС31, заказы"><span class="brand-icon">${icon('Grid2X2',21)}</span><span>ОТКОС<span class="brand-blue">31</span><small>Управление заказами</small></span></button>
+    ${button('new',icon('Plus',18)+' Новый заказ','button primary sidebar-add')}
+    <div class="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav class="main-nav" aria-label="Разделы">${items}</nav>
+    <div class="side-bottom"><div class="workspace-badge"><span class="workspace-icon">${icon('Settings2',19)}</span><div><strong>Рабочее пространство</strong><small>ОТКОС31</small></div></div></div></aside>
+    <div class="surface"><header class="topbar"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')}<strong data-module-title></strong></div></header></div>`;
+  shadow.append(style,shell);
+  const mobile=matchMedia('(max-width:865px)'),sidebar=find('.sidebar'),toggle=find('.menu-toggle');
+  function menu(on){
+   shell.classList.toggle('menu-open',on);sidebar.classList.toggle('open',on);
+   toggle.setAttribute('aria-expanded',String(on));
+   sidebar.inert=mobile.matches&&!on;
+   if(on)find('.brand').focus({preventScroll:true});
+  }
+  mobile.addEventListener('change',()=>menu(false));
+  shadow.addEventListener('keydown',e=>{if(e.key==='Escape'&&shell.classList.contains('menu-open')){menu(false);toggle.focus();}});
+  shadow.addEventListener('click',e=>{
+   const node=e.target.closest?.('[data-site-action]');if(!node)return;
+   const key=node.dataset.siteAction;
+   if(key==='menu'){menu(true);return;}
+   menu(false);
+   if(key==='close'){toggle.focus({preventScroll:true});return;}
+   go(key);
+  });
+  function sync(id){
+   const key=id==='finance'?'transactions':id;
+   find('[data-module-title]').textContent=nav.find(x=>x[0]===key)?.[1]||'Главная';
+   for(const node of shadow.querySelectorAll('.main-nav button')){
+    const chosen=node.dataset.siteAction===key;
+    node.classList.toggle('chosen',chosen);
+    if(chosen)node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');
+    node.querySelector('.nav-dot')?.remove();
+    if(chosen){const dot=document.createElement('span');dot.className='nav-dot';node.append(dot);}
+   }
+   menu(false);
+  }
+  return {sync,close:()=>menu(false)};
+ }
+ root.OtOrderSite={mount,count,f,rub,orders:siteOrders,module:siteModule};
 })(window);
