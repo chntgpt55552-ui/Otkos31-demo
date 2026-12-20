@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.64';
+window.otVersion = '127-preview31.50.65';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1930,22 +1930,24 @@ function otStatusGuard(before,after){
    if(JSON.stringify(own(before))!==JSON.stringify(own(after)))throw Error('Сначала повторно откройте закрытый объект');
   }
  }
- // A descendant can change the closed project's debt or material costs.
- // Check new postings, including pending issues becoming actual. Replaying a
- // historical movement must not block an unrelated edit or a valid reopening.
- const protectedEntry=t=>t.kind==='customerRefund'||
-  (t.kind==='stockOut'||t.kind==='stockReturn')&&t.done===true;
- const posted=new Map(before.journal.filter(protectedEntry).map(t=>[String(t.id),t]));
- let afterById;
- for(const t of after.journal){
-  if(!protectedEntry(t)||t.orderId==null)continue;
-  const old=posted.get(String(t.id));
-  if(old?.kind===t.kind&&String(old.orderId)===String(t.orderId))continue;
-  afterById??=new Map(after.orders.map(o=>[String(o.id),o]));
-  if(!otClosedOrderInPath(t.orderId,afterById,id=>oldById.get(id)?.status==='Закрыто'))continue;
-  throw Error(t.kind==='customerRefund'?otReopenBeforeRefund:
-   'Для складской операции сначала повторно откройте закрытый проект.');
+ // Compare both sides, including removals and reassignment. Reopening the
+ // parent or moving the child in the same commit cannot grant write access.
+ const protectedPath=id=>id!=null&&(otClosedOrderInPath(id,oldById)||
+  otClosedOrderInPath(id,nextById,key=>oldById.get(key)?.status==='Закрыто'));
+ const previous=new Map(before.journal.map(t=>[String(t.id),t]));
+ function checkChange(t){
+  if(!t||!protectedPath(t.orderId))return;
+  if(t.kind==='customerRefund')throw Error(otReopenBeforeRefund);
+  if(t.kind==='stockOut'||t.kind==='stockReturn')
+   throw Error('Для складской операции сначала повторно откройте закрытый проект.');
+  throw Error('Сначала повторно откройте закрытый проект для изменения транзакций.');
  }
+ for(const t of after.journal){
+  const key=String(t.id),old=previous.get(key);
+  previous.delete(key);
+  if(!otSameData(old,t)){checkChange(old);checkChange(t);}
+ }
+ for(const removed of previous.values())checkChange(removed);
 }
 function otStatusIcon(status){const paths={'Просчёт':'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 10h1m3 0h1m3 0h1M8 14h1m3 0h1m3 0h1M8 18h1m3 0h1m3 0h1"/>','Новый замер':'<path d="m3 16 13-13 5 5L8 21zM12 7l3 3M8 11l3 3M4 15l3 3"/>','Согласование':'<rect x="5" y="5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1"/><path d="m9 14 2 2 4-4"/>','В работе':'<path d="m14 4 6 6-4 4-3-3L5 21l-2-2 10-8-3-3z"/>','Исполнено':'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>','Закрыто':'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>','Отказ':'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'};return paths[status]?'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:4px">'+paths[status]+'</svg>':''}
 function otConstructorPlan(order){
@@ -4637,8 +4639,8 @@ function showOrderCard({id}, captureScroll = true){
  const hasPayment=tx.some(t=>['payment','customerRefund'].includes(t.kind)&&txSettled(t));
  // A quote comparison and a journal-only subtotal have different bases.
  // Neither is a reconciled net forecast until the plan is linked.
- const predicted=tx.some(t=>t.constructorBudgetV1)?finalMargin:forecast?.profit??
-  (hasWork?summary.forecastReview&&!offer?financialSummary(tx).finalMargin:finalMargin:null);
+ const predicted=tx.some(t=>t.constructorBudgetV1)?netForecast:forecast?.profit??
+  (hasWork?netForecast:null);
  const numbers=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
  const metrics=(host,rows,actions={})=>{
   host.replaceChildren();
@@ -4982,7 +4984,7 @@ function showOrderCard({id}, captureScroll = true){
  profitBasis.className='oc-muted';profitBasis.dataset.profitBasis='';
  profitBasis.textContent=forecast?.profit!=null
   ?'Прогноз по КП №'+offer.version+' и '+(o.fullReviewV1?.summary?.stockCostCents===null?'известным затратам (предварительно)':'текущему плану затрат')+'.'
-  :predicted!=null?'Прогноз по начислениям из журнала.':'Для прогноза нужны КП с затратами или начисления.';
+  :predicted!=null?'Прогноз по начислениям из журнала.':summary.forecastReview?'':'Для прогноза нужны КП с затратами или начисления.';
  if(summary.forecastReview)profitBasis.textContent+=' Чистый прогноз недоступен до сверки сметы и журнала.';
  profitBasis.textContent+=' Факт по журналу. Оплаты учитываются отдельно.';
  $('oc-full').append(profitBasis);

@@ -33,3 +33,16 @@ test('unlinked manual postings invalidate aggregate forecast, linked budget keep
  rows[0].constructorPlanV1=true;
  for(const n of [null,0,24281,-100])assert.equal(project(orders,rows,n).value,n);
 });
+test('a closed ancestor freezes both sides of any journal edit, but not unrelated history',()=>{
+ const orders=[{id:'r',status:'Закрыто'},{id:'u',parent:'r'},{id:'a',parent:'u'},{id:'open'}];
+ const old={id:'fee',kind:'expense',amount:1000,orderId:'a',done:false};
+ const prev={orders,journal:[old]};
+ const check=journal=>guard(prev,{orders,journal});
+ for(const change of [[],[{...old,done:true}],[{...old,orderId:'open'}],[{...old,amount:2000}],
+  [old,{...old,id:'new'}],[old,{...old,id:'new',done:true}]]){
+  assert.throws(()=>check(change),/закрытый проект/);
+ }
+ check([{...old},{...old,id:'other',orderId:'open'}]);
+ const moved=orders.map(o=>o.id==='a'?{...o,parent:null}:o);
+ assert.throws(()=>guard(prev,{orders:moved,journal:[{...old,amount:1}]}),/закрытый проект/);
+});

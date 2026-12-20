@@ -41,8 +41,11 @@ test('Journal fallback cannot inherit a draft or an absent approved price',async
   db.journal.push({id:'sole-work',orderId:o.id,kind:'accrual',name:'Откосы',qty:1,amount:500,done:false});
  });
  await chooseCardView(page,'transactions');
- await expect(card.locator('[data-profit-basis]')).toContainText('Прогноз по начислениям из журнала');
- await expect(card.locator('#oc-full')).toContainText('Прогноз прибыли 500 ₽');
+ await expect(card.locator('[data-profit-basis]')).toContainText('до сверки сметы и журнала');
+ await expect(card.locator('#oc-full')).toContainText('Прогноз прибыли —');
+ expect(await page.evaluate(()=>window.otFinancialSummary('calc-ui-r04'))).toMatchObject({
+  accrued:500,forecastReview:true,finalMargin:null
+ });
 });
 test('A draft created from a saved quote preserves terms and paid quantities',async({page})=>{
  const card=await open(page,360,o=>{
