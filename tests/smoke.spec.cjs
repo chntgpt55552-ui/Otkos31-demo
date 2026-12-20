@@ -2355,11 +2355,13 @@ test('warehouse purchase receipt and payment are independent persisted operation
  await card.getByLabel('Получено на склад',{exact:true}).check();
  await card.getByLabel('Дата получения',{exact:true}).fill('2026-01-03');
  await card.locator('#ot-warehouse-save').click();
+ await expect(card).toBeHidden();
  expect(await snapshot()).toMatchObject({stock:11,paid:175,pending:0,incoming:0,issues:[]});
  await purchaseCard('q001-received-first');
  await expect(card.getByLabel('Получено на склад',{exact:true})).toBeDisabled();
  await card.getByLabel('Оплачено',{exact:true}).check();
  await card.locator('#ot-warehouse-save').click();
+ await expect(card).toBeHidden();
  const last=await snapshot();
  expect(last).toMatchObject({stock:11,paid:275,pending:0,incoming:0,issues:[],rows:[[true,true,'2026-01-03'],[true,true,'2026-01-02']]});
  expect(await page.evaluate(()=>{

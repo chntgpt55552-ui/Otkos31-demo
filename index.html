@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.50';
+window.otVersion = '127-preview31.50.51';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -8142,8 +8142,10 @@ function openTransaction(){
  if(editor.cardPayment)layer.cardPayment=true;
  otNavigation.open('transaction',layer);
 }
-let warehouseCardActive=false;
+let warehouseCardActive=false,warehouseClosing=false;
 function closeTransaction(){
+ // Mark cancellation now. The modal stays attached until popstate.
+ if(warehouseCardActive)warehouseClosing=true;
  if(editor)editor.closing=true;
  return otNavigation.back(warehouseCardActive?'warehouseTransaction':'transaction');
 }
@@ -8223,7 +8225,7 @@ function otSupplierActions(purchase,body,receipt){
     }
     const check=()=>{otAssertJournalVersion(start);checkDirectory();};
     await window.otWithJournalLock(()=>{
-     if(!button.isConnected||!warehouseCardActive)return false;
+     if(!button.isConnected||!warehouseCardActive||warehouseClosing)return false;
      check();
      apply();
      window.dispatchEvent(new Event('ot-warehouse-entry-saved'));
@@ -8249,7 +8251,7 @@ otNavigation.register('warehouseTransaction',{
  show({id}){
  const t=database.journal.find(x=>String(x.id)===String(id));if(!t)throw Error('Транзакция не найдена');
  const openedPrimary=expectedPrimary,openedDirectory=window.otStorage.getItem(otDirectoryKey);
- warehouseCardActive=true;const modal=$('az-modal'),body=$('az-modal-content');modal.classList.add('az-visible');modal.scrollTop=0;modal.querySelector('.az-modal-tabs').hidden=false;modal.querySelectorAll('[data-txtype]').forEach(b=>{b.disabled=true;b.classList.toggle('active',b.dataset.txtype===(['stockMove','transfer'].includes(t.kind)?'transfer':['payment','supplierRefund','purchasePaymentReversal'].includes(t.kind)?'income':'expense'))});body.replaceChildren();
+ warehouseClosing=false;warehouseCardActive=true;const modal=$('az-modal'),body=$('az-modal-content');modal.classList.add('az-visible');modal.scrollTop=0;modal.querySelector('.az-modal-tabs').hidden=false;modal.querySelectorAll('[data-txtype]').forEach(b=>{b.disabled=true;b.classList.toggle('active',b.dataset.txtype===(['stockMove','transfer'].includes(t.kind)?'transfer':['payment','supplierRefund','purchasePaymentReversal'].includes(t.kind)?'income':'expense'))});body.replaceChildren();
  let host=body;const group=()=>{const g=document.createElement('div');g.className='az-form-card';body.append(g);host=g;return g;};const field=(label,value,editable=false,type='text')=>{const template=document.createElement('template');template.innerHTML=otTransactionFieldMarkup(label,'');const row=template.content.firstElementChild;const input=document.createElement('input');input.type=type;input.value=value??'';input.readOnly=!editable;if(type==='number')input.step='any';row.append(input);host.append(row);return input;};
  const readOnlyText=(label,value)=>{
   const input=field(label,value);
@@ -8363,7 +8365,7 @@ otNavigation.register('warehouseTransaction',{
    const apply=prepare();
    for(const el of fields)el.inert=true;
    await window.otWithJournalLock(()=>{
-    if(!b.isConnected||!warehouseCardActive||!modal.classList.contains('az-visible'))return false;
+    if(!b.isConnected||!warehouseCardActive||warehouseClosing||!modal.classList.contains('az-visible'))return false;
     otAssertJournalVersion(openedPrimary);
     if(window.otStorage.getItem(otDirectoryKey)!==openedDirectory)
      throw Error('Справочник изменился в другой вкладке. Откройте операцию заново.');

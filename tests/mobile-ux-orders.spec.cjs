@@ -3138,6 +3138,7 @@ for(const settle of [false,true,'advance','firstAdvance','closeAdvance'])test(se
  expect(draftState.cash).toEqual(final.cash);
  const box=az.locator('input[data-check="'+draft.id+'"]');
  await box.check();
+ await expect(box).toBeEnabled();
  const paid=await read(),posted=paid.db.journal.find(t=>t.id===draft.id);
  expect(posted).toMatchObject({paid:true,brigadeAllocation:{unallocated:45025,members:[],advance:0}});
  expect(paid.summary).toMatchObject({salaryAccrued:1100,salaryPaid:450.25,salaryOwed:649.75,

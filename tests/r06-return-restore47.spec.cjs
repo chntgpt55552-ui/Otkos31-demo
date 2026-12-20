@@ -250,3 +250,37 @@ for(const fallback of [false,true])test('Номер записи защищае�
  expect(await read(page)).toEqual([copy.database,copy.database,database,copy.directories]);
  expect(await page.evaluate(()=>window.otSupplierReport())).toMatchObject({credit:0,receivable:0,issues:[]});
 });
+
+for(const fallback of [false,true])test('Закрытие карточки отменяет возврат ещё до popstate · '+(fallback?'IndexedDB':'Web Locks'),async({page,context})=>{
+ if(fallback)await context.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
+ const peer=await open(page);
+ const before=[database,null,null,directories];
+ expect(await read(page)).toEqual(before);
+ // Delay only the Back transition. Release the real lock after the user
+ // closes the card, while its elements are still attached to the document.
+ await page.evaluate(()=>{
+  const back=history.back.bind(history);
+  history.back=()=>{window.finishBack=()=>{history.back=back;back();};};
+ });
+ try{
+  // Both paths use the writers store for the final synchronous commit.
+  await holdFallback(page);
+  const send=page.getByRole('button',{name:'Провести возврат'});
+  try{
+   await submit(page);
+   await expect(send).toBeDisabled();
+   await page.locator('#az-modal-close').tap();
+   await page.waitForFunction(()=>typeof window.finishBack==='function');
+  }finally{await page.evaluate(()=>window.releaseJournal());}
+  await expect(send).toBeEnabled();
+  expect(await read(page)).toEqual(before);
+  expect(await read(peer)).toEqual(before);
+ }finally{await page.evaluate(()=>window.finishBack?.());}
+ await expect(page.locator('#az-modal')).toBeHidden();
+ await page.reload();
+ expect(await read(page)).toEqual(before);
+ expect(await page.evaluate(()=>({
+  stock:window.otStockReport(window.otStockJournal(),window.otMaterialCore.read().items).rows[0],
+  supplier:window.otSupplierReport(),issues:window.otJournalIntegrity(window.otDatabaseSnapshot())
+ }))).toMatchObject({stock:{qty:2,value:200},supplier:{credit:0,received:0,receivable:0,issues:[]},issues:[]});
+});

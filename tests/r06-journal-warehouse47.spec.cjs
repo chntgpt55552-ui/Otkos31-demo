@@ -132,11 +132,10 @@ for(const first of ['журнал','склад'])test('До закрытия р�
  await owner.waitForFunction(()=>typeof window.finishTransition==='function');
  try{
   await buttons[1-winner].tap();
-  const locks=await other.evaluate(async key=>{
+  await expect.poll(()=>other.evaluate(async key=>{
    const state=await navigator.locks.query();
    return [state.held,state.pending].map(group=>group.filter(l=>l.name===key).length);
-  },key);
-  expect(locks).toEqual([1,1]);
+  },key)).toEqual([1,1]);
   await expect(buttons[1-winner]).toBeDisabled();
  }finally{await owner.evaluate(()=>window.finishTransition());}
  await expect(owner.locator('#az-modal')).toBeHidden();
@@ -225,4 +224,34 @@ test('Склад не проводит приёмку по изменённом�
  await expect(qty).toHaveValue('0,3');
  await qty.fill('0,2');
  expect(await read(page)).toEqual(before);
+});
+
+for(const fallback of [false,true])test('Закрытие карточки отменяет приёмку ещё до popstate · '+(fallback?'IndexedDB':'Web Locks'),async({page,context})=>{
+ if(fallback)await context.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
+ const peer=await openTabs(page,context);
+ const save=await draft(peer,false),modal=peer.locator('#az-modal'),before=await read(peer);
+ await peer.evaluate(()=>{
+  const back=history.back.bind(history);
+  history.back=()=>{window.finishTransition=()=>{history.back=back;back();};};
+ });
+ await hold(page);
+ try{
+  await save.tap();
+  await expect(save).toBeDisabled();
+  if(!fallback)await expect.poll(()=>queued(page)).toBe(1);
+  await peer.locator('#az-modal-close').tap();
+  await peer.waitForFunction(()=>typeof window.finishTransition==='function');
+  await page.evaluate(()=>window.releaseWriter());
+  // The save handler re-enables its button in finally. Keep the old DOM
+  // mounted until the queued operation has finished.
+  await expect(save).toBeEnabled();
+  expect(await read(peer)).toEqual(before);
+  expect(await peer.evaluate(()=>window.otDatabaseSnapshot().journal)).toEqual(before);
+ }finally{
+  await page.evaluate(()=>window.releaseWriter());
+  await peer.evaluate(()=>window.finishTransition?.());
+ }
+ await expect(modal).toBeHidden();
+ await peer.reload();
+ expect(await read(peer)).toEqual(before);
 });
