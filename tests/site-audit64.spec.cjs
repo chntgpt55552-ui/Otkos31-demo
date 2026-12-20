@@ -54,8 +54,13 @@ for(const scenario of ['plan','accrual','expense']){
   const profit=page.locator('#ot-v62-summary .wide');
   await expect(profit.locator('strong')).toHaveText(scenario==='plan'?'24 281 ₽':'—',{timeout:1500});
   await expect(profit).toContainText(scenario==='plan'?'КП':'сверк');
-  const totals=await page.evaluate(()=>[window.otFinancialSummary('training-1024'),window.otFinancialSummary()]);
-  for(const summary of totals)expect(summary.finalMargin).toBe(scenario==='plan'?24281:null);
+  const totals=await page.evaluate(()=>{
+   const id='training-1024',joint=window.otJointAnalytics(id);
+   return [window.otFinancialSummary(id).finalMargin,window.otFinancialSummary().finalMargin,
+    window.otHomeData().finance.finalMargin,joint.summary.finalMargin,joint.rows[0].summary.finalMargin,
+    joint.rows[0].profit.forecast,window.otCompanyProfitAudit().orders.find(o=>o.orderId===id).forecast];
+  });
+  for(const result of totals)expect(result).toBe(scenario==='plan'?24281:null);
   await page.locator('[data-orders-open="training-1024"]').click();
   await expect(page.locator('#ot-site-host')).toContainText('24 281 ₽');
   expect(await read(page)).toEqual(before);

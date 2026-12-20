@@ -11,6 +11,11 @@ test('status guard checks original and target ancestry, even on a move',()=>{
  const before={orders:[{id:1,status:'Закрыто'},{id:2,parent:1},{id:3,parent:2,importedCostsV1:[['Монтаж','п.м',33.26,350]]}],journal:[]};
  const after=structuredClone(before);
  guard(before,after);
+ for(const k of ['windowAllocations','materialsDraftV1','cuttingSettings']){
+  after.orders[2][k]=k==='cuttingSettings'?{width:2000}:[{qty:10}];
+  assert.throws(()=>guard(before,after),/закрытый проект/,k);
+  delete after.orders[2][k];
+ }
  after.orders[2].importedCostsV1[0][3]=333;
  assert.throws(()=>guard(before,after),/закрытый проект/);
  after.orders[2].parent=null;
