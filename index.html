@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.67';
+window.otVersion = '127-preview31.50.68';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1916,7 +1916,7 @@ function otClosedOrderInPath(orderId,ordersById,applies=()=>true){
 // reparenting in the same commit must never bypass the original closed tree.
 const otPlanFields=['importedCostsV1','importedCostLinksV1','importedTermsV1','importedMaterialRowsV1',
  'calculationV1','normCostOverridesV1','pricingScenarioV1','quoteDraftsV1','quoteVersionsV1',
- 'preEstimate','commercialOffer','windowTypes','openingKitV1','importedSillsV1','jointEstimateV1','cuttingSettings','windowAllocations','materialsDraftV1'];
+ 'preEstimate','commercialOffer','windowTypes','openingKitV1','importedSillsV1','jointEstimateV1','jointQuoteVersionsV1','cuttingSettings','windowAllocations','materialsDraftV1'];
 function otStatusGuard(before,after){
  const oldById=new Map(before.orders.map(o=>[String(o.id),o]));
  const nextById=new Map(after.orders.map(o=>[String(o.id),o]));
@@ -5635,7 +5635,12 @@ function otJointQuoteOpen(rootId){
  const clearPdfView=()=>{clearPdf();pdfBox.replaceChildren();geometryStatus.textContent='';};
  const show=q=>{clearPdfView();displayed=q;copy.disabled=geometry.disabled=!q;copyStatus.textContent='';out.replaceChildren();if(!q)return;if(q.format)add('p',formats[q.format],out);for(const r of q.rows)add('p',r[0]+' · '+r[2]+' '+r[1]+' × '+r[3]+' ₽',out);add('h3','Итого '+summaryMoney(q.total),out);add('p','НДС: '+q.vat+'%',out);};
  add('button','Предпросмотр').onclick=()=>{try{preview=build();show(preview);}catch(e){preview=null;show(null);out.textContent=e.message;}};
- add('button','Сохранить версию единого КП').onclick=()=>{try{const q=build();if(!preview||JSON.stringify(q)!==JSON.stringify(preview))throw Error('Повторите предпросмотр');const o=root();const next={...database,orders:database.orders.map(x=>x===o?{...x,jointQuoteVersionsV1:[...(x.jointQuoteVersionsV1||[]),{...q,date:new Date().toISOString()}]}:x)};commitDatabase(next);database=next;preview=null;add('p','Версия сохранена. Начисления не созданы.',out);}catch(e){add('p',e.message,out);}};
+ const saveQuote=add('button','Сохранить версию единого КП');
+ if(otClosedOrderInPath(rootId,new Map(database.orders.map(o=>[String(o.id),o])))){
+  saveQuote.disabled=true;
+  add('p','Для сохранения версии КП сначала повторно откройте закрытый проект.');
+ }
+ saveQuote.onclick=()=>{try{const q=build();if(!preview||JSON.stringify(q)!==JSON.stringify(preview))throw Error('Повторите предпросмотр');const o=root();const next={...database,orders:database.orders.map(x=>x===o?{...x,jointQuoteVersionsV1:[...(x.jointQuoteVersionsV1||[]),{...q,date:new Date().toISOString()}]}:x)};commitDatabase(next);database=next;preview=null;add('p','Версия сохранена. Начисления не созданы.',out);}catch(e){add('p',e.message,out);}};
  const geometry=add('input','',add('label','Размеры и эскизы в PDF'));geometry.type='checkbox';geometry.disabled=true;
  const geometryStatus=add('p','');geometryStatus.setAttribute('role','status');
  const pdfBox=add('div','');geometry.onchange=clearPdfView;
@@ -8643,7 +8648,10 @@ function otForecastProjection(orders,entries,journalForecast,ordersById=new Map(
  // A parent may carry a bonus for the whole job. Only costs in this
  // selection and this project can support a manual revenue forecast.
  for(const [id,rows] of byId){
-  if(rows.some(t=>['salaryPlan','stockOut','expense','tax'].includes(t.kind)&&otLineCents(t)>0))
+  // A return carries a negative amount. A fully reversed issue no longer
+  // supplies evidence of cost for an otherwise uncosted manual sale.
+  if(rows.some(t=>['salaryPlan','expense','tax'].includes(t.kind)&&otLineCents(t)>0)||
+     otTotalCents(rows.filter(t=>t.kind==='stockOut'||t.kind==='stockReturn'))>0)
    costProjects.add(project(id));
  }
  let cents=journalForecast==null?null:otScaled(2,journalForecast),plans=0,review=false;

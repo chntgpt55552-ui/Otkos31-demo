@@ -5,14 +5,14 @@ const html=require('node:fs').readFileSync('index.html','utf8');
 const section=(start,end)=>html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
 const guard=new Function(section('function otSameData(', 'function otProtectPosted(')+
  section('function otClosedOrderInPath(', 'function otStatusIcon(')+';return otStatusGuard')();
-const project=new Function('window','otScaled',section('function otLineCents(','function otTotalCents(')+
+const project=new Function('window','otScaled',section('function otLineCents(','function otSameData(')+
  section('function otSettlementProject(','function financialSummary(')+
  ';return otForecastProjection')({OtOrderPlanning:{orderQuote:()=>null}},(digits,...args)=>Math.round(args.reduce((p,n)=>p*n,1)*10**digits));
 test('status guard checks original and target ancestry, even on a move',()=>{
  const before={orders:[{id:1,status:'Закрыто'},{id:2,parent:1},{id:3,parent:2,importedCostsV1:[['Монтаж','п.м',33.26,350]]}],journal:[]};
  const after=structuredClone(before);
  guard(before,after);
- for(const k of ['windowAllocations','materialsDraftV1','cuttingSettings']){
+ for(const k of ['windowAllocations','materialsDraftV1','cuttingSettings','jointQuoteVersionsV1']){
   after.orders[2][k]=k==='cuttingSettings'?{width:2000}:[{qty:10}];
   assert.throws(()=>guard(before,after),/закрытый проект/,k);
   delete after.orders[2][k];
@@ -91,4 +91,15 @@ test('manual forecast requires evidence of cost within the same project and scop
  assert.equal(result({kind:'payment',orderId:'b',amount:1000}).value,null);
  assert.equal(result({kind:'orderDiscount',orderId:'b',amount:100}).value,null);
  assert.equal(project(orders,[{...work,constructorPlanV1:true}],1000).value,1000);
+});
+
+test('full stock returns remove cost evidence but never erase a separate cost',()=>{
+ const orders=[{id:'p'},{id:'a',parent:'p'}];
+ const sale={kind:'accrual',orderId:'a',amount:10000};
+ const stock={kind:'stockOut',orderId:'p',amount:702,done:true};
+ const refund=n=>({kind:'stockReturn',orderId:'p',amount:-n,done:true});
+ const partial=[sale,stock,refund(234)],full=[...partial,refund(468)];
+ assert.deepEqual(project(orders,partial,9532),{value:9532,review:false,plans:0});
+ assert.deepEqual(project(orders,full,10000),{value:null,review:true,plans:0});
+ assert.deepEqual(project(orders,[...full,{kind:'expense',orderId:'a',amount:300}],9700),{value:9700,review:false,plans:0});
 });
