@@ -940,7 +940,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.52';
+window.otVersion = '127-preview31.50.53';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1689,6 +1689,14 @@ window.otValidUpdateDatabase = raw => {
  const db = readDatabase(raw);
  return !!db && supportedSchema(db);
 };
+// A tab can load the old journal and only read the writer counter after
+// another tab commits. Keep that notification even if getItem still
+// returns the old bytes. Reloading establishes a fresh snapshot.
+let peerChangedPrimary=false;
+window.addEventListener('storage',event=>{
+ if((event.key===KEY||event.key===null)&&event.storageArea===window.localStorage)
+  peerChangedPrimary=true;
+});
 let primaryRaw = null, backupRaw = null, storageReadable = true;
 try {
  primaryRaw = window.otStorage.getItem(KEY);
@@ -2238,17 +2246,9 @@ window.otWithJournalLock=async function(action,check,attachments){
  return navigator.locks?.request?navigator.locks.request(KEY,write):write();
 };
 function otAssertJournalVersion(expected){
- if(window.otStorage.getItem(KEY)!==expected||expected!==expectedPrimary)
+ if(peerChangedPrimary||window.otStorage.getItem(KEY)!==expected||expected!==expectedPrimary)
   throw Error('База изменилась в другой вкладке. Перезагрузите страницу и проверьте операцию.');
 }
-// Recovery can deliberately replace a damaged or rolled-back local copy.
-// A storage event comes only from another document. Never let a stale tab
-// replace that document's newer work. The restore also compares its own
-// snapshot unconditionally, even if the storage event has not arrived yet.
-let peerChangedPrimary=false;
-window.addEventListener('storage',event=>{
- if(event.key===KEY||event.key===null)peerChangedPrimary=true;
-});
 window.otCheckRestoreBase=expected=>{
  if(peerChangedPrimary||expected===expectedPrimary)return otAssertJournalVersion(expected);
  // A suspended tab can see the committed return before its storage event.
