@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.66';
+window.otVersion = '127-preview31.50.67';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -3159,8 +3159,8 @@ document.addEventListener('DOMContentLoaded',()=>{
    const number=o.number||o.orderNumber||'';
    const label=[number,o.archived?'Архив':''].filter(Boolean).join(' · ');
    if(label){const sub=document.createElement('small');sub.textContent=label;title.append(sub);}
-   field('span',effective.customer||effective.counterparty||'—');
-   const deadline=field('span',date&&Number.isFinite(+date)?formatter.format(date).replace('.',''):'—');
+   field('span',effective.customer||effective.counterparty||'—','ot-site-party');
+   const deadline=field('span',date&&Number.isFinite(+date)?formatter.format(date).replace('.',''):'—','ot-site-due');
    if(due)deadline.title=o.due?'Срок до':o.installDate?'Монтаж':'Замер';
    const tone=/Закрыт|Исполнен|Выполнен/.test(status)?'green':/Отказ/.test(status)?'red':status==='В работе'?'blue':status==='Новый замер'?'slate':'violet';
    field('span',status,'ot-site-status '+tone);
@@ -5320,9 +5320,11 @@ function showOrderCard({id}, captureScroll = true){
   try{
  // Keep supplier receipts separate from cash settlement. Use the same groups,
  // transaction flags and integer amounts as the journal. Never total unlike groups.
+ // Execution already has a badge. Keep independent receipt, payment and progress details.
+ const entryDetail=t=>otLedgerStatus(t).replace(/^(?:Не исполнено|Исполнено)(?: · |$)/,'');
  const posted=lines=>lines.map(t=>({
   key:String(t.id),label:t.name||t.article||t.group,settled:txSettled(t),
-  cents:otLineCents(t),detail:[t.date,(t.qty&&t.unit)?otReceiptQty(t.qty)+' '+t.unit:'',otLedgerStatus(t)].filter(Boolean).join(' · '),
+  cents:otLineCents(t),detail:[t.date,(t.qty&&t.unit)?otReceiptQty(t.qty)+' '+t.unit:'',entryDetail(t)].filter(Boolean).join(' · '),
   edit:String(t.orderId)===String(o.id)&&['payment','expense'].includes(t.kind)&&!t.stageWageIdV1
  }));
  modelForSite.finance={
@@ -8623,8 +8625,9 @@ function otSettlementProject(order, ordersById) {
 
 // The manual journal cannot say which part of a separate estimate its
 // expenses replace. Only a linked constructor budget can reconcile both.
-function otForecastProjection(orders,entries,journalForecast){
- const byId=new Map(),unmatchedMaterials=new Set();
+function otForecastProjection(orders,entries,journalForecast,ordersById=new Map(orders.map(o=>[String(o.id),o]))){
+ const byId=new Map(),unmatchedMaterials=new Set(),costProjects=new Set();
+ const project=id=>otSettlementProject(String(id),ordersById);
  for(const t of entries){
   // A standalone requirement has no allocation to a posted cost. Even a
   // completed flag alone is not evidence that a corresponding cost was booked.
@@ -8637,6 +8640,12 @@ function otForecastProjection(orders,entries,journalForecast){
   if(!byId.has(id))byId.set(id,[]);
   byId.get(id).push(t);
  }
+ // A parent may carry a bonus for the whole job. Only costs in this
+ // selection and this project can support a manual revenue forecast.
+ for(const [id,rows] of byId){
+  if(rows.some(t=>['salaryPlan','stockOut','expense','tax'].includes(t.kind)&&otLineCents(t)>0))
+   costProjects.add(project(id));
+ }
  let cents=journalForecast==null?null:otScaled(2,journalForecast),plans=0,review=false;
  for(const o of orders){
   const rows=byId.get(String(o.id));
@@ -8644,19 +8653,18 @@ function otForecastProjection(orders,entries,journalForecast){
    return {value:null,review:true,plans};
   if(rows?.some(t=>t.kind==='accrual'&&t.constructorPlanV1))continue;
   if(rows){
+   if(!costProjects.has(project(o.id))&&rows.some(t=>t.kind==='accrual'&&otLineCents(t)>0))
+    return {value:null,review:true,plans};
    if(o.quoteVersionsV1?.length||o.importedCostsV1?.length||o.calculationV1||o.commercialOffer||
       o.preEstimate||o.importedTermsV1||o.windowTypes?.length||o.importedSillsV1?.length||
-      o.materialsDraftV1?.length||o.quoteDraftsV1?.simple?.length||o.quoteDraftsV1?.extended?.length){
+      o.jointEstimateV1?.orderIds?.length||o.materialsDraftV1?.length||
+      o.quoteDraftsV1?.simple?.length||o.quoteDraftsV1?.extended?.length){
     review=true;
     // Keep an existing stage or wage-budget subtotal for explicit comparison
     // with the quote. An unlinked sale or incidental cost alone is not one.
     if(!rows.some(t=>t.kind==='salaryPlan'&&t.workId!=null&&
       rows.some(w=>w.kind==='accrual'&&String(w.id)===String(t.workId))))return {value:null,review,plans};
    }
-   // A manual sale by itself supplies no cost basis. In particular a
-   // payment, customer discount or refund cannot establish the missing cost.
-   if(rows.some(t=>t.kind==='accrual')&&!rows.some(t=>['salaryPlan','stockOut','expense','tax'].includes(t.kind)))
-    return {value:null,review:true,plans};
    continue;
   }
   if(o.archived||String(o.status).startsWith('Отказ'))continue;
@@ -8723,7 +8731,7 @@ function financialSummary(arr, orders=[], forecastOrders=null) {
  }
  const obligations = otScaled(2, salaryOwed) + otScaled(2, unpaidOther);
  const journalForecast=forecastKnown?finalMargin/100:null;
- const projection=forecastOrders&&otForecastProjection(forecastOrders,arr,journalForecast);
+ const projection=forecastOrders&&otForecastProjection(forecastOrders,arr,journalForecast,ordersById);
  return {accrued:accrued / 100, performed:performedKnown ? performed / 100 : null, received:cash.customerIncome,
   cashIncome:cash.income, customerRefunds:cash.customerRefunds, supplierRefunds:cash.supplierRefunds, expensesPaid:cash.expenses, warehousePurchasesPaid:cash.purchases,
   salaryAccrued, salaryPaid, salaryOwed, unpaidOther, receivable:receivable / 100, customerAdvances:performedKnown ? customerAdvances / 100 : null,
@@ -13614,9 +13622,6 @@ function syncModuleSite(){
   moduleSiteUI=window.OtOrderSite.module(moduleSiteHost,siteModuleGo);
  }
  page.dataset.siteModule=current;
- const heading=page.querySelector(':scope > h2:first-child');
- if(heading&&current==='finance'&&heading.textContent==='Финансы')heading.textContent='Транзакции';
- if(heading&&current==='directories'&&heading.textContent==='Справочники')heading.textContent='Справочник';
  moduleSiteUI.sync(current);moduleSiteHost.hidden=false;
 }
 function draw(){
@@ -15473,7 +15478,7 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 #ot-site-orders #ot-orders-query::placeholder{color:#607088}
 #ot-site-orders #ot-clear-query{background:transparent;border:none;color:#184abf;font-size:21px;padding:0 4px;cursor:pointer;min-height:36px}
 #ot-site-orders #orders-tree{--cols:minmax(155px,1.4fr) minmax(124px,1fr) minmax(88px,.62fr) minmax(143px,.9fr) minmax(117px,.83fr);font:400 14px/1.45 Inter,"Segoe UI",Roboto,Arial,sans-serif;color:#142138}
-#ot-site-orders #orders-tree:has(.az-project){min-width:732px}
+@media(min-width:866px){#ot-site-orders #orders-tree:has(.az-project){min-width:732px}}
 #ot-site-orders #orders-tree .az-project{border:none;margin:0;background:white;overflow:visible;border-radius:0}
 #ot-site-orders #orders-tree .az-project-head{display:grid!important;grid-template-columns:var(--cols) 48px;align-items:center;gap:0;min-height:52px;padding:0 5px 0 0!important;border-top:1px solid #ebeff6;border-bottom:0;background:white}
 #ot-site-orders #orders-tree .az-project-head:hover{background:#fcfdff}
@@ -15494,8 +15499,11 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 #ot-site-orders #orders-tree .ot-site-fields .red{color:#ad253c;background:#ffedf0}
 #ot-site-orders #orders-tree .az-side{display:grid;place-items:center;min-height:48px;min-width:48px;margin:0;background:none;color:#2853b5;border:0;padding:0}
 #ot-site-orders #orders-tree .az-project-head{position:relative}
-#ot-site-orders #orders-tree [data-orders-kids]{position:absolute;inset:0 auto 0 0;min-width:39px}
-#ot-site-orders #orders-tree [data-orders-kids]+.az-project-title .ot-site-name{padding-left:39px}
+#ot-site-orders #orders-tree [data-orders-kids]{position:absolute;inset:0 auto 0 0;width:48px;min-width:48px}
+@media(min-width:866px){
+ #ot-site-orders #orders-tree [data-orders-kids]+.az-project-title{margin-left:48px;min-width:0}
+ #ot-site-orders #orders-tree .az-project-head [data-orders-kids]+.az-project-title .ot-site-name{padding-left:4px}
+}
 #ot-site-orders #orders-tree .az-project .az-project .ot-site-name{padding-left:43px;border-left:3px solid #dfe7f3}
 #ot-site-orders #orders-tree :is(.ot-empty-tree-slot,[data-archive-order],.orders-links,.ot-unified-totals){display:none!important}
 #ot-site-orders #orders-tree :is(.az-card,.ot-view-group-title){background:white;color:#607088;border-color:#e0e7f1;padding:12px 17px}
@@ -15513,11 +15521,43 @@ body:has(#orders-screen.ot-site-list:not([hidden])) #ot-module-nav:has([data-mod
 body:has(#orders-screen.ot-site-list:not([hidden])) #ot-module-nav [data-module=orders][aria-current=true]{color:#184abf}
 @media(max-width:625px){
  #ot-site-orders #ot-release-label>span{max-width:84px;font-size:11px}
- #ot-site-orders #ot-orders-query{width:min(160px,54vw)}
+ #ot-site-orders .ot-orders-search{width:100%;box-sizing:border-box}
+ #ot-site-orders #ot-orders-query{flex:1;min-width:0}
 }
 @media(max-width:359px){
  #ot-site-orders #ot-release-label>span{max-width:72px}
  #ot-site-orders .ot-list-actions{flex-basis:100%}
+}
+/* Keep the same buttons, project hierarchy and transaction targets at phone widths. */
+@media(max-width:865px){
+ #ot-site-orders #orders-tree .ot-site-columns{display:none}
+ #ot-site-orders #orders-tree .az-project-head{
+  grid-template-columns:minmax(0,1fr) fit-content(40%) 48px;
+  grid-template-areas:"name price journal" "status due journal" "party party journal";
+  gap:3px 4px;padding:8px 0 8px 10px!important;
+ }
+ #ot-site-orders #orders-tree .az-project .az-project{border-left:3px solid #dfe7f3}
+ #ot-site-orders #orders-tree .az-project .az-project .az-project{border-left:0}
+ #ot-site-orders #orders-tree .az-project-head:has([data-orders-kids]){padding-left:48px!important}
+ #ot-site-orders #orders-tree [data-orders-finance]{grid-area:journal;align-self:stretch}
+ #ot-site-orders #orders-tree .az-project-title{grid-area:name;min-width:0;min-height:48px}
+ #ot-site-orders #orders-tree .az-project-head .az-project-title .ot-site-name{padding:0;border:0}
+ #ot-site-orders #orders-tree .ot-site-fields>span{padding:0}
+ #ot-site-orders #orders-tree .ot-site-fields .ot-site-status{grid-area:status;margin:0;padding:4px 6px;max-width:100%;box-sizing:border-box}
+ #ot-site-orders #orders-tree .ot-site-price{grid-area:price;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+ #ot-site-orders #orders-tree .ot-site-due{grid-area:due;text-align:right;font-size:13px}
+ #ot-site-orders #orders-tree .ot-site-party{grid-area:party;font-size:12px}
+ #ot-site-orders .ot-list-actions #ot-orders-import,#ot-site-orders #ot-release-label button,
+ #ot-site-orders :is(#ot-orders-query,#ot-clear-query,.ot-create-menu>summary){
+  min-height:48px;min-width:48px;box-sizing:border-box;
+ }
+ #ot-order-card.site-card[data-console-view=progress] :is(#oc-progress,.s56-intro) :is(button,input,select){
+  min-height:48px!important;min-width:48px;box-sizing:border-box;
+ }
+ #ot-order-card.site-card[data-console-view=progress] #oc-tab-content #oc-progress .ot-progress-stepper{
+  grid-template-columns:48px minmax(48px,1fr) 48px;gap:2px;
+ }
+ #ot-order-card.site-card[data-console-view=progress] #oc-tab-content #oc-progress .ot-progress-stepper button{width:48px;height:48px}
 }
 #ot-site-orders .ot-v62-box{background:white;border:1px solid #e0e7f1;border-radius:11px}
 #ot-site-orders .ot-v62-box small,#ot-site-orders .ot-v62-note{color:#607088}

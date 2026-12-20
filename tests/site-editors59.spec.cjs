@@ -63,7 +63,7 @@ test('DEV-006 · workspace material edit form keeps the actual reference and no 
  await start(page,390);const before=await read(page);
  const dirs=await page.evaluate(()=>window.otMaterialCore.read());
  const list=page.locator('#ot-site-orders');
- await button(list,'Меню').click();await button(list,'Справочник').click();
+ await button(list,'Меню').click();await button(list,'Справочники').click();
  await button(page.locator('#ot-module-page'),'Материалы ›').click();
  const form=page.locator('#ot-material-dialog');await fit(form);
  await button(form,'+ Материал').click();

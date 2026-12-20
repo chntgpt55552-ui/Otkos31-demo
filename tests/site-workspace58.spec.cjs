@@ -33,14 +33,14 @@ for(const width of [320,390,1280]){
   await fit();
   if(width<866)await name(shell,'Меню').click();
   await expect(name(shell,'Склад')).toHaveAttribute('aria-current','page');
-  await name(shell,'Транзакции').click();
+  await name(shell,'Финансы').click();
   await expect(panel).toHaveAttribute('data-site-module','finance');
   await expect(panel.locator('[data-finance-journal]')).toBeVisible();await fit();
   await name(panel,'+ Перевод').click();
   await expect(panel.getByRole('heading',{name:'Перевод между счетами'})).toBeVisible();
   await expect(shell).toBeVisible();await fit();
   if(width<866)await name(shell,'Меню').click();
-  await name(shell,'Справочник').click();
+  await name(shell,'Справочники').click();
   await expect(panel).toHaveAttribute('data-site-module','directories');await fit();
   if(width<866)await name(shell,'Меню').click();
   await name(shell,'Заказы').click();

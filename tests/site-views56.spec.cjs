@@ -128,7 +128,7 @@ test('DEV-006 · sidebar opens the workspace transaction journal, not the curren
  await row.click();
  const card=page.locator('#ot-order-card');
  await button(card,'Меню').click();
- await button(card,'Транзакции').click();
+ await button(card,'Финансы').click();
  await expect(card).toBeHidden();
  await expect(page.locator('#ot-module-nav [data-module="finance"]')).toHaveAttribute('aria-current','true');
  await expect(page.locator('#ot-module-page')).toBeVisible();
@@ -143,7 +143,7 @@ test('DEV-006 · global navigation respects a pending work entry',async({page})=
  await fact.fill('1');
  await button(card,'Меню').click();
  page.once('dialog',dialog=>dialog.dismiss());
- await button(card,'Транзакции').click();
+ await button(card,'Финансы').click();
  await expect(card).toBeVisible();
  await expect(fact).toHaveValue('1');
  await fact.fill('');

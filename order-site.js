@@ -491,10 +491,20 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  .r30-order .order-meta{font-size:11.5px}
  .r30-order .tabs button.current{background:transparent}
  .r30-order .tabs{scrollbar-width:none}
- .r30-order .back-link{min-height:24px}
+ .r30-order .back-link{min-height:48px}
 }
 
 .r30-active .main-content{padding-bottom:0}
+.r30-toggle[data-r30-toggle=target][aria-expanded=true] b{display:none}
+.r30-toggle[data-r30-toggle=target][aria-expanded=true] svg{margin-left:auto}
+@media(max-width:865px){
+ .shell :is(button,input,select,summary,.sidebar-add){min-width:48px;min-height:48px!important;box-sizing:border-box}
+ .shell .icon-btn{width:48px;height:48px}
+ .site-page .material-details summary{display:flex;align-items:center}
+ .site-page .material-details summary::before{content:'▸';margin-right:5px}
+ .site-page .material-details[open] summary::before{content:'▾'}
+ .site-list .list-top .breadcrumb strong{display:none}
+}
 .r30-order .heading-actions button:only-child{grid-column:1/-1}
 
 `;
@@ -580,8 +590,8 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   ['overview','Обзор','LayoutDashboard'],['calculator','Расчёт','Ruler'],['progress','Ход работ','Activity'],
   ['materials','Материалы','Boxes'],['finance','Финансы','Wallet'],['quote','КП','FileText'],['docs','Документы','Archive']
  ];
- const nav=[['orders','Заказы','ClipboardList'],['stock','Склад','Boxes'],['transactions','Транзакции','CreditCard'],
-  ['directories','Справочник','BookOpen'],['analysis','Аналитика','BarChart3'],['classic','Классический вид','Settings2']];
+ const nav=[['orders','Заказы','ClipboardList'],['stock','Склад','Boxes'],['transactions','Финансы','CreditCard'],
+  ['directories','Справочники','BookOpen'],['analysis','Аналитика','BarChart3'],['classic','Классический вид','Settings2']];
  const button=(action,label,cls='button secondary',attr='')=>`<button type="button" class="${cls}" data-site-action="${action}" ${attr}>${label}</button>`;
  const pencil=(action,label)=>button(action,icon('Pencil',16),'icon-btn','aria-label="'+label+'" title="'+label+'"');
  const metric=(symbol,color,label,value,detail)=>`<section class="metric"><div class="metric-top"><span class="metric-icon ${color}">${icon(symbol,19)}</span><span>${label}</span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></section>`;
@@ -760,7 +770,8 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   const labour=toggle('labour','Монтаж',sum(c.labour),lines(c.labour,'labour','Вид работ'));
   const other=toggle('other','Прочие расходы',sum([...c.extras,...c.unassigned]),
    (c.extras.length||!c.unassigned.length?lines(c.extras,'other','Название'):'')+
-   (c.unassigned.length?lines(c.unassigned,'other','Без категории'):''));
+   (c.unassigned.length?lines(c.unassigned,'other','Без категории'):''),
+   c.unassigned.length?info('Из них без категории',sum(c.unassigned)):'');
   const fee='<span><b>Комиссия</b> <small>'+(Number.isFinite(c.feeRate)?f(c.feeRate)+' %':'')+
    '</small><small>От выручки КП</small></span><strong>'+rub(c.fee)+'</strong>';
   const commission=c.canCommission?button('native-commission',fee+icon('Pencil'),'r30-info','aria-label="Редактировать комиссию"'):
@@ -1143,7 +1154,7 @@ function siteDocs(d){
    '.site-list .list-top{min-height:56px;height:auto;gap:6px;padding-inline:12px;flex-wrap:wrap}'+
    '.site-list .breadcrumb{font-size:.875rem;gap:5px}.site-list .main-content{padding-bottom:100px}'+
    '.site-list .sidebar{z-index:9100}.site-list .nav-scrim{z-index:9090}'+
-   '.site-list .filter{min-height:35px}.site-list .list-top .top-actions{margin-left:auto}'+
+   '.site-list .filter{min-height:48px;min-width:48px}.site-list .list-top .top-actions{margin-left:auto}'+
    '@media(min-width:866px){.site-list .list-top{min-height:65px;padding-inline:25px}}';
   const shell=document.createElement('div');shell.className='shell site-list';
   const menuItems=nav.map(([key,title,symbol])=>button(key,icon(symbol,19)+'<span>'+(key==='classic'?'Все инструменты':title)+'</span>'+(key==='orders'?'<span class="nav-dot"></span>':''),key==='orders'?'chosen':'')).join('');
@@ -1154,11 +1165,11 @@ function siteDocs(d){
     <div class="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav class="main-nav" aria-label="Разделы">${menuItems}</nav>
     <div class="side-bottom"><div class="workspace-badge"><span class="workspace-icon">${icon('Settings2',19)}</span><div><strong>Рабочее пространство</strong><small>ОТКОС31</small></div></div></div></aside>
    <div class="surface">
-    <header class="topbar list-top"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')}<strong>Заказы</strong></div>
+    <header class="topbar list-top"><div class="breadcrumb">${button('menu',icon('Menu',23),'icon-btn menu-toggle','aria-label="Меню" aria-expanded="false"')}<strong>ОТКОС31</strong></div>
      <div class="top-actions"><slot name="release"></slot></div></header>
     <main class="main-content">
-     <div class="page-heading"><div><h1>Заказы</h1><p>Замеры, монтаж и закрытые заказы</p></div>${button('new',create,'button primary')}</div>
-     <section class="panel"><div class="panel-head"><div><h2>Журнал заказов</h2></div><slot name="search"></slot></div>
+     <div class="page-heading"><div><h1>Журнал заказов</h1></div>${button('new',create,'button primary')}</div>
+     <section class="panel"><div class="panel-head"><slot name="search"></slot></div>
       <div class="filter-row" role="group" aria-label="Статус заказа"></div><div class="list-note" hidden></div>
       <div class="table-scroll"><slot name="tree"></slot></div>
      </section>
@@ -1234,7 +1245,7 @@ function siteDocs(d){
   });
   function sync(id){
    const key=id==='finance'?'transactions':id;
-   find('[data-module-title]').textContent=nav.find(x=>x[0]===key)?.[1]||'Главная';
+   find('[data-module-title]').textContent='ОТКОС31';
    for(const node of shadow.querySelectorAll('.main-nav button')){
     const chosen=node.dataset.siteAction===key;
     node.classList.toggle('chosen',chosen);

@@ -5,8 +5,9 @@ const html=require('node:fs').readFileSync('index.html','utf8');
 const section=(start,end)=>html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
 const guard=new Function(section('function otSameData(', 'function otProtectPosted(')+
  section('function otClosedOrderInPath(', 'function otStatusIcon(')+';return otStatusGuard')();
-const project=new Function('otScaled',section('function otForecastProjection(','function financialSummary(')+
- ';return otForecastProjection')((digits,n)=>Math.round(n*10**digits));
+const project=new Function('window','otScaled',section('function otLineCents(','function otTotalCents(')+
+ section('function otSettlementProject(','function financialSummary(')+
+ ';return otForecastProjection')({OtOrderPlanning:{orderQuote:()=>null}},(digits,...args)=>Math.round(args.reduce((p,n)=>p*n,1)*10**digits));
 test('status guard checks original and target ancestry, even on a move',()=>{
  const before={orders:[{id:1,status:'Закрыто'},{id:2,parent:1},{id:3,parent:2,importedCostsV1:[['Монтаж','п.м',33.26,350]]}],journal:[]};
  const after=structuredClone(before);
@@ -69,4 +70,25 @@ test('a standalone stock requirement is not a reconciled constructor budget',()=
   assert.equal(project(orders,[sale,{kind:'expense',orderId:'floor',amount:1,done:true},{...line,...change}],1000).value,1000);
  }
  assert.equal(project(orders,[{...sale,constructorPlanV1:true},{...line,constructorPlanV1:true}],24281).value,24281);
+});
+test('a joint estimate on the parent is not reconciled by posting a manual accrual there',()=>{
+ const rows=[{kind:'accrual',orderId:'project',amount:57391},{kind:'expense',orderId:'project',amount:1000}];
+ const forecast=fields=>project([{id:'project',...fields}],rows,56391);
+ assert.deepEqual(forecast({jointEstimateV1:{orderIds:['a','b'],total:3211000}}),{value:null,review:true,plans:0});
+ assert.deepEqual(forecast({importedSillsV1:[],quoteDraftsV1:{mode:'simple',simple:[]}}),{value:56391,review:false,plans:0});
+});
+
+test('manual forecast requires evidence of cost within the same project and scope',()=>{
+ const orders=[{id:'p'},{id:'a',parent:'p'},{id:'b',parent:'a'},{id:'other'}];
+ const work={kind:'accrual',orderId:'b',qty:5,price:200};
+ const result=(...extra)=>project(orders,[work,...extra],900);
+ for(const kind of ['expense','salaryPlan','stockOut','tax']){
+  const cost={kind,orderId:'p',amount:100};
+  assert.deepEqual(result(cost),{value:900,review:false,plans:0});
+  assert.equal(result({...cost,orderId:'other'}).value,null);
+  assert.equal(result({...cost,amount:0}).value,null);
+ }
+ assert.equal(result({kind:'payment',orderId:'b',amount:1000}).value,null);
+ assert.equal(result({kind:'orderDiscount',orderId:'b',amount:100}).value,null);
+ assert.equal(project(orders,[{...work,constructorPlanV1:true}],1000).value,1000);
 });
