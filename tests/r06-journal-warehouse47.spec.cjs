@@ -139,3 +139,46 @@ test('Флажок в журнале откатывается, если приё
  expect(final[0]).toEqual(saved[0]);
  expect(final[1]).toMatchObject({id:'plan',amount:500,paid:true,done:true});
 });
+
+for(const fallback of [false,true])test('Пока склад ждёт записи, количество и оплата зафиксированы · '+(fallback?'IndexedDB':'Web Locks'),async({page,context})=>{
+ if(fallback)await context.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
+ const peer=await openTabs(page,context);
+ const save=await draft(peer,false),modal=peer.locator('#az-modal');
+ const qty=modal.getByLabel('Количество к получению',{exact:true});
+ const pay=modal.getByLabel('Оплачено',{exact:true});
+ const before=await read(page);
+ await hold(page);
+ try{
+  await save.tap();
+  await expect(save).toBeDisabled();
+  if(!fallback)await expect.poll(()=>queued(page)).toBe(1);
+  // A delayed input/autofill must not turn a partial receipt into full payment.
+  for(const field of [qty,pay])expect(await field.evaluate(el=>!!el.closest('[inert]'))).toBe(true);
+  await qty.evaluate(el=>{el.value='';});
+  await pay.evaluate(el=>{el.checked=true;});
+  expect(await read(page)).toEqual(before);
+ }finally{await page.evaluate(()=>window.releaseWriter());}
+ await expect(modal).toBeHidden();
+ await page.reload();
+ expect(await read(page)).toMatchObject([{id:'buy',paid:false,stockReceiptsV1:[{qty:0.3}]}]);
+});
+
+test('Склад не проводит приёмку по изменённому справочнику и возвращает доступ к полям',async({page,context})=>{
+ const peer=await openTabs(page,context),save=await draft(peer,false),before=await read(page);
+ await hold(page);
+ try{
+  await save.tap();
+  await expect.poll(()=>queued(page)).toBe(1);
+  await page.evaluate(()=>{
+   const key='otkos31_tx_directories_v1',data=JSON.parse(localStorage.getItem(key));
+   data.materialsV1[0].name='Другой материал';
+   localStorage.setItem(key,JSON.stringify(data));
+  });
+ }finally{await page.evaluate(()=>window.releaseWriter());}
+ await expect(peer.locator('#ot-receipt-error')).toContainText('Справочник изменился');
+ await expect(save).toBeEnabled();
+ const qty=peer.getByLabel('Количество к получению',{exact:true});
+ await expect(qty).toHaveValue('0,3');
+ await qty.fill('0,2');
+ expect(await read(page)).toEqual(before);
+});

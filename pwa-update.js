@@ -72,12 +72,19 @@
   otWriteStorage(Array.from(entries, ([key,value]) => [storage,key,value]),true);
  }
  function restoreSnapshot(){
-  return {raw:localStorage.getItem(backupKey),before:localStorage.getItem(primary)};
+  // Format 2 also removes owned keys absent from the backup. Protect the
+  // complete set, including directories and recovery copies, while queued.
+  const raw=localStorage.getItem(backupKey),before=localStorage.getItem(primary);
+  const entries=new Map(storageKeys(localStorage).map(k=>[k,localStorage.getItem(k)]));
+  return {raw,before,entries};
  }
- function checkRestore({raw,before}){
+ function checkRestore({raw,before,entries}){
   if(localStorage.getItem(backupKey)!==raw||localStorage.getItem(primary)!==before)
    throw Error('Копия или журнал изменились в другой вкладке. Проверьте данные заново.');
   window.otCheckRestoreBase?.(before);
+  const keys=storageKeys(localStorage);
+  if(keys.length!==entries.size||keys.some(k=>!entries.has(k)||entries.get(k)!==localStorage.getItem(k)))
+   throw Error('Данные изменились во время восстановления. Проверьте их и откройте копию заново.');
  }
  window.otRestoreUpdateBackup = expected => {
   try {

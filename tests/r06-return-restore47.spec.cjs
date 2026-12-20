@@ -167,3 +167,34 @@ test('Устаревшая вкладка не заменяет уже пров�
  await expect.poll(()=>dialogs).toEqual([['alert',expect.stringContaining('База изменилась в другой вкладке')]]);
  await checkReturn(page);
 });
+
+test('Проведённый возврат защищён до доставки события storage',async({page,context})=>{
+ await context.addInitScript(key=>{
+  window.addEventListener('storage',e=>{if(e.key===key)e.stopImmediatePropagation();},true);
+ },key);
+ const peer=await open(page,true);
+ await submit(page);
+ await expect(page.locator('#az-modal')).toBeHidden();
+ const dialogs=[];
+ peer.on('dialog',d=>{dialogs.push([d.type(),d.message()]);return d.dismiss();});
+ const chooser=await choose(peer);
+ await chooser.setFiles(file(copy));
+ await expect(peer.locator('#ot-backup-message')).toContainText('База изменилась в другой вкладке');
+ await peer.locator('#ot-update-restore').tap();
+ await expect.poll(()=>dialogs).toEqual([['alert',expect.stringContaining('База изменилась в другой вкладке')]]);
+ await checkReturn(page);
+});
+
+test('Копия PWA в очереди не затирает справочник и страховочную копию при неизменном журнале',async({page})=>{
+ const peer=await open(page,true);
+ const renamed={materialsV1:[{...sill,name:'Подоконник другой'}]},dialogs=[];
+ peer.on('dialog',d=>{dialogs.push([d.type(),d.message()]);return d.dismiss();});
+ const first=await page.context().newPage();
+ await first.goto(url);
+ await first.locator('#ot-backup-button').tap();
+ await queue(page,[()=>restore(first,{...copy,database,directories:renamed}),()=>peer.locator('#ot-update-restore').tap()]);
+ await expect.poll(()=>dialogs).toEqual([['alert',expect.stringContaining('Данные изменились')]]);
+ await expect(peer.locator('#ot-update-restore')).toBeEnabled();
+ expect(await read(peer)).toEqual([database,database,database,renamed]);
+ expect(await peer.evaluate(k=>localStorage.getItem(k),update)).toBe(snapshot);
+});
