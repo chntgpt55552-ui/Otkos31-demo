@@ -217,7 +217,13 @@ async function receiveDuringStartup(tab,warehouse,save){
   Storage.prototype.getItem=function(name){return this===localStorage&&name===k?old:get.call(this,name);};
  },key);
  await save.tap();
- await expect(save).toBeHidden();
+ // Report the business or concurrency error instead of just a visible button.
+ await expect.poll(async()=>save.evaluateAll(buttons=>{
+  const button=buttons[0];
+  return !button||!button.getClientRects().length?'saved':
+   document.querySelector('#ot-receipt-error')?.textContent||
+   (button.disabled?'pending':'form still open');
+ })).toBe('saved');
  const received=await read(warehouse);
  await tab.waitForFunction(()=>!!window.peerJournal);
  expect(await tab.evaluate(()=>JSON.parse(window.peerJournal).journal)).toEqual(received);
