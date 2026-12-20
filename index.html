@@ -1912,7 +1912,7 @@ function otStatusGuard(before,after){
  const nextById=new Map(after.orders.map(o=>[String(o.id),o]));
  for(const o of after.orders){
   const was=oldById.get(String(o.id));
-  if(otPlanFields.some(k=>!otSameData(was?.[k],o[k]))&&
+  if(otPlanFields.some(k=>was?.[k]!==o[k]&&JSON.stringify(was?.[k])!==JSON.stringify(o[k]))&&
     (otClosedOrderInPath(o.id,oldById)||otClosedOrderInPath(o.id,nextById,id=>oldById.get(id)?.status==='Закрыто')))
    throw Error('Для изменения расчёта сначала повторно откройте закрытый проект.');
   const old=oldById.get(String(o.id));
