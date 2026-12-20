@@ -323,7 +323,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  .site-page .transaction button{justify-self:end;grid-column:2}
  .site-page .tree-group summary{flex-wrap:wrap}
 }
-.ot-theme-toggle{display:inline-grid;place-items:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:11px;color:#2454bc;background:#f2f6ff;cursor:pointer}
+.ot-theme-toggle{display:inline-grid;place-items:center;flex:0 0 48px;width:48px;height:48px;padding:0;border:1px solid var(--line);border-radius:11px;color:#2454bc;background:#f2f6ff;cursor:pointer}
 .ot-theme-toggle:is(:focus-visible,:hover){background:#e5edff}
 .ot-theme-toggle[aria-pressed=true]{color:#ffcf80;background:#20324c;border-color:#405472}
 .ot-theme-toggle[aria-pressed=true]:is(:focus-visible,:hover){background:#294162}

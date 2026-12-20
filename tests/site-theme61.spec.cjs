@@ -28,6 +28,8 @@ async function theme(page,host,mode){
  await expect(button).toHaveAttribute('aria-label','Тёмная тема');
  await expect(button).toHaveAttribute('aria-pressed',String(mode==='dark'));
  const box=await button.boundingBox();
+ expect(box.width).toBeGreaterThanOrEqual(48);
+ expect(box.height).toBeGreaterThanOrEqual(48);
  expect(box.x).toBeGreaterThanOrEqual(-1);
  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width+1);
 }
@@ -164,7 +166,8 @@ for(const width of [320,390,430]){
    await expect(chosen).toHaveCSS('color',white);
    for(const option of [chosen,other]){
     const box=await option.boundingBox();
-    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(48);
+    expect(box.height).toBeGreaterThanOrEqual(48);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x+box.width).toBeLessThanOrEqual(width);
    }
