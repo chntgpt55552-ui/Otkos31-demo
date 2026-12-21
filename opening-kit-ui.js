@@ -626,7 +626,7 @@ function quick({db,order,form,fields,width,height,depth,quantity,refresh,initial
   }
  };
 }
-function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,protectDraft,finishMeasurement}){
+function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,protectDraft,finishMeasurement,initialOpening,canEditOrder}){
  const dialog=el(document.body,'dialog','','ok-board ok-kit');
  dialog.setAttribute('aria-label','Комплектация');
  el(dialog,'style',`
@@ -661,9 +661,10 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
  const status=el(footer,'p','','ok-error');status.setAttribute('role','alert');
  const hint=el(footer,'p','','ok-pending');hint.setAttribute('role','status');
  const actions=div(footer,'ok-pair');
- let id=order.id,editable=model.canEdit(db,order);
+ const mayEdit=(source,owner)=>model.canEdit(source,owner)&&(!canEditOrder||canEditOrder(owner));
+ let id=order.id,editable=mayEdit(db,order);
  let work=db,selection=new Set(),pending=false,listMode=false,folded=false,editing=false,scroll=0;
- let currentDraft,editDirty,stopWatching;
+ let currentDraft,editDirty,stopWatching,initialResolved;
  const defaultName=name=>!name||/^(?:Окно|Тип|Проём)\s*№?\s*\d+$/i.test(String(name).trim());
  const closed=new Set();
  function finish(){
@@ -712,7 +713,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
  let mode='types',filter='all',autoFold=true;
  const remember=()=>{selection.clear();choosing=false;filter='all';scroll=0;closed.clear();autoFold=true;};
  const switchTo=(project,nextDraft)=>{
-  id=project.id;editable=model.canEdit(work,project);currentDraft=nextDraft;remember();listMode=false;
+  id=project.id;editable=mayEdit(work,project);currentDraft=nextDraft;remember();listMode=false;
   title.querySelector('small').textContent=projectName(project);
  };
  function projectName(o){
@@ -1037,7 +1038,7 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    open(selected,selected.length===1?groups.find(g=>g.items.includes(selected[0])).row:null);
   });
   const save=button(actions,'Сохранить',()=>{
-   try{if(work!==db)commit(work);finish();}catch(e){status.textContent=e.message;}
+   try{if(work!==db)commit(work,initialResolved);finish();}catch(e){status.textContent=e.message;}
   },'ok-primary');
   function sync(){
    for(const {i,items,button} of checks){
@@ -1332,7 +1333,31 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
   },'ok-primary');
  }
  dialog.onclose=()=>{stopWatching?.();dialog.remove();};
- try{gallery();}catch(e){reset('Комплектация');status.textContent=e.message;}
+ try{
+  if(!initialOpening)gallery();
+  else{
+   // Resolve the exact owner and slot on the live native draft. Legacy
+   // synthetic IDs are validated by slot; generating the draft is read-only.
+   const target=findOrder(initialOpening.orderId);
+   const seen=new Set(),belongs=()=>{
+    for(let o=target;o&&!seen.has(String(o.id));o=o.parent==null?null:findOrder(o.parent)){
+     seen.add(String(o.id));
+     if(o.archived||['Отказ','Отказан','Отказанные'].includes(o.status))return false;
+     if(String(o.id)===String(order.id))return true;
+    }
+    return false;
+   };
+   if(!belongs())throw Error('Подпроект недоступен. Выберите окно заново.');
+   const draft=model.getDraft(work,target.id);
+   const matches=draft.groups.flatMap(g=>g.row&&String(g.row.id)===initialOpening.rowId?
+    g.items.filter(i=>i.copy===initialOpening.copy&&i.no===initialOpening.number&&
+     (target.openingKitV1?i.id===initialOpening.id:initialOpening.id===JSON.stringify([String(target.id),String(i.rowId),i.copy])))
+     .map(i=>({g,i})):[]);
+   if(matches.length!==1)throw Error('Связь с окном изменилась. Выберите окно заново.');
+   initialResolved={id:matches[0].i.id,orderId:String(target.id)};
+   switchTo(target,draft);edit(draft,[matches[0].i],matches[0].g.row);
+  }
+ }catch(e){reset('Комплектация');status.textContent=e.message;}
  dialog.showModal();return dialog;
 }
 root.OtKitUI={quick,board,icon,kindOf,edgePath,profileBar};

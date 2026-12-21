@@ -674,7 +674,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    const code=e.code||(pieces?'Д':'Т')+(i+1);
    const title=String(row.name||'').trim();
    const finish=pieces?'Детали':row.filmLG||row.finish==='laminated'||row.cuttingMaterial==='laminated'?['Ламинированные откосы',row.filmLG].filter(Boolean).join(' · '):'Белые откосы';
-   return {...e,label,code,title:title&&title!==label&&title!==code?title:'',linked:one,finish:[finish,one?.material].filter(Boolean).join(' · ')};
+   return {...e,label,code,title:title&&title!==label&&title!==code?title:'',linked:one,baseFinish:finish,finish:[finish,one?.material].filter(Boolean).join(' · ')};
   });
   const loose=entries.filter(e=>e.sill&&!linked.has(JSON.stringify([String(e.projectId??e.owner),e.row.label])));
   return windows.concat(loose.map((e,i)=>({...e,label:'Подоконник '+String(i+1).padStart(2,'0'),code:'П'+(i+1),title:e.row.label,finish:e.row.material})));
@@ -1022,6 +1022,13 @@ function siteDocs(d){
    if(selection.instance!=null&&!entry.instances?.some(x=>x.id===selection.instance&&String(x.orderId)===selection.projectId))return false;
    project='';picked=i;instance=selection.instance;expandedWindows=instance!=null;allInstances=false;clearMarks();paintSketch();return true;
   }
+  function selectPhysical(selection){
+   if(!selection)return false;
+   const matches=entries.map((e,i)=>e.instances?.some(x=>x.id===selection.id&&x.orderId===selection.orderId)?i:-1).filter(i=>i>=0);
+   if(matches.length!==1)return false;
+   if(project&&project!==selection.orderId)project=selection.orderId;
+   picked=matches[0];instance=selection.id;expandedWindows=true;clearMarks();paintSketch();return true;
+  }
   function paintSketch(){
    const target=find('.sketch-content');
    if(!target||!entries.length)return;
@@ -1057,20 +1064,28 @@ function siteDocs(d){
     (inBulk&&bulkRows.length?button('sketch-select-all',marked.size===bulkRows.length?'Снять все отметки':'Все оставшиеся','button secondary small'):'')+'</div>'+
     (inBulk?'<small role="status">Выбрано: '+marked.size+' · один подпроект и один вид работы</small><div data-sketch-bulk-stage></div>':'')+'</div>':'';
 
+   // A mixed type has no common sill; a selected physical opening has its
+   // own exact kit slot, never a sill inferred from dimensions or a neighbour.
+   const individual=selected&&!inBulk?item.kitItems?.find(k=>k.id===selected.id&&
+    String(k.rowId)===selected.rowId&&k.copy===selected.copy&&k.no===selected.number):null;
+   const sketch=selected&&!inBulk?{...item,linked:individual?.sill??null,
+    finish:[item.baseFinish??item.finish,individual?.sill?.material].filter(Boolean).join(' · ')}:item;
    const scopeNote=selected?'Окно № '+selected.number:'Тип · '+count(item.row.count);
    const child=item.projectId&&String(item.projectId)!==String(data.id);
-   target.innerHTML=scope+'<div class="sketch-top"><div><span class="type-tag">'+esc(item.code)+'</span><strong>'+esc([item.label,item.title].filter(Boolean).join(' · '))+'</strong></div>'+(canEdit?pencil('edit','Редактировать замер'):'')+'</div>'+
-    '<div class="blueprint"></div><div class="sketch-caption"><span>'+esc(item.finish)+'</span><span>'+f(item.row.count)+' шт.</span></div>'+
+   target.innerHTML=scope+'<div class="sketch-top"><div><span class="type-tag">'+esc(item.code)+'</span><strong>'+esc([item.label,item.title].filter(Boolean).join(' · '))+'</strong></div>'+(canEdit&&!selected?pencil('edit','Редактировать замер'):'')+'</div>'+
+    '<div class="blueprint"></div><div class="sketch-caption"><span>'+esc(sketch.finish)+'</span><span>'+f(selected&&!inBulk?1:item.row.count)+' шт.</span></div>'+
+    (individual?.sill?'<p class="sketch-scope-note">Подоконник · '+f(individual.sill.length)+' × '+f(individual.sill.depth)+' мм</p>':'')+
     '<div class="opening-tabs" aria-label="Выбор проёма">'+visible.map(({e,i})=>button('pick',icon('Ruler',14)+esc(e.label),i===picked?'active':'','data-index="'+i+'" aria-pressed="'+(i===picked)+'"')).join('')+'</div>'+
     '<div class="sketch-scope"><span>'+esc(scopeNote)+(projects.length>1?' · '+esc(item.projectName||''):'')+'</span>'+
     (physical.length?button('sketch-instances',expandedWindows&&!allInstances?'Скрыть окна':'Все окна типа','button secondary small','aria-expanded="'+(expandedWindows&&!allInstances)+'"'):'')+
     (projects.length>1&&visible.some(({e})=>e.instances?.length)?button('sketch-all',expandedWindows&&allInstances?'Скрыть окна':project?'Все окна подпроекта':'Все окна проекта','button secondary small','aria-expanded="'+(expandedWindows&&allInstances)+'"'):'')+'</div>'+
-    bulkControls+grid+(selected&&!inBulk?'<div class="sketch-physical" aria-live="polite"><strong>Окно № '+esc(selected.number)+' · '+esc(states[selected.status])+'</strong><div data-sketch-stage></div></div>':'')+
+    bulkControls+grid+(selected&&!inBulk?'<div class="sketch-physical" aria-live="polite"><strong>Окно № '+esc(selected.number)+' · '+esc(states[selected.status])+'</strong>'+
+     button('sketch-opening','Открыть окно № '+esc(selected.number),'button secondary small')+'<div data-sketch-stage></div></div>':'')+
     (child?button('sketch-project','Расчёт подпроекта →','button secondary small','data-project="'+esc(item.projectId)+'"'):'')+
     (['calculator','materials'].includes(current)?'<div data-sketch-calculation></div>':'')+
     (current!=='overview'&&(child||selected)?'<p class="sketch-scope-note">Итоги вкладки относятся к открытой карточке. Общие расходы и коммерческие строки не распределяются по окнам без подтверждённых связей.</p>':'')+
     (item.row.memo?'<p class="opening-memo">'+esc(item.row.memo)+'</p>':'');
-   drawing(item,find('.blueprint'),callbacks.fallback);
+   drawing(sketch,find('.blueprint'),callbacks.fallback);
    if(current==='progress'&&callbacks.stage){
     if(inBulk&&marked.size)callbacks.stage(find('[data-sketch-bulk-stage]'),[...marked.values()]);
     else if(!inBulk&&selected)callbacks.stage(find('[data-sketch-stage]'),selected);
@@ -1103,12 +1118,16 @@ function siteDocs(d){
   }
   function render(next){
    const previous=data?.id===next.id&&!next.fresh?openingKey(entries[picked]):null;
+   const previousOpening=previous!==null?entries[picked]?.instances?.find(x=>x.id===instance):null;
    shell.classList.remove('menu-open');
    if(data?.id!==next.id||next.fresh){expanded.clear();project='';instance=null;expandedWindows=false;allInstances=false;clearMarks();}
    shown='';data=next;entries=catalogue(data);
    const matches=previous===null?[]:entries.map((entry,i)=>openingKey(entry)===previous?i:-1).filter(i=>i>=0);
    // If a group was removed or cannot be identified uniquely, choose the first.
-   picked=matches.length===1?matches[0]:0;
+   const physicalMatches=previousOpening?entries.map((entry,i)=>entry.instances?.some(x=>
+    x.id===previousOpening.id&&x.orderId===previousOpening.orderId)?i:-1).filter(i=>i>=0):[];
+   picked=physicalMatches.length===1?physicalMatches[0]:matches.length===1?matches[0]:0;
+   if(previousOpening&&physicalMatches.length!==1)instance=null;
    if(project&&!data.gallery.projects?.some(p=>p.id===project))project='';
    const d=data;
    const menu=nav.map(([key,title,name])=>button(key,icon(name,19)+'<span>'+title+'</span>'+(key==='orders'?'<span class="nav-dot"></span>':''),key==='orders'?'chosen':'')).join('');
@@ -1281,6 +1300,11 @@ function siteDocs(d){
     if(entry&&!data.locked&&String(entry.owner)===String(data.id))data.gallery.edit(entry);
     return;
    }
+   if(key==='sketch-opening'){
+    const opening=entries[picked]?.instances?.find(x=>x.id===instance);
+    if(opening)callbacks.go(key,node,{...scopeSelection(),opening:{...opening}});
+    return;
+   }
    callbacks.go(key,node,key==='sketch-project'?scopeSelection():null);
   });
   function restoreSections(keys){
@@ -1289,7 +1313,7 @@ function siteDocs(d){
     if(keys.includes(key))expanded.add(key);
    for(const node of shadow.querySelectorAll('[data-r30-toggle]'))disclose(node,expanded.has(node.dataset.r30Toggle));
   }
-  return {render,sync,restoreSections,selectScope,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
+  return {render,sync,restoreSections,selectScope,selectPhysical,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
  }
   // Native controls stay in the document (including search, the order tree,
  // import and the updater). Only the layout around them is new.

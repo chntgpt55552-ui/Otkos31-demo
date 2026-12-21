@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.76';
+window.otVersion = '127-preview31.50.77';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2688,7 +2688,7 @@ function otSitePlace(card){
  if(!otSite){
   otSite=window.OtOrderSite.mount(host,{
    allowed:key=>otNavigation.active('card')&&otAllowCardTransition()&&
-    (!['edit','add','kit','status','cut'].includes(key)||otConfirmProgressLeave()),
+    (!['edit','add','kit','status','cut','sketch-opening'].includes(key)||otConfirmProgressLeave()),
    remember:sections=>otNavigation.rememberSections(activeOrder,sections),
    reload(){
     if(!otNavigation.active('card'))return;
@@ -3281,6 +3281,15 @@ function otSiteGo(key,node,selection){
  if(key==='sketch-project'){
   if(selection?.projectId!==node?.dataset.project)return;
   return otSiteScopeRoute(selection);
+ }
+ if(key==='sketch-opening'){
+  const current=currentOrder(),opening=selection?.opening;
+  if(!current||!opening||String(opening.orderId)!==selection.projectId)return;
+  const owner=otProjectHierarchy(database.orders,current.id,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status))
+   .find(o=>String(o.id)===opening.orderId);
+  if(!owner)return;
+  return otNavigation.open('cardProduction',{id:current.id,route:'openingKit',tab:card.dataset.cardTab,
+   position:card.scrollTop,source:'sketch-opening',initialOpening:opening});
  }
  if(key==='classic')return otLayoutChange(false);
  if(key==='status')return $('oc-status').click();
@@ -6321,6 +6330,11 @@ const otOrderEditorController={
  },
  valid(layer){
   const {id,screen,route,position,tab}=layer;
+  if(layer.source==='sketch-opening'){
+   const o=layer.initialOpening;
+   if(route!=='openingKit'||!o||!['id','rowId','orderId'].every(k=>typeof o[k]==='string'&&o[k])||
+    !Number.isSafeInteger(o.copy)||o.copy<1||!Number.isSafeInteger(o.number)||o.number<1)return false;
+  }
   if((layer.source==='dashboard:pricing'||(typeof layer.source==='string'&&layer.source.startsWith('console:')))&&route!=='docs'&&
      !window.otCalculationCard.editable(database.orders.find(o=>String(o.id)===String(id))))return false;
   if(screen==='constructorEditor')return database.orders.some(o=>String(o.id)===String(id)&&!o.archived)&&
@@ -6374,7 +6388,7 @@ const otOrderEditorController={
   const action=source==='dashboard:pricing'?'pricing':
    typeof source==='string'&&source.startsWith('console:')?source.slice(8):null;
   const consoleAction=Object.hasOwn(otConsoleEditors,action)&&otConsoleEditors[action]===route?action:null;
-  const dialog=otOpenProductionEditor(route,undefined,undefined,{fromProgress:source==='workProgress',consoleAction});
+  const dialog=otOpenProductionEditor(route,undefined,undefined,{fromProgress:source==='workProgress',consoleAction,initialOpening:source==='sketch-opening'?layer.initialOpening:undefined});
   if(!dialog?.open)throw Error('Редактор заказа недоступен');
   if(source==='dashboard:cut')window.otCalculationCard.cutOverview(dialog);
   watch(dialog);
@@ -6425,6 +6439,9 @@ const otOrderEditorController={
    otRestoreCardFocus(target);
    card.scrollTop=entry.position;target.scrollIntoView({block:next?'center':'nearest'});
    return;
+  }
+  if(section==='sketch-opening'){
+   card.scrollTop=entry.position;otSite?.focus('sketch-opening');return;
   }
   const direct={openingKit:'oc-opening-kit',overviewNext:'oc-next-action',addWindow:'oc-add-window',windowConstructor:'oc-window-constructor',volume:'oc-volume',overviewCost:'oc-plan-link'};
   const opener=Object.hasOwn(direct,section)?$(direct[section]):section==='metric'?
@@ -7332,12 +7349,14 @@ function otOpenSourceCutPreview(order){
 function otOpenProductionEditor(route,initialRows,saveCopy,options={}){
  if(route==='openingKit'){
   const order=currentOrder(),base=database;if(!order)return;
-  return window.OtKitUI.board({db:base,order,isCurrent:()=>database===base&&currentOrder()===order&&window.otStorage.getItem(KEY)===expectedPrimary,protectDraft:otProtectMeasurementDraft,finishMeasurement:otFinishMeasurement,
+  return window.OtKitUI.board({db:base,order,initialOpening:options.initialOpening,
+   canEditOrder:options.initialOpening?o=>window.otCalculationCard.editable(o):undefined,isCurrent:()=>database===base&&currentOrder()===order&&window.otStorage.getItem(KEY)===expectedPrimary,protectDraft:otProtectMeasurementDraft,finishMeasurement:otFinishMeasurement,
    editGeometry:(row,openingNumber,apply,sideDrafts)=>otOpenProductionEditor('windows',[row],apply,{openingNumber,sideDrafts}),
    addWindow:()=>otQuickWindowEditor(order),editSills:()=>otOpenSillEditor(),
-   commit:next=>{
+   commit:(next,selected)=>{
     if(database!==base||currentOrder()!==order)throw Error('Заказ изменился. Откройте комплектацию заново.');
     commitDatabase(next,{preserveJournal:true});database=next;showOrderCard({id:order.id},false);
+    if(selected&&otSiteEnabled)otSite?.selectPhysical(selected);
    }});
  }
  if(route==='sills')return otOpenSillEditor();
