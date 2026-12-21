@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.79';
+window.otVersion = '127-preview31.50.80';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2707,7 +2707,8 @@ function otSitePlace(card){
       if(otNavigation.active('card')&&otAllowCardTransition()&&otConfirmProgressLeave())next();
      }});
    },
-   scope:otSiteSketchCalculation
+   scope:otSiteSketchCalculation,
+   fact:otSiteSketchFact
   });
   const monitor=new MutationObserver(otSiteSync);
   monitor.observe($('oc-note-buttons'),{attributes:true,attributeFilter:['hidden']});
@@ -4481,6 +4482,57 @@ function otSiteSketchGallery(measure,order,spec,sills){
  }
  return {...gallery,entries,projects:members.map(o=>({id:String(o.id),name:otInternalOrderTitle(o)}))};
 }
+// One read-only stage projection for calculation, materials and progress.
+// A bulk selection may span types, but may never span owners. Exact saved
+// opening IDs (not their visible number) are the only scope for history.
+function otSiteSketchFact(box,targets){
+ const current=currentOrder(),base=database;
+ if(!box||!current||!targets?.length)return;
+ const ownerId=String(targets[0].orderId);
+ if(targets.some(x=>String(x.orderId)!==ownerId||typeof x.id!=='string')||
+  new Set(targets.map(x=>x.id)).size!==targets.length)return;
+ const owner=base.orders.find(o=>String(o.id)===ownerId);
+ if(!owner)return;
+ const add=(parent,tag,text,cls='')=>{
+  const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e;
+ };
+ const fmt=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{maximumFractionDigits:6}):'—';
+ const fact=add(box,'button','Фактические материалы по этапам','button secondary small sketch-fact-toggle');
+ fact.type='button';fact.setAttribute('aria-expanded','false');
+ const factBox=add(box,'div','','sketch-material-fact');factBox.hidden=true;
+ let loaded=false;
+ fact.onclick=()=>{
+  const open=factBox.hidden;factBox.hidden=!open;fact.setAttribute('aria-expanded',String(open));
+  if(!open)return;
+  if(!box.isConnected||database!==base||currentOrder()!==current||window.otStorage.getItem(KEY)!==expectedPrimary){
+   factBox.replaceChildren();add(factBox,'small','Данные изменились. Откройте карточку заново.');return;
+  }
+  if(loaded)return;
+  loaded=true;
+  try{
+   const actual=window.OtOpeningProgress.stageMaterials(base,owner.id,targets.map(x=>x.id));
+   if(!actual.stages.length)add(factBox,'small','Нет подтверждённых этапов с точной связью с выбранными окнами.');
+   for(const stage of actual.stages){
+    const group=add(factBox,'div','','sketch-fact-stage sketch-work-line');
+    add(group,'strong',stage.name+' · '+(stage.date||'Дата не указана'));
+    const label=stage.numbers.length===1?'Окно № '+stage.numbers[0]:fmt(stage.numbers.length)+' окон';
+    add(group,'small',label+(stage.shared?' · Общий расход этапа, не доля выбранного окна':' · Весь этап в выбранной области'));
+    if(stage.reversed)add(group,'small','Исполнение сторнировано. Складские списания и возвраты остаются фактом.');
+    if(!stage.lines.length)add(group,'small','Нет подтверждённых списаний с точной связью с этим этапом.');
+    for(const r of stage.lines){
+     const line=add(group,'div','','sketch-work-line');
+     add(line,'span',r.name+(r.damage?' · Брак':''));
+     if(r.net==null){add(line,'small','Проверьте списание и возвраты.');continue;}
+     add(line,'small','Списано '+fmt(r.issued)+' '+r.unit+' · возвращено '+fmt(r.returned)+' '+r.unit);
+     add(line,'small','Факт '+fmt(r.net)+' '+r.unit+(r.cost==null?' · Себестоимость не определена':' · '+fmt(r.cost)+' ₽'));
+    }
+   }
+   if(actual.unlinked)add(factBox,'small','Расход без точной связи с окнами остаётся в общем журнале заказа.');
+   for(const warning of actual.warnings)add(factBox,'small',warning);
+  }catch(error){add(factBox,'small','Факт области недоступен: '+error.message);}
+ };
+}
+
 // Selected sketch scope is a read-only projection of actual measurement rows.
 // An independent normative preview is not an allocation of the order's shared
 // stock, sheet layout, manual quantity overrides, or customer quotation.
@@ -4537,44 +4589,7 @@ function otSiteSketchCalculation(host,entry,selected,selection){
    }
   }else if(!entry.sill)add(box,'small','Нет точной связи с позициями работ — стоимость области не определена.');
  }catch(error){add(box,'small','Расчёт области недоступен: '+error.message);return;}
- // The selected scope's actuals are separate from the normative preview
- // and the order-wide editable plan. Lazy read avoids projecting the full
- // journal every time a different window is selected.
- if(targets.length){
-  const fact=add(box,'button','Фактические материалы по этапам','button secondary small sketch-fact-toggle');
-  fact.type='button';fact.setAttribute('aria-expanded','false');
-  const factBox=add(box,'div','','sketch-material-fact');factBox.hidden=true;
-  let loaded=false;
-  fact.onclick=()=>{
-   const open=factBox.hidden;factBox.hidden=!open;fact.setAttribute('aria-expanded',String(open));
-   if(!open||loaded)return;
-   loaded=true;
-   if(!box.isConnected||database!==base||currentOrder()!==current||window.otStorage.getItem(KEY)!==expectedPrimary){
-    add(factBox,'small','Данные изменились. Откройте карточку заново.');return;
-   }
-   try{
-    const actual=window.OtOpeningProgress.stageMaterials(base,owner.id,targets.map(x=>x.id));
-    if(!actual.stages.length)add(factBox,'small','Нет подтверждённых этапов с точной связью с выбранными окнами.');
-    for(const stage of actual.stages){
-     const group=add(factBox,'div','','sketch-fact-stage sketch-work-line');
-     add(group,'strong',stage.name+' · '+(stage.date||'Дата не указана'));
-     const label=stage.numbers.length===1?'Окно № '+stage.numbers[0]:fmt(stage.numbers.length)+' окон';
-     add(group,'small',label+(stage.shared?' · Общий расход этапа, не доля выбранного окна':' · Весь этап в выбранной области'));
-     if(stage.reversed)add(group,'small','Исполнение сторнировано. Складские списания и возвраты остаются фактом.');
-     if(!stage.lines.length)add(group,'small','Нет подтверждённых списаний с точной связью с этим этапом.');
-     for(const r of stage.lines){
-      const line=add(group,'div','','sketch-work-line');
-      add(line,'span',r.name+(r.damage?' · Брак':''));
-      if(r.net==null){add(line,'small','Проверьте списание и возвраты.');continue;}
-      add(line,'small','Списано '+fmt(r.issued)+' '+r.unit+' · возвращено '+fmt(r.returned)+' '+r.unit);
-      add(line,'small','Факт '+fmt(r.net)+' '+r.unit+(r.cost==null?' · Себестоимость не определена':' · '+fmt(r.cost)+' ₽'));
-     }
-    }
-    if(actual.unlinked)add(factBox,'small','Расход без точной связи с окнами остаётся в общем журнале заказа.');
-    for(const warning of actual.warnings)add(factBox,'small',warning);
-   }catch(error){add(factBox,'small','Факт области недоступен: '+error.message);}
-  };
- }
+ otSiteSketchFact(box,targets);
  const demand=add(box,'details','','sketch-norms'),summary=add(demand,'summary','Материалы по нормам');
  const result=add(demand,'div','');
  if(window.otCalculationCard.editable(owner)){

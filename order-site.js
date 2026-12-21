@@ -1006,6 +1006,8 @@ function siteDocs(d){
 .sketch-instance:disabled{opacity:.55;cursor:not-allowed}
 .sketch-calculation{display:grid;gap:6px;border-top:1px solid var(--line);margin-top:12px;padding-top:12px;font-size:.86rem}
 .sketch-calculation small{color:var(--muted);overflow-wrap:anywhere}
+.sketch-stage-facts{margin-top:8px;display:grid;gap:6px;min-width:0;font-size:.86rem}.sketch-stage-facts:empty{display:none}
+.sketch-fact-toggle{min-height:48px;white-space:normal;touch-action:manipulation}.sketch-material-fact{overflow-wrap:anywhere}
 .sketch-work-summary{display:grid;gap:5px}.sketch-work-line{display:grid;gap:2px;border-top:1px solid var(--line);padding:5px 0;overflow-wrap:anywhere}
 .sketch-norms summary{min-height:48px;display:flex;align-items:center;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:8px}
 .sketch-norms>div{padding-top:6px}
@@ -1085,6 +1087,7 @@ function siteDocs(d){
      button('sketch-opening','Открыть окно № '+esc(selected.number),'button secondary small')+'<div data-sketch-stage></div></div>':'')+
     (child?button('sketch-project','Расчёт подпроекта →','button secondary small','data-project="'+esc(item.projectId)+'"'):'')+
     (['calculator','materials'].includes(current)?'<div data-sketch-calculation></div>':'')+
+    (current==='progress'?'<div class="sketch-stage-facts" data-sketch-fact></div>':'')+
     (current!=='overview'&&(child||selected)?'<p class="sketch-scope-note">Итоги вкладки относятся к открытой карточке. Общие расходы и коммерческие строки не распределяются по окнам без подтверждённых связей.</p>':'')+
     (item.row.memo?'<p class="opening-memo">'+esc(item.row.memo)+'</p>':'');
    drawing(sketch,find('.blueprint'),callbacks.fallback);
@@ -1092,6 +1095,7 @@ function siteDocs(d){
     if(inBulk&&marked.size)callbacks.stage(find('[data-sketch-bulk-stage]'),[...marked.values()]);
     else if(!inBulk&&selected)callbacks.stage(find('[data-sketch-stage]'),selected);
    }
+   if(current==='progress'&&callbacks.fact)callbacks.fact(find('[data-sketch-fact]'),inBulk?[...marked.values()]:selected?[selected]:physical);
    if(['calculator','materials'].includes(current)&&callbacks.scope)callbacks.scope(find('[data-sketch-calculation]'),item,selected,scopeSelection());
   }
   function placeSketch(){
