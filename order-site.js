@@ -516,6 +516,9 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
 }
 
 .r30-active .main-content{padding-bottom:0}
+/* A disclosure changes the height below its header. Keep the touched header
+   in place instead of letting scroll anchoring move it to retain a price row. */
+.r30-active{overflow-anchor:none}
 .r30-toggle[data-r30-toggle=target][aria-expanded=true] b{display:none}
 .r30-toggle[data-r30-toggle=target][aria-expanded=true] svg{margin-left:auto}
 @media(max-width:865px){
@@ -977,6 +980,38 @@ function siteDocs(d){
    toggle.setAttribute('aria-expanded',String(open));
    find('#r30-'+key).hidden=!open;
   }
+  function activateDisclosure(control){
+   if(!control.isConnected||control.disabled)return;
+   disclose(control,control.getAttribute('aria-expanded')!=='true');
+   callbacks.remember([...expanded]);
+  }
+  // Touch delivery and the follow-up compatibility click are distinct.
+  // Complete a stationary tap on the same live control on pointerup; never
+  // rely on a delayed click after the disclosure changes the scroll layout.
+  // Keep native mouse, keyboard and assistive-technology activation.
+  let disclosureTouch=null,disclosureClick=null;
+  shadow.addEventListener('pointerdown',event=>{
+   disclosureTouch=null;disclosureClick=null;
+   const control=event.target.closest?.('[data-r30-toggle]');
+   if(event.pointerType!=='touch'||!event.isPrimary||!control||control.disabled)return;
+   disclosureTouch={control,id:event.pointerId,x:event.clientX,y:event.clientY};
+  });
+  shadow.addEventListener('pointermove',event=>{
+   if(disclosureTouch?.id===event.pointerId&&Math.hypot(event.clientX-disclosureTouch.x,event.clientY-disclosureTouch.y)>10)disclosureTouch=null;
+  });
+  shadow.addEventListener('pointercancel',event=>{
+   if(disclosureTouch?.id===event.pointerId)disclosureTouch=null;
+  });
+  shadow.addEventListener('contextmenu',()=>{disclosureTouch=null;});
+  shadow.addEventListener('pointerup',event=>{
+   const tap=disclosureTouch;
+   if(!tap||tap.id!==event.pointerId)return;
+   disclosureTouch=null;
+   if(!tap.control.isConnected||tap.control.disabled||Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>10||
+    shadow.elementFromPoint(event.clientX,event.clientY)?.closest('[data-r30-toggle]')!==tap.control)return;
+   disclosureClick={control:tap.control,id:event.pointerId,at:performance.now(),x:event.clientX,y:event.clientY};
+   activateDisclosure(tap.control);
+  });
   function updateGoal(value){
    const goal=data.siteCost.goal;
    goal.input(value);
@@ -1247,8 +1282,15 @@ function siteDocs(d){
     event.stopPropagation();
     if(local.disabled)return;
     if(local.dataset.r30Toggle){
-     disclose(local,local.getAttribute('aria-expanded')!=='true');
-     callbacks.remember([...expanded]);
+     const tap=disclosureClick;
+     // A second touch starts a fresh gesture in pointerdown. A keyboard or
+     // programmatic click has detail=0 and remains independent of the tap.
+     if(tap&&tap.control===local&&event.detail>0&&performance.now()-tap.at<1000&&
+      (event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents||
+       Math.hypot(event.clientX-tap.x,event.clientY-tap.y)<=10)){
+      disclosureClick=null;event.preventDefault();return;
+     }
+     activateDisclosure(local);
     }
     else if(local.hasAttribute('data-r30-undo')){
      const input=find('[data-r30-goal]');

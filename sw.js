@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.81-eee5b8eb58120122';
+const CACHE='otkos31-demo-v127-preview31.50.82-530bcebe4edfe1e0';
 const ASSETS=[
  [
   "./",
-  "sha256-4wD9M+n8PQFRoJWZlq5reynpHQaJQDO16Ii5Jeuue1c="
+  "sha256-WLOD682M4/UsLnGeDUC80gDFh6dmRCOSl0SHZuvV2Cs="
  ],
  [
   "icon-512.png",
@@ -254,7 +254,7 @@ const ASSETS=[
  ],
  [
   "order-site.js",
-  "sha256-ORw8tlvjB0qSBOVFlotIuFIWFETVThldA0prI2lmZD4="
+  "sha256-Wn781sE5X8TnTRh8YM4p6I4oVoNGTFFDUupKcuAqzo0="
  ],
  [
   "mobile-ux-nav.js",
