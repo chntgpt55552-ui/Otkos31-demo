@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.80';
+window.otVersion = '127-preview31.50.81';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -3253,7 +3253,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 
 // Both links resolve the exact owner and opening against the live gallery.
 // The native plan still belongs to the whole owner, not to an inferred share.
-function otSiteScopeRoute(selection,plan=false){
+function otSiteScopeRoute(selection,plan=false,view='calculator'){
  const card=$('ot-order-card'),current=currentOrder();
  if(!selection||!current||!otNavigation.active('card')||!otAllowCardTransition()||!otConfirmProgressLeave())return;
  const target=String(selection.projectId);
@@ -3264,7 +3264,7 @@ function otSiteScopeRoute(selection,plan=false){
   if(String(currentOrder()?.id)!==target||!otSite.selectScope(selection)){
    alert('Не удалось восстановить выбранный проём. Проверьте замеры подпроекта.');return;
   }
-  otSiteGo('calculator');
+  otSiteGo(view);
  }
  if(plan)otSiteNative('native-cost-plan',null,card,$('oc-sheet'));
 }
@@ -3279,9 +3279,9 @@ function otSiteGo(key,node,selection){
   return otSiteNative(key,node,card,sheet);
  }
  if(['orders','stock','directories','transactions','analysis','new'].includes(key))return otSiteExit(key);
- if(key==='sketch-project'){
+ if(key==='sketch-project'||key==='sketch-quote'){
   if(selection?.projectId!==node?.dataset.project)return;
-  return otSiteScopeRoute(selection);
+  return otSiteScopeRoute(selection,false,key==='sketch-quote'?'quote':'calculator');
  }
  if(key==='sketch-opening'){
   const current=currentOrder(),opening=selection?.opening;
@@ -4536,7 +4536,7 @@ function otSiteSketchFact(box,targets){
 // Selected sketch scope is a read-only projection of actual measurement rows.
 // An independent normative preview is not an allocation of the order's shared
 // stock, sheet layout, manual quantity overrides, or customer quotation.
-function otSiteSketchCalculation(host,entry,selected,selection){
+function otSiteSketchCalculation(host,entry,selected,selection,view){
  const current=currentOrder(),base=database,owner=base.orders.find(o=>String(o.id)===String(entry.projectId));
  if(!current||!owner)return;
  const add=(parent,tag,text,cls='')=>{
@@ -4544,8 +4544,9 @@ function otSiteSketchCalculation(host,entry,selected,selection){
  };
  const fmt=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{maximumFractionDigits:6}):'—';
  const model=window.OtOrderPlanning;
- const box=add(host,'section','','sketch-calculation');
- add(box,'strong','Расчёт выбранной области');
+ const quoteOnly=view==='quote';
+ const box=add(host,'section','',quoteOnly?'sketch-quote-scope sketch-calculation':'sketch-calculation');
+ add(box,'strong',quoteOnly?'Объём выбранной области':'Расчёт выбранной области');
  add(box,'small',[entry.projectName,selected?'Окно № '+selected.number:entry.code].filter(Boolean).join(' · '));
  let spec,sills,targets,unassignedSills=false;
  try{
@@ -4585,10 +4586,13 @@ function otSiteSketchCalculation(host,entry,selected,selection){
     const line=add(workBox,'div','','sketch-work-line');
     add(line,'span',w.name);
     add(line,'small','План '+fmt(w.planned)+' · выполнено '+fmt(w.performed)+' '+w.unit);
-    if(w.amount!=null)add(line,'small','По ставке журнала: '+fmt(w.amount)+' ₽');
+    if(!quoteOnly&&w.amount!=null)add(line,'small','По ставке журнала: '+fmt(w.amount)+' ₽');
    }
-  }else if(!entry.sill)add(box,'small','Нет точной связи с позициями работ — стоимость области не определена.');
+  }else if(!entry.sill)add(box,'small',quoteOnly?'Нет точной связи с позициями работ.':'Нет точной связи с позициями работ — стоимость области не определена.');
  }catch(error){add(box,'small','Расчёт области недоступен: '+error.message);return;}
+ // The quote is an owner-level document. This scope displays only measured
+ // quantities and exact work links, not financial allocation or another quote.
+ if(quoteOnly)return;
  otSiteSketchFact(box,targets);
  const demand=add(box,'details','','sketch-norms'),summary=add(demand,'summary','Материалы по нормам');
  const result=add(demand,'div','');

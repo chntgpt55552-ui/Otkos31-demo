@@ -1085,10 +1085,10 @@ function siteDocs(d){
     ((projects.length>1||visible.filter(({e})=>e.instances?.length).length>1)&&visible.some(({e})=>e.instances?.length)?button('sketch-all',expandedWindows&&allInstances?'Скрыть окна':project?'Все окна подпроекта':'Все окна проекта','button secondary small','aria-expanded="'+(expandedWindows&&allInstances)+'"'):'')+'</div>'+
     bulkControls+grid+(selected&&!inBulk?'<div class="sketch-physical" aria-live="polite"><strong>Окно № '+esc(selected.number)+' · '+esc(states[selected.status])+'</strong>'+
      button('sketch-opening','Открыть окно № '+esc(selected.number),'button secondary small')+'<div data-sketch-stage></div></div>':'')+
-    (child?button('sketch-project','Расчёт подпроекта →','button secondary small','data-project="'+esc(item.projectId)+'"'):'')+
-    (['calculator','materials'].includes(current)?'<div data-sketch-calculation></div>':'')+
+    (child?button(current==='quote'?'sketch-quote':'sketch-project',current==='quote'?'КП подпроекта →':'Расчёт подпроекта →','button secondary small','data-project="'+esc(item.projectId)+'"'):'')+
+    (['calculator','materials','quote'].includes(current)?'<div data-sketch-calculation></div>':'')+
     (current==='progress'?'<div class="sketch-stage-facts" data-sketch-fact></div>':'')+
-    (current!=='overview'&&(child||selected)?'<p class="sketch-scope-note">Итоги вкладки относятся к открытой карточке. Общие расходы и коммерческие строки не распределяются по окнам без подтверждённых связей.</p>':'')+
+    (current==='quote'?'<p class="sketch-scope-note">КП и его итог относятся к открытой карточке: '+esc(data.name||data.title||'заказ')+'. Выбор окна не распределяет и не меняет цены КП.</p>':current!=='overview'&&(child||selected)?'<p class="sketch-scope-note">Итоги вкладки относятся к открытой карточке. Общие расходы и коммерческие строки не распределяются по окнам без подтверждённых связей.</p>':'')+
     (item.row.memo?'<p class="opening-memo">'+esc(item.row.memo)+'</p>':'');
    drawing(sketch,find('.blueprint'),callbacks.fallback);
    if(current==='progress'&&callbacks.stage){
@@ -1096,7 +1096,7 @@ function siteDocs(d){
     else if(!inBulk&&selected)callbacks.stage(find('[data-sketch-stage]'),selected);
    }
    if(current==='progress'&&callbacks.fact)callbacks.fact(find('[data-sketch-fact]'),inBulk?[...marked.values()]:selected?[selected]:physical);
-   if(['calculator','materials'].includes(current)&&callbacks.scope)callbacks.scope(find('[data-sketch-calculation]'),item,selected,scopeSelection());
+   if(['calculator','materials','quote'].includes(current)&&callbacks.scope)callbacks.scope(find('[data-sketch-calculation]'),item,selected,scopeSelection(),current);
   }
   function placeSketch(){
    const sketch=find('.sketch-panel'),home=find('.overview-grid'),shared=find('.site-shared-sketch');
@@ -1311,7 +1311,7 @@ function siteDocs(d){
     if(opening)callbacks.go(key,node,{...scopeSelection(),opening:{...opening}});
     return;
    }
-   callbacks.go(key,node,key==='sketch-project'?scopeSelection():null);
+   callbacks.go(key,node,['sketch-project','sketch-quote'].includes(key)?scopeSelection():null);
   });
   function restoreSections(keys){
    expanded.clear();
