@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.72';
+window.otVersion = '127-preview31.50.73';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -15231,7 +15231,7 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 /* XPS-000003 · the overview is the first surface using the orders site's palette. */
 #ot-order-card.r06[data-console-view=overview]{
  --line:#dae4f1;--muted:#516782;--green:#007458;--ink:#152945;--blue:#215ad6;--red:#b63433;
- background:#f7f7f7!important;color:var(--ink);color-scheme:light
+ background:#f3f7fc!important;color:var(--ink);color-scheme:light
 }
 #ot-order-card.r06[data-console-view=overview] #r06-brand{
  box-sizing:border-box;max-width:720px;margin:auto;color:var(--blue);font:800 15px system-ui;letter-spacing:.3px;border-color:var(--line)
@@ -15258,7 +15258,7 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 #ot-order-card.r06[data-console-view=overview] #oc-summary [data-oc-fin=payments] b{color:var(--green)!important}
 #ot-order-card.r06[data-console-view=overview] #oc-summary [data-oc-fin=receivable] b{color:#925200!important}
 #ot-order-card.r06[data-console-view=overview] #oc-summary [data-oc-fin=obligations] b{color:var(--red)!important}
-#ot-order-card.r06 #r06-quick{display:flex;gap:8px;background:#f7f7f7;padding:0 0 9px}
+#ot-order-card.r06 #r06-quick{display:flex;gap:8px;background:#f3f7fc;padding:0 0 9px}
 #ot-order-card.r06 #r06-quick>*{flex:1;min-width:0}
 #ot-order-card.r06 #r06-quick .oc-measure-line:has(#oc-add-window[hidden]){display:none}
 #ot-order-card.r06 #r06-quick button:not([hidden]){
@@ -15309,7 +15309,7 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 <style id="site-card-workspace">
 #ot-order-card #ot-show-site{font:500 14px system-ui;color:#e6ad55;background:none;border:0;min-height:48px}
 #ot-order-card.r06[data-console-view=overview] #ot-show-site{color:#215ad6}
-#ot-order-card.site-card.r06[data-console-view]{background:#f6f6f6!important;padding:0;--line:#e0e7f1;--muted:#607088;--green:#137653;color-scheme:light}
+#ot-order-card.site-card.r06[data-console-view]{background:#f2f5fa!important;padding:0;--line:#e0e7f1;--muted:#607088;--green:#137653;color-scheme:light}
 #ot-order-card.site-card #r06-brand,#ot-order-card.site-card>.oc-top,#ot-order-card.site-card .oc-dashboard{display:none!important}
 #ot-order-card.site-card>#ot-site-host>.oc-body{max-width:none;padding-inline:0;color:#142138}
 #ot-order-card.site-card[data-console-view=overview]:not([data-site-extra])>#ot-site-host>.oc-body{display:none!important}
@@ -15424,7 +15424,7 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
  margin-inline:calc(-1 * var(--inset));padding:9px var(--inset);border-bottom:1px solid #ebeff6;
 }
 #ot-order-card.site-card[data-console-view=progress] #oc-tab-content #oc-progress .r04-facts .s56-columns{
- background:#f8f8f8!important;font-size:13px;font-weight:690;
+ background:#f5f8fc!important;font-size:13px;font-weight:690;
 }
 #ot-order-card.site-card[data-console-view=progress] #oc-tab-content #oc-progress .s56-columns span{color:#526985!important}
 #ot-order-card.site-card[data-console-view=progress] #oc-tab-content #oc-progress .r04-fact-line>span:first-child{grid-column:1;grid-row:1}
@@ -15463,7 +15463,7 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 #ot-order-card.site-card[data-console-view=progress] .s56-usage .s56-scroll{overflow:auto}
 #ot-order-card.site-card[data-console-view=progress] .s56-usage table{width:100%;border-collapse:collapse;font:inherit;text-align:left}
 #ot-order-card.site-card[data-console-view=progress] .s56-usage :is(th,td){padding:9px var(--inset);border-top:1px solid #ebeff6;vertical-align:middle}
-#ot-order-card.site-card[data-console-view=progress] .s56-usage th{background:#f8f8f8;color:#526985;font-weight:690;font-size:13px}
+#ot-order-card.site-card[data-console-view=progress] .s56-usage th{background:#f5f8fc;color:#526985;font-weight:690;font-size:13px}
 #ot-order-card.site-card[data-console-view=progress] .s56-usage td:not(:first-child){white-space:nowrap}
 @media(max-width:980px){
  #ot-order-card.site-card[data-console-view=progress] #oc-tab-content #oc-progress .r04-facts .s56-columns{display:none}
@@ -15490,14 +15490,14 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 
 /* Native order controls projected into the site journal. The classic mode
    keeps the original markup, shortcuts and expanded financial controls. */
-#orders-screen.ot-site-list{background:#f6f6f6;color:#142138;color-scheme:light}
+#orders-screen.ot-site-list{background:#f2f5fa;color:#142138;color-scheme:light}
 #orders-screen.ot-site-list>.az-body,#ot-site-orders[hidden],#ot-site-journal-back[hidden]{display:none!important}
 #ot-site-journal-back{font:500 14px system-ui;color:#e6ad55;background:transparent;border:0;min-height:48px}
 #ot-site-orders{display:block;min-width:0;font:16px/1.45 Inter,"Segoe UI",Roboto,Arial,sans-serif}
 #ot-site-orders #ot-release-label{position:static;background:transparent;color:#607088;font:500 12px/1.25 system-ui;margin:0;padding:0;gap:3px;min-width:0;justify-content:flex-end}
 #ot-site-orders #ot-release-label>span{max-width:145px;overflow-wrap:anywhere}
-#ot-site-orders #ot-release-label button{border:1px solid #e0e7f1;border-radius:8px;color:#184abf;background:#fbfbfb;cursor:pointer;padding:5px 8px;min-height:39px;min-width:39px;max-width:145px;overflow-wrap:anywhere}
-#ot-site-orders .ot-orders-search{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%;margin:0!important;color:#5c7391;border:1px solid #e0e7f1;border-radius:8px;padding:0 9px!important;background:#fdfdfd!important}
+#ot-site-orders #ot-release-label button{border:1px solid #e0e7f1;border-radius:8px;color:#184abf;background:#f7faff;cursor:pointer;padding:5px 8px;min-height:39px;min-width:39px;max-width:145px;overflow-wrap:anywhere}
+#ot-site-orders .ot-orders-search{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%;margin:0!important;color:#5c7391;border:1px solid #e0e7f1;border-radius:8px;padding:0 9px!important;background:#fcfdff!important}
 #ot-site-orders .ot-orders-search svg{display:block;width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round}
 #ot-site-orders #ot-orders-query{width:min(190px,54vw);min-width:0;background:transparent!important;color:#142138!important;border:none!important;padding:7px 0!important;min-height:38px;font:400 14px/1.3 Inter,"Segoe UI",Roboto,Arial,sans-serif!important}
 #ot-site-orders #ot-orders-query::placeholder{color:#607088}
@@ -15506,11 +15506,11 @@ dialog.r06-add-sale .r05-q-error{color:#ffb5a8}
 @media(min-width:866px){#ot-site-orders #orders-tree:has(.az-project){min-width:732px}}
 #ot-site-orders #orders-tree .az-project{border:none;margin:0;background:white;overflow:visible;border-radius:0}
 #ot-site-orders #orders-tree .az-project-head{display:grid!important;grid-template-columns:var(--cols) 48px;align-items:center;gap:0;min-height:52px;padding:0 5px 0 0!important;border-top:1px solid #ebeff6;border-bottom:0;background:white}
-#ot-site-orders #orders-tree .az-project-head:hover{background:#fdfdfd}
+#ot-site-orders #orders-tree .az-project-head:hover{background:#fcfdff}
 #ot-site-orders #orders-tree .az-project-title{flex:1;align-self:stretch;font:inherit;color:#142138;text-align:left;background:transparent;border:0;padding:0}
 #ot-site-orders #orders-tree .az-project-title>:not(.ot-site-name){display:none!important}
 #ot-site-orders #orders-tree .ot-site-columns{display:grid;align-items:center;grid-template-columns:var(--cols);text-align:left}
-#ot-site-orders #orders-tree .ot-site-columns{font-size:.8rem;color:#526985;background:#f8f8f8;font-weight:690;border-top:1px solid #ebeff6;padding-right:53px}
+#ot-site-orders #orders-tree .ot-site-columns{font-size:.8rem;color:#526985;background:#f5f8fc;font-weight:690;border-top:1px solid #ebeff6;padding-right:53px}
 #ot-site-orders #orders-tree :is(.ot-site-fields,.ot-site-columns)>span{padding:9px 13px;overflow-wrap:anywhere;min-width:0}
 #ot-site-orders #orders-tree .ot-site-columns>span:first-child{padding-left:17px}
 #ot-site-orders #orders-tree .ot-site-fields{display:contents}
@@ -15626,7 +15626,7 @@ body:has(#ot-order-card.open.site-card) dialog:is(.ot-status-menu,.ot-first-wind
  color:#526680!important;background-color:transparent!important
 }
 body:has(#ot-order-card.open.site-card) dialog:is(.ot-status-menu,.ot-first-window,.ot-window-editor) :is(input:not([type=checkbox],[type=radio]),select,textarea){
- color:#142138!important;border:1px solid #dce5f1!important;border-radius:7px;background:#fdfdfd!important;caret-color:#184abf
+ color:#142138!important;border:1px solid #dce5f1!important;border-radius:7px;background:#fcfdff!important;caret-color:#184abf
 }
 body:has(#ot-order-card.open.site-card) dialog:is(.ot-status-menu,.ot-first-window,.ot-window-editor) :is(button,button span){
  background-color:#f3f7ff!important;color:#184abf!important;border-color:#dbe4f3!important;border-radius:8px
@@ -15644,7 +15644,7 @@ body:has(#ot-order-card.open.site-card) .wm-scheme rect[fill="#243031"]{fill:#ff
 body:has(#ot-order-card.open.site-card) .wm-scheme text{fill:#214c99}
 body:has(#ot-order-card.open.site-card) dialog:is(.ot-first-window,.ot-window-editor) :is([role=alert],.wm-error,.ok-error,[aria-invalid=true]){color:#ad253c!important;border-color:#ad253c!important}
 body:has(#ot-order-card.open.site-card) #az-modal{
- color-scheme:light;background:#f6f6f6!important;color:#142138!important;--muted:#607088;--green:#137653
+ color-scheme:light;background:#f2f5fa!important;color:#142138!important;--muted:#607088;--green:#137653
 }
 body:has(#ot-order-card.open.site-card) #az-modal :is(.az-modal-top,.az-modal-tabs,.az-form-card,.az-field,.az-payment-save,label,summary){
  background:#fff!important;color:#142138!important;border-color:#e0e7f1!important
@@ -15679,7 +15679,7 @@ body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) but
 body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is(.r05-submit,.r06-copy-lines,form button[type=submit],.r05-q-switch button:last-child){
  background:#2458e8;color:#fff;border-color:#2458e8
 }
-body:has(#ot-order-card.open.site-card) dialog.r05-q-dialog .r05-q-switch{background:#f6f6f6}
+body:has(#ot-order-card.open.site-card) dialog.r05-q-dialog .r05-q-switch{background:#f2f5fa}
 body:has(#ot-order-card.open.site-card) dialog.r05-q-dialog .r05-q-document{background:#fff;border:1px solid #e0e7f1;color:#142138}
 body:has(#ot-order-card.open.site-card) dialog.r06-add-sale output{color:#137653}
 body:has(#ot-order-card.open.site-card) dialog:is(.r05-supply,.r05-q-dialog) :is([role=alert],.r05-q-error){color:#ad253c}
@@ -15698,7 +15698,7 @@ body:has(#ot-module-page[data-site-module]:not([hidden])) #orders-screen{display
 
 #ot-module-page[data-site-module]{
  --ink:#142138;--muted:#607088;--line:#e0e7f1;--blue:#2458e8;
- background:#f6f6f6!important;color:var(--ink);color-scheme:light;
+ background:#f2f5fa!important;color:var(--ink);color-scheme:light;
  font:16px/1.45 Inter,"Segoe UI",Roboto,Arial,sans-serif;
  top:65px;left:224px;padding:24px clamp(16px,2.4vw,36px) 36px;
  overflow-wrap:anywhere;box-sizing:border-box
@@ -15706,7 +15706,7 @@ body:has(#ot-module-page[data-site-module]:not([hidden])) #orders-screen{display
 #ot-module-page[data-site-module]>*:not(#ot-module-season-fab){max-width:1498px;margin-inline:auto}
 #ot-module-page[data-site-module]>h2{font-size:clamp(22px,3vw,30px);line-height:1.2;font-weight:750;margin:0 auto 17px;padding:0}
 #ot-module-page[data-site-module] :is(section,.ot-stock-section){color:var(--ink);background:white;border:1px solid var(--line);border-radius:11px;padding:14px 16px;margin-block:10px}
-#ot-module-page[data-site-module] section section{background:#fbfbfb}
+#ot-module-page[data-site-module] section section{background:#f8faff}
 #ot-module-page[data-site-module] :is(h3,strong){color:var(--ink)}
 #ot-module-page[data-site-module] :is(small,label,.ot-stock-result-count,.ot-stock-journal-info small,.ot-module-totals dt,.ot-module-totals dd small,.ot-module-totals-note){color:var(--muted)}
 #ot-module-page[data-site-module] :is(input:not([type=checkbox],[type=radio]),select,textarea){
@@ -15754,7 +15754,7 @@ body:has(#ot-module-page[data-site-module]:not([hidden])) #ot-module-nav button[
    validation, save/cancel and the classic preference remain unchanged. */
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])){
  --site-ink:#142138;--site-muted:#607088;--site-line:#e0e7f1;
- --site-blue:#2458e8;--site-blue-soft:#e8efff;--site-bg:#f6f6f6;--site-red:#ad253c;--site-green:#137653
+ --site-blue:#2458e8;--site-blue-soft:#e8efff;--site-bg:#f2f5fa;--site-red:#ad253c;--site-green:#137653
 }
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog:is(.ot-first-window,.ot-window-editor,.ok-board,.ot-stage,#ot-material-dialog,#oc-order-purchase)[open]{color-scheme:light!important;background:#fff!important;color:var(--site-ink)!important;border:1px solid var(--site-line)!important;border-radius:13px!important;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;box-shadow:0 25px 80px #0718305a;--ochre:var(--site-blue)}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog:is(.ot-first-window,.ot-window-editor,.ok-board,.ot-stage,#ot-material-dialog,#oc-order-purchase)::backdrop{background:#08172d73!important}
@@ -15788,7 +15788,7 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog:is(.ot-first-window,.ot-window-editor,.ok-board,.ot-stage,#ot-material-dialog,#oc-order-purchase) .stage-stock input[data-suggested]{border-color:#65ad96!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog:is(.ot-first-window,.ot-window-editor,.ok-board,.ot-stage,#ot-material-dialog,#oc-order-purchase) .stage-grid button[aria-pressed=true] small{color:#fff!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog:is(.ot-first-window,.ot-window-editor,.ok-board,.ot-stage,#ot-material-dialog,#oc-order-purchase) :is(footer,header){border-color:var(--site-line)!important}
-#ot-order-card.open.site-card #ot-project-constructor{background:#f6f6f6!important;color:#142138!important;--accent:#2458e8!important;--r04-paper:#fff;--r04-line:#e0e7f1;--r04-muted:#607088;--r04-positive:#137653}
+#ot-order-card.open.site-card #ot-project-constructor{background:#f2f5fa!important;color:#142138!important;--accent:#2458e8!important;--r04-paper:#fff;--r04-line:#e0e7f1;--r04-muted:#607088;--r04-positive:#137653}
 #ot-order-card.open.site-card #ot-project-constructor .oc-top{background:#fff!important;color:#142138!important;border-bottom:1px solid #e0e7f1!important}
 #ot-order-card.open.site-card #ot-project-constructor :is(.constructor-group,.constructor-review){background:#fff!important;border:1px solid #e0e7f1;border-radius:11px!important}
 #ot-order-card.open.site-card #ot-project-constructor :is(.constructor-row,.constructor-review dt,.constructor-row small.amount,.constructor-materials p,.oc-plan-breakdown summary){color:#142138!important}
@@ -15804,7 +15804,7 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog#ot-material-dialog[open]{width:min(94vw,560px)!important;max-height:90dvh!important;box-sizing:border-box;padding:16px!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog#ot-material-dialog section{background:#f6f9ff!important;border:1px solid #e0e7f1!important;border-radius:10px!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog#ot-material-dialog :is(input,button,select){min-height:44px;max-width:100%;box-sizing:border-box}
-body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) #az-modal{color-scheme:light;background:#f6f6f6!important;color:#142138!important;--muted:#607088;--green:#137653}
+body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) #az-modal{color-scheme:light;background:#f2f5fa!important;color:#142138!important;--muted:#607088;--green:#137653}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) #az-modal :is(.az-modal-top,.az-modal-tabs,.az-form-card,.az-field,.az-payment-save,label,summary){background:#fff!important;color:#142138!important;border-color:#e0e7f1!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) #az-modal :is(input:not([type=checkbox],[type=radio]),select,textarea,button){background:#fff!important;color:#263953!important;border-color:#dbe4f3!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) #az-modal :is(#az-modal-save-top,#az-save,.az-modal-tabs button.active,.az-modal-tabs button.az-active){color:white!important;background:#2458e8!important}
@@ -15821,7 +15821,7 @@ body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog:is(.ot-first-window,.ot-window-editor,.ok-board,.ot-stage,#ot-material-dialog,#oc-order-purchase) .stage-openings .stage-left{color:#137653!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog:is(.ot-first-window,.ot-window-editor,.ok-board,.ot-stage,#ot-material-dialog,#oc-order-purchase) [data-stage-note]{color:#8e5b16!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog#ot-material-dialog :is(input:not([type=checkbox],[type=radio]),select,textarea){border:1px solid #dce5f1!important}
-body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog#ot-material-dialog input[readonly]{background:#f6f6f6!important;color:#607088!important}
+body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog#ot-material-dialog input[readonly]{background:#f2f5fa!important;color:#607088!important}
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog#ot-material-dialog>section:empty{display:none}
 /* Gallery thumbnails use the same drawing palette; preserve real laminate and sill finishes. */
 body:has(#orders-screen.ot-site-list:not([hidden]),#ot-order-card.open.site-card,#ot-module-page[data-site-module]:not([hidden])) dialog:is(.ot-first-window,.ot-window-editor,.ok-board,.ot-stage,#ot-material-dialog,#oc-order-purchase) .ok-thumb{background:#eef6ff!important;border:1px solid #dbe5f0!important;border-radius:8px}
