@@ -66,12 +66,13 @@ test('a posted stage consumption cannot silently lose its matching wage or move 
   assert.throws(()=>validate(rows),/связь списания/);
 });
 
-test('the effective plan bounds staged quantities even if the display caps completed work',()=>{
+test('the effective plan bounds staged quantities; the contract cap never certifies completion',()=>{
  for(const done of [false,true]){
   const source={...work,done};
   assert.doesNotThrow(()=>validate([source,stage,last]));
   const over=[source,stage,{...last,qty:6.00001}];
-  assert.equal(workProgress(over).get(source).performed,10);
+  const invalid=workProgress(over).get(source);
+  assert.deepEqual([invalid.valid,invalid.performed,invalid.fraction,invalid.complete],[false,10,1,false]);
   assert.throws(()=>validate(over),/объём этапов/);
  }
  const adjustment={kind:'orderAdjustment',orderId:'o',workId:'w',done:true,remainingWorkQty:4};
@@ -173,4 +174,43 @@ test('returns from a reversed stage may omit links but cannot contradict their i
  assert.doesNotThrow(()=>validate([...rows,{...back,workId:work.id,stageId:stage.stageId}]));
  for(const fields of [{workId:'another'},{stageId:'other'},{workId:[work.id]}])
   assert.throws(()=>validate([...rows,{...back,...fields}]),/Возврат/);
+});
+
+// The live journal is readable even when its historical stages need reconciliation.
+// A stored done flag must not turn a corrupted projection into a confirmed fact.
+test('a repeated stage prevents certified completion while preserving confirmed sale revenue',()=>{
+ for(const done of [false,true]){
+  const source={...work,done};
+  const duplicate={...stage,id:'retry'};
+  const rows=[source,stage,duplicate],before=structuredClone(rows);
+  for(const journal of [rows,[...rows].reverse()]){
+   const item=workProgress(journal).get(source);
+   assert.deepEqual([item.valid,item.performed,item.fraction,item.complete],[false,done?10:null,done?1:null,false]);
+  }
+  assert.deepEqual(rows,before);
+ }
+});
+test('a reversed stage ID is still historical identity; a distinct stage can use its liberated volume',()=>{
+ const reversal={kind:'executionReversal',id:'undo',workId:work.id,orderId:'o',executionId:stage.id,manualQty:0,qty:stage.qty,done:true};
+ const duplicate={...stage,id:'retry'};
+ const repeated=[work,stage,reversal,duplicate];
+ for(const journal of [repeated,[...repeated].reverse()]){
+  const item=workProgress(journal).get(work);
+  assert.deepEqual([item.valid,item.performed,item.fraction,item.complete],[false,null,null,false]);
+ }
+ const replacement={...duplicate,stageId:'new'};
+ assert.doesNotThrow(()=>validate([work,stage,reversal,replacement]));
+ assert.equal(workProgress([work,stage,reversal,replacement]).get(work).performed,4);
+ const legacy={...work,done:true};
+ assert.equal(workProgress([legacy]).get(legacy).complete,true);
+ assert.equal(workProgress([legacy]).get(legacy).performed,10);
+});
+
+test('fully reversed work may reduce its plan to zero without losing historical stage identity',()=>{
+ const undo={kind:'executionReversal',id:'undo',workId:work.id,orderId:'o',executionId:stage.id,manualQty:0,qty:stage.qty,done:true};
+ const adjust={kind:'orderAdjustment',id:'zero',orderId:'o',workId:work.id,done:true,remainingWorkQty:0};
+ const rows=[work,stage,undo,adjust];
+ assert.doesNotThrow(()=>validate(rows));
+ const p=workProgress(rows).get(work);
+ assert.deepEqual([p.valid,p.performed,p.fraction,p.complete],[true,0,0,true]);
 });

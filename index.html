@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.70';
+window.otVersion = '127-preview31.50.71';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1876,7 +1876,12 @@ function otStatusIssues(db,o,target){
   if(!work.length&&!kids.length)issues.push('Нет согласованных работ');
   if(o.status!=='Закрыто'&&globalThis.OtOrderFinanceBreakdown.unlinkedStages(tx).length)
    issues.push('Есть этап без связи с работой. Сверьте начисление в «Транзакциях».');
-  if([...globalThis.OtOrderFinanceBreakdown.workProgress(tx).values()].some(t=>!t.complete))issues.push('Не выполнены работы');
+  const progress=[...globalThis.OtOrderFinanceBreakdown.workProgress(tx).values()];
+  // Status-only reopening of a historically confirmed sale must remain
+  // possible so its stage history can be reconciled. It is not a new closure.
+  const reopening=o.status==='Закрыто'&&target==='Исполнено';
+  if(progress.some(t=>!t.valid&&!(reopening&&t.closed)))issues.push('Этапы требуют сверки. Проверьте объём и повторные начисления.');
+  if(progress.some(t=>t.valid&&!t.complete))issues.push('Не выполнены работы');
   if(tx.some(t=>t.kind==='stockOut'&&!t.done))issues.push('Не списаны материалы');
   if(f.unresolvedStockCosts?.length)issues.push('Не определена себестоимость материалов');
   const allowed=target==='Закрыто'?['Закрыто','Отказ']:['Исполнено','Закрыто','Отказ'];
@@ -2206,6 +2211,8 @@ function otProtectStagedWages(previous, next){
  if(completed.length){
   const unresolved=new Set(globalThis.OtOrderFinanceBreakdown.unlinkedStages(previous).map(t=>String(t.orderId)));
   if(completed.some(t=>unresolved.has(String(t.orderId))))throw Error('Есть этап без связи с работой. Сверьте начисление в «Транзакциях».');
+  const progress=workProgress(next);
+  if(completed.some(t=>!progress.get(t)?.valid))throw Error('Этапы требуют сверки. Проверьте объём и повторные начисления.');
  }
  const closing=completed.filter(t=>autoWorks.has(workKey(t.orderId,t.id)));
  if(!closing.length)return;

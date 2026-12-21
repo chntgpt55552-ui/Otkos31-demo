@@ -407,3 +407,49 @@ test('exact stage payments isolate same-named crews rather than settling another
  assert.equal(api.crewPaymentIdentity([sale,a,foreign]).conflict(a),false);
  assert.equal(review([sale,a,{...foreign},first]).length,0);
 });
+
+test('over-plan stages retain the contractual revenue cap but suppress profit and prevent completion',()=>{
+ for(const done of [false,true]){
+  const source={...slope,done};
+  const rows=[source,{...wage,qty:12,amount:240}];
+  const p=profitFor(rows),item=api.workProgress(rows).get(source);
+  assert.equal(p.earned,1000);assert.equal(p.contract,1000);
+  assert.equal(p.current,null);assert.equal(p.forecast,null);
+  assert.equal(item.valid,false);assert.equal(item.complete,false);
+  assert.equal(api.ledgerMetres(rows,true).slopes,10);
+ }
+});
+
+test('candidate status and direct sale write both reject unreconciled stage history; reopening stays possible',()=>{
+ const {guard,protect}=vm.runInNewContext([
+  decimalMoney,section('const otCashKinds =','function otSameData('),
+  section('function txSettled(', '\n'),
+  section('function otSameData(', 'function otProtectPosted('),
+  section('function otStatusIssues(', 'function otStatusIcon('),
+  section('function otProtectStagedWages(', '// A released lock'),
+  section('function otScopedEntries(', 'function otFilteredEntries('),
+  section('function cashTotalsFor(', 'function otWagePaymentWarning('),
+  section('function brigadeMemberBalances(', 'function freezeBrigadePayment('),
+  section('function orderProfitFor(', 'window.otWorkAnalytics ='),
+  section('function otUnpaidOther(', 'function otJointAnalytics('),
+  '({guard:otStatusGuard,protect:otProtectStagedWages})',
+ ].join('\n'),{OtOrderFinanceBreakdown:api,OtFullReviewImport:require('../full-review-import.js'),money:String});
+ const order={id:'o',status:'В работе'},sale={...slope,done:true},first={...wage,qty:5,amount:0};
+ const second={...first,id:'wage2',stageId:'s2'};
+ const income={kind:'payment',id:'income',orderId:'o',amount:sale.amount,paid:true,done:true};
+ const transition=(o,to)=>({...o,status:to,statusHistory:[{from:o.status,to,reason:'Сверка',date:'2026-03-08'}]});
+ for(const damaged of [{...second,stageId:first.stageId},{...second,qty:6}]){
+  const journal=[sale,first,damaged,income],snapshot=structuredClone(journal);
+  const before={orders:[order],journal};
+  const accepted=transition(order,'Исполнено');
+  assert.throws(()=>guard(before,{...before,orders:[accepted]}),/Этапы требуют сверки/);
+  assert.throws(()=>guard({...before,orders:[accepted]},{...before,orders:[transition(accepted,'Закрыто')]}),/Этапы требуют сверки/);
+  const closed=transition(accepted,'Закрыто');
+  assert.doesNotThrow(()=>guard({...before,orders:[closed]},{...before,orders:[transition(closed,'Исполнено')]}));
+  assert.throws(()=>protect([{...sale,done:false},...journal.slice(1)],journal),/Этапы требуют сверки/);
+  assert.deepEqual(journal,snapshot);
+ }
+ const journal=[sale,first,second,income],before={orders:[order],journal};
+ assert.doesNotThrow(()=>guard(before,{...before,orders:[transition(order,'Исполнено')]}));
+ assert.doesNotThrow(()=>protect([{...sale,done:false},...journal.slice(1)],journal));
+});

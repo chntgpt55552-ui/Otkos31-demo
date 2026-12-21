@@ -231,26 +231,34 @@ function workProgress(entries){
  for(const row of entries){
   if(!isStageWage(row) || row.done!==true || row.workId==null || row.workId==='')continue;
   const item=linkedWorks.get(workKey(row.orderId,row.workId));
-  if(!item||reversals.has(workKey(row.orderId,row.id)))continue;
+  if(!item)continue;
+  // Reversal frees quantity, not historical stage identity. Register it
+  // before skipping its volume, exactly as backup validation does.
   const id=workKey(row.orderId,row.stageId);
   const previous=seen.get(id);
   const qty=quantity(row.qty);
   if(previous)previous.valid=false;
   seen.set(id,item);
-  if(previous || !validStageId(row.stageId) || qty===null || qty<=0 || !item.planned){
+  if(previous || !validStageId(row.stageId) || qty===null || qty<=0){
    item.valid=false;
    continue;
   }
+  if(reversals.has(workKey(row.orderId,row.id)))continue;
+  if(!item.planned){item.valid=false;continue;}
   item.staged+=qty;
   if(!Number.isFinite(item.staged))item.valid=false;
  }
  for(const item of progress.values()){
+  // Preserve the contractual revenue cap and an explicitly confirmed sale
+  // independently of wages. But a capped volume is NOT a valid stage ledger:
+  // block completion/reposting and withhold the unreconciled profit.
   item.performed=item.closed ? item.planned :
    item.valid && item.planned!==null ? Math.min(item.planned,item.staged+item.manual) : null;
   item.fraction=item.closed&&!item.adjusted ? 1 : !item.valid ? null :
    item.original ? item.performed/item.original : 0;
-  item.complete=item.closed||((item.adjusted||item.reversed)&&item.valid&&
-   item.planned!==null&&item.performed>=item.planned-1e-8);
+  if(item.staged+item.manual>item.planned+1e-8)item.valid=false;
+  item.complete=item.valid&&(item.closed||((item.adjusted||item.reversed)&&
+   item.planned!==null&&item.performed>=item.planned-1e-8));
  }
  return progress;
 }
