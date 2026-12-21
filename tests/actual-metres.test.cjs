@@ -453,3 +453,24 @@ test('candidate status and direct sale write both reject unreconciled stage hist
  assert.doesNotThrow(()=>guard(before,{...before,orders:[transition(order,'Исполнено')]}));
  assert.doesNotThrow(()=>protect([{...sale,done:false},...journal.slice(1)],journal));
 });
+
+test('project productivity suppresses profit for over-plan stages and recovers after reconciliation',()=>{
+ const {productionKpi}=require('../work-analytics.js');
+ const w=(id,qty)=>({id,orderId:'kpi',kind:'accrual',name:'Откосы',unit:'п/м',qty,price:100,amount:qty*100,done:false,date:'2026-03-01'});
+ const stage=(id,workId,qty,date,brigade)=>({id,orderId:'kpi',kind:'salaryPlan',name:'Откосы',unit:'п/м',qty,price:10,amount:qty*10,done:true,workId,stageId:id,brigadeId:brigade,person:brigade,date});
+ const first=w('first',10),second=w('second',20);
+ const a=stage('a',first.id,15,'2026-03-01','Первая бригада CI'),b=stage('b',second.id,5,'2026-03-02','Вторая бригада CI');
+ const input=[first,second,a,b],snapshot=JSON.stringify(input);
+ const invalid=productionKpi(input,profitFor);
+ assert.equal(invalid.profit,null);
+ assert.equal(invalid.profitPerDay,null);
+ assert.equal(invalid.coverage,false);
+ assert.equal(invalid.days,1);
+ assert.deepEqual(invalid.brigades.map(x=>x.name),['Вторая бригада CI']);
+ assert.equal(JSON.stringify(input),snapshot);
+ const corrected=productionKpi([first,second,{...a,qty:8,amount:80},b],profitFor);
+ assert.equal(corrected.profit,1170);
+ assert.equal(corrected.profitPerDay,585);
+ assert.equal(corrected.coverage,true);
+ assert.equal(corrected.days,2);
+});

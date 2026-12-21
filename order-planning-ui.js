@@ -324,12 +324,12 @@ function open(ctx,initial){
  status.setAttribute('role','status');
  el('style',`
   dialog.oc-picker.r06-quote-dialog[data-order-planning][data-planning-tab=quote]:not([data-stage-price]){
-   background:#131718!important;color:#edf1f0;--line:#37403f;--muted:#aebbb7;--gold:#edc482;
+   background:#090909!important;color:#f2f2f2;--line:#303030;--muted:#aaaaaa;--gold:#e6ad55;
    font:14px/1.35 system-ui;font-variant-numeric:tabular-nums;scroll-padding-block:68px 20px;
-   &>.ot-planning-nav{grid-template-columns:repeat(3,minmax(0,1fr));background:#131718!important}
+   &>.ot-planning-nav{grid-template-columns:repeat(3,minmax(0,1fr));background:#090909!important}
    &>.ot-planning-nav button[aria-pressed=true], & [hidden]{display:none!important}
    & h3{margin:8px 0;font-size:17px}
-   & button,& select,& input:not([type=checkbox]),& textarea{margin:3px 0;border-radius:9px!important;min-width:0;width:100%;background:#1b2223!important;border-color:var(--line)!important}
+   & button,& select,& input:not([type=checkbox]),& textarea{margin:3px 0;border-radius:9px!important;min-width:0;width:100%;background:#191919!important;border-color:var(--line)!important}
    & button{font:500 14px/1.2 system-ui;color:var(--gold)!important;padding:6px 3px!important}
    & button[aria-pressed=true],& .q-actions>button:first-child{background:var(--gold)!important;color:#171717!important;font-weight:650}
    & .ot-quote-summary{margin:6px 0;padding:4px 0;background:none;color:var(--muted);font-size:13px}
@@ -338,15 +338,15 @@ function open(ctx,initial){
    & .ot-quote-summary[data-invalid] p:last-child{color:var(--gold)}
    & .ot-quote-summary[data-invalid=error] p:last-child{color:#ffaaa0}
    & details{margin:0;padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
-   & summary{color:#edf1f0;font-weight:500;cursor:pointer}
+   & summary{color:#f2f2f2;font-weight:500;cursor:pointer}
    & details[open]>summary{color:var(--gold)}
    & .q-grid{display:grid;grid-template-columns:minmax(min(44%,128px),1.55fr) minmax(0,.66fr) minmax(0,.9fr) minmax(0,1.02fr);gap:4px;align-items:center;font:400 clamp(12px,3.4vw,14px)/1.28 system-ui;list-style:none;padding:7px 0;overflow-wrap:anywhere}
    & .q-grid>:first-child{word-break:normal;hyphens:manual}
    & .q-grid>:not(:first-child){text-align:right}
    & div.q-grid{color:var(--muted);font-size:11px;border-bottom:1px solid var(--line)}
    & .q-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
-   & .q-form-switch{background:#202627;border:1px solid #363e3f;border-radius:12px;padding:3px;gap:4px}
-   & .q-form-switch button{min-height:48px!important;margin:0;color:#c6cfce!important;background:transparent!important;border:0!important}
+   & .q-form-switch{background:#242424;border:1px solid #303030;border-radius:12px;padding:3px;gap:4px}
+   & .q-form-switch button{min-height:48px!important;margin:0;color:#cccccc!important;background:transparent!important;border:0!important}
    & .q-form-switch button[aria-pressed=true]{color:#ffcf86!important;background:#3d362b!important}
    & .q-sale label{font-size:13px;color:var(--muted)}
    & .q-sale button{color:#ffaaa0!important;background:transparent!important}
@@ -354,27 +354,27 @@ function open(ctx,initial){
    &>.ot-planning-nav{flex:none}
    &>.ot-planning-body{min-height:0;overflow-y:auto;overscroll-behavior:contain}
    &>[role=status]:empty{display:none}
-   &>[role=status]:not(:empty){flex:none;max-height:22dvh;overflow:auto;margin:0;background:#1b2223;color:var(--gold);padding:9px}
+   &>[role=status]:not(:empty){flex:none;max-height:22dvh;overflow:auto;margin:0;background:#191919;color:var(--gold);padding:9px}
   }
-  dialog[data-order-planning][data-stage-price]{font:15px/1.35 Arial,sans-serif;overflow-wrap:anywhere;background:#1d2122}
+  dialog[data-order-planning][data-stage-price]{font:15px/1.35 Arial,sans-serif;overflow-wrap:anywhere;background:#191919}
   dialog[data-stage-price] .ot-planning-nav{display:none!important}
   dialog[data-stage-price] h3{margin:0 0 12px}
   dialog[data-stage-price] :is(button,input){box-sizing:border-box;min-width:0;max-width:100%;border-radius:8px;font-size:16px}
-  dialog[data-stage-price] [data-quote-draft]{border-top:1px solid #3a4040;padding:12px 0 6px}
-  dialog[data-stage-price] label{display:grid;grid-template-columns:1fr minmax(0,48%);gap:8px;align-items:center;color:#c7cfcd;margin-top:6px}
+  dialog[data-stage-price] [data-quote-draft]{border-top:1px solid #303030;padding:12px 0 6px}
+  dialog[data-stage-price] label{display:grid;grid-template-columns:1fr minmax(0,48%);gap:8px;align-items:center;color:#cccccc;margin-top:6px}
   @media(max-height:700px){
    dialog[data-stage-price] .ot-planning-body h3{margin-bottom:5px}
    dialog[data-stage-price] .ot-planning-body [data-quote-draft]{padding:6px 0}
    dialog[data-stage-price] .ot-planning-body [data-quote-draft] input[readonly]{min-height:28px;height:28px;padding-block:2px}
   }
-  dialog[data-stage-price] label select{min-width:0;width:100%;margin:0;padding:5px;border:1px solid #525857;background:#101314;color:#eee;font-size:15px;min-height:48px;border-radius:8px}
+  dialog[data-stage-price] label select{min-width:0;width:100%;margin:0;padding:5px;border:1px solid #505050;background:#101010;color:#eee;font-size:15px;min-height:48px;border-radius:8px}
   dialog[data-stage-price] [data-quote-draft] small{display:block;color:#ced5d3;margin:6px 0;font-size:13px}
-  dialog[data-stage-price] label input{margin:0;background:#101314;text-align:right;padding:8px}
+  dialog[data-stage-price] label input{margin:0;background:#101010;text-align:right;padding:8px}
   dialog[data-stage-price] label input[readonly]{color:#eee;background:transparent;border:0}
   dialog[data-stage-price] output{display:block;color:#83dfae;margin:4px 0 8px;font-weight:600}
   dialog[data-stage-price] [role=status]{color:#ffc5ac;margin:0}
   dialog[data-stage-price] .ot-planning-body button{margin:6px 0 0;width:100%;white-space:normal}
-  dialog[data-stage-price] button[data-save-plan]{background:#e5b970;color:#191914;font-weight:600}
+  dialog[data-stage-price] button[data-save-plan]{background:#e6ad55;color:#191914;font-weight:600}
   dialog[data-stage-price] .ot-planning-body>div:last-child{display:flex;gap:6px}
   dialog[data-order-planning]:is([data-planning-tab=quote],[data-planning-tab=docs])>:is(.ot-planning-nav,.ot-planning-body){
    box-sizing:border-box;min-inline-size:0;max-inline-size:100%;overflow-x:clip;overflow-wrap:anywhere
@@ -386,11 +386,11 @@ function open(ctx,initial){
   dialog.oc-picker[data-order-planning][data-planning-tab=docs] .ot-planning-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
   dialog.oc-picker[data-order-planning][data-planning-tab=docs] button{min-height:48px!important;padding:5px!important;margin:0 0 4px!important}
   dialog.oc-picker[data-planning-tab=docs] .ot-document-geometry{display:flex;align-items:center;gap:8px;min-height:48px;color:#ddd;font-size:14px}
-  dialog.oc-picker[data-planning-tab=docs] .ot-document-geometry input{width:22px;min-height:22px;height:22px;accent-color:#e5b970;order:-1}
+  dialog.oc-picker[data-planning-tab=docs] .ot-document-geometry input{width:22px;min-height:22px;height:22px;accent-color:#e6ad55;order:-1}
   dialog[data-order-planning][data-planning-tab=docs] .ot-planning-body [hidden]{display:none!important}
   dialog[data-order-planning][data-planning-tab=docs] :is(.cc-packet-note,.ot-document-note){color:#c3cecf;font-size:14px;margin:9px 0}
-  dialog[data-order-planning][data-planning-tab=docs] .ot-packet-warning{color:#e5b970}
-  dialog[data-order-planning][data-planning-tab=docs] [data-packet="-1"]{background:#e5b970;color:#171717;font-weight:650}
+  dialog[data-order-planning][data-planning-tab=docs] .ot-packet-warning{color:#e6ad55}
+  dialog[data-order-planning][data-planning-tab=docs] [data-packet="-1"]{background:#e6ad55;color:#171717;font-weight:650}
  `);
  function button(label,fn,parent=body){
   const b=el('button',label,parent);
@@ -546,26 +546,26 @@ function open(ctx,initial){
   // The measurements editor returns to the order or the current constructor stage.
   d.classList.add('ot-measure-import');
   el('style',`
-   dialog.ot-measure-import[open]{display:flex;flex-direction:column;box-sizing:border-box;width:min(94vw,460px);max-height:92dvh;background:#191c1d;padding:0!important;overflow:hidden!important;overflow-wrap:anywhere}
-   dialog.ot-measure-import .ot-planning-nav{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #373b3c;padding:4px 12px}
+   dialog.ot-measure-import[open]{display:flex;flex-direction:column;box-sizing:border-box;width:min(94vw,460px);max-height:92dvh;background:#191919;padding:0!important;overflow:hidden!important;overflow-wrap:anywhere}
+   dialog.ot-measure-import .ot-planning-nav{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #303030;padding:4px 12px}
    dialog.ot-measure-import h3{margin:0;font:650 17px/1.3 system-ui}
    dialog.ot-measure-import .ot-planning-body{min-height:0;overflow:auto;overscroll-behavior:contain}
    dialog.ot-measure-import :is(.ot-planning-body,footer){box-sizing:border-box;padding:10px 14px}
    dialog.ot-measure-import :is(.ot-planning-nav,footer){flex:none}
    dialog.ot-measure-import :is(button,input,label){box-sizing:border-box;min-width:0;min-height:48px!important;margin:0!important;cursor:pointer}
-   dialog.ot-measure-import .ot-planning-nav button{width:auto;min-width:48px;background:none;border:0;color:#e5b970;padding:4px!important}
-   dialog.ot-measure-import label{display:flex;align-items:center;color:#e5b970;font-size:15px;position:relative;justify-content:center;padding:6px 12px;border:1px solid #806c4d;border-radius:10px;text-align:center}
-   dialog.ot-measure-import label:focus-within{outline:2px solid #e5b970}
+   dialog.ot-measure-import .ot-planning-nav button{width:auto;min-width:48px;background:none;border:0;color:#e6ad55;padding:4px!important}
+   dialog.ot-measure-import label{display:flex;align-items:center;color:#e6ad55;font-size:15px;position:relative;justify-content:center;padding:6px 12px;border:1px solid #806c4d;border-radius:10px;text-align:center}
+   dialog.ot-measure-import label:focus-within{outline:2px solid #e6ad55}
    dialog.ot-measure-import input[type=file]{position:absolute;inset:0;opacity:0;width:100%;height:100%}
-   dialog.ot-measure-import textarea{resize:vertical;min-height:76px;max-height:30dvh;padding:9px!important;margin:8px 0;background:#111314;border:1px solid #494d4e;border-radius:10px}
+   dialog.ot-measure-import textarea{resize:vertical;min-height:76px;max-height:30dvh;padding:9px!important;margin:8px 0;background:#090909;border:1px solid #484848;border-radius:10px}
    dialog.ot-measure-import p{color:#c3c8c9;line-height:1.4;margin:0 0 6px}
    dialog.ot-measure-import [role=status]{color:#ff9797}
    dialog.ot-measure-import [role=status]:empty{display:none}
-   dialog.ot-measure-import article{margin-top:8px;padding:10px;background:#232728;border-radius:10px}
-   dialog.ot-measure-import article p{padding:8px 0;border-bottom:1px solid #373b3c;margin:0}
+   dialog.ot-measure-import article{margin-top:8px;padding:10px;background:#242424;border-radius:10px}
+   dialog.ot-measure-import article p{padding:8px 0;border-bottom:1px solid #303030;margin:0}
    dialog.ot-measure-import article p:last-child{padding-bottom:0;border-bottom:0}
    dialog.ot-measure-import article strong{color:#86e1ae;font-variant-numeric:tabular-nums}
-   dialog.ot-measure-import footer{border-top:1px solid #373b3c}
+   dialog.ot-measure-import footer{border-top:1px solid #303030}
    dialog.ot-measure-import footer button{border:none;border-radius:10px;background:#e6ad55;color:#1b1710;font-size:15px!important;font-weight:650}
   `);
   const title=el('h3','Замеры из чата',actions);

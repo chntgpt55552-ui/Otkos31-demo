@@ -2511,7 +2511,9 @@ test('DEV-007 project analytics only uses dated stages consistent with confirmed
  const report=()=>page.evaluate(id=>window.otJointAnalytics(id).production,project.id);
  const before=await page.evaluate(key=>window.otStorage.getItem(key),key);
  const invalid=await report();
- expect(invalid).toMatchObject({days:1,profit:1300,profitPerDay:null,coverage:false});
+ // An over-plan stage must not produce a monetary KPI. Retain the valid
+ // brigade's day count and require the reconciled scenario below to recover.
+ expect(invalid).toMatchObject({days:1,profit:null,profitPerDay:null,coverage:false});
  expect(invalid.brigades.map(b=>b.name)).toEqual(['Вторая бригада CI']);
  const openReport=async()=>{
   await page.getByRole('tab',{name:'Расчёт',exact:true}).click();

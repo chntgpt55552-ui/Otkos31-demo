@@ -29,18 +29,18 @@
   });
   const css=doc.createElement('style');css.dataset.uxNavStyle='true';
   css.textContent=`@media(max-width:${MOBILE_MAX}px){
-#ot-module-nav{background:#111314;border-top:1px solid #383b3c;min-height:60px}
-#ot-module-nav>button{min-height:48px;color:#969b9e}
+#ot-module-nav{background:#090909;border-top:1px solid #393939;min-height:60px}
+#ot-module-nav>button{min-height:48px;color:#9a9a9a}
 #ot-module-nav>button[data-module="orders"]{order:1}
 #ot-module-nav>button[data-module="stock"]{order:2}
 #ot-module-nav>button[data-module="finance"]{order:3}
 #ot-module-nav>button[data-ux-more]{order:4}
-#ot-module-nav>button[aria-current="true"]{color:#dcb477}
+#ot-module-nav>button[aria-current="true"]{color:#e6ad55}
 #ot-module-nav>button[data-module="home"],#ot-module-nav>button[data-module="directories"]{display:none}
 #ot-module-nav>button[data-ux-more]{display:block}
-#ot-ux-more-menu:not([hidden]){position:fixed;bottom:calc(65px + env(safe-area-inset-bottom));right:8px;z-index:9003;background:#202425;border:1px solid #444;border-radius:12px;padding:8px;min-width:190px;box-shadow:0 6px 22px #000b}
+#ot-ux-more-menu:not([hidden]){position:fixed;bottom:calc(65px + env(safe-area-inset-bottom));right:8px;z-index:9003;background:#282828;border:1px solid #444;border-radius:12px;padding:8px;min-width:190px;box-shadow:0 6px 22px #000b}
 #ot-ux-more-menu button{display:block;width:100%;min-height:48px;padding:12px;text-align:left;background:transparent;color:#f0f0f0;border:0;border-radius:8px}
-#ot-ux-more-menu button:focus-visible,#ot-module-nav button:focus-visible{outline:2px solid #dcb477;outline-offset:2px}
+#ot-ux-more-menu button:focus-visible,#ot-module-nav button:focus-visible{outline:2px solid #e6ad55;outline-offset:2px}
 }
 @media(min-width:${MOBILE_MAX+1}px){#ot-module-nav>button[data-ux-more],#ot-ux-more-menu{display:none!important}}`;
   nav.append(more);nav.insertAdjacentElement('afterend',menu);doc.head.append(css);

@@ -3,6 +3,7 @@ const {test,expect}=require('@playwright/test');
 const reference=require('./fixtures/site-card-55.json');
 const key='otkos31_orders_alzex_one_journal_v1';
 const read=page=>page.evaluate(key=>({db:window.otDatabaseSnapshot(),raw:localStorage.getItem(key)}),key);
+const workGraphite='rgb(9, 9, 9)',workPanel='rgb(25, 25, 25)',workGold='rgb(230, 173, 85)';
 const tabs=['Обзор','Расчёт','Ход работ','Материалы','Финансы','КП','Документы'];
 async function navigate(page,route){
  const nav=page.locator('#ot-module-nav [data-module="'+route+'"]');
@@ -31,9 +32,20 @@ for(const width of [320,390,430,1280]){
   await expect(page.locator('#ot-site-orders')).toBeHidden();
   await expect(page.locator('#orders-tree')).toBeVisible();
   await expect(list.locator('#ot-orders-query')).toBeVisible();
+  // Default hybrid shell on the actual mobile orders screen, not only
+  // the former Site shell: neutral WORK surfaces, no teal gradient.
+  await expect(list).toHaveCSS('background-color',workGraphite);
+  await expect(list.locator('#ot-v62-summary')).toHaveCSS('background-color',workPanel);
+  await expect(list.locator('#ot-v62-summary')).toHaveCSS('background-image','none');
+  await expect(list.locator('#orders-tree>.az-project').first()).toHaveCSS('background-color',workPanel);
+  await expect(list.locator('.orders-quick [data-quick-status="В работе"]')).toHaveAttribute('aria-pressed','true');
+  await expect(list.locator('.orders-quick [data-quick-status="В работе"]')).toHaveCSS('color',workGold);
+  await expect(page.locator('#ot-module-nav [data-module=orders]')).toHaveCSS('color',workGold);
+  await expect(list.locator('.orders-links').first().getByRole('button')).toHaveText(['Расчёт','Ход работ','Финансы']);
   for(const [route,title] of [['home','Главная'],['stock','Склад'],['finance','Финансы'],['directories','Справочники']]){
    await navigate(page,route);
    await expect(panel).toBeVisible();
+   await expect(panel).toHaveCSS('background-color',workGraphite);
    await expect(panel.getByRole('heading',{name:title,exact:true})).toBeVisible();
    await expect(panel).not.toHaveAttribute('data-site-module',/.*/);
    await expect(page.locator('#ot-site-module-shell')).toBeHidden();
@@ -50,6 +62,7 @@ for(const width of [320,390,430,1280]){
   await page.locator('[data-orders-open="training-1024"]').click();
   const card=page.locator('#ot-order-card');
   await expect(card).toHaveClass(/site-card/);
+  await expect(card.locator('#ot-site-host')).toHaveCSS('background-color',workGraphite);
   await expect(card.getByRole('tab')).toHaveText(tabs);
   for(const name of tabs.slice(1).concat(tabs[0])){
    await card.getByRole('tab',{name,exact:true}).click();

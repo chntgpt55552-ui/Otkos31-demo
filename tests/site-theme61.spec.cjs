@@ -4,8 +4,8 @@ const reference=require('./fixtures/site-card-55.json');
 const url='http://127.0.0.1:8080/';
 const preference='ot_ui_theme_v1';
 const orders='#ot-site-orders #ot-release-label',card='#ot-site-host',modules='#ot-site-module-shell';
-const white='rgb(255, 255, 255)',graphite='rgb(19, 23, 24)',panel='rgb(27, 34, 35)';
-const gold='rgb(237, 196, 130)',onGold='rgb(23, 23, 23)';
+const white='rgb(255, 255, 255)',graphite='rgb(9, 9, 9)',panel='rgb(25, 25, 25)';
+const gold='rgb(230, 173, 85)',onGold='rgb(23, 23, 23)';
 const toggle=(page,host)=>page.locator(host+' [data-ot-theme-toggle]');
 const saved=page=>page.evaluate(key=>localStorage.getItem(key),preference);
 const read=page=>page.evaluate(()=>({
@@ -74,11 +74,11 @@ test('DEV-006 · graphite and gold apply only to the dark order card',async({pag
   await toggle(page,card).tap();
   await theme(page,card,mode);
   const dark=mode==='dark';
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content',dark?'#131718':'#ffffff');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content',dark?'#090909':'#ffffff');
   await expect(order).toHaveCSS('background-color',dark?graphite:'rgb(242, 245, 250)');
   await expect(action).toHaveCSS('background-color',dark?gold:'rgb(36, 88, 232)');
   await expect(action).toHaveCSS('color',dark?onGold:white);
-  await expect(quote).toHaveCSS('background-color',dark?'rgb(36, 44, 45)':white);
+  await expect(quote).toHaveCSS('background-color',dark?'rgb(36, 36, 36)':white);
   await expect(gain).toHaveCSS('color',dark?'rgb(117, 218, 176)':'rgb(13, 128, 86)');
  }
 });

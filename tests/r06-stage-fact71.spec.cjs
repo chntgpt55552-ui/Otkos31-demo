@@ -22,6 +22,13 @@ for(const width of [320,430])for(const scenario of ['duplicate','over-plan','val
  const financial=await page.evaluate(()=>window.otFinancialSummary('p'));
  expect(financial).toMatchObject({accrued:10000,performed:10000,received:10000,receivable:0,
   salaryOwed:0,currentProfit:scenario==='valid'?9000:null,finalMargin:scenario==='valid'?9000:null});
+ // The default list filters "В работе". Open the actual completed-orders
+ // quick filter before testing the legal transition from accepted to closed.
+ if(closing){
+  const filter=page.locator('[data-quick-status="Исполнено"]');
+  await filter.tap();
+  await expect(filter).toHaveAttribute('aria-pressed','true');
+ }
  await page.locator('[data-orders-open=p]').tap();
  await page.locator('#oc-status').tap();
  const dialog=page.locator('dialog.ot-status-menu');
