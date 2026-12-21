@@ -657,7 +657,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  function openingKey(entry){
   if(!entry)return null;
   const row=entry.row;
-  return JSON.stringify([String(entry.owner??''),entry.sill?'sill':'opening',
+  return JSON.stringify([String(entry.projectId??entry.owner??''),entry.sill?'sill':'opening',
    String(row.id??entry.id??row.label??''),entry.sill?row.material:null,
    entry.sill?row.length:null,entry.sill?row.depth:null,
    Array.isArray(row.copyNos)?[...row.copyNos].sort((a,b)=>a-b):null]);
@@ -665,10 +665,10 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  function catalogue(data){
   const linked=new Set(),entries=data.gallery.entries;
   const windows=entries.filter(e=>!e.sill).map((e,i)=>{
-   const row=e.row,kit=data.kit.filter(k=>String(k.rowId)===String(row.id)&&(!row.copyNos||row.copyNos.includes(k.copy)));
+   const row=e.row,kit=(e.kitItems??data.kit).filter(k=>String(k.rowId)===String(row.id)&&(!row.copyNos||row.copyNos.includes(k.copy)));
    const sills=kit.map(k=>k.sill).filter(Boolean);
    const one=sills.length===row.count&&sills.every(s=>s.material===sills[0].material&&s.depth===sills[0].depth&&s.length===sills[0].length)?sills[0]:null;
-   if(one)for(const sill of sills)linked.add(sill.label);
+   if(one)for(const sill of sills)linked.add(JSON.stringify([String(e.projectId??e.owner),sill.label]));
    const pieces=row.measurementKind==='parts';
    const label=(pieces?'Детали ':'Проём ')+String(i+1).padStart(2,'0');
    const code=e.code||(pieces?'Д':'Т')+(i+1);
@@ -676,7 +676,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    const finish=pieces?'Детали':row.filmLG||row.finish==='laminated'||row.cuttingMaterial==='laminated'?['Ламинированные откосы',row.filmLG].filter(Boolean).join(' · '):'Белые откосы';
    return {...e,label,code,title:title&&title!==label&&title!==code?title:'',linked:one,finish:[finish,one?.material].filter(Boolean).join(' · ')};
   });
-  const loose=entries.filter(e=>e.sill&&!(String(e.owner)===String(data.id)&&linked.has(e.row.label)));
+  const loose=entries.filter(e=>e.sill&&!linked.has(JSON.stringify([String(e.projectId??e.owner),e.row.label])));
   return windows.concat(loose.map((e,i)=>({...e,label:'Подоконник '+String(i+1).padStart(2,'0'),code:'П'+(i+1),title:e.row.label,finish:e.row.material})));
  }
   function siteTransactions(d,filter='all'){
@@ -720,7 +720,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  // The native sheet owns all edits, version changes and document generation.
  function sitePricingRows(rows,simple,action,empty,discount){
   if(!rows.length)return '<div class="empty">'+esc(empty)+'</div>';
-  const labels=simple?['Позиция','Количество','Сумма','']:['Позиция','Количество','Цена','Сумма',''];
+  const labels=['Позиция','Количество','Цена','Сумма',''];
   const amount=value=>'<td><span class="nowrap">'+rub(value)+'</span></td>';
   const decimal=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:9});
   const body=rows.map(row=>{
@@ -730,10 +730,10 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    const qty=Number.isFinite(row.qty)&&row.unit!=='сумма'?decimal(row.qty)+' '+esc(row.unit):'—';
    const price=Number.isFinite(row.price)&&row.unit!=='сумма'?decimal(row.price)+' ₽':'—';
    return '<tr><td'+(row.shortage?' class="danger"':'')+'>'+esc(row.name)+'</td><td>'+qty+'</td>'+
-    (simple?'':'<td><span class="nowrap">'+price+'</span></td>')+amount(Number.isSafeInteger(row.amount)?row.amount/100:null)+
+    '<td><span class="nowrap">'+price+'</span></td>'+amount(Number.isSafeInteger(row.amount)?row.amount/100:null)+
     '<td>'+(edit?'<div class="row-actions">'+edit+'</div>':'')+'</td></tr>';
   }).join('');
-  const rebate=discount>0?'<tr><td>Скидка</td><td>—</td>'+(simple?'':'<td>—</td>')+amount(-discount)+'<td></td></tr>':'';
+  const rebate=discount>0?'<tr><td>Скидка</td><td>—</td>'+'<td>—</td>'+amount(-discount)+'<td></td></tr>':'';
   return '<div class="table-scroll"><table><thead><tr>'+labels.map(label=>'<th scope="col">'+label+'</th>').join('')+
    '</tr></thead><tbody>'+body+rebate+'</tbody></table></div>';
  }
@@ -889,13 +889,13 @@ function siteMaterials(d){
    (r.incoming>0?'<small>В заявках ожидается '+qty(r.incoming)+'</small>':'');
   const detail=r.unlinked||r.reason?'<small>'+esc(r.reason||'Проверьте связь со складом')+'</small>':stock;
   return '<tr><td><details class="material-details"><summary'+(r.shortage||r.unlinked?' class="danger"':'')+'>'+
-   esc(r.name)+'</summary>'+detail+'</details></td><td>'+qty(r.qty)+
+   esc(r.name)+'</summary>'+detail+'</details></td><td>'+qty(r.qty)+(r.spent!=null?'<small>Факт: '+qty(r.spent)+'</small>':'')+
    (r.shortage?'<small class="danger">'+(r.shared?'Общий дефицит ':'−')+siteAssetQty(r.shortage,r.shortageUnit)+'</small>':'')+
    '</td><td>'+siteAssetPrice(r.price)+'</td><td>'+siteAssetPrice(r.amount)+'</td><td>'+edit+'</td></tr>';
  }).join('');
  const empty=a.fromJournal?'История потребности сохранена в журнале.':a.manual?'Ручная ведомость доступна в составе материалов. В смету она автоматически не включается.':
   'Материалы появятся после замеров. Дополнительную позицию можно выбрать из справочника.';
- const plan=lines?siteAssetTable(['Материал','Количество','Цена','Сумма',''],lines):
+ const plan=lines?siteAssetTable(['Материал','План','Цена','Сумма',''],lines):
   '<div class="empty">'+esc(a.stockError?'План материалов недоступен.':empty)+'</div>';
  const requests=a.purchases.map(p=>{
   const body=p.lines.map(r=>{
@@ -963,7 +963,7 @@ function siteDocs(d){
 
  function mount(host,callbacks){
   const shadow=attachWorkspace(host);
-  let data,entries=[],picked=0,current='overview',shown='';
+  let data,entries=[],picked=0,current='overview',shown='',project='',instance=null,expandedWindows=false,allInstances=false;
   const expanded=new Set();
   function disclose(toggle,open){
    const key=toggle.dataset.r30Toggle;
@@ -984,21 +984,66 @@ function siteDocs(d){
   }
   const find=s=>shadow.querySelector(s);
   const style=document.createElement('style');style.textContent=css;shadow.append(style);
+  style.textContent+=`
+.site-shared-sketch{margin-bottom:14px}.site-shared-sketch[hidden]{display:none}
+.sketch-project-label{display:grid;gap:4px;margin:0 0 10px;color:var(--ink);font-size:.84rem}
+.sketch-project-label select{width:100%;min-height:48px}
+.sketch-scope{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:.81rem}
+.sketch-scope button,.sketch-panel .opening-tabs button{min-height:48px}.sketch-scope>span{flex:1;min-width:120px}.sketch-instance-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;margin-top:8px}
+.sketch-instance{display:grid;gap:2px;min-height:48px;min-width:0;padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--field,transparent);color:var(--ink);text-align:left;overflow-wrap:anywhere}
+.sketch-instance small{font-size:.72rem;line-height:1.2}.sketch-instance[aria-pressed=true]{border:2px solid currentColor}
+.sketch-instance.done{color:var(--green,#23865a)}.sketch-instance.partial{color:var(--orange,#ad7600)}
+.sketch-physical{padding:10px 0;display:grid;gap:6px}.sketch-physical [data-sketch-stage]{display:grid;gap:6px}.sketch-physical button{min-height:48px}
+.sketch-scope-note{font-size:.78rem;color:var(--muted);margin:7px 0}
+`;
   const shell=document.createElement('div');shell.className='shell r30-order';shadow.append(shell);
   function paintSketch(){
-   const target=find('.sketch-content'),item=entries[picked];
-   if(!target||!item)return;
-   const canEdit=!data.locked&&String(item.owner)===String(data.id);
-   target.innerHTML=`<div class="sketch-top"><div><span class="type-tag">${esc(item.code)}</span><strong>${esc([item.label,item.title].filter(Boolean).join(' · '))}</strong></div>${canEdit?pencil('edit','Редактировать замер'):''}</div>
-    <div class="blueprint"></div>
-    <div class="sketch-caption"><span>${esc(item.finish)}</span><span>${f(item.row.count)} шт.</span></div>
-    <div class="opening-tabs" aria-label="Выбор проёма">${entries.map((item,i)=>button('pick',icon('Ruler',14)+esc(item.label),i===picked?'active':'','data-index="'+i+'" aria-pressed="'+(i===picked)+'"')).join('')}</div>
-    ${item.row.memo?'<p class="opening-memo">'+esc(item.row.memo)+'</p>':''}`;
+   const target=find('.sketch-content');
+   if(!target||!entries.length)return;
+   const inProject=e=>!project||String(e.projectId??e.owner)===project;
+   const visible=entries.map((e,i)=>({e,i})).filter(({e})=>inProject(e));
+   const projects=data.gallery.projects??[];
+   const scope=projects.length>1?'<label class="sketch-project-label">Подпроект<select data-sketch-project aria-label="Подпроект эскиза"><option value="">Весь проект</option>'+
+    projects.map(p=>'<option value="'+esc(p.id)+'"'+(project===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>':'';
+   if(!visible.length){target.innerHTML=scope+'<div class="empty">В выбранном подпроекте нет замеров.</div>';return;}
+   if(!visible.some(({i})=>i===picked)){picked=visible[0].i;instance=null;}
+   const item=entries[picked],physical=item.instances??[];
+   const selected=physical.find(x=>x.id===instance);
+   if(!selected)instance=null;
+   const canEdit=!data.locked&&String(item.owner)===String(data.id)&&String(item.projectId??item.owner)===String(data.id);
+
+   const marks=allInstances?visible.flatMap(({e,i})=>(e.instances??[]).map(x=>({x,i,e}))):physical.map(x=>({x,i:picked,e:item}));
+   const states={done:'✓ Выполнено',partial:'Частично',open:'Осталось',unknown:'Без точной связи'};
+   const grid=expandedWindows?'<div class="sketch-instance-grid" aria-label="Окна выбранной области">'+marks.map(({x,i,e})=>
+    button('pick-instance','<strong>№ '+esc(x.number)+'</strong><small>'+esc(e.code)+' · '+esc(states[x.status])+'</small>',
+     'sketch-instance '+esc(x.status),'data-index="'+i+'" data-instance="'+esc(x.id)+'" aria-pressed="'+(x.id===instance&&i===picked)+'" aria-label="'+esc((projects.length>1?e.projectName+' · ':'')+'Окно '+x.number+' · '+e.code+' · '+states[x.status])+'"')).join('')+'</div>':'';
+   const scopeNote=selected?'Окно № '+selected.number:'Тип · '+count(item.row.count);
+   const child=item.projectId&&String(item.projectId)!==String(data.id);
+   target.innerHTML=scope+'<div class="sketch-top"><div><span class="type-tag">'+esc(item.code)+'</span><strong>'+esc([item.label,item.title].filter(Boolean).join(' · '))+'</strong></div>'+(canEdit?pencil('edit','Редактировать замер'):'')+'</div>'+
+    '<div class="blueprint"></div><div class="sketch-caption"><span>'+esc(item.finish)+'</span><span>'+f(item.row.count)+' шт.</span></div>'+
+    '<div class="opening-tabs" aria-label="Выбор проёма">'+visible.map(({e,i})=>button('pick',icon('Ruler',14)+esc(e.label),i===picked?'active':'','data-index="'+i+'" aria-pressed="'+(i===picked)+'"')).join('')+'</div>'+
+    '<div class="sketch-scope"><span>'+esc(scopeNote)+(projects.length>1?' · '+esc(item.projectName||''):'')+'</span>'+
+    (physical.length?button('sketch-instances',expandedWindows&&!allInstances?'Скрыть окна':'Все окна типа','button secondary small','aria-expanded="'+(expandedWindows&&!allInstances)+'"'):'')+
+    (projects.length>1&&visible.some(({e})=>e.instances?.length)?button('sketch-all',expandedWindows&&allInstances?'Скрыть окна':project?'Все окна подпроекта':'Все окна проекта','button secondary small','aria-expanded="'+(expandedWindows&&allInstances)+'"'):'')+'</div>'+
+    grid+(selected?'<div class="sketch-physical" aria-live="polite"><strong>Окно № '+esc(selected.number)+' · '+esc(states[selected.status])+'</strong><div data-sketch-stage></div></div>':'')+
+    (child?button('sketch-project','Расчёт подпроекта →','button secondary small','data-project="'+esc(item.projectId)+'"'):'')+
+    (current!=='overview'&&(child||selected)?'<p class="sketch-scope-note">Эскиз выбран отдельно. Финансовые и материальные итоги относятся к открытой карточке заказа; только точные связи можно использовать для этапа.</p>':'')+
+    (item.row.memo?'<p class="opening-memo">'+esc(item.row.memo)+'</p>':'');
    drawing(item,find('.blueprint'),callbacks.fallback);
+   if(current==='progress'&&selected&&callbacks.stage)callbacks.stage(find('[data-sketch-stage]'),selected);
+  }
+  function placeSketch(){
+   const sketch=find('.sketch-panel'),home=find('.overview-grid'),shared=find('.site-shared-sketch');
+   if(!sketch||!home||!shared)return;
+   const elsewhere=current!=='overview';
+   if(elsewhere&&sketch.parentNode!==shared)shared.append(sketch);
+   else if(!elsewhere&&sketch.parentNode!==home)home.prepend(sketch);
+   shared.hidden=!elsewhere;
   }
   function overview(){
    const d=data,n=entries.filter(e=>!e.sill&&e.row.measurementKind!=='parts').length;
-   const note=n?f(n)+' '+plural(n,'группа проёмов','группы проёмов','групп проёмов')+' · '+count(d.openings):d.volumeNote;
+   const measured=entries.filter(e=>!e.sill&&e.row.measurementKind!=='parts').reduce((sum,e)=>sum+Number(e.row.count),0);
+   const note=n?f(n)+' '+plural(n,'группа проёмов','группы проёмов','групп проёмов')+' · '+count(measured):d.volumeNote;
    const add=d.locked?'':button('add',icon('Plus')+' Добавить проём','button secondary small');
    const sketch=panel('Замеры и эскизы',note,add,entries.length?'<div class="sketch-content"></div>':
     '<div class="empty">'+(d.invalid?'Проверьте размеры в ведомости замеров.':d.locked?'Замеры отсутствуют.':'Добавьте первый проём, чтобы увидеть его эскиз и получить расчёт.')+'</div>','sketch-panel');
@@ -1014,11 +1059,12 @@ function siteDocs(d){
   function render(next){
    const previous=data?.id===next.id&&!next.fresh?openingKey(entries[picked]):null;
    shell.classList.remove('menu-open');
-   if(data?.id!==next.id||next.fresh)expanded.clear();
+   if(data?.id!==next.id||next.fresh){expanded.clear();project='';instance=null;expandedWindows=false;allInstances=false;}
    shown='';data=next;entries=catalogue(data);
    const matches=previous===null?[]:entries.map((entry,i)=>openingKey(entry)===previous?i:-1).filter(i=>i>=0);
    // If a group was removed or cannot be identified uniquely, choose the first.
    picked=matches.length===1?matches[0]:0;
+   if(project&&!data.gallery.projects?.some(p=>p.id===project))project='';
    const d=data;
    const menu=nav.map(([key,title,name])=>button(key,icon(name,19)+'<span>'+title+'</span>'+(key==='orders'?'<span class="nav-dot"></span>':''),key==='orders'?'chosen':'')).join('');
    const meta=[d.address&&icon('MapPin',16)+' '+esc(d.address),date(d.due)&&icon('CalendarDays',16)+' '+esc(d.dueTitle)+' '+date(d.due),esc(d.crew)].filter(Boolean);
@@ -1043,7 +1089,7 @@ function siteDocs(d){
       metric('BarChart3','green',d.actual?'Фактическая маржа':'Плановая маржа',Number.isFinite(d.rate)?f(Math.round(d.rate*10)/10)+'%':'—',d.incomplete?'Неполная себестоимость':rub(d.profit)+' прибыли')+
       metric('CreditCard','amber','К получению',rub(d.receivable),rub(d.received)+' получено'+(d.group?' по проекту':''))}</div>
     <nav class="tabs" role="tablist" aria-label="Карточка заказа">${tabs.map(([key,title,symbol])=>button(key,icon(symbol)+title,'','role="tab" aria-selected="false"')).join('')}</nav>
-    <div class="site-overview" role="tabpanel" aria-label="Обзор">${overview()}</div><div class="site-page" role="tabpanel" hidden></div><div class="site-editor-back" hidden></div><slot name="workspace"></slot>
+    <div class="site-overview" role="tabpanel" aria-label="Обзор">${overview()}</div><div class="site-shared-sketch" hidden></div><div class="site-page" role="tabpanel" hidden></div><div class="site-editor-back" hidden></div><slot name="workspace"></slot>
     </main></div>`;
    if(d.billed!=null){
     const bill=document.createElement('span');bill.className='metric-billed';
@@ -1056,13 +1102,15 @@ function siteDocs(d){
     find('.metrics .metric:nth-child(2)').append(unit);
    }
    find('.metrics .metric:nth-child(3)').classList.toggle('loss',d.rate<0);
-   paintSketch();
+   placeSketch();paintSketch();
   }
   function sync(view,part,dirty,wanted,returnTo){
    if(!data)return;
+   const before=current;
    current=({calculation:'calculator',supply:'materials',transactions:'finance',analysis:'finance',measure:'calculator',costs:'calculator'})[view]||view;
    if(view==='calculator'&&part==='quote')current='quote';
    find('.site-overview').hidden=current!=='overview';
+   placeSketch();if(before!==current)paintSketch();
    const page=find('.site-page'),back=find('.site-editor-back');
    const pages={calculator:data.siteCost&&siteCost,quote:data.siteQuote&&siteQuote,finance:data.finance&&siteFinance,
     docs:data.siteAssets&&siteDocs,materials:data.siteAssets&&siteMaterials};
@@ -1102,6 +1150,7 @@ function siteDocs(d){
   }
   shadow.addEventListener('change',e=>{
    const node=e.target;
+   if(node.matches('[data-sketch-project]')){project=node.value;instance=null;expandedWindows=false;allInstances=false;paintSketch();find('[data-sketch-project]')?.focus({preventScroll:true});return;}
    if(node.matches('[data-site-filter]'))find('[data-site-tree]').innerHTML=siteTransactions(data,node.value);
    if(node.matches('select[data-site-quote-mode]')){
     try{if(callbacks.allowed('native-quote'))callbacks.go('native-quote',node);}
@@ -1150,7 +1199,17 @@ function siteDocs(d){
    if(shell.classList.contains('menu-open'))menu(false);
    if(key==='close')return;
    if(key==='pick'){
-    picked=Number(node.dataset.index);paintSketch();find('.opening-tabs .active')?.focus({preventScroll:true});return;
+    picked=Number(node.dataset.index);instance=null;paintSketch();find('.opening-tabs .active')?.focus({preventScroll:true});return;
+   }
+   if(key==='sketch-instances'||key==='sketch-all'){
+    const all=key==='sketch-all';expandedWindows=!(expandedWindows&&allInstances===all);
+    allInstances=all;paintSketch();return;
+   }
+   if(key==='pick-instance'){
+    const i=Number(node.dataset.index),entry=entries[i];
+    if(!entry?.instances?.some(x=>x.id===node.dataset.instance))return;
+    picked=i;instance=node.dataset.instance;paintSketch();
+    find('.sketch-instance[aria-pressed=true]')?.focus({preventScroll:true});return;
    }
    if(!callbacks.allowed(key))return;
    if(key==='edit'){

@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.73';
+window.otVersion = '127-preview31.50.74';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2697,7 +2697,13 @@ function otSitePlace(card){
     try{sessionStorage.removeItem(otRecoveryKey);}catch{}
     location.reload();
    },
-   fallback:otMeasureSketch,go:otSiteGo
+   fallback:otMeasureSketch,go:otSiteGo,
+   stage(host,instance){
+    window.otOpeningWorkActions({host,orderId:instance.orderId,number:instance.number,openingId:instance.id,
+     rowId:instance.rowId,copy:instance.copy,goBack:next=>{
+      if(otNavigation.active('card')&&otAllowCardTransition()&&otConfirmProgressLeave())next();
+     }});
+   }
   });
   const monitor=new MutationObserver(otSiteSync);
   monitor.observe($('oc-note-buttons'),{attributes:true,attributeFilter:['hidden']});
@@ -3247,6 +3253,15 @@ function otSiteGo(key,node){
   return otSiteNative(key,node,card,sheet);
  }
  if(['orders','stock','directories','transactions','analysis','new'].includes(key))return otSiteExit(key);
+ if(key==='sketch-project'){
+  if(!otConfirmProgressLeave())return;
+  const target=card.siteModel?.gallery?.projects?.find(p=>p.id===node?.dataset.project);
+  if(!target||target.id===String(currentOrder()?.id))return;
+  const current=card.siteModel.id;
+  if(!otProjectHierarchy(database.orders,current,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)).some(o=>String(o.id)===target.id))return;
+  showOrderCard({id:target.id},true);
+  return otSiteGo('calculator');
+ }
  if(key==='classic')return otLayoutChange(false);
  if(key==='status')return $('oc-status').click();
  if(key==='add')return $('oc-add-window').click();
@@ -4359,6 +4374,52 @@ function otMeasureSketch(host,item){
  label(160,211,'Развёртка деталей · '+item.parts.length+' поз.');
 }
 
+// The Site sketch reads the same allocation slots and exact work links as the
+// stage editor. A displayed number is not an identifier and must never post work.
+function otSiteSketchGallery(measure,order,spec,sills){
+ const gallery=otMeasureGallery(measure,order,spec,sills,true);
+ const members=otProjectHierarchy(database.orders,order.id,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status));
+ if(!members.some(o=>String(o.id)===String(order.id)))members.unshift(order);
+ const owners=new Map(members.map(o=>[String(o.id),o]));
+ const projections=new Map();
+ const attach=(entry,owner)=>{
+  const id=String(owner.id),row=entry.row;
+  const result={...entry,projectId:id,projectName:otInternalOrderTitle(owner),kitItems:owner.openingKitV1?.items||[],instances:[]};
+  if(entry.sill||row.measurementKind==='parts')return result;
+  let projection=projections.get(id);
+  if(!projection){
+   try{projection={rows:projectBaseMeasurementRows(database,id),models:otWorkModels(database.journal.filter(t=>String(t.orderId)===id),database)};}
+   catch(error){projection={rows:[],models:[]};console.warn('Связь эскиза с выполнением:',error.message);}
+   projections.set(id,projection);
+  }
+  const {rows,models}=projection;
+  const base=rows.find(r=>String(r.id)===String(row.id));
+  if(!base||!Number.isSafeInteger(row.count)||row.count<1)return result;
+  const offset=rows.slice(0,rows.indexOf(base)).reduce((n,r)=>n+Number(r.count),0);
+  const copies=row.copyNos??Array.from({length:row.count},(_,i)=>i+1);
+  if(copies.length!==row.count||new Set(copies).size!==copies.length)return result;
+  const bySlot=new Map(result.kitItems.filter(i=>String(i.rowId)===String(base.id)).map(i=>[i.copy,i]));
+  for(const copy of copies){
+   if(!Number.isSafeInteger(copy)||copy<1||copy>base.count)continue;
+   const item=bySlot.get(copy);
+   if(owner.openingKitV1&&!item)continue; // stale kit: do not infer missing IDs
+   const openingId=item?.id??JSON.stringify([id,String(base.id),copy]),number=item?.no??offset+copy;
+   const facts=models.flatMap(({model})=>model&&!model.blocked?model.items.filter(i=>i.id===openingId&&i.no===number):[]);
+   result.instances.push({id:openingId,number,copy,rowId:String(base.id),orderId:id,
+    status:!facts.length?'unknown':facts.every(i=>i.done)?'done':facts.some(i=>i.done)?'partial':'open'});
+  }
+  return result;
+ };
+ const entries=gallery.entries.map(e=>attach(e,e.sill?owners.get(String(e.owner))??order:order));
+ // Parent and child measurements are separate; the parent sill list already includes children.
+ for(const child of members.filter(o=>String(o.id)!==String(order.id))){
+  try{
+   const own=otMeasureGallery(measure,child,otProjectSpec(child.id),[],true);
+   entries.push(...own.entries.map(e=>attach(e,child)));
+  }catch(error){gallery.invalid=true;console.warn('Эскизы подпроекта:',error.message);}
+ }
+ return {...gallery,entries,projects:members.map(o=>({id:String(o.id),name:otInternalOrderTitle(o)}))};
+}
 function otMeasureGallery(measure,order,spec,sills,catalogOnly=false){
  const root=document.createElement('div');root.className='oc-measure-gallery';
  const add=(parent,tag,text,cls)=>{
@@ -5217,7 +5278,7 @@ function showOrderCard({id}, captureScroll = true){
   const section=id=>sheet.querySelector('[data-calc-section="'+id+'"]');
   const body=id=>section(id).querySelector(':scope > .cc-content');
   const measure=body('measure'),quote=body('quote'),analysis=body('analysis');
-  try{siteGallery=otMeasureGallery(measure,o,measureSpec,sills,true);}
+  try{siteGallery=otSiteSketchGallery(measure,o,measureSpec,sills);}
   catch(error){siteGallery.invalid=true;console.warn('Эскизы карточки:',error.message);}
   const materialCaption=document.createElement('h2');
   materialCaption.id='oc-material-caption';materialCaption.textContent='Материалы';
