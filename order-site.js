@@ -669,11 +669,24 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  }
  function catalogue(data){
   const linked=new Set(),entries=data.gallery.entries;
+  const owner=e=>String(e.projectId??e.owner);
+  const looseSills=entries.filter(e=>e.sill);
   const windows=entries.filter(e=>!e.sill).map((e,i)=>{
-   const row=e.row,kit=(e.kitItems??data.kit).filter(k=>String(k.rowId)===String(row.id)&&(!row.copyNos||row.copyNos.includes(k.copy)));
+   const row=e.row,allKit=e.kitItems??data.kit??[],kit=allKit.filter(k=>String(k.rowId)===String(row.id)&&(!row.copyNos||row.copyNos.includes(k.copy)));
    const sills=kit.map(k=>k.sill).filter(Boolean);
    const one=sills.length===row.count&&sills.every(s=>s.material===sills[0].material&&s.depth===sills[0].depth&&s.length===sills[0].length)?sills[0]:null;
-   if(one)for(const sill of sills)linked.add(JSON.stringify([String(e.projectId??e.owner),sill.label]));
+   // A linked sill is already visible on its physical opening, including
+   // mixed types (different sills or a sill on only some copies). Suppress
+   // the separate gallery entry only on an exact, unique owner/slot/row
+   // match. Legacy, ambiguous or stale rows must stay visible for review.
+   for(const k of kit){
+    const sill=k.sill;
+    if(!sill||sill.count!==1||!e.instances?.some(x=>x.id===k.id&&x.number===k.no&&
+       String(x.orderId)===owner(e)&&String(x.rowId)===String(k.rowId)&&x.copy===k.copy))continue;
+    if(allKit.filter(x=>x.sill?.label===sill.label).length!==1)continue;
+    const matches=looseSills.filter(x=>owner(x)===owner(e)&&x.row.label===sill.label);
+    if(matches.length===1&&['label','material','length','depth','count'].every(key=>matches[0].row[key]===sill[key]))linked.add(matches[0]);
+   }
    const pieces=row.measurementKind==='parts';
    const label=(pieces?'Детали ':'Проём ')+String(i+1).padStart(2,'0');
    const code=e.code||(pieces?'Д':'Т')+(i+1);
@@ -681,7 +694,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    const finish=pieces?'Детали':row.filmLG||row.finish==='laminated'||row.cuttingMaterial==='laminated'?['Ламинированные откосы',row.filmLG].filter(Boolean).join(' · '):'Белые откосы';
    return {...e,label,code,title:title&&title!==label&&title!==code?title:'',linked:one,baseFinish:finish,finish:[finish,one?.material].filter(Boolean).join(' · ')};
   });
-  const loose=entries.filter(e=>e.sill&&!linked.has(JSON.stringify([String(e.projectId??e.owner),e.row.label])));
+  const loose=looseSills.filter(e=>!linked.has(e));
   return windows.concat(loose.map((e,i)=>({...e,label:'Подоконник '+String(i+1).padStart(2,'0'),code:'П'+(i+1),title:e.row.label,finish:e.row.material})));
  }
   function siteTransactions(d,filter='all'){
@@ -1478,5 +1491,5 @@ function siteDocs(d){
   }
   return {sync,close:()=>menu(false)};
  }
- root.OtOrderSite={mount,count,f,rub,orders:siteOrders,module:siteModule,mountThemePicker};
+ root.OtOrderSite={mount,count,f,rub,catalogue,orders:siteOrders,module:siteModule,mountThemePicker};
 })(window);

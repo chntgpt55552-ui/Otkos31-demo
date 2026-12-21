@@ -157,3 +157,74 @@ test('measured opening, edited cost draft, quotation and confirmed actual stay i
  await expect(win(card,1)).toHaveClass(/done/);await expect(await actual(card)).toContainText('Факт 2 п.м. · 200 ₽');
  expect(await snapshot(page)).toEqual(posted);expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
 });
+
+test('offline nested order: same physical IDs retain owner through norms, plan, quote and a confirmed stage',async({page,context})=>{
+ test.setTimeout(60000);
+ await page.setViewportSize({width:390,height:844});
+ const db=workSeed(),root=db.orders[0],child={...structuredClone(root),id:'child',name:'Учебный подпроект',parent:'root'};
+ const quotes=(order,rate)=> {
+  const simple=[['Установка подоконников','п/м',4.4,rate]],extended=[['Материал подоконника','п/м',4.4,rate]];
+  order.importedTermsV1={fee:0,vat:0};order.importedCostsV1=[[sillMaterial.name,sillMaterial.unit,4.4,100]];
+  order.quoteDraftsV1={mode:'simple',simple,extended,fee:0,vat:0};
+  order.quoteVersionsV1=[{version:1,mode:'simple',fee:0,vat:0,total:4.4*rate,rows:simple,pricingVolumeV1:{metres:4.4,openings:2}}];
+ };
+ quotes(root,1000);quotes(child,2000);db.orders.push(child);
+ const [sale,wage,purchase]=db.journal;
+ db.journal.push({...sale,id:'child-sale',orderId:'child',price:2000,amount:8800},
+  {...wage,id:'child-wage',orderId:'child',workId:'child-sale'},
+  {...purchase,id:'child-buy',procurementOrderIdV1:'child',qty:5,price:200,amount:1000},
+  {...db.journal.find(x=>x.id==='plan'),id:'child-plan',orderId:'child'});
+ const card=await openSill(page,db);
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ const before=await snapshot(page);
+ await context.setOffline(true);
+ try{
+  await page.reload();await expect(card).toBeVisible();
+  expect(await page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+  await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+  await card.getByLabel('Подпроект эскиза').selectOption('child');
+  await card.getByRole('button',{name:'Все окна подпроекта',exact:true}).click();
+  await win(card,1).click();
+  await expect(card.locator('.sketch-calculation')).toContainText('Учебный подпроект');
+  await expect(card.locator('.sketch-calculation')).toContainText('Подоконники · 1 шт. · 1,8 п.м.');
+  await card.locator('.sketch-norms summary').click();
+  await expect(card.locator('.sketch-norms')).toContainText('Нормативная потребность отдельного объёма');
+  expect(await snapshot(page)).toEqual(before);
+  await card.getByRole('button',{name:'Редактировать план материалов · Учебный подпроект',exact:true}).click();
+  await expect(card).toHaveAttribute('data-card-order','child');
+  await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
+  const sheet=card.locator('#oc-sheet'),entry=sheet.locator('details.r05-entry').filter({hasText:sillMaterial.name}).first();
+  await entry.locator('summary').click();
+  const qty=entry.locator('[data-r05-field$="-2"]');await qty.fill('5,2');
+  await sheet.getByRole('button',{name:/^Сохранить (?:изменения|черновик)$/}).click();
+  const saved=await snapshot(page),expected=structuredClone(before);
+  expected.orders.find(o=>o.id==='child').importedCostsV1[0][2]=5.2;
+  expect(saved).toEqual(expected);
+  await card.getByRole('tab',{name:'КП',exact:true}).click();
+  await expect(card.locator('.sketch-quote-scope')).toContainText('Подоконники · 1 шт. · 1,8 п.м.');
+  await expect(card.locator('.site-page .quote-total')).toContainText('8 800 ₽');
+  await card.getByRole('tab',{name:'Ход работ',exact:true}).click();
+  await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
+  await card.getByRole('button',{name:'Отметить выполнение',exact:true}).click();
+  const d=form(page);await d.getByLabel('Бригада',{exact:true}).selectOption('crew');await d.getByLabel('Тариф этапа').fill('300');
+  await d.getByRole('button',{name:'Заполнить по спецификации'}).click();await d.getByLabel(/Основной склад: Подоконник/).fill('2');
+  expect(await snapshot(page)).toEqual(saved);
+  page.once('dialog',d=>d.accept());await d.getByRole('button',{name:'Подтвердить и начислить',exact:true}).click();await expect(d).toHaveCount(0);
+  const posted=await snapshot(page),tail=posted.journal.slice(saved.journal.length);
+  expect(posted.orders).toEqual(saved.orders);
+  expect(posted.journal.slice(0,saved.journal.length)).toEqual(saved.journal);
+  expect(tail.map(x=>[x.kind,x.orderId,x.workId])).toEqual([['salaryPlan','child','child-sale'],['stockOut','child','child-sale']]);
+  await expect(await actual(card)).toContainText('Факт 2 п.м. · 400 ₽');
+  await expect(win(card,1)).toHaveClass(/done/);
+  await card.getByRole('tab',{name:'КП',exact:true}).click();
+  await expect(card.locator('.site-page .quote-total')).toContainText('8 800 ₽');
+  await page.reload();await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute('data-card-order','child');
+  await card.getByRole('tab',{name:'Ход работ',exact:true}).click();await pick(card,1);
+  await expect(win(card,1)).toHaveClass(/done/);
+  await expect(await actual(card)).toContainText('Факт 2 п.м. · 400 ₽');
+  await expect(card.getByRole('button',{name:'Отметить выполнение',exact:true})).toHaveCount(0);
+  expect(await snapshot(page)).toEqual(posted);
+  expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+ }finally{await context.setOffline(false);}
+});

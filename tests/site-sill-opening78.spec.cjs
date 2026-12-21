@@ -121,6 +121,9 @@ test('linked sill appears once in all physical openings, legacy free sill never 
  o.openingKitV1.items.push({id:'slope-3',no:3,rowId:'type',copy:2,choice:{wall:'white'}});
  o.importedSillsV1.push({...sill(4,2600),label:'Свободный подоконник'});
  const card=await open(page,db),before=await read(page);
+ // One type, one standalone sill and one free legacy row. The sill linked
+ // to opening 2 has different geometry and must not appear as another type.
+ await expect(card.locator('.opening-tabs button')).toHaveCount(3);
  await pick(card,1);
  await expect(card.locator('.sketch-instance')).toHaveCount(3);
  await expect(win(card,2)).toHaveCount(1);
