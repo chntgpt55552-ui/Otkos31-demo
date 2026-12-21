@@ -1068,7 +1068,7 @@ function siteDocs(d){
    // own exact kit slot, never a sill inferred from dimensions or a neighbour.
    const individual=selected&&!inBulk?item.kitItems?.find(k=>k.id===selected.id&&
     String(k.rowId)===selected.rowId&&k.copy===selected.copy&&k.no===selected.number):null;
-   const sketch=selected&&!inBulk?{...item,linked:individual?.sill??null,
+   const sketch=selected&&!inBulk&&!item.sill?{...item,linked:individual?.sill??null,
     finish:[item.baseFinish??item.finish,individual?.sill?.material].filter(Boolean).join(' · ')}:item;
    const scopeNote=selected?'Окно № '+selected.number:'Тип · '+count(item.row.count);
    const child=item.projectId&&String(item.projectId)!==String(data.id);
@@ -1078,7 +1078,7 @@ function siteDocs(d){
     '<div class="opening-tabs" aria-label="Выбор проёма">'+visible.map(({e,i})=>button('pick',icon('Ruler',14)+esc(e.label),i===picked?'active':'','data-index="'+i+'" aria-pressed="'+(i===picked)+'"')).join('')+'</div>'+
     '<div class="sketch-scope"><span>'+esc(scopeNote)+(projects.length>1?' · '+esc(item.projectName||''):'')+'</span>'+
     (physical.length?button('sketch-instances',expandedWindows&&!allInstances?'Скрыть окна':'Все окна типа','button secondary small','aria-expanded="'+(expandedWindows&&!allInstances)+'"'):'')+
-    (projects.length>1&&visible.some(({e})=>e.instances?.length)?button('sketch-all',expandedWindows&&allInstances?'Скрыть окна':project?'Все окна подпроекта':'Все окна проекта','button secondary small','aria-expanded="'+(expandedWindows&&allInstances)+'"'):'')+'</div>'+
+    ((projects.length>1||visible.filter(({e})=>e.instances?.length).length>1)&&visible.some(({e})=>e.instances?.length)?button('sketch-all',expandedWindows&&allInstances?'Скрыть окна':project?'Все окна подпроекта':'Все окна проекта','button secondary small','aria-expanded="'+(expandedWindows&&allInstances)+'"'):'')+'</div>'+
     bulkControls+grid+(selected&&!inBulk?'<div class="sketch-physical" aria-live="polite"><strong>Окно № '+esc(selected.number)+' · '+esc(states[selected.status])+'</strong>'+
      button('sketch-opening','Открыть окно № '+esc(selected.number),'button secondary small')+'<div data-sketch-stage></div></div>':'')+
     (child?button('sketch-project','Расчёт подпроекта →','button secondary small','data-project="'+esc(item.projectId)+'"'):'')+

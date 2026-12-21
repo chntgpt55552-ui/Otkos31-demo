@@ -1,8 +1,8 @@
-const CACHE='otkos31-demo-v127-preview31.50.77-37ff0eafb4b19ab3';
+const CACHE='otkos31-demo-v127-preview31.50.78-6a90e142d6825d2f';
 const ASSETS=[
  [
   "./",
-  "sha256-a5TWsiZS53Ldn5RRos4+1PsgM4GYc/9I1OfejvoJJmU="
+  "sha256-53vlF3bpQU3XZd2b2wjW9RclZGy0+NWqyHNpqqA+scQ="
  ],
  [
   "icon-512.png",
@@ -130,7 +130,7 @@ const ASSETS=[
  ],
  [
   "opening-kit-ui.js",
-  "sha256-rqJN1Kg4TWGt5mIqNhhF3Z7LiynYR44tQGr3B1cHzSc="
+  "sha256-CIm0zk3EuFpMOydYDD6MV8cwYCs0A1JkA+go4HbQes4="
  ],
  [
   "work-analytics.js",
@@ -254,7 +254,7 @@ const ASSETS=[
  ],
  [
   "order-site.js",
-  "sha256-vXa9TzjJpCipdHTeq77/BeKhQ8Y0QC28reMQYTekGc0="
+  "sha256-fHSUdS8dbI/uEhPanxd3Jio+0KR4kmqSu+H86bewngU="
  ],
  [
   "mobile-ux-nav.js",

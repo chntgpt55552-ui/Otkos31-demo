@@ -1349,10 +1349,16 @@ function board({db,order,commit,isCurrent,addWindow,editSills,editGeometry,prote
    };
    if(!belongs())throw Error('Подпроект недоступен. Выберите окно заново.');
    const draft=model.getDraft(work,target.id);
-   const matches=draft.groups.flatMap(g=>g.row&&String(g.row.id)===initialOpening.rowId?
-    g.items.filter(i=>i.copy===initialOpening.copy&&i.no===initialOpening.number&&
-     (target.openingKitV1?i.id===initialOpening.id:initialOpening.id===JSON.stringify([String(target.id),String(i.rowId),i.copy])))
-     .map(i=>({g,i})):[]);
+   const matches=draft.groups.flatMap(g=>{
+    if(initialOpening.sillOnly===true){
+     return !g.row&&target.openingKitV1?g.items.filter(i=>i.rowId===undefined&&i.copy===undefined&&
+      i.no===initialOpening.number&&i.id===initialOpening.id&&i.sill?.label===initialOpening.sillLabel).map(i=>({g,i})):[];
+    }
+    return g.row&&String(g.row.id)===initialOpening.rowId?
+     g.items.filter(i=>i.copy===initialOpening.copy&&i.no===initialOpening.number&&
+      (target.openingKitV1?i.id===initialOpening.id:initialOpening.id===JSON.stringify([String(target.id),String(i.rowId),i.copy])))
+      .map(i=>({g,i})):[];
+   });
    if(matches.length!==1)throw Error('Связь с окном изменилась. Выберите окно заново.');
    initialResolved={id:matches[0].i.id,orderId:String(target.id)};
    switchTo(target,draft);edit(draft,[matches[0].i],matches[0].g.row);

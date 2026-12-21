@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.77';
+window.otVersion = '127-preview31.50.78';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -4424,7 +4424,7 @@ function otSiteSketchGallery(measure,order,spec,sills){
  const attach=(entry,owner)=>{
   const id=String(owner.id),row=entry.row;
   const result={...entry,projectId:id,projectName:otInternalOrderTitle(owner),kitItems:owner.openingKitV1?.items||[],instances:[]};
-  if(entry.sill||row.measurementKind==='parts')return result;
+  if(row.measurementKind==='parts')return result;
   let projection=projections.get(id);
   if(!projection){
    try{projection={rows:projectBaseMeasurementRows(database,id),models:otWorkModels(database.journal.filter(t=>String(t.orderId)===id),database),stageAllowed:otStageAccess(id)==='active'};}
@@ -4432,6 +4432,30 @@ function otSiteSketchGallery(measure,order,spec,sills){
    projections.set(id,projection);
   }
   const {rows,models,stageAllowed}=projection;
+  const addInstance=(openingId,number,slot)=>{
+   const facts=models.flatMap(({model})=>model&&!model.blocked?model.items.filter(i=>i.id===openingId&&i.no===number):[]);
+   result.instances.push({id:openingId,number,...slot,orderId:id,stageAllowed:!!stageAllowed,
+    status:!facts.length?'unknown':facts.every(i=>i.done)?'done':facts.some(i=>i.done)?'partial':'open'});
+  };
+  if(entry.sill){
+   // A sill linked to a slope is already represented by that physical
+   // opening. Only a genuinely standalone saved sill receives its own ID.
+   const exact=result.kitItems.filter(i=>i.sill?.label===row.label);
+   if(exact.length===1){
+    const item=exact[0],s=item.sill;
+    if(item.rowId===undefined&&item.copy===undefined&&typeof item.id==='string'&&item.id&&
+     Number.isSafeInteger(item.no)&&item.no>0&&row.count===1&&
+     ['label','material','length','depth','count'].every(k=>s[k]===row[k])&&
+     result.kitItems.filter(i=>i.id===item.id||i.no===item.no).length===1){
+     if(projection.sillKitValid===undefined){
+      try{window.OtOpeningKit.validate(database,owner);projection.sillKitValid=true;}
+      catch(error){projection.sillKitValid=false;console.warn('Связь подоконника с проёмом:',error.message);}
+     }
+     if(projection.sillKitValid)addInstance(item.id,item.no,{sillOnly:true,sillLabel:s.label});
+    }
+   }
+   return result;
+  }
   const base=rows.find(r=>String(r.id)===String(row.id));
   if(!base||!Number.isSafeInteger(row.count)||row.count<1)return result;
   const offset=rows.slice(0,rows.indexOf(base)).reduce((n,r)=>n+Number(r.count),0);
@@ -4443,9 +4467,7 @@ function otSiteSketchGallery(measure,order,spec,sills){
    const item=bySlot.get(copy);
    if(owner.openingKitV1&&!item)continue; // stale kit: do not infer missing IDs
    const openingId=item?.id??JSON.stringify([id,String(base.id),copy]),number=item?.no??offset+copy;
-   const facts=models.flatMap(({model})=>model&&!model.blocked?model.items.filter(i=>i.id===openingId&&i.no===number):[]);
-   result.instances.push({id:openingId,number,copy,rowId:String(base.id),orderId:id,stageAllowed:!!stageAllowed,
-    status:!facts.length?'unknown':facts.every(i=>i.done)?'done':facts.some(i=>i.done)?'partial':'open'});
+   addInstance(openingId,number,{copy,rowId:String(base.id)});
   }
   return result;
  };
@@ -6332,8 +6354,11 @@ const otOrderEditorController={
   const {id,screen,route,position,tab}=layer;
   if(layer.source==='sketch-opening'){
    const o=layer.initialOpening;
-   if(route!=='openingKit'||!o||!['id','rowId','orderId'].every(k=>typeof o[k]==='string'&&o[k])||
-    !Number.isSafeInteger(o.copy)||o.copy<1||!Number.isSafeInteger(o.number)||o.number<1)return false;
+   if(route!=='openingKit'||!o||!['id','orderId'].every(k=>typeof o[k]==='string'&&o[k])||
+    !Number.isSafeInteger(o.number)||o.number<1)return false;
+   if(o.sillOnly===true){
+    if(typeof o.sillLabel!=='string'||!o.sillLabel||o.rowId!=null||o.copy!=null)return false;
+   }else if(typeof o.rowId!=='string'||!o.rowId||!Number.isSafeInteger(o.copy)||o.copy<1)return false;
   }
   if((layer.source==='dashboard:pricing'||(typeof layer.source==='string'&&layer.source.startsWith('console:')))&&route!=='docs'&&
      !window.otCalculationCard.editable(database.orders.find(o=>String(o.id)===String(id))))return false;
