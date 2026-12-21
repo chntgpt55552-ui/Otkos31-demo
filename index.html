@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.75';
+window.otVersion = '127-preview31.50.76';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2989,6 +2989,10 @@ function otSiteCostAction(key,node,card,sheet){
   click(sheet.querySelector('[data-console-open="commission"]'));
   return true;
  }
+ if(key==='native-cost-plan'){
+  otOpenCostSection('materials');
+  return true;
+ }
  if(key==='native-pricing'){
   otOpenCostSection('pricing');
   focus(sheet.querySelector('.r06-price-panel input:not(:disabled)'));
@@ -3246,7 +3250,24 @@ document.addEventListener('DOMContentLoaded',()=>{
  update();
 },{once:true});
 
-function otSiteGo(key,node){
+// Both links resolve the exact owner and opening against the live gallery.
+// The native plan still belongs to the whole owner, not to an inferred share.
+function otSiteScopeRoute(selection,plan=false){
+ const card=$('ot-order-card'),current=currentOrder();
+ if(!selection||!current||!otNavigation.active('card')||!otAllowCardTransition()||!otConfirmProgressLeave())return;
+ const target=String(selection.projectId);
+ const owner=otProjectHierarchy(database.orders,current.id,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)).find(o=>String(o.id)===target);
+ if(!owner||plan&&!window.otCalculationCard.editable(owner))return;
+ if(target!==String(current.id)){
+  showOrderCard({id:target},true);
+  if(String(currentOrder()?.id)!==target||!otSite.selectScope(selection)){
+   alert('Не удалось восстановить выбранный проём. Проверьте замеры подпроекта.');return;
+  }
+  otSiteGo('calculator');
+ }
+ if(plan)otSiteNative('native-cost-plan',null,card,$('oc-sheet'));
+}
+function otSiteGo(key,node,selection){
  const card=$('ot-order-card'),sheet=$('oc-sheet');
  if(key.startsWith('native-')){
   if(key==='native-quote-doc'){
@@ -3258,13 +3279,8 @@ function otSiteGo(key,node){
  }
  if(['orders','stock','directories','transactions','analysis','new'].includes(key))return otSiteExit(key);
  if(key==='sketch-project'){
-  if(!otConfirmProgressLeave())return;
-  const target=card.siteModel?.gallery?.projects?.find(p=>p.id===node?.dataset.project);
-  if(!target||target.id===String(currentOrder()?.id))return;
-  const current=card.siteModel.id;
-  if(!otProjectHierarchy(database.orders,current,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)).some(o=>String(o.id)===target.id))return;
-  showOrderCard({id:target.id},true);
-  return otSiteGo('calculator');
+  if(selection?.projectId!==node?.dataset.project)return;
+  return otSiteScopeRoute(selection);
  }
  if(key==='classic')return otLayoutChange(false);
  if(key==='status')return $('oc-status').click();
@@ -4437,7 +4453,7 @@ function otSiteSketchGallery(measure,order,spec,sills){
 // Selected sketch scope is a read-only projection of actual measurement rows.
 // An independent normative preview is not an allocation of the order's shared
 // stock, sheet layout, manual quantity overrides, or customer quotation.
-function otSiteSketchCalculation(host,entry,selected){
+function otSiteSketchCalculation(host,entry,selected,selection){
  const current=currentOrder(),base=database,owner=base.orders.find(o=>String(o.id)===String(entry.projectId));
  if(!current||!owner)return;
  const add=(parent,tag,text,cls='')=>{
@@ -4492,6 +4508,17 @@ function otSiteSketchCalculation(host,entry,selected){
  }catch(error){add(box,'small','Расчёт области недоступен: '+error.message);return;}
  const demand=add(box,'details','','sketch-norms'),summary=add(demand,'summary','Материалы по нормам');
  const result=add(demand,'div','');
+ if(window.otCalculationCard.editable(owner)){
+  const edit=add(box,'button','Редактировать план материалов · '+entry.projectName,'button secondary small sketch-plan-edit');
+  edit.type='button';
+  edit.onclick=()=>{
+   if(!box.isConnected||database!==base||currentOrder()!==current||window.otStorage.getItem(KEY)!==expectedPrimary){
+    alert('Данные изменились. Откройте карточку заново.');return;
+   }
+   otSiteScopeRoute(selection,true);
+  };
+  add(box,'small','Редактируется общий план выбранного подпроекта или заказа, не нормативная доля окна.');
+ }
  let drawn=false;
  demand.addEventListener('toggle',()=>{
   if(!demand.open||drawn)return;

@@ -1009,6 +1009,19 @@ function siteDocs(d){
 .sketch-norms>div{padding-top:6px}
 `;
   const shell=document.createElement('div');shell.className='shell r30-order';shadow.append(shell);
+  function scopeSelection(){
+   const entry=entries[picked];
+   return entry?{key:openingKey(entry),projectId:String(entry.projectId??entry.owner),instance:instance??null}:null;
+  }
+  // Re-enter a child card by exact source group and physical ID, never by its list index.
+  function selectScope(selection){
+   if(!selection||String(data?.id)!==selection.projectId)return false;
+   const matches=entries.map((e,i)=>openingKey(e)===selection.key?i:-1).filter(i=>i>=0);
+   if(matches.length!==1)return false;
+   const i=matches[0],entry=entries[i];
+   if(selection.instance!=null&&!entry.instances?.some(x=>x.id===selection.instance&&String(x.orderId)===selection.projectId))return false;
+   project='';picked=i;instance=selection.instance;expandedWindows=instance!=null;allInstances=false;clearMarks();paintSketch();return true;
+  }
   function paintSketch(){
    const target=find('.sketch-content');
    if(!target||!entries.length)return;
@@ -1055,14 +1068,14 @@ function siteDocs(d){
     bulkControls+grid+(selected&&!inBulk?'<div class="sketch-physical" aria-live="polite"><strong>Окно № '+esc(selected.number)+' · '+esc(states[selected.status])+'</strong><div data-sketch-stage></div></div>':'')+
     (child?button('sketch-project','Расчёт подпроекта →','button secondary small','data-project="'+esc(item.projectId)+'"'):'')+
     (['calculator','materials'].includes(current)?'<div data-sketch-calculation></div>':'')+
-    (current!=='overview'&&(child||selected)?'<p class="sketch-scope-note">Ниже — общий расчёт открытой карточки. Общие расходы и коммерческие строки не распределяются по окнам без подтверждённых связей.</p>':'')+
+    (current!=='overview'&&(child||selected)?'<p class="sketch-scope-note">Итоги вкладки относятся к открытой карточке. Общие расходы и коммерческие строки не распределяются по окнам без подтверждённых связей.</p>':'')+
     (item.row.memo?'<p class="opening-memo">'+esc(item.row.memo)+'</p>':'');
    drawing(item,find('.blueprint'),callbacks.fallback);
    if(current==='progress'&&callbacks.stage){
     if(inBulk&&marked.size)callbacks.stage(find('[data-sketch-bulk-stage]'),[...marked.values()]);
     else if(!inBulk&&selected)callbacks.stage(find('[data-sketch-stage]'),selected);
    }
-   if(['calculator','materials'].includes(current)&&callbacks.scope)callbacks.scope(find('[data-sketch-calculation]'),item,selected);
+   if(['calculator','materials'].includes(current)&&callbacks.scope)callbacks.scope(find('[data-sketch-calculation]'),item,selected,scopeSelection());
   }
   function placeSketch(){
    const sketch=find('.sketch-panel'),home=find('.overview-grid'),shared=find('.site-shared-sketch');
@@ -1268,7 +1281,7 @@ function siteDocs(d){
     if(entry&&!data.locked&&String(entry.owner)===String(data.id))data.gallery.edit(entry);
     return;
    }
-   callbacks.go(key,node);
+   callbacks.go(key,node,key==='sketch-project'?scopeSelection():null);
   });
   function restoreSections(keys){
    expanded.clear();
@@ -1276,7 +1289,7 @@ function siteDocs(d){
     if(keys.includes(key))expanded.add(key);
    for(const node of shadow.querySelectorAll('[data-r30-toggle]'))disclose(node,expanded.has(node.dataset.r30Toggle));
   }
-  return {render,sync,restoreSections,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
+  return {render,sync,restoreSections,selectScope,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
  }
   // Native controls stay in the document (including search, the order tree,
  // import and the updater). Only the layout around them is new.
