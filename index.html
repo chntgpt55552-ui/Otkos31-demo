@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.74';
+window.otVersion = '127-preview31.50.75';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2699,11 +2699,15 @@ function otSitePlace(card){
    },
    fallback:otMeasureSketch,go:otSiteGo,
    stage(host,instance){
-    window.otOpeningWorkActions({host,orderId:instance.orderId,number:instance.number,openingId:instance.id,
-     rowId:instance.rowId,copy:instance.copy,goBack:next=>{
+    const openings=Array.isArray(instance)?instance:[instance];
+    if(!openings.length)return;
+    const first=openings[0];
+    window.otOpeningWorkActions({host,orderId:first.orderId,number:first.number,openingId:first.id,
+     rowId:first.rowId,copy:first.copy,openings:Array.isArray(instance)?openings:null,goBack:next=>{
       if(otNavigation.active('card')&&otAllowCardTransition()&&otConfirmProgressLeave())next();
      }});
-   }
+   },
+   scope:otSiteSketchCalculation
   });
   const monitor=new MutationObserver(otSiteSync);
   monitor.observe($('oc-note-buttons'),{attributes:true,attributeFilter:['hidden']});
@@ -3882,13 +3886,17 @@ function otCardJournalFacts(o){
 }
 // One scoped journal projection for the overview and the installation editor.
 // A work entry can cover several openings. Never infer their identities from quantity.
-window.otOpeningWorkActions=({host,orderId,number,openingId,rowId,copy,goBack})=>{
+window.otOpeningWorkActions=({host,orderId,number,openingId,rowId,copy,openings=null,goBack})=>{
  const model=window.OtOpeningProgress,base=database,card=currentOrder();
  const owner=base.orders.find(o=>String(o.id)===String(orderId));
  if(!owner||!card)return;
  // Number alone is a display label. Match a saved kit ID or the exact
  // allocation slot used by the period report for an older measurement.
  const key=openingId??JSON.stringify([String(orderId),String(rowId),copy]);
+ const selected=openings??[{orderId,number,id:key}];
+ const bulk=!!openings,ids=selected.map(x=>x.id);
+ if(!selected.length||selected.some(x=>String(x.orderId)!==String(orderId)||typeof x.id!=='string')||
+    new Set(ids).size!==ids.length)return;
  const choices=[];
  let byVolume=false,matched=false;
  const locked=otStageAccess(orderId)!=='active';
@@ -3903,12 +3911,15 @@ window.otOpeningWorkActions=({host,orderId,number,openingId,rowId,copy,goBack})=
    if(!item.complete&&/откос|подоконник/i.test(work.name))byVolume=true;
    continue;
   }
-  const found=state.items.find(i=>i.id===key&&i.no===number);
-  if(!found)continue;
+  const found=selected.map(x=>state.items.find(i=>i.id===x.id&&i.no===x.number));
+  if(found.some(x=>!x))continue;
   matched=true;
-  if(found.done){add('small','✓ '+work.name+' · Выполнено','op-done');continue;}
-  if(locked||item.complete||item.planned-item.performed+1e-8<found.qty)continue;
-  choices.push({work,item,label:work.name+' · '+found.qty.toLocaleString('ru-RU',{maximumFractionDigits:6})+' '+work.unit});
+  if(found.every(x=>x.done)){add('small','✓ '+work.name+' · Выполнено','op-done');continue;}
+  // A bulk stage is one journal work of one order, never a mixture of jobs.
+  if(found.some(x=>x.done)||locked||item.complete)continue;
+  let selection;
+  try{selection=model.select(base,work,ids);}catch{continue;}
+  choices.push({work,item,selection,label:work.name+' · '+selection.qty.toLocaleString('ru-RU',{maximumFractionDigits:6})+' '+work.unit});
  }
  const show=()=>{
   showOrderCard({id:card.id},false);otSelectCardTab('overview',otBrief()?'progress':'overview');
@@ -3922,27 +3933,30 @@ window.otOpeningWorkActions=({host,orderId,number,openingId,rowId,copy,goBack})=
    next();
   }catch(error){alert(error.message);}
  });
- if(!matched&&!locked&&byVolume){
+ if(!bulk&&!matched&&!locked&&byVolume){
   add('small','Нет точной связи с планом. Отметьте объём в ходе работ.');
   const jump=add('button','Перейти к ходу работ','ok-link');jump.type='button';
   jump.onclick=()=>leave(show);
  }
- if(!choices.length)return;
+ if(!choices.length){
+  if(bulk)add('small',locked?'Заказ недоступен для исполнения.':'Нет общей незавершённой работы для всех выбранных окон. Измените выбор.');
+  return;
+ }
  let select;
  if(choices.length>1){
   select=add('select','');select.setAttribute('aria-label','Вид работы');
   select.add(new Option('Выберите работу',''));
   choices.forEach(({label,work},n)=>select.add(new Option(label+(choices.filter(x=>x.label===label).length>1?' · '+(work.comment||work.id):''),n)));
  }else add('small',choices[0].label);
- const start=add('button','Отметить выполнение','op-start');start.type='button';
+ const start=add('button',bulk?'Отметить выбранные окна':'Отметить выполнение','op-start');start.type='button';
  if(select){start.disabled=true;select.onchange=()=>{start.disabled=select.value==='';};}
  start.onclick=()=>{
   if(start.disabled||!host.isConnected)return;
   const choice=choices[select?select.value:0];
   if(!choice)return;
-  const {work,item}=choice;
+  const {work,item,selection}=choice;
   try{otStageWageSetup(base.journal,work);}catch(error){alert(error.message);return;}
-  leave(()=>otOpenBrigadeStage(work,item,{initialOpening:key,onCommitted:show,inline:true}));
+  leave(()=>otOpenBrigadeStage(work,item,{...(bulk?{draft:{ids:selection.openingIdsV1,qty:selection.qty}}:{initialOpening:key}),onCommitted:show,inline:true}));
  };
 };
 // Acceptance freezes execution throughout the project, but the earned wage may
@@ -4388,11 +4402,11 @@ function otSiteSketchGallery(measure,order,spec,sills){
   if(entry.sill||row.measurementKind==='parts')return result;
   let projection=projections.get(id);
   if(!projection){
-   try{projection={rows:projectBaseMeasurementRows(database,id),models:otWorkModels(database.journal.filter(t=>String(t.orderId)===id),database)};}
+   try{projection={rows:projectBaseMeasurementRows(database,id),models:otWorkModels(database.journal.filter(t=>String(t.orderId)===id),database),stageAllowed:otStageAccess(id)==='active'};}
    catch(error){projection={rows:[],models:[]};console.warn('Связь эскиза с выполнением:',error.message);}
    projections.set(id,projection);
   }
-  const {rows,models}=projection;
+  const {rows,models,stageAllowed}=projection;
   const base=rows.find(r=>String(r.id)===String(row.id));
   if(!base||!Number.isSafeInteger(row.count)||row.count<1)return result;
   const offset=rows.slice(0,rows.indexOf(base)).reduce((n,r)=>n+Number(r.count),0);
@@ -4405,7 +4419,7 @@ function otSiteSketchGallery(measure,order,spec,sills){
    if(owner.openingKitV1&&!item)continue; // stale kit: do not infer missing IDs
    const openingId=item?.id??JSON.stringify([id,String(base.id),copy]),number=item?.no??offset+copy;
    const facts=models.flatMap(({model})=>model&&!model.blocked?model.items.filter(i=>i.id===openingId&&i.no===number):[]);
-   result.instances.push({id:openingId,number,copy,rowId:String(base.id),orderId:id,
+   result.instances.push({id:openingId,number,copy,rowId:String(base.id),orderId:id,stageAllowed:!!stageAllowed,
     status:!facts.length?'unknown':facts.every(i=>i.done)?'done':facts.some(i=>i.done)?'partial':'open'});
   }
   return result;
@@ -4419,6 +4433,88 @@ function otSiteSketchGallery(measure,order,spec,sills){
   }catch(error){gallery.invalid=true;console.warn('Эскизы подпроекта:',error.message);}
  }
  return {...gallery,entries,projects:members.map(o=>({id:String(o.id),name:otInternalOrderTitle(o)}))};
+}
+// Selected sketch scope is a read-only projection of actual measurement rows.
+// An independent normative preview is not an allocation of the order's shared
+// stock, sheet layout, manual quantity overrides, or customer quotation.
+function otSiteSketchCalculation(host,entry,selected){
+ const current=currentOrder(),base=database,owner=base.orders.find(o=>String(o.id)===String(entry.projectId));
+ if(!current||!owner)return;
+ const add=(parent,tag,text,cls='')=>{
+  const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e;
+ };
+ const fmt=n=>Number.isFinite(n)?n.toLocaleString('ru-RU',{maximumFractionDigits:6}):'—';
+ const model=window.OtOrderPlanning;
+ const box=add(host,'section','','sketch-calculation');
+ add(box,'strong','Расчёт выбранной области');
+ add(box,'small',[entry.projectName,selected?'Окно № '+selected.number:entry.code].filter(Boolean).join(' · '));
+ let spec,sills,targets,unassignedSills=false;
+ try{
+  targets=selected?[selected]:entry.instances??[];
+  const row=selected?{...entry.row,count:1,copyNos:[selected.copy]}:entry.row;
+  spec=otProjectSpec(owner.id,entry.sill?[]:[row]);
+  // The actual linked sill belongs to a physical slot. Free sills must not
+  // be guessed from identical dimensions or assigned to this window.
+  const kit=owner.openingKitV1?.items??[];
+  sills=entry.sill?[entry.row]:kit.filter(k=>targets.some(x=>x.id===k.id&&x.copy===k.copy&&String(x.rowId)===String(k.rowId))).flatMap(k=>k.sill?[{...k.sill,orderId:owner.id}]:[]);
+  if(!entry.sill)unassignedSills=(owner.importedSillsV1??[]).some(s=>!kit.some(k=>k.sill?.label===s.label));
+  const volume=model.measurementVolume(spec);
+  if(!entry.sill)add(box,'span',(entry.row.measurementKind==='parts'?'Детали':fmt(volume.openings)+' шт.')+' · '+fmt(volume.metres)+' п.м. откосов');
+  if(sills.length)add(box,'span','Подоконники · '+fmt(sills.reduce((n,r)=>n+r.count,0))+' шт. · '+fmt(sills.reduce((n,r)=>n+r.count*r.length/1000,0))+' п.м.');
+  if(unassignedSills)add(box,'small','Подоконники без связи с окном остаются в общем расчёте.');
+  const journal=base.journal.filter(t=>String(t.orderId)===String(owner.id));
+  const linked=[];
+  for(const {work,item,model:state} of otWorkModels(journal,base)){
+   if(!item.valid||!state||state.blocked)continue;
+   const matching=state.items.filter(i=>targets.some(x=>x.id===i.id&&x.number===i.no));
+   if(!matching.length)continue;
+   const planned=Math.round(matching.reduce((n,x)=>n+x.qty,0)*1e6)/1e6;
+   const performed=Math.round(matching.filter(x=>x.done).reduce((n,x)=>n+x.qty,0)*1e6)/1e6;
+   let amount=null;
+   // Discounted, overridden, or missing total/price is not a unit-rate
+   // contract; only a reconciled original journal line may be projected.
+   if(Number.isFinite(work.price)&&work.price>=0&&Number.isFinite(work.qty)&&
+      otLineCents(work)===otScaled(2,work.qty,work.price)){
+    amount=otScaled(2,planned,work.price)/100;
+   }
+   linked.push({name:work.name,unit:work.unit,planned,performed,amount});
+  }
+  if(linked.length){
+   const workBox=add(box,'div','','sketch-work-summary');
+   add(workBox,'strong','Связанные работы');
+   for(const w of linked){
+    const line=add(workBox,'div','','sketch-work-line');
+    add(line,'span',w.name);
+    add(line,'small','План '+fmt(w.planned)+' · выполнено '+fmt(w.performed)+' '+w.unit);
+    if(w.amount!=null)add(line,'small','По ставке журнала: '+fmt(w.amount)+' ₽');
+   }
+  }else if(!entry.sill)add(box,'small','Нет точной связи с позициями работ — стоимость области не определена.');
+ }catch(error){add(box,'small','Расчёт области недоступен: '+error.message);return;}
+ const demand=add(box,'details','','sketch-norms'),summary=add(demand,'summary','Материалы по нормам');
+ const result=add(demand,'div','');
+ let drawn=false;
+ demand.addEventListener('toggle',()=>{
+  if(!demand.open||drawn)return;
+  drawn=true;
+  if(!demand.isConnected||database!==base||currentOrder()!==current||window.otStorage.getItem(KEY)!==expectedPrimary){
+   add(result,'small','Данные изменились. Откройте карточку заново.');return;
+  }
+  try{
+   // Order-level manual quantities, fixed expenses and custom material rows
+   // have no per-opening attribution. Keep them in the main editable plan.
+   const order={...owner,normCostOverridesV1:undefined};
+   const terms=owner.calculationV1?.terms??owner.importedTermsV1??{norms:otParentPlanningNorms(owner)};
+   const {variant}=model.measuredCostPlan({order,spec,terms,cuttingSettings:otEffectiveCuttingSettings(base,owner.id),sills});
+   const rows=[...variant.costs.filter(r=>r.category==='Материалы'),...(variant.missingMaterials??[])];
+   add(result,'small','Нормативная потребность отдельного объёма. Общий раскрой, округление, ручные поправки и фактические списания остаются в плане заказа.');
+   if(!rows.length)add(result,'small','Нет рассчитанных материалов.');
+   for(const r of rows){
+    const line=add(result,'div','','sketch-work-line');
+    add(line,'span',r.name);
+    add(line,'small',fmt(r.qty)+' '+r.unit);
+   }
+  }catch(error){add(result,'small','Нормативный расчёт недоступен: '+error.message);}
+ });
 }
 function otMeasureGallery(measure,order,spec,sills,catalogOnly=false){
  const root=document.createElement('div');root.className='oc-measure-gallery';
