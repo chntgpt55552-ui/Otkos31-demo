@@ -426,7 +426,9 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
 .r30-title strong{font-size:18px;text-align:right}
 .r30-rows{padding:0 12px 8px}
 .r30-box .r30-toggle,.r30-info{border-bottom:1px solid var(--line)!important;font-weight:700}
-.r30-box .r30-toggle{gap:7px}
+/* Tapping the same disclosure twice quickly must not become a browser
+   double-tap zoom gesture. Keep scrolling and pinch zoom enabled. */
+.r30-box .r30-toggle{gap:7px;touch-action:manipulation}
 .r30-box h2 .r30-toggle{border-bottom:0!important;padding:0 13px;font-size:inherit}
 .r30-toggle svg{color:var(--muted)}
 .r30-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}

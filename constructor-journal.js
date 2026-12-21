@@ -409,5 +409,51 @@ function validateOpenings(db){
   verified.add(k);
  }
 }
-root.OtOpeningProgress={read:(db,work)=>readOpenings(db,work),select:selectOpenings,validate:validateOpenings};
+// Stage material history belongs to an exact owner, work and posted stage.
+// A stage spanning multiple windows is indivisible: report its whole history
+// explicitly as shared, never estimate a per-window material cost from metres.
+function stageMaterials(db,orderId,ids){
+ const finance=root.OtOrderFinanceBreakdown,own=db.journal.filter(t=>same(t.orderId,orderId));
+ const picked=new Set(ids),stages=[],warnings=[];
+ const posted=own.filter(t=>finance.isStageWage(t)&&t.done===true);
+ const stageCounts=new Map(),workCounts=new Map();
+ for(const t of own){
+  if(finance.isStageWage(t)&&t.done===true)stageCounts.set(String(t.stageId),(stageCounts.get(String(t.stageId))||0)+1);
+  if(t.kind==='accrual')workCounts.set(String(t.id),(workCounts.get(String(t.id))||0)+1);
+ }
+ const balances=root.OtMaterialUsagePlan.issueBalances(own),validCost=n=>Number.isFinite(n)&&n>=0;
+ const unlinked=own.some(t=>t.kind==='stockOut'&&t.done===true&&!finance.isStageIssue(t))||posted.some(t=>!linked(t));
+ for(const wage of posted){
+  if(!Array.isArray(wage.openingIdsV1)||!wage.openingIdsV1.some(id=>picked.has(id)))continue;
+  try{checkLinks(wage);}catch{warnings.push('Проверьте связь этапа с окнами.');continue;}
+  if(stageCounts.get(String(wage.stageId))!==1||workCounts.get(String(wage.workId))!==1||own.filter(t=>same(t.id,wage.id)).length!==1){
+   warnings.push('Неоднозначная связь этапа с журналом.');continue;
+  }
+  const reversed=own.some(t=>t.kind==='executionReversal'&&t.done===true&&same(t.workId,wage.workId)&&same(t.executionId,wage.id));
+  const shared=wage.openingIdsV1.some(id=>!picked.has(id));
+  const lines=[];
+  for(const [issue,balance] of balances){
+   if(!finance.isStageIssue(issue)||!same(issue.stageId,wage.stageId))continue;
+   if(!same(issue.workId,wage.workId)||issue.brigadeId!=null&&wage.brigadeId!=null&&!same(issue.brigadeId,wage.brigadeId)){
+    warnings.push('Проверьте связь списания с этапом.');continue;
+   }
+   const returns=own.filter(t=>t.kind==='stockReturn'&&t.done===true&&same(t.returnOf,issue.id));
+   const validReturns=returns.every(t=>t.materialId===issue.materialId&&t.unit===issue.unit&&
+    (t.workId==null||same(t.workId,issue.workId))&&(t.stageId==null||same(t.stageId,issue.stageId)));
+   const valid=!balance.error&&validReturns&&Number.isFinite(issue.qty)&&issue.qty>0&&Number.isFinite(balance.net)&&balance.net>=0;
+   // Only the frozen ledger cost and explicit posted return amounts can
+   // establish actual cost. No current warehouse price or planned rate.
+   let cost=null;
+   if(valid&&validCost(issue.stockCost)&&returns.every(t=>Number.isFinite(t.amount)&&t.amount<=0)){
+    const cents=Math.round(issue.stockCost*100)+returns.reduce((n,t)=>n+Math.round(t.amount*100),0);
+    if(Number.isSafeInteger(cents)&&cents>=0)cost=cents/100;
+   }
+   lines.push({name:issue.name,unit:issue.unit,issued:valid?issue.qty:null,returned:valid?balance.returned:null,
+    net:valid?balance.net:null,cost,damage:issue.materialAction==='damage'});
+  }
+  stages.push({id:wage.stageId,date:wage.date,name:wage.name,shared,reversed,numbers:wage.openingNumbersV1.slice(),lines});
+ }
+ return {stages,unlinked,warnings:[...new Set(warnings)]};
+}
+root.OtOpeningProgress={read:(db,work)=>readOpenings(db,work),select:selectOpenings,validate:validateOpenings,stageMaterials};
 })(globalThis);
