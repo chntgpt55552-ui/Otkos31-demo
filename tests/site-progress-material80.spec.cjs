@@ -264,6 +264,28 @@ test('reload restores the measurement type but never pending multi-window marks'
 });
 
 test('ambiguous live sketch projection cannot produce individual or bulk selections',async({page})=>{
+ // Capture the existing public mount return value before app initialization.
+ // The test never exports the app's private otSite closure or alters its code.
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'OtOrderSite',{
+   configurable:true,
+   set(api){
+    Object.defineProperty(window,'OtOrderSite',{value:api,writable:true,configurable:true});
+    const mount=api.mount;
+    api.mount=function(...args){
+     const controller=mount.apply(this,args),sync=controller.sync;
+     let lastSync;
+     controller.sync=function(...state){lastSync=state;return sync.apply(this,state);};
+     window.__testRefreshSketchProjection=model=>{
+      if(!lastSync)throw Error('Card controller has not synchronized');
+      controller.render(model);
+      return controller.sync(...lastSync);
+     };
+     return controller;
+    };
+   }
+  });
+ });
  const card=await open(page,false,390,true),before=await snapshot(page);
  await card.getByRole('tab',{name:'Ход работ',exact:true}).click();
  await card.getByLabel('Подпроект эскиза').selectOption('root');
@@ -276,8 +298,8 @@ test('ambiguous live sketch projection cannot produce individual or bulk selecti
   const e=model.gallery.entries.find(e=>e.projectId==='root'&&e.instances?.some(x=>x.id==='phys-1'));
   if(!e)throw Error('Missing fixture projection');
   const duplicate={...e,row:{...e.row,count:1,copyNos:[1]},instances:[e.instances.find(x=>x.id==='phys-1')]};
-  otSite.render({...model,fresh:false,gallery:{...model.gallery,entries:[...model.gallery.entries,duplicate]}});
-  otSiteSync();
+  if(typeof window.__testRefreshSketchProjection!=='function')throw Error('Missing mounted card controller');
+  window.__testRefreshSketchProjection({...model,fresh:false,gallery:{...model.gallery,entries:[...model.gallery.entries,duplicate]}});
  });
  await expect(card.locator('.sketch-physical')).toHaveCount(0);
  await expect(card.getByText('Есть окна без однозначной связи.',{exact:false})).toBeVisible();
@@ -294,5 +316,33 @@ test('ambiguous live sketch projection cannot produce individual or bulk selecti
  await card.getByRole('button',{name:'Все окна типа',exact:true}).click();
  await win(card,1).click();await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
  await expect(await actual(card)).toContainText('Факт 2 бал. · 200 ₽');
+ expect(await snapshot(page)).toEqual(before);
+});
+
+
+test('pending bulk marks follow the displayed owner and never return after leaving progress',async({page})=>{
+ const card=await open(page,false,390,true),before=await snapshot(page);
+ await card.getByRole('tab',{name:'Ход работ',exact:true}).click();
+ await card.getByRole('button',{name:'Все окна проекта',exact:true}).click();
+ const rootWindow=card.getByRole('button',{name:/Учебный объект · Окно 3 ·/});
+ const childWindow=card.getByRole('button',{name:/Учебный подпроект · Окно 3 ·/});
+ const status=card.locator('.sketch-bulk [role="status"]');
+ await card.getByRole('button',{name:'Выбрать несколько',exact:true}).click();
+ await rootWindow.click();
+ await expect(status).toContainText('Выбрано: 1 · Учебный объект');
+ await expect(rootWindow).toHaveAttribute('aria-pressed','true');
+ await expect(childWindow).toBeDisabled();
+ // The full gallery can switch its selected type without changing the filter.
+ await card.locator('.opening-tabs button').nth(1).click();
+ await expect(status).toContainText('Выбрано: 0 · Учебный подпроект');
+ await expect(rootWindow).toHaveAttribute('aria-pressed','false');
+ await expect(childWindow).toBeEnabled();
+ await childWindow.click();
+ await expect(status).toContainText('Выбрано: 1 · Учебный подпроект');
+ await card.getByRole('tab',{name:'Расчёт',exact:true}).click();
+ await card.getByRole('tab',{name:'Ход работ',exact:true}).click();
+ await expect(status).toHaveCount(0);
+ await expect(childWindow).toHaveAttribute('aria-pressed','false');
+ await expect(card.getByRole('button',{name:'Выбрать несколько',exact:true})).toBeVisible();
  expect(await snapshot(page)).toEqual(before);
 });

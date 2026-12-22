@@ -672,6 +672,16 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
  // owners are independent. Contradictory owner references are never usable.
  const sketchOwner=e=>String(e?.projectId??e?.owner??'');
  const sketchIdentity=(owner,id)=>JSON.stringify([String(owner),id]);
+ // Pending bulk marks are UI-only and belong to the currently shown owner.
+ // Refresh exact identities from the live projection, not the previous DOM.
+ function reconcileSketchMarks(marked,available,owner){
+  for(const key of marked.keys()){
+   const opening=available.get(key);
+   if(!opening||String(opening.orderId)!==String(owner))marked.delete(key);
+   else marked.set(key,opening);
+  }
+  return marked;
+ }
  // The original kit can also contain contradictory slots. Do not silently
  // use the last record for a copy or create a synthetic replacement ID.
  function indexSketchKit(items){
@@ -1168,8 +1178,8 @@ function siteDocs(d){
    // A selected ID is valid only in its physical owner. Refresh from the
    // latest projection after a confirmed stage, not from stale DOM marks.
    const available=new Map(marks.filter(({e,x})=>canMark(e,x)).map(({x})=>[markKey(x),x]));
-   for(const id of marked.keys())if(!available.has(id))marked.delete(id);else marked.set(id,available.get(id));
-   const bulkOwner=marked.values().next().value?.orderId??item.projectId;
+   const bulkOwner=sketchOwner(item);
+   reconcileSketchMarks(marked,available,bulkOwner);
    const bulkRows=marks.filter(({e,x})=>String(x.orderId)===String(bulkOwner)&&canMark(e,x));
    const checked=x=>inBulk?marked.has(markKey(x)):x.id===instance;
    const states={done:'✓ Выполнено',partial:'Частично',open:'Осталось',unknown:'Без точной связи'};
@@ -1183,7 +1193,7 @@ function siteDocs(d){
     '<div class="sketch-bulk"><div class="sketch-bulk-buttons">'+
     button('sketch-bulk',inBulk?'Одиночный выбор':'Выбрать несколько','button secondary small','aria-pressed="'+inBulk+'"')+
     (inBulk&&bulkRows.length?button('sketch-select-all',marked.size===bulkRows.length?'Снять все отметки':'Все оставшиеся','button secondary small'):'')+'</div>'+
-    (inBulk?'<small role="status">Выбрано: '+marked.size+' · один подпроект и один вид работы</small><div data-sketch-bulk-stage></div>':'')+'</div>':'';
+    (inBulk?'<small role="status">Выбрано: '+marked.size+' · '+esc(item.projectName||data.name||'Заказ')+' · один вид работы</small><div data-sketch-bulk-stage></div>':'')+'</div>':'';
 
    // A mixed type has no common sill; a selected physical opening has its
    // own exact kit slot, never a sill inferred from dimensions or a neighbour.
@@ -1297,6 +1307,9 @@ function siteDocs(d){
    const before=current;
    current=({calculation:'calculator',supply:'materials',transactions:'finance',analysis:'finance',measure:'calculator',costs:'calculator'})[view]||view;
    if(view==='calculator'&&part==='quote')current='quote';
+   // An unconfirmed mass selection is not a saved stage or a single-window
+   // scope. Leaving progress must not unexpectedly revive its old marks.
+   if(before==='progress'&&current!=='progress')clearMarks();
    find('.site-overview').hidden=current!=='overview';
    placeSketch();if(before!==current)paintSketch();
    const page=find('.site-page'),back=find('.site-editor-back');
@@ -1407,7 +1420,7 @@ function siteDocs(d){
    }
    if(key==='sketch-select-all'){
     if(!multi||current!=='progress')return;
-    const owner=marked.values().next().value?.orderId??entries[picked].projectId;
+    const owner=sketchOwner(entries[picked]);
     const area=allInstances?entries.filter(e=>!project||String(e.projectId??e.owner)===project):[entries[picked]];
     const eligible=area.flatMap(e=>(e.instances??[]).filter(x=>String(x.orderId)===String(owner)&&canMark(e,x)));
     const clear=eligible.length===marked.size;
@@ -1561,5 +1574,5 @@ function siteDocs(d){
   }
   return {sync,close:()=>menu(false)};
  }
- root.OtOrderSite={mount,count,f,rub,catalogue,resolveSketchScope,indexSketchOpenings,exactSketchOpening,indexSketchKit,orders:siteOrders,module:siteModule,mountThemePicker};
+ root.OtOrderSite={mount,count,f,rub,catalogue,resolveSketchScope,indexSketchOpenings,exactSketchOpening,indexSketchKit,reconcileSketchMarks,orders:siteOrders,module:siteModule,mountThemePicker};
 })(window);
