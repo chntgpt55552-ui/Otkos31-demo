@@ -262,3 +262,37 @@ test('reload restores the measurement type but never pending multi-window marks'
  await expect(card.getByRole('button',{name:'Выбрать несколько',exact:true})).toBeVisible();
  expect(await snapshot(page)).toEqual(before);
 });
+
+test('ambiguous live sketch projection cannot produce individual or bulk selections',async({page})=>{
+ const card=await open(page,false,390,true),before=await snapshot(page);
+ await card.getByRole('tab',{name:'Ход работ',exact:true}).click();
+ await card.getByLabel('Подпроект эскиза').selectOption('root');
+ await card.getByRole('button',{name:'Все окна типа',exact:true}).click();
+ await win(card,1).click();await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
+ // Exercise the real card controller against an intentionally contradictory
+ // in-memory projection. The synthetic database and journal stay untouched.
+ await page.evaluate(()=>{
+  const model=document.querySelector('#ot-order-card').siteModel;
+  const e=model.gallery.entries.find(e=>e.projectId==='root'&&e.instances?.some(x=>x.id==='phys-1'));
+  if(!e)throw Error('Missing fixture projection');
+  const duplicate={...e,row:{...e.row,count:1,copyNos:[1]},instances:[e.instances.find(x=>x.id==='phys-1')]};
+  otSite.render({...model,fresh:false,gallery:{...model.gallery,entries:[...model.gallery.entries,duplicate]}});
+  otSiteSync();
+ });
+ await expect(card.locator('.sketch-physical')).toHaveCount(0);
+ await expect(card.getByText('Есть окна без однозначной связи.',{exact:false})).toBeVisible();
+ await expect(win(card,1)).toBeDisabled();
+ await expect(win(card,1)).toHaveClass(/unknown/);
+ await expect(card.getByRole('button',{name:'Фактические материалы по этапам',exact:true})).toHaveCount(0);
+ await card.getByRole('button',{name:'Выбрать несколько',exact:true}).click();
+ await card.getByRole('button',{name:'Все оставшиеся',exact:true}).click();
+ await expect(card.locator('.sketch-bulk [role="status"]')).toContainText('Выбрано: 1');
+ await expect(win(card,1)).toBeDisabled();
+ await expect(win(card,3)).toHaveAttribute('aria-pressed','true');
+ // A colliding ID belonging to the other owner is still independent.
+ await card.getByLabel('Подпроект эскиза').selectOption('child');
+ await card.getByRole('button',{name:'Все окна типа',exact:true}).click();
+ await win(card,1).click();await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
+ await expect(await actual(card)).toContainText('Факт 2 бал. · 200 ₽');
+ expect(await snapshot(page)).toEqual(before);
+});

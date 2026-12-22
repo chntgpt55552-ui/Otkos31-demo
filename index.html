@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.85';
+window.otVersion = '127-preview31.50.86';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -4443,7 +4443,7 @@ function otSiteSketchGallery(measure,order,spec,sills){
  const projections=new Map();
  const attach=(entry,owner)=>{
   const id=String(owner.id),row=entry.row;
-  const result={...entry,projectId:id,projectName:otInternalOrderTitle(owner),kitItems:owner.openingKitV1?.items||[],instances:[]};
+  const result={...entry,projectId:id,projectName:otInternalOrderTitle(owner),kitItems:Array.isArray(owner.openingKitV1?.items)?owner.openingKitV1.items:[],instances:[]};
   if(row.measurementKind==='parts')return result;
   let projection=projections.get(id);
   if(!projection){
@@ -4481,11 +4481,11 @@ function otSiteSketchGallery(measure,order,spec,sills){
   const offset=rows.slice(0,rows.indexOf(base)).reduce((n,r)=>n+Number(r.count),0);
   const copies=row.copyNos??Array.from({length:row.count},(_,i)=>i+1);
   if(copies.length!==row.count||new Set(copies).size!==copies.length)return result;
-  const bySlot=new Map(result.kitItems.filter(i=>String(i.rowId)===String(base.id)).map(i=>[i.copy,i]));
+  if(!projection.sketchKit)projection.sketchKit=window.OtOrderSite.indexSketchKit(result.kitItems);
   for(const copy of copies){
-   if(!Number.isSafeInteger(copy)||copy<1||copy>base.count)continue;
-   const item=bySlot.get(copy);
-   if(owner.openingKitV1&&!item)continue; // stale kit: do not infer missing IDs
+   if(!Number.isSafeInteger(copy)||copy<1||copy>base.count){result.identityIssue=true;continue;}
+   const item=projection.sketchKit.get(JSON.stringify([String(base.id),copy]));
+   if(owner.openingKitV1&&!item){result.identityIssue=true;continue;} // stale or ambiguous kit
    const openingId=item?.id??JSON.stringify([id,String(base.id),copy]),number=item?.no??offset+copy;
    addInstance(openingId,number,{copy,rowId:String(base.id)});
   }
