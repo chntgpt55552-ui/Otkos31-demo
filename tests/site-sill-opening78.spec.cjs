@@ -114,7 +114,7 @@ test('standalone sill scope posts one exact stage and uses only actual own-order
 });
 test('linked sill appears once in all physical openings, legacy free sill never receives a guessed identity',async({page})=>{
  const db=seed();const o=db.orders[0];
- o.windowTypes=[{id:'type',name:'Окно А',number:1,revision:1,planned:2,geometry:{mode:'simple',geometry:'rectangle',width:2000,height:1500,depth:200,
+ o.windowTypes=[{id:'type',name:'Окно А',number:1,revision:1,planned:2,geometry:{mode:'simple',geometry:'rectangle',width:2000,height:1500,depth:200,cuttingMaterial:'white',
   parts:[{side:'Левая',length:1500,depth:200},{side:'Правая',length:1500,depth:200},{side:'Верхняя',length:2000,depth:200}]}}];
  o.windowAllocations=[{projectId:'root',typeId:'type',quantity:2}];
  Object.assign(o.openingKitV1.items[1],{rowId:'type',copy:1});
@@ -131,5 +131,25 @@ test('linked sill appears once in all physical openings, legacy free sill never 
  await expect(win(card,4)).toHaveCount(0);
  await card.getByRole('button',{name:'Открыть окно № 1',exact:true}).click();
  await expect(board(page).locator('h3')).toContainText('Проём №1');
+ expect(await read(page)).toEqual(before);
+});
+
+test('split finish groups do not create an extra linked sill type',async({page})=>{
+ const db=seed(),o=db.orders[0];
+ o.windowTypes=[{id:'type',name:'Окно А',number:1,revision:1,planned:2,geometry:{mode:'simple',geometry:'rectangle',width:2000,height:1500,depth:200,cuttingMaterial:'white',
+  parts:[{side:'Левая',length:1500,depth:200},{side:'Правая',length:1500,depth:200},{side:'Верхняя',length:2000,depth:200}]}}];
+ o.windowAllocations=[{projectId:'root',typeId:'type',quantity:2}];
+ Object.assign(o.openingKitV1.items[1],{rowId:'type',copy:1});
+ o.openingKitV1.items.push({id:'slope-3',no:3,rowId:'type',copy:2,choice:{wall:'laminated',film:'Дуб · TEST-C'}});
+ o.importedSillsV1.push({...sill(4,2600),label:'Свободный подоконник'});
+ const card=await open(page,db),before=await read(page);
+ // Two effective slope groups, one standalone sill, one unlinked legacy row.
+ await expect(card.locator('.opening-tabs button')).toHaveCount(4);
+ await pick(card,2);
+ await expect(card.locator('.sketch-instance')).toHaveCount(3);
+ await expect(win(card,1)).toHaveCount(1);
+ await expect(win(card,2)).toHaveCount(1);
+ await expect(win(card,3)).toHaveCount(1);
+ await expect(win(card,4)).toHaveCount(0);
  expect(await read(page)).toEqual(before);
 });

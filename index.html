@@ -942,13 +942,14 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.83';
+window.otVersion = '127-preview31.50.84';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
  let current = [];
  let pendingBack = null;
  let localHistory = false;
+ let displaying = false;
  function writeHistory(stack, replace) {
   if (localHistory) return;
   try { history[replace ? 'replaceState' : 'pushState']({[key]:stack}, '', address(stack)); }
@@ -974,12 +975,18 @@ const otNavigation = (() => {
   while (shared < previous.length && shared < next.length &&
          JSON.stringify(previous[shared]) === JSON.stringify(next[shared])) shared++;
   current = next;
-  for (let i = previous.length - 1; i >= shared; i--) {
-   controllers.get(previous[i].screen).hide(previous[i - 1], previous[i]);
-  }
-  for (let i = shared; i < next.length; i++) {
-   controllers.get(next[i].screen).show(next[i]);
-  }
+  // Rendering a card can restore its pane or sections synchronously.
+  // Never replace the previous browser entry while opening a child card.
+  const wasDisplaying=displaying;
+  displaying=true;
+  try {
+   for (let i = previous.length - 1; i >= shared; i--) {
+    controllers.get(previous[i].screen).hide(previous[i - 1], previous[i]);
+   }
+   for (let i = shared; i < next.length; i++) {
+    controllers.get(next[i].screen).show(next[i]);
+   }
+  } finally { displaying=wasDisplaying; }
  }
 
  function address(stack) {
@@ -1001,7 +1008,7 @@ const otNavigation = (() => {
   const next = [...(replace ? current.slice(0, -1) : current), {screen, ...data}];
   try {
    display(next);
-   writeHistory(next, replace);
+   writeHistory(current, replace);
   } catch (error) {
    display(previous);
    throw error;
@@ -1022,8 +1029,8 @@ const otNavigation = (() => {
  function start() {
   // Entries owned by this page describe their full screen path, including dialogs.
   const next = layers(history.state);
-  writeHistory(next, true);
   display(next);
+  writeHistory(current, true);
   window.addEventListener('popstate', event => {
    try {
     const next = layers(event.state);
@@ -1033,8 +1040,8 @@ const otNavigation = (() => {
      writeHistory(current, false);
      return;
     }
-    if (location.href !== address(next).href) writeHistory(next, true);
     display(next);
+    if (current!==next||location.href!==address(current).href) writeHistory(current, true);
    } finally {
     const complete = pendingBack;
     pendingBack = null;
@@ -1046,9 +1053,11 @@ const otNavigation = (() => {
  return {
   register: (screen, controller) => controllers.set(screen, controller),
   // Keep the journal as part of the order, never as an extra Back step.
-  rememberCardPane({pane,consoleView:selection,sitePage,sitePart,siteReturn}) {
+  rememberCardPane({id,pane,consoleView:selection,sitePage,sitePart,siteReturn}) {
    const top=current.at(-1);
-   if(pendingBack||top?.screen!=='card')return;
+   // On reload, a parent card is rendered before the active child.
+   // Parent UI state must not overwrite the child's saved route.
+   if(pendingBack||top?.screen!=='card'||String(id)!==String(top.id))return;
    if(top.pane===pane&&top.consoleView===selection&&top.sitePage===sitePage&&
       top.sitePart===sitePart&&top.siteReturn===siteReturn)return;
    const layer={...top};
@@ -1058,13 +1067,13 @@ const otNavigation = (() => {
    if(pane)layer.pane=pane;else delete layer.pane;
    if(selection)layer.consoleView=selection;else delete layer.consoleView;
    current=[...current.slice(0,-1),layer];
-   writeHistory(current,true);
+   if(!displaying)writeHistory(current,true);
   },
   rememberSections(id,sections){
    const top=current.at(-1);
    if(pendingBack||top?.screen!=='card'||String(id)!==String(top.id))return;
    current=[...current.slice(0,-1),{...top,sections}];
-   writeHistory(current,true);
+   if(!displaying)writeHistory(current,true);
   },
   active: screen => current.at(-1)?.screen === screen,
   open, back, start,
@@ -2728,7 +2737,7 @@ function otSiteSync(){
  const showing=otSite.sync(view,sheet.dataset.calculatorPart,edited||otHasPendingWork(),root.dataset.sitePage,root.dataset.siteReturn);
  if(!showing)delete root.dataset.sitePage;
  if(root.classList.contains('open'))otNavigation.rememberCardPane({
-  ...otCardRoute(root.dataset.cardTab,view),sitePage:root.dataset.sitePage,
+  id:root.dataset.cardOrder,...otCardRoute(root.dataset.cardTab,view),sitePage:root.dataset.sitePage,
   sitePart:view==='calculator'?sheet.dataset.calculatorPart||undefined:undefined,
   siteReturn:root.dataset.siteReturn
  });
@@ -3260,7 +3269,9 @@ function otSiteScopeRoute(selection,plan=false,view='calculator'){
  const owner=otProjectHierarchy(database.orders,current.id,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status)).find(o=>String(o.id)===target);
  if(!owner||plan&&!window.otCalculationCard.editable(owner))return;
  if(target!==String(current.id)){
-  showOrderCard({id:target},true);
+  // Use the same history entry as a native child-card visit. A direct
+  // showOrderCard changes only the DOM, so reload or Back returns the wrong owner.
+  otNavigation.open('card',{id:target,parentCard:String(current.id),parentScroll:card.scrollTop});
   if(String(currentOrder()?.id)!==target||!otSite.selectScope(selection)){
    alert('Не удалось восстановить выбранный проём. Проверьте замеры подпроекта.');return;
   }
@@ -8439,7 +8450,7 @@ function otDetachOrderLedger(){
 }
 function otSyncOrderLedger(tab,view){
  const app=$('az-app'),card=$('ot-order-card');
- if(card.classList.contains('open'))otNavigation.rememberCardPane(otCardRoute(tab,view));
+ if(card.classList.contains('open'))otNavigation.rememberCardPane({id:card.dataset.cardOrder,...otCardRoute(tab,view)});
  if(tab!=='finance'||view==='finance'){
   if($('oc-operation-menu'))$('oc-operation-menu').open=false;
   otDetachOrderLedger();return;

@@ -41,3 +41,35 @@ test('missing physical identity does not hide a sill by label alone',()=>{
  entries[0].instances=[];
  assert.equal(project(entries).length,3);
 });
+
+test('actual measurement projection groups matching finishes and preserves linked sill identity in split groups',()=>{
+ const {projectMeasurementRows}=require('../project-window-types.js');
+ const kitModel=require('../opening-kit.js');
+ const sills=[sill('Проём №1',1800),sill('Проём №2',2600)];
+ const order={id:'root',parent:null,windowTypes:[{id:'type',name:'Окна',number:1,revision:1,planned:2,
+  geometry:{mode:'simple',geometry:'rectangle',width:2000,height:1500,depth:200,cuttingMaterial:'white',
+   parts:[{side:'Левая',length:1500,depth:200},{side:'Правая',length:1500,depth:200},{side:'Верхняя',length:2000,depth:200}]}}],
+  windowAllocations:[{projectId:'root',typeId:'type',quantity:2}],
+  openingKitV1:{items:[{id:'linked',no:2,rowId:'type',copy:1,sill:sills[1],choice:{brand:'Эконом'}},
+   {id:'other',no:3,rowId:'type',copy:2,choice:{wall:'white'}},{id:'free',no:1,sill:sills[0],choice:{brand:'Эконом'}}]},
+  importedSillsV1:sills};
+ const db={orders:[order],journal:[]};
+ function gallery(){
+  kitModel.validate(db,order);
+  const items=order.openingKitV1.items;
+  return [...projectMeasurementRows(db,'root').map(row=>({row,projectId:'root',owner:'root',kitItems:items,
+   instances:items.filter(i=>i.rowId===row.id&&(!row.copyNos||row.copyNos.includes(i.copy)))
+    .map(i=>({id:i.id,number:i.no,rowId:i.rowId,copy:i.copy,orderId:'root'}))})),
+   ...sills.map(row=>({row,projectId:'root',owner:'root',sill:true}))];
+ }
+ assert.equal(projectMeasurementRows(db,'root').length,1);
+ let entries=project(gallery());
+ assert.equal(entries.length,2);
+ assert.equal(entries.filter(e=>e.sill).length,1);
+ order.openingKitV1.items[1].choice={wall:'laminated',film:'Дуб · TEST-C'};
+ assert.equal(projectMeasurementRows(db,'root').length,2);
+ entries=project(gallery());
+ assert.equal(entries.length,3);
+ assert.deepEqual(entries.filter(e=>e.sill).map(e=>e.row.label),['Проём №1']);
+ assert.equal(entries.filter(e=>!e.sill).flatMap(e=>e.instances).filter(x=>x.id==='linked').length,1);
+});

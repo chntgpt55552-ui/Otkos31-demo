@@ -192,6 +192,7 @@ test('offline nested order: same physical IDs retain owner through norms, plan, 
   expect(await snapshot(page)).toEqual(before);
   await card.getByRole('button',{name:'Редактировать план материалов · Учебный подпроект',exact:true}).click();
   await expect(card).toHaveAttribute('data-card-order','child');
+  await expect(page).toHaveURL(/#order-child$/);
   await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
   const sheet=card.locator('#oc-sheet'),entry=sheet.locator('details.r05-entry').filter({hasText:sillMaterial.name}).first();
   await entry.locator('summary').click();
@@ -226,5 +227,13 @@ test('offline nested order: same physical IDs retain owner through norms, plan, 
   await expect(card.getByRole('button',{name:'Отметить выполнение',exact:true})).toHaveCount(0);
   expect(await snapshot(page)).toEqual(posted);
   expect(await page.evaluate(()=>window.otJournalIntegrity(window.otDatabaseSnapshot()))).toEqual([]);
+  // Native Back and Forward retain the root/child history while offline.
+  await page.goBack();
+  await expect(card).toHaveAttribute('data-card-order','root');
+  await expect(page).toHaveURL(/#order-root$/);
+  await page.goForward();
+  await expect(card).toHaveAttribute('data-card-order','child');
+  await expect(page).toHaveURL(/#order-child$/);
+  expect(await snapshot(page)).toEqual(posted);
  }finally{await context.setOffline(false);}
 });
