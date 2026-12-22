@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.87';
+window.otVersion = '127-preview31.50.88';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -4454,7 +4454,7 @@ function otSiteSketchGallery(measure,order,spec,sills){
   const {rows,models,stageAllowed}=projection;
   const addInstance=(openingId,number,slot)=>{
    const facts=models.flatMap(({model})=>model&&!model.blocked?model.items.filter(i=>i.id===openingId&&i.no===number):[]);
-   result.instances.push({id:openingId,number,...slot,orderId:id,stageAllowed:!!stageAllowed,
+   result.instances.push({id:openingId,number,...slot,orderId:id,stageAllowed:!!stageAllowed,noPlan:projection.stageAllowed!==undefined&&models.length===0,
     status:!facts.length?'unknown':facts.every(i=>i.done)?'done':facts.some(i=>i.done)?'partial':'open'});
   };
   if(entry.sill){

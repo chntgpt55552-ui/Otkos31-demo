@@ -28,6 +28,8 @@ for(const width of [320,390,1024]){
   await expect(card.locator('.sketch-instance')).toHaveCount(2);
   await card.locator('.sketch-instance').nth(1).click();
   await expect(card.locator('.sketch-physical')).toContainText('Окно № 2');
+  await expect(card.locator('.sketch-top strong')).toHaveText('Окно № 2');
+  await expect(card.locator('.sketch-legend')).toBeVisible();
   for(const name of [...tabs.slice(1),tabs[0]]){
    await card.getByRole('tab',{name,exact:true}).click();
    await expect(card.locator('.sketch-content')).toHaveCount(1);
@@ -35,6 +37,9 @@ for(const width of [320,390,1024]){
    await expect(select).toHaveValue(child.id);
    await expect(card.locator('.sketch-physical')).toContainText('Окно № 2');
    await expect(card.locator('.sketch-instance[aria-pressed=true]')).toHaveCount(1);
+   await expect(card.locator('.sketch-top strong')).toHaveText('Окно № 2');
+   const tiles=await card.locator('.sketch-instance').evaluateAll(nodes=>nodes.map(n=>({w:n.getBoundingClientRect().width,h:n.getBoundingClientRect().height})));
+   expect(tiles.every(t=>t.w>=48&&t.h>=48)).toBeTruthy();
   }
   await select.selectOption(empty.id);
   await expect(card.locator('.sketch-content')).toContainText('В выбранном подпроекте нет замеров');
