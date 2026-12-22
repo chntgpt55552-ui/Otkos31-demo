@@ -667,6 +667,25 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    entry.sill?row.length:null,entry.sill?row.depth:null,
    Array.isArray(row.copyNos)?[...row.copyNos].sort((a,b)=>a-b):null]);
  }
+ // History stores only view state. Restore against the current projection,
+ // never by a mutable list position or a physical ID from another owner.
+ function resolveSketchScope(entries,projects,saved){
+  const filter=typeof saved?.filter==='string'?saved.filter:'';
+  const project=projects.some(p=>String(p.id)===filter)?filter:'';
+  const owner=e=>String(e.projectId??e.owner??'');
+  const visible=entries.map((e,i)=>({e,i})).filter(({e})=>!project||owner(e)===project);
+  const fallback={project,picked:visible[0]?.i??0,instance:null};
+  const selection=saved?.selection;
+  if(filter!==project||!selection||typeof selection.projectId!=='string'||!selection.projectId)return fallback;
+  const owned=visible.filter(({e})=>owner(e)===selection.projectId);
+  if(typeof selection.instance==='string'&&selection.instance){
+   const physical=owned.flatMap(({e,i})=>(e.instances??[]).filter(x=>x.id===selection.instance&&
+    String(x.orderId)===selection.projectId).map(()=>i));
+   if(physical.length===1)return {project,picked:physical[0],instance:selection.instance};
+  }
+  const groups=owned.filter(({e})=>openingKey(e)===selection.key);
+  return groups.length===1?{...fallback,picked:groups[0].i}:fallback;
+ }
  function catalogue(data){
   const linked=new Set(),entries=data.gallery.entries;
   const owner=e=>String(e.projectId??e.owner);
@@ -1065,6 +1084,16 @@ function siteDocs(d){
    const entry=entries[picked];
    return entry?{key:openingKey(entry),projectId:String(entry.projectId??entry.owner),instance:instance??null}:null;
   }
+  function rememberSketch(){
+   const selection=scopeSelection();
+   callbacks.rememberSketch?.({filter:project,selection:selection&&(!project||selection.projectId===project)?selection:null});
+  }
+  function restoreSketch(saved){
+   if(saved===undefined)return;
+   const scope=resolveSketchScope(entries,data.gallery.projects??[],saved);
+   project=scope.project;picked=scope.picked;instance=scope.instance;
+   expandedWindows=instance!=null;allInstances=false;clearMarks();paintSketch();
+  }
   // Re-enter a child card by exact source group and physical ID, never by its list index.
   function selectScope(selection){
    if(!selection||String(data?.id)!==selection.projectId)return false;
@@ -1072,14 +1101,14 @@ function siteDocs(d){
    if(matches.length!==1)return false;
    const i=matches[0],entry=entries[i];
    if(selection.instance!=null&&!entry.instances?.some(x=>x.id===selection.instance&&String(x.orderId)===selection.projectId))return false;
-   project='';picked=i;instance=selection.instance;expandedWindows=instance!=null;allInstances=false;clearMarks();paintSketch();return true;
+   project='';picked=i;instance=selection.instance;expandedWindows=instance!=null;allInstances=false;clearMarks();paintSketch();rememberSketch();return true;
   }
   function selectPhysical(selection){
    if(!selection)return false;
    const matches=entries.map((e,i)=>e.instances?.some(x=>x.id===selection.id&&x.orderId===selection.orderId)?i:-1).filter(i=>i>=0);
    if(matches.length!==1)return false;
    if(project&&project!==selection.orderId)project=selection.orderId;
-   picked=matches[0];instance=selection.id;expandedWindows=true;clearMarks();paintSketch();return true;
+   picked=matches[0];instance=selection.id;expandedWindows=true;clearMarks();paintSketch();rememberSketch();return true;
   }
   function paintSketch(){
    const target=find('.sketch-content');
@@ -1268,7 +1297,7 @@ function siteDocs(d){
   }
   shadow.addEventListener('change',e=>{
    const node=e.target;
-   if(node.matches('[data-sketch-project]')){project=node.value;instance=null;expandedWindows=false;allInstances=false;clearMarks();paintSketch();find('[data-sketch-project]')?.focus({preventScroll:true});return;}
+   if(node.matches('[data-sketch-project]')){project=node.value;instance=null;expandedWindows=false;allInstances=false;clearMarks();paintSketch();rememberSketch();find('[data-sketch-project]')?.focus({preventScroll:true});return;}
    if(node.matches('[data-site-filter]'))find('[data-site-tree]').innerHTML=siteTransactions(data,node.value);
    if(node.matches('select[data-site-quote-mode]')){
     try{if(callbacks.allowed('native-quote'))callbacks.go('native-quote',node);}
@@ -1324,7 +1353,7 @@ function siteDocs(d){
    if(shell.classList.contains('menu-open'))menu(false);
    if(key==='close')return;
    if(key==='pick'){
-    picked=Number(node.dataset.index);instance=null;if(!allInstances)clearMarks();paintSketch();find('.opening-tabs .active')?.focus({preventScroll:true});return;
+    picked=Number(node.dataset.index);instance=null;if(!allInstances)clearMarks();paintSketch();rememberSketch();find('.opening-tabs .active')?.focus({preventScroll:true});return;
    }
    if(key==='sketch-instances'||key==='sketch-all'){
     const all=key==='sketch-all';expandedWindows=!(expandedWindows&&allInstances===all);
@@ -1332,7 +1361,7 @@ function siteDocs(d){
    }
    if(key==='sketch-bulk'){
     if(current!=='progress'||!expandedWindows)return;
-    multi=!multi;marked.clear();instance=null;paintSketch();
+    multi=!multi;marked.clear();instance=null;paintSketch();rememberSketch();
     find('[data-site-action="sketch-bulk"]')?.focus({preventScroll:true});return;
    }
    if(key==='sketch-select-all'){
@@ -1352,7 +1381,7 @@ function siteDocs(d){
      const id=markKey(x);if(!marked.delete(id))marked.set(id,x);
      picked=i;instance=null;
     }else{picked=i;instance=x.id;}
-    paintSketch();
+    paintSketch();rememberSketch();
     [...shadow.querySelectorAll('.sketch-instance')].find(b=>b.dataset.index===String(i)&&b.dataset.instance===x.id)?.focus({preventScroll:true});return;
    }
    if(!callbacks.allowed(key))return;
@@ -1374,7 +1403,7 @@ function siteDocs(d){
     if(keys.includes(key))expanded.add(key);
    for(const node of shadow.querySelectorAll('[data-r30-toggle]'))disclose(node,expanded.has(node.dataset.r30Toggle));
   }
-  return {render,sync,restoreSections,selectScope,selectPhysical,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
+  return {render,sync,restoreSections,restoreSketch,selectScope,selectPhysical,tab:()=>find('.tabs'),focus:key=>find('[data-site-action="'+key+'"]')?.focus({preventScroll:true})};
  }
   // Native controls stay in the document (including search, the order tree,
  // import and the updater). Only the layout around them is new.
@@ -1491,5 +1520,5 @@ function siteDocs(d){
   }
   return {sync,close:()=>menu(false)};
  }
- root.OtOrderSite={mount,count,f,rub,catalogue,orders:siteOrders,module:siteModule,mountThemePicker};
+ root.OtOrderSite={mount,count,f,rub,catalogue,resolveSketchScope,orders:siteOrders,module:siteModule,mountThemePicker};
 })(window);

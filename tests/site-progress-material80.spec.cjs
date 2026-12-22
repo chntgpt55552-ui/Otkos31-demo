@@ -221,6 +221,8 @@ test('offline nested order: same physical IDs retain owner through norms, plan, 
   await expect(card.locator('.site-page .quote-total')).toContainText('8 800 ₽');
   await page.reload();await expect(card).toBeVisible();
   await expect(card).toHaveAttribute('data-card-order','child');
+  await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
+  await expect(win(card,1)).toHaveAttribute('aria-pressed','true');
   await card.getByRole('tab',{name:'Ход работ',exact:true}).click();await pick(card,1);
   await expect(win(card,1)).toHaveClass(/done/);
   await expect(await actual(card)).toContainText('Факт 2 п.м. · 400 ₽');
@@ -231,9 +233,32 @@ test('offline nested order: same physical IDs retain owner through norms, plan, 
   await page.goBack();
   await expect(card).toHaveAttribute('data-card-order','root');
   await expect(page).toHaveURL(/#order-root$/);
+  await expect(card.getByLabel('Подпроект эскиза')).toHaveValue('child');
+  await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
+  await expect(win(card,1)).toHaveAttribute('aria-pressed','true');
   await page.goForward();
   await expect(card).toHaveAttribute('data-card-order','child');
   await expect(page).toHaveURL(/#order-child$/);
+  await expect(card.locator('.sketch-physical')).toContainText('Окно № 1');
+  await expect(win(card,1)).toHaveAttribute('aria-pressed','true');
   expect(await snapshot(page)).toEqual(posted);
  }finally{await context.setOffline(false);}
+});
+
+test('reload restores the measurement type but never pending multi-window marks',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ const card=await openSill(page,workSeed()),before=await snapshot(page);
+ await card.getByRole('tab',{name:'Ход работ',exact:true}).click();
+ await pick(card,1);
+ await card.getByRole('button',{name:'Выбрать несколько',exact:true}).click();
+ await win(card,1).click();
+ await expect(card.getByRole('status').filter({hasText:'Выбрано: 1'})).toBeVisible();
+ await page.reload();await expect(card).toBeVisible();
+ await expect(card.locator('.sketch-physical')).toHaveCount(0);
+ await expect(card.locator('.sketch-bulk [role="status"]')).toHaveCount(0);
+ await expect(card.getByRole('tab',{name:'Ход работ',exact:true})).toHaveAttribute('aria-selected','true');
+ await card.getByRole('button',{name:'Все окна проекта',exact:true}).click();
+ await expect(win(card,1)).toHaveAttribute('aria-pressed','false');
+ await expect(card.getByRole('button',{name:'Выбрать несколько',exact:true})).toBeVisible();
+ expect(await snapshot(page)).toEqual(before);
 });

@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.84';
+window.otVersion = '127-preview31.50.85';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1073,6 +1073,13 @@ const otNavigation = (() => {
    const top=current.at(-1);
    if(pendingBack||top?.screen!=='card'||String(id)!==String(top.id))return;
    current=[...current.slice(0,-1),{...top,sections}];
+   if(!displaying)writeHistory(current,true);
+  },
+  rememberSketch(id,sketch){
+   const top=current.at(-1);
+   if(pendingBack||top?.screen!=='card'||String(id)!==String(top.id)||
+      JSON.stringify(top.sketch)===JSON.stringify(sketch))return;
+   current=[...current.slice(0,-1),{...top,sketch}];
    if(!displaying)writeHistory(current,true);
   },
   active: screen => current.at(-1)?.screen === screen,
@@ -2699,6 +2706,7 @@ function otSitePlace(card){
    allowed:key=>otNavigation.active('card')&&otAllowCardTransition()&&
     (!['edit','add','kit','status','cut','sketch-opening'].includes(key)||otConfirmProgressLeave()),
    remember:sections=>otNavigation.rememberSections(activeOrder,sections),
+   rememberSketch:sketch=>otNavigation.rememberSketch(activeOrder,sketch),
    reload(){
     if(!otNavigation.active('card'))return;
     if(!confirm('Перечитать заказ и сбросить несохранённый ввод в этой вкладке?'))return;
@@ -6374,6 +6382,7 @@ otNavigation.register('card', {
   if(view||layer.sitePage||layer.pane==='finance')otRevealCardSection($('ot-order-card'));
   if(otSiteEnabled){
    otSite.restoreSections(layer.sections);
+   otSite.restoreSketch(layer.sketch);
    otOfferRecovery();
   }
  },
@@ -6381,6 +6390,7 @@ otNavigation.register('card', {
   otDetachOrderLedger();
   if(parent?.screen==='card'&&otNavigation.active('card')&&knownOrderRoute(parent)){
    showOrderCard(parent,false);
+   if(otSiteEnabled)otSite.restoreSketch(parent.sketch);
    const card=$('ot-order-card');
    const button=card.querySelector('[data-oc-route="child:'+CSS.escape(String(layer.id))+'"]');
    otRestoreCardFocus(button);

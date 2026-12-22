@@ -74,3 +74,19 @@ test('reloading a nested card does not store a parent pane under the child ID',(
  assert.equal(b.history.state[key].at(-1).sitePage,undefined);
  assert.equal(b.history.state[key].at(-1).id,'child');
 });
+test('each card retains only its own sketch scope across reload, Back and Forward',async()=>{
+ const b=browser(),nav=b.load(()=>{});
+ const root={filter:'child',selection:{projectId:'child',key:'type',instance:'phys-1'}};
+ const child={filter:'',selection:{projectId:'child',key:'type',instance:'phys-2'}};
+ nav.open('card',{id:'root'});nav.rememberSketch('root',root);
+ const rootState=b.history.state;
+ nav.open('card',{id:'child',parentCard:'root'});nav.rememberSketch('child',child);
+ nav.rememberSketch('root',{filter:'root',selection:null});
+ const saved=b.history.state;
+ assert.deepEqual(saved[key].map(l=>l.sketch),[root,child]);
+ assert.deepEqual(b.entries[1].state,rootState);
+ const seen=[],restored=b.load((n,l)=>{seen.push(l.sketch);if(l.id==='root')n.rememberSketch('root',{filter:'',selection:null});});
+ assert.deepEqual(seen,[root,child]);assert.deepEqual(b.history.state,saved);
+ await restored.back('card');assert.deepEqual(b.history.state,rootState);
+ b.history.forward();assert.deepEqual(b.history.state,saved);
+});
