@@ -571,7 +571,7 @@ function open(ctx,initial){
   const title=el('h3','Замеры из чата',actions);
   actions.prepend(title);
   const source=el('div','',body);
-  el('p','Один тип окна на строку, размеры в мм. Можно вставить JSON.',source);
+  el('p','Вставьте замеры в мм или полный расчёт из чата, либо выберите JSON-файл.',source);
   const json=el('textarea','',source);
   json.rows=4;json.setAttribute('aria-label','Строки замеров или JSON');json.placeholder='Высота × ширина × глубина × количество\n1500×1000×200×2';json.spellcheck=false;
   const picker=el('label','',source),filename=el('span','Выбрать файл JSON',picker);
@@ -604,6 +604,11 @@ function open(ctx,initial){
   function preview(){
    reset();
    const raw=json.value;
+   const route=root.OtMultiAI.classifyImport(raw);
+   if(route.kind==='calculation'){
+    if(typeof ctx.importCalculation!=='function')throw Error('Полный расчёт доступен через импорт заказов из чата.');
+    d.close();ctx.importCalculation(raw);return;
+   }
    let batch;
    try{batch=shared.previewMeasurements(raw);}catch(e){
     if(e instanceof SyntaxError)throw Error('Не удалось прочитать JSON. Проверьте формат замеров.');
@@ -619,10 +624,10 @@ function open(ctx,initial){
     const line=el('p','Тип '+(i+1)+' · '+h+' × '+w+' мм · '+n+' шт.',card);
     el('br','',line);el('span',depth+' мм',line);
    }
-   const pending=revision;
+   const pending=revision,base=ctx.load();
    check.remove();
    const apply=button('Добавить замеры в заказ',()=>{
-    if(!d.open||pending!==revision||json.value!==raw)throw Error('Замеры изменились. Повторите проверку.');
+    if(!d.open||pending!==revision||json.value!==raw||ctx.load()!==base)throw Error('Замеры изменились. Повторите проверку.');
     ctx.import(batch.rows);
     d.close();
    },footer);

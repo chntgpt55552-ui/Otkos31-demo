@@ -942,7 +942,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.88';
+window.otVersion = '127-preview31.50.89';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -6162,20 +6162,11 @@ function otOpenOrderPlanning(initial,onClose,fromProgress=false,consoleAction){
   return rows;
  };
  const importRows=rows=>{
-  let start=(load().windowTypes||[]).length;
-  const additions=rows.map(([h,w,left,count,right=left,top=left])=>{
-   const id=crypto.randomUUID();
-   const depths=[left,right,top];
-   const parts=window.OtMeasurementModel.simpleParts(Number(w),Number(h),Number(left)).map((p,i)=>
-    ({...p,id:id+':'+i,depth:Number(depths[i]),enabled:true}));
-   return {id,name:'Импорт '+(++start),count:Number(count),mode:Number(left)===Number(right)&&Number(left)===Number(top)?'simple':'advanced',
-    geometry:'rectangle',width:Number(w),height:Number(h),depth:Number(left),parts};
-  });
-  otWindowSpec(additions);
+  const additions=otImportedMeasurementTypes(rows,(load().windowTypes||[]).length);
   save({windowTypes:[...(load().windowTypes||[]),...additions]});
  };
  return window.OtOrderPlanningUI.open({
-  load,measure,save,works:workRows,import:importRows,fromProgress,consoleAction,
+  load,measure,save,works:workRows,import:importRows,importCalculation:raw=>otOpenChatImport(raw,order.id),fromProgress,consoleAction,
   readOnly:otClosedOrderInPath(order.id,new Map(database.orders.map(o=>[String(o.id),o]))),
   saleCatalog:()=>otPacketContext(load()).catalog(),
   brigades:()=>structuredClone((otReadDirectories().brigadesV1||[]).filter(b=>!b.archived&&(load().brigadeIds||[]).map(String).includes(String(b.id)))),
@@ -11295,6 +11286,49 @@ function otChatWindowTypes(o,makeId){
 
  return windowTypes;
 }
+function otImportedMeasurementTypes(rows,start=0){
+ const additions=rows.map(([h,w,left,count,right=left,top=left])=>{
+  const id=crypto.randomUUID(),depths=[left,right,top];
+  const parts=window.OtMeasurementModel.simpleParts(Number(w),Number(h),Number(left)).map((p,i)=>({...p,id:id+':'+i,depth:Number(depths[i]),enabled:true}));
+  return {id,name:'Импорт '+(++start),count:Number(count),mode:Number(left)===Number(right)&&Number(left)===Number(top)?'simple':'advanced',geometry:'rectangle',width:Number(w),height:Number(h),depth:Number(left),parts};
+ });
+ otWindowSpec(additions);return additions;
+}
+// Full calculation may only fill a previously empty editable draft. Metadata stays intact.
+function otChatEmptyDraft(db,o){
+ if(!o||o.archived||!['Просчёт','Новый замер','Замеры','Согласование'].includes(o.status)||!window.otCalculationCard.editable(o))return false;
+ if(otClosedOrderInPath(o.id,new Map(db.orders.map(x=>[String(x.id),x]))))return false;
+ if(db.orders.some(x=>x.parent!=null&&String(x.parent)===String(o.id))||db.journal.some(t=>String(t.orderId)===String(o.id)))return false;
+ const metadata=new Set(['id','name','parent','status','date','createdAt','address','comment','counterparty','party','customerGroupId','contractPartyId','archived']);
+ return Object.entries(o).every(([k,v])=>metadata.has(k)||v==null||(Array.isArray(v)&&v.length===0)||(v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===0));
+}
+function otFillChatDraft(batch,targetId){
+ if(batch.orders.length!==1)throw Error('Для заполнения одного черновика нужен один заказ в пакете.');
+ const o=batch.orders[0],target=database.orders.find(x=>String(x.id)===String(targetId));
+ if(!otChatEmptyDraft(database,target))throw Error('Можно заполнить только пустой черновик без операций и подпроектов.');
+ if(otChatOrderKey(target.name)!==otChatOrderKey(o.name))throw Error('Название черновика должно совпадать с названием заказа в пакете.');
+ if(database.orders.some(x=>String(x.id)!==String(target.id)&&otChatOrderKey(x.name)===otChatOrderKey(o.name)))throw Error('Заказ уже существует: '+o.name);
+ if(o.paid!==0)throw Error('Импорт оплаченных заказов требует сверки платежей');
+ const windowTypes=otChatWindowTypes(o,()=>crypto.randomUUID());otWindowSpec(windowTypes);
+ const draft={mode:o.mode,simple:o.simple,extended:o.extended,vat:o.vat,fee:o.fee};
+ window.OtOrderPlanning.quote(draft[o.mode],{project:o.name,version:1,mode:o.mode,vat:o.vat});
+ const patch={windowTypes,importedSillsV1:window.OtOrderPlanning.validateNormalizedSills(o.sills),importedPaidWorksV1:otReconcileImportedPaidWorks(target.importedPaidWorksV1,o.paidWorks),quoteDraftsV1:draft,quoteVersionsV1:[],importedCostsV1:o.cost,importedCatalogV1:batch.catalog,importedTermsV1:{fee:o.fee,vat:o.vat,format:o.format}};
+ if(!confirm('Заполнить пустой черновик «'+target.name+'» расчётом «'+o.name+'»? Без финансовых операций.'))return null;
+ const next={...database,orders:database.orders.map(x=>x===target?{...target,...patch}:x)};
+ commitDatabase(next,{preserveJournal:true});database=next;renderOrders();return target.id;
+}
+function otApplyChatMeasurements(batch,targetId,name){
+ const target=targetId?database.orders.find(o=>String(o.id)===String(targetId)):null;
+ if(targetId&&(!target||target.archived||!window.otCalculationCard.editable(target)||otClosedOrderInPath(target.id,new Map(database.orders.map(x=>[String(x.id),x])))))throw Error('Заказ недоступен для ввода замеров.');
+ const title=target?target.name:name.trim();
+ if(!title)throw Error('Укажите название нового заказа.');
+ if(!target&&database.orders.some(o=>otChatOrderKey(o.name)===otChatOrderKey(title)))throw Error('Заказ уже существует: '+title);
+ const rows=otImportedMeasurementTypes(batch.rows,(target?.windowTypes||[]).length);
+ const id=target?.id||crypto.randomUUID();
+ if(!confirm((target?'Добавить замеры в «':'Создать заказ «')+title+'»? Без финансовых операций.'))return null;
+ const orders=target?database.orders.map(o=>o===target?{...o,windowTypes:[...(o.windowTypes||[]),...rows]}:o):[...database.orders,{id,name:title,parent:null,status:'Просчёт',windowTypes:rows}];
+ const next={...database,orders};commitDatabase(next,{preserveJournal:true});database=next;renderOrders();return id;
+}
 function otChatOrderKey(n){
  return n.trim().toLocaleLowerCase('ru').replace(/\s*—\s*\d+\s*окна?$/iu,'').replace(/\s+/g,'');
 }
@@ -11456,7 +11490,8 @@ multiAIExportButton.onclick=()=>{try{
  const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
  }catch(e){alert('Экспорт: '+e.message);}};
 const chatImportButton=$('ot-orders-import');
-chatImportButton.onclick=()=>{
+chatImportButton.onclick=()=>otOpenChatImport();
+function otOpenChatImport(initialRaw='',preferredId=null){
  document.querySelectorAll('#orders-screen details[name="ot-order-tools"][open]').forEach(node=>node.open=false);
  const d=document.createElement('dialog');d.className='oc-picker';d.id='ot-chat-import';
  const add=(parent,tag,text='',cls='')=>{
@@ -11471,24 +11506,25 @@ chatImportButton.onclick=()=>{
  const body=add(d,'div','','ci-body');
  const status=add(body,'p','','ci-status');status.setAttribute('role','status');
  const preview=add(body,'div');
+ const destination=add(body,'div','','ci-destination');destination.hidden=true;
  const picker=add(body,'label','','ci-picker');
  const fileText=add(picker,'span','Выбрать файл JSON');
  const file=add(picker,'input');file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','Выбрать файл JSON');
  const inputs=add(body,'details');inputs.open=true;
  const sourceLabel=add(inputs,'summary','Вставить JSON вручную');
- const rawInput=add(inputs,'textarea');rawInput.rows=4;rawInput.placeholder='Вставьте сюда расчёт из чата';rawInput.spellcheck=false;
+ const rawInput=add(inputs,'textarea');rawInput.rows=4;rawInput.placeholder='Вставьте замеры или расчёт из чата';rawInput.spellcheck=false;
  rawInput.setAttribute('aria-label','JSON расчёта заказа');
  const footer=add(d,'footer');
  const verify=add(footer,'button','Проверить расчёт');
  const apply=add(footer,'button','Добавить проверенные заказы');
  const money=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
- let revision=0,checked=null;
+ let revision=0,checked=null,targetSelect=null,newName=null;
  function reset(message='',error=false){
   revision++;checked=null;
   apply.disabled=apply.hidden=true;
   verify.hidden=false;verify.disabled=!rawInput.value.trim();
   status.textContent=message;status.classList.toggle('ci-error',error);
-  preview.replaceChildren();
+  preview.replaceChildren();destination.replaceChildren();destination.hidden=true;targetSelect=null;newName=null;
   fileText.textContent='Выбрать файл JSON';
   sourceLabel.textContent='Вставить JSON вручную';
  }
@@ -11543,25 +11579,44 @@ chatImportButton.onclick=()=>{
   if(f.vat)metric(card,'НДС',f.vat);
   metric(card,'Прибыль',f.profit,true);
  }
+ function destinationPicker(batch){
+  const measurement=!!batch.measurements;
+  if(!measurement&&(batch.fullReview||batch.orders.length!==1))return;
+  const candidates=database.orders.filter(o=>measurement?!o.archived&&window.otCalculationCard.editable(o)&&!otClosedOrderInPath(o.id,new Map(database.orders.map(x=>[String(x.id),x]))):otChatEmptyDraft(database,o)&&otChatOrderKey(o.name)===otChatOrderKey(batch.orders[0].name));
+  if(!measurement&&!candidates.length)return;
+  destination.hidden=false;
+  const label=add(destination,'label','Куда импортировать');
+  targetSelect=add(label,'select');targetSelect.setAttribute('aria-label','Назначение импорта');
+  targetSelect.add(new Option('Создать новый заказ',''));
+  for(const o of candidates)targetSelect.add(new Option(o.name+' · '+o.status,String(o.id)));
+  if(preferredId!=null&&candidates.some(o=>String(o.id)===String(preferredId)))targetSelect.value=String(preferredId);
+  if(measurement){newName=add(destination,'input');newName.placeholder='Название нового заказа';newName.setAttribute('aria-label','Название нового заказа');newName.hidden=!!targetSelect.value;}
+  else add(destination,'p','Можно заполнить только пустой одноимённый черновик без операций и подпроектов.');
+  targetSelect.onchange=()=>{if(newName)newName.hidden=!!targetSelect.value;};
+ }
  function check(){
   reset();
   try{
-   const raw=rawInput.value.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');
-   if(raw.length>2000000)throw Error('Пакет слишком большой');
-   const parsed=JSON.parse(raw);
+   const input=window.OtMultiAI.classifyImport(rawInput.value);
+   const parsed=input.value;
    let batch;
-   if(parsed?.['формат']==='otkos31.private.review-snapshot'){
-    batch={fullReview:window.OtFullReviewImport.preview(parsed)};
-    showReview(batch.fullReview);
+   if(input.kind==='measurements'){
+    const measurements=window.OtOrderShared.previewMeasurements(input.text);
+    if(measurements.rows.some(row=>Number(row[3])>1000||row.slice(0,2).some(n=>Number(n)>3000)))throw Error('До 1000 окон одного типа. Стороны свыше 3000 мм добавляйте через конструктор.');
+    batch={measurements};const card=add(preview,'article');add(card,'h4','Замеры · '+measurements.count+' шт.');add(card,'p',measurements.meters.toFixed(2)+' п.м. · '+measurements.area.toFixed(4)+' м²');
+    for(const [h,w,left,count,right=left,top=left] of measurements.rows)add(card,'p',h+' × '+w+' мм · '+count+' шт. · '+[left,right,top].join(' / ')+' мм');
+   }else if(parsed?.['формат']==='otkos31.private.review-snapshot'){
+    batch={fullReview:window.OtFullReviewImport.preview(parsed)};showReview(batch.fullReview);
    }else{
     batch=parsed?.format==='otkos31-ai-exchange'
      ?window.OtMultiAI.inspect(parsed.intent==='calculation-context'?window.OtMultiAI.draftFromContext(parsed,window.OtOrderPlanning.previewChatOrders):parsed,window.OtOrderPlanning.previewChatOrders)
      :window.OtOrderPlanning.previewChatOrders(parsed);
     batch.orders.forEach(showOrder);
    }
+   destinationPicker(batch);
    checked={batch,raw:rawInput.value,base:database};
-   status.textContent='Проверено · '+(batch.fullReview?'Только план':'Заказов — '+batch.orders.length);
-   add(preview,'p',batch.fullReview?'Создадим один черновик с исходным расчётом. КП останется без согласования.':'Создадим черновики без согласования КП и финансовых операций. Существующие заказы не изменятся.');
+   status.textContent='Проверено · '+(batch.measurements?'Замеры':batch.fullReview?'Только план':'Заказов — '+batch.orders.length);
+   add(preview,'p',batch.measurements?'Замеры будут добавлены после подтверждения. Журнал не изменится.':batch.fullReview?'Создадим один черновик с исходным расчётом. КП останется без согласования.':'Создадим черновики без согласования КП и финансовых операций. Существующие заказы не изменятся, кроме явно выбранного пустого черновика.');
    sourceLabel.textContent='Исходный JSON';
    if(file.files[0])sourceLabel.textContent+=' · '+file.files[0].name;
    fileText.textContent='Выбрать другой файл';
@@ -11570,7 +11625,7 @@ chatImportButton.onclick=()=>{
    body.scrollTop=0;
   }catch(e){fail(e instanceof SyntaxError?'Ошибка JSON. Проверьте содержимое файла или вставленный текст.':e.message);}
  }
- reset('Выберите файл для автоматической проверки или вставьте расчёт из чата.');
+ reset('Выберите файл или вставьте замеры либо полный расчёт из чата.');
  rawInput.oninput=()=>{file.value='';reset();};
  verify.onclick=check;
  file.onchange=async()=>{
@@ -11591,6 +11646,10 @@ chatImportButton.onclick=()=>{
   apply.disabled=true;
   try{
    if(window.otStorage.getItem(KEY)!==expectedPrimary)throw Error('База изменилась в другой вкладке. Перезагрузите страницу.');
+   if(batch.measurements||targetSelect?.value){
+    const id=batch.measurements?otApplyChatMeasurements(batch.measurements,targetSelect?.value,newName?.value||''):otFillChatDraft(batch,targetSelect.value);
+    if(id){d.close();openOrderCard(id);}else apply.disabled=false;return;
+   }
    if(batch.fullReview){
     const result=window.OtFullReviewImport.apply(database,batch.fullReview);
     if(!result.alreadyImported){commitDatabase(result.database,{preserveJournal:true});database=result.database;renderOrders();}
@@ -11602,7 +11661,8 @@ chatImportButton.onclick=()=>{
   }catch(e){fail(e.message);}
  };
  d.onclose=()=>d.remove();document.body.append(d);d.showModal();
-};
+ if(initialRaw){rawInput.value=initialRaw;check();}
+}
 function otProjectSeason(month){return month===11||month<2?'winter':month<5?'spring':month<8?'summer':'autumn';}
 const otSeasonImages={"winter":"UklGRvACAABXRUJQVlA4WAoAAAAQAAAANwAAJAAAQUxQSJEBAAARZ6CgbRsWl8LdiYgA58fb7laQbG2bIUl/qrGLqLbt7rFt27Zt28jd2GbGqqxdM/7476oRhRuI6P8EQGY/MNIhrTRclIeM1AUSLqT8/josPZiy3mP46GOKmHE2qXBbKh423b8zHQLkGmzRHJNr9IrY3RVwAI8YY9yvV94bIzuDyUsr5kUQx6+98YtuwMhZhLwT4Re0vfvBRyWKNGqf/VbiH0MnECHvr6UB/BfRR45Oj6JnPkPnG12P0jJ5HkWUpoLumaV13mtS6CYaX67QAmCF7Be59j4LTK1ac8+2uTESJQ8c0PdvnyDjAgeEaLxXonVXCRRNA+MHREx16Ixp+kPJ5yDtANJzn6HjRen6+zFYEvxNH/7maJxDEWvf0ksfz98T6qM1MiaTO3ry4al8Y9050aumjWxM4nJlfy7cp+1w5kQg5I4MeK390pqDRC21k8bU1msM2f8R/wkDUhzZiJP/pozfpe0MUv5SPjFSx6QDaey30jEWspTX8VTxeeMPXlg03sdTwcf9fo/Ke7ZwvM8YBABWUDggOAEAANAIAJ0BKjgAJQA+3WapUCilI6KoFVxxEBuJYwDRKP9cAjgQjeso49rLtBBZbJ5+6ZIohglY9XLTMVu74mNc+qJvtj588pZ7QugX/LCFWsAA/v2Zgtv3+3+yYul/9hdTrOQvmj1b3Mq9NjGNAwmjg+AFeQss2s+CncEL32JumknEPZTqmB6CEIuXjRTRGgR6XNOdGSzjWgXHR0Ok77t43eka8m8UhSv6XD//9B+wjp99wIaqzaPK+llSKxNg4jaIQQkuHv9Js3Rud6k9+QGH4FRWeFTIfT9Tf/3a/h417f0wmWh0KseBafs86vKyyycXTnbzOV+4yHUSPuMz375TjqG/Keyifm3vUfugIqRj7oIYEmcjS24GIrlnndH/0r5rJfi1SzDgIW/GP/nwiCjHxg/ItIBsr0AAAA==","spring":"UklGRn4CAABXRUJQVlA4WAoAAAAQAAAANwAAJAAAQUxQSPoAAAARZ6CgbRsWl8LbjYhAufVVmzwB5bZtVavw8+yzdKHRXCLVneTaNbm7J/cKyZK7N+ex/9X7OOfeQUT/J4CYyWRywDFxHTHx3WNgAAjrewMKknUN+8DphK43AJjRkBC4DvSQopROi3UwWWnRVbyDpZcCYg8AeX8k+0CM1wq8hq4D+8cAIrx6AOs/gbiCEgijvF2Jx7uXOLxkX5BrsWhH0CVQPqvbIuEHZ90mofrhhEi6CK4tUT+siKSk5fEXOB3+DKxbAiL1duInldYDeF3JFFFpYoOVTp97z1mk2aP6kCLNyS6RRbrrLTLYSAZVtonWiAllmfjHOa6J+ioNVlA4IF4BAACQCACdASo4ACUAPt1eq06opKQiLVZqSRAbiWoAxAGq9ufuAN4r9EDpSwO0hAdsKFPYFiSJKGLe5vxiASaEsNzcnWhKwngHtcKHyO2qQAD++QsOdGX7dPZEWOr+HfLuYZnIlI7rTg4SJf1IPlxA7GC06ST+dEkGd4LW+CV5A84/sblGQH/gSbSsUvmVrH71QY6ZKV/r3ptwXair/khO8Kx41ni8E1SD/RsaABkuwny52qDznTHqdJqkWVCD3rie8DYR5eNl8n///0BuGl4K+RfL7XuGS7zeCrVK99mJDPBj6pDuFb9lzoayxCXU83dI7eFGNbyu7q0iJ+3W8oE2J0XzSKg6grVJb0/oly3Fhxjc3DISygj1iMn2BTQDygPIZj6jZZlO0dD1PsJMS5rsZznYW5roZSrl3mKGv/fAc0Fvhg39htB6VBHZdErjv+CrHFX8z6xCe4Wn8WWzAAAAAA==","summer":"UklGRkACAABXRUJQVlA4WAoAAAAQAAAANwAAJAAAQUxQSPUAAAARZ6CgbRs2VATdvxER4H4eP7faAVXb/vPP5/vbCfzY51WrmdVIZtovDc1sVjSq9z0CnNV///edc0T/J0BQv/HIuMz796JQ2LzDd5d1sVAxDa8uu+5gcg8s4M6KiAbjUD2rsBELuV0Pyj0kziOo3jj8oVh9gauDGqjBEBm2zCy07NjzHMB/pHY9QC6oWSillkJkjnqIkT1qNwT8S2pIIfuMrkNkxDIlgua+MAnk7xPnESSpJTxsGNPTROkNtBML7o8YQNcqQnKvgIdY6PTdfnTfr7iy8Zv3jLPqUHg/6Fo3+v6tU8mn+uVr861NsXyyX1YQKPmXAgBWUDggJAEAANAHAJ0BKjgAJQA+3WaqTyilpCIquAoBEBuJaABo4OrGp5ugyvtqcvj4gGZ8PzdgVjmKu6Cphv/0J9V3Xokb41aGd3gx6rOwAP762NBDhoWGfHJ58o6FC7sqvWKSpqqebHQtjbVoAOgW/1R1vP+5ugPs+vYJJywf4YuYm9buzYX+Lyr+oa8hox1NlTo4qwCKPsUlqYGeNYLX7wOOdRLEA2g9avHOcebTeaz+xEEyyDnHC4UnB3Xsdj+PB/WA+GiSx2f/QfTksjgxDJIYy9thlD9MrWyUrowBeb1iRnCQm0WP60BoLHpGTBp69UVtYyuhYGkrGbFPZKkhx/6dMfPoPmcL/X9rq9Wf/uLqgfWOoIxVwb8DZh0ZqrXmoQKqHysXk4AAAAA=","autumn":"UklGRo4CAABXRUJQVlA4WAoAAAAQAAAANwAAJAAAQUxQSP0AAAARZ6CgbRs2VAhnfxERiLzif3RGA8q2bcuT59NtDadOGsnJk4Rb4iC5uzv8ACe5V3dt8+3+V9/H885zRP8ngP6//iumxIexlrB8N4BaLUGHXwCgJ2gfRtXgEpsy0cjtmLOKlZvlhX+hsuwFnmLKixn0QwAKq/w3ftZPYUNdDIDOojAAS9BgauX5AZxFGQovAP4d8SMCfzLvRQD1EmtLpJP3JjBK7O44b0zmUc9AhGMj4WdOl1iIA1VkCuxGgbyIyfZyHMDfkMLrOfqLA9DVW+C3hIRdjghG81R7rCyfEumvk+0KVeiU0A4it0SJlojaKJm+pJQmw21Lhl1NRs4LAFZQOCBqAQAA8AkAnQEqOAAlAD7dYqdOKKWjoi1ZmkkQG4lsAMm3uKtfpfCZlw9pbsb3jn/NYIAxXlf+7mDaWyOHzmdMgNpWSiHs+xLaP3JN389qZleRDcIpkuemyY45AADvGPxjP/UVFQN7ZpjWGYUI8L4jE6JlW6neAnBrMGTEBFAChcPcrtqX25XQxPtmuxXzGIxLLJACyajeWHyGw6ZiyfB8YTNyhHZjLtfDa8F4jNAvviKmh2GuGqJPqG56RlbfBiQGc/gPTD9xujlatLpDuyBA9YsUi6yUCMVgs8YkBQxX/2HDzqQGhzMfIy6fgIfmBq9bTVOLbfha68w51ObkrgGSpdTb0NES1uKGo09SJzqZIW17sCBTbWrgTtHKZdt9yiv7aLo+Xz8BgI+PT/dviPH2N8SkzLGdN6p9R59HhHd/Eq2E4P+Mm+AcYQIXPAiZ+m+UzCiU1IoP0dcphDd0Fr+f+CVvGz6y2CN+yW/SgAA="};
 function otRefreshProjectFab(){const button=document.getElementById('ot-project-fab');const season=otProjectSeason(new Date().getMonth());button.dataset.season=season;const img=document.createElement('img');img.alt='';img.src='data:image/webp;base64,'+otSeasonImages[season];img.style.cssText='width:80px;height:80px;object-fit:contain;pointer-events:none';button.replaceChildren(img);}
@@ -14272,6 +14332,11 @@ dialog.ot-window-editor .wm-type>details.wm-meta[open]>label{margin-top:7px}
 #ot-chat-import footer{border-top:1px solid #393939}
 #ot-chat-import footer button{margin:0!important;border:none;border-radius:10px;background:#e6ad55;color:#1b1710;font-size:15px!important;font-weight:650}
 #ot-chat-import footer button:disabled{background:#393939;color:#bcbcbc;opacity:1;cursor:default}
+</style>
+<style id="ot-chat-import-destination-style">
+#ot-chat-import .ci-destination{margin:8px 0;padding:10px;border:1px solid #484848;border-radius:10px}
+#ot-chat-import .ci-destination label{display:block;color:#f0c687}
+#ot-chat-import .ci-destination :is(select,input:not([type=file])){position:static;inset:auto;opacity:1;display:block;box-sizing:border-box;width:100%;min-height:48px;margin:6px 0;padding:8px;border:1px solid #666;background:#191919;color:#f4f4f3;border-radius:8px}
 </style>
 <style>
 #ot-order-card #oc-calculation-overview [data-oc-route="pricing"]{display:block;width:100%;margin:10px 0;padding:12px 14px;text-align:left;background:#232521;border:1px solid #827253;border-radius:12px}

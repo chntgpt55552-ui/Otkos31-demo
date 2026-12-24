@@ -96,3 +96,39 @@ test('measurement upload requires confirmation, respects individual depths and i
  expect(after.orders[0].windowTypes[0].parts.map(p=>p.depth)).toEqual([200,250,300]);
  expect(after.journal).toEqual(before.journal);
 });
+
+test('full AI calculation from the measurements dialogue fills an explicitly chosen empty draft once',async({page})=>{
+ await page.setViewportSize({width:390,height:720});
+ await page.addInitScript(()=>localStorage.setItem('otkos31_orders_alzex_one_journal_v1',JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[{id:'empty',name:'Учебный импорт',parent:null,status:'Просчёт',comment:'Сохранить заметку'}],journal:[]})));
+ await page.goto('http://127.0.0.1:8080/');
+ await page.locator('[data-orders-open="empty"]').click();
+ const before=await snapshot(page);
+ await page.locator('#oc-add-window').click();
+ await page.getByRole('button',{name:'Вставить замеры из чата',exact:true}).click();
+ const measure=page.getByRole('dialog',{name:'Импорт замеров',exact:true});
+ const packet={format:'otkos31-ai-exchange',version:1,intent:'import-draft',payload:{version:1,data:[{name:'Учебный импорт',w:[[1200,1000,200,2]],sills:[['Учебный','Эконом',1000,300,1]],cost:[['Панель','шт.',1,500]],simple:[['Откосы','п.м.',6.8,1000]],extended:[],mode:'Простое',fee:0,vat:0,paid:0,format:2000}],cat:[]}};
+ await measure.getByLabel('Файл замеров JSON').setInputFiles(jsonFile(packet));
+ const dialog=page.getByRole('dialog',{name:'Импорт заказов из чата'});
+ await expect(dialog).toBeVisible();await expect(measure).toHaveCount(0);
+ await expect(dialog.getByLabel('Назначение импорта')).toHaveValue('empty');
+ await expect(dialog.getByRole('status')).toContainText('Проверено');
+ expect(await snapshot(page)).toEqual(before);
+ page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:'Добавить проверенные заказы'}).click();
+ await expect(dialog).toHaveCount(0);const after=await snapshot(page);
+ expect(after.orders).toHaveLength(1);expect(after.orders[0]).toMatchObject({id:'empty',name:'Учебный импорт',comment:'Сохранить заметку',quoteVersionsV1:[]});
+ expect(after.orders[0].windowTypes[0].count).toBe(2);expect(after.orders[0].importedSillsV1).toHaveLength(1);expect(after.journal).toEqual(before.journal);
+});
+
+test('global import recognizes measurements and creates no duplicate named draft',async({page})=>{
+ await page.setViewportSize({width:390,height:720});
+ await page.goto('http://127.0.0.1:8080/');
+ await page.getByRole('button',{name:'Импорт заказов из чата',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Импорт заказов из чата'}),raw=dialog.getByLabel('JSON расчёта заказа');
+ await raw.fill('1200×1000×200×2');await dialog.getByRole('button',{name:'Проверить расчёт'}).click();
+ await expect(dialog.getByRole('status')).toContainText('Проверено · Замеры');
+ await dialog.getByLabel('Назначение импорта').selectOption('');
+ await dialog.getByLabel('Название нового заказа').fill('Учебный глобальный импорт');
+ const before=await snapshot(page);page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:'Добавить проверенные заказы'}).click();
+ await expect(dialog).toHaveCount(0);const after=await snapshot(page);expect(after.orders).toHaveLength(before.orders.length+1);expect(after.journal).toEqual(before.journal);
+ expect(after.orders.find(o=>o.name==='Учебный глобальный импорт').windowTypes[0].count).toBe(2);
+});

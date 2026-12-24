@@ -5,6 +5,15 @@ const FORMAT='otkos31-ai-exchange',VERSION=1,MAX=2000000;
 function plain(x){return x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;}
 function parse(raw){if(typeof raw!=='string'||raw.length>MAX)throw Error('Размер пакета превышен');let obj;try{obj=JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));}catch{throw Error('Некорректный JSON');}return obj;}
 function keys(o,allowed){if(!plain(o)||Object.keys(o).some(k=>!allowed.includes(k)))throw Error('Неподдерживаемая структура пакета');}
+// Determine the route, not validity: each format still uses its original validator.
+function classifyImport(raw){
+ if(typeof raw!=='string'||raw.length>MAX)throw Error('Размер пакета превышен');
+ const text=raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');
+ if(!text.startsWith('{')&&!text.startsWith('['))return {kind:'measurements',text};
+ let value;try{value=JSON.parse(text);}catch{throw Error('Ошибка JSON. Проверьте содержимое файла или вставленный текст.');}
+ if(value?.format===FORMAT||value?.['формат']==='otkos31.private.review-snapshot'||(value?.version!==undefined&&Object.hasOwn(value,'data')))return {kind:'calculation',text,value};
+ return {kind:'measurements',text,value};
+}
 function inspect(input,preview){
  const obj=typeof input==='string'?parse(input):input;
  keys(obj,['format','version','intent','payload']);
@@ -65,5 +74,5 @@ function draftFromContext(context,preview){
  inspect(result,preview); // Mandatory real-core validation before presenting a transferable draft.
  return result;
 }
-return Object.freeze({FORMAT,VERSION,inspect,makeImport,exportOrder,draftFromContext});
+return Object.freeze({FORMAT,VERSION,classifyImport,inspect,makeImport,exportOrder,draftFromContext});
 });
