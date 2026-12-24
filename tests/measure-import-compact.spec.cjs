@@ -101,6 +101,9 @@ test('full AI calculation from the measurements dialogue fills an explicitly cho
  await page.setViewportSize({width:390,height:720});
  await page.addInitScript(()=>localStorage.setItem('otkos31_orders_alzex_one_journal_v1',JSON.stringify({schemaVersion:1,devProjectsV1:true,orders:[{id:'empty',name:'Учебный импорт',parent:null,status:'Просчёт',comment:'Сохранить заметку'}],journal:[]})));
  await page.goto('http://127.0.0.1:8080/');
+ // New drafts are intentionally excluded by the default 'В работе' filter.
+ await page.locator('[data-quick-status=measure]').click();
+ await expect(page.locator('[data-orders-open="empty"]')).toBeVisible();
  await page.locator('[data-orders-open="empty"]').click();
  const before=await snapshot(page);
  await page.locator('#oc-add-window').click();
@@ -137,7 +140,8 @@ test('measurement replay across both import routes after reload is rejected with
  const {dialog,raw,check,apply}=await start(page,390);
  await raw.fill('1400×1200×250×2');await check.click();await apply.click();await expect(dialog).toHaveCount(0);
  const saved=await snapshot(page);expect(saved.orders[0].windowTypes[0].count).toBe(2);
- await page.reload();
+ await page.goto('http://127.0.0.1:8080/');
+ expect(await snapshot(page)).toEqual(saved);
  await page.locator('#ot-module-nav [data-module=orders]').click();
  await page.locator('details.ot-create-menu').evaluate(el=>{el.open=true;});
  await page.getByRole('button',{name:'Импорт заказов из чата',exact:true}).click();
