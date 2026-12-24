@@ -599,7 +599,78 @@ dialog.ot-first-window .ok-fold{margin:0;border:0;border-bottom:1px solid #30303
 dialog.ot-first-window .ok-fold>summary{display:flex;align-items:center;gap:8px;justify-content:space-between;color:#efefef;padding:0 4px;list-style:none}
 dialog.ot-first-window .ok-fold>summary::after{content:'';flex:none;border:solid #e6ad55;border-width:0 1.5px 1.5px 0;width:7px;height:7px;transform:rotate(45deg);margin:0 5px 4px}
 dialog.ot-first-window .ok-fold[open]>summary::after{transform:rotate(225deg);margin-top:8px}
-</style></head><body><div id="ot-release-label"><span></span><button id="ot-test-build" type="button" hidden></button><button id="ot-update-button" type="button" aria-label="Обновить приложение">↻</button></div><div class="az-on" id="orders-screen"><div class="az-body"><div class="ot-original-header">
+</style><style>
+/* DEV-006 · linked project and journal branches, both order shells. */
+#orders-screen #orders-tree{--branch-link:#f0bb6b;--branch-line:#41454c;--branch-ink:#f4f4f5;--branch-muted:#bcc0c8;--branch-tint:#342f26}
+html[data-ot-theme=light] #orders-screen #orders-tree{--branch-link:#184ea6;--branch-line:#d8e0ec;--branch-ink:#142138;--branch-muted:#53637d;--branch-tint:#e8f0fd}
+#orders-screen #orders-tree .az-project-head{padding-left:calc(6px + 6px * var(--ot-level))}
+#orders-screen #orders-tree .ot-tree-tools{display:grid;grid-template-rows:48px 48px;flex:none;align-items:center;justify-items:stretch;width:56px}
+#orders-screen #orders-tree .ot-tree-tools [data-orders-finance]{color:var(--branch-muted);font:500 12px/1.2 system-ui;min-width:48px;padding:0}
+#orders-screen #orders-tree .ot-tx-arrow,
+#orders-screen #orders-tree .ot-tree-left{color:var(--branch-link);font-size:23px;min-width:48px;min-height:48px;padding:0}
+#orders-screen #orders-tree .ot-tx-arrow[aria-expanded=true],
+#orders-screen #orders-tree .ot-tree-left[aria-expanded=true]{border-radius:11px;background:var(--branch-tint)}
+#orders-screen #orders-tree .ot-tree-unit{display:flex;align-items:center;gap:4px;padding-left:14px;border-top:1px solid var(--branch-line)}
+#orders-screen #orders-tree [data-tree-unit]{flex:1;min-width:0;text-align:left;background:none;color:var(--branch-ink);padding:9px 5px;font:600 14px/1.35 system-ui}
+#orders-screen #orders-tree .ot-tree-preview{color:var(--branch-ink);margin:0 6px 6px;border:1px solid var(--branch-line);border-radius:12px;padding:6px;min-width:0;font:400 14px/1.35 system-ui;text-align:left}
+#orders-screen #orders-tree .ot-tree-label{font-weight:600;margin:6px 2px;color:var(--branch-link)}
+#orders-screen #orders-tree .ot-tree-warning,
+#orders-screen #orders-tree .ot-tree-preview small,
+#orders-screen #orders-tree .ot-tree-unit small{display:block;font:400 12px/1.38 system-ui;color:var(--branch-muted);padding:3px 1px}
+#orders-screen #orders-tree .ot-tree-preview button,
+#orders-screen #orders-tree .ot-tree-unit button,
+#orders-screen #orders-tree .ot-group-return button{min-width:48px;min-height:48px;white-space:normal;overflow-wrap:anywhere;cursor:pointer;border:none;margin:0}
+#orders-screen #orders-tree .ot-tree-filter{display:grid;grid-template-columns:minmax(48px,.64fr) 1fr 1.2fr;gap:2px;margin:6px 0}
+#orders-screen #orders-tree .ot-tree-filter button,
+#orders-screen #orders-tree .ot-group-return button{background:transparent;color:var(--branch-muted);font:500 12px/1.25 system-ui;padding:3px 1px;border-radius:10px}
+#orders-screen #orders-tree .ot-tree-filter button[aria-pressed=true],
+#orders-screen #orders-tree .ot-group-return button{background:var(--branch-tint);color:var(--branch-link)}
+#orders-screen #orders-tree .ot-tree-preview summary{display:flex;gap:5px;align-items:center;flex-wrap:wrap;list-style:none;padding:6px 1px;min-height:48px;cursor:pointer;border-top:1px solid var(--branch-line);overflow-wrap:anywhere}
+#orders-screen #orders-tree .ot-tree-preview summary::-webkit-details-marker{display:none}
+#orders-screen #orders-tree .ot-tree-preview summary:before{margin-right:4px;content:'▸';color:var(--branch-link)}
+#orders-screen #orders-tree .ot-tree-preview details[open]>summary:before{margin-right:4px;content:'▾'}
+#orders-screen #orders-tree .ot-tree-preview summary span{margin-left:auto;max-width:100%;overflow-wrap:anywhere;text-align:right;font-size:12px;color:var(--branch-muted)}
+#orders-screen #orders-tree .tree-body{padding-left:7px;border-left:1px solid var(--branch-line)}
+#orders-screen #orders-tree .ot-tree-preview button.transaction{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:center;gap:4px;padding:9px 4px;background:none;color:var(--branch-ink);text-align:left;width:100%;border-top:1px solid var(--branch-line);font:400 13px/1.3 system-ui}
+#orders-screen #orders-tree .ot-tree-preview button.transaction>span:first-child{grid-column:1/-1}
+#orders-screen #orders-tree .ot-tree-preview button.transaction>strong{justify-self:end;min-width:0;overflow-wrap:anywhere}
+#orders-screen #orders-tree .ot-window-work button.transaction>span:first-child{grid-column:1}
+#orders-screen #orders-tree .ot-tree-preview .value-pill{color:var(--branch-link);font-size:12px}
+#orders-screen #orders-tree .ot-tree-preview .value-pill.green{color:var(--branch-muted)}
+#orders-screen #orders-tree .ot-group-return{display:flex;align-items:center;justify-content:space-between;font:500 13px system-ui}
+#orders-screen #orders-tree .ot-group-return button{padding-inline:10px}
+#orders-screen #ot-site-orders #orders-tree .ot-tree-tools{width:48px}
+#orders-screen #ot-site-orders #orders-tree .ot-tree-tools [data-orders-finance]{font-size:11px;grid-area:auto}
+#orders-screen #ot-site-orders #orders-tree .ot-tree-left{position:absolute;inset:0 auto 0 0;width:48px}
+#orders-screen #ot-site-orders #orders-tree .az-project .az-project{border-left:2px solid var(--branch-line)}
+@media(max-width:865px){
+ #orders-screen #ot-site-orders #orders-tree .az-project-head.ot-has-kids{padding-left:48px!important}
+ #orders-screen #ot-site-orders #orders-tree .az-project-head .ot-site-name{border:none;padding:0}
+ #orders-screen #ot-site-orders #orders-tree .ot-tree-tools{grid-area:journal}
+ #orders-screen #ot-site-orders #orders-tree .az-project-head{margin-left:calc(4px * var(--ot-level))}
+}
+@media(min-width:866px){
+ #orders-screen #ot-site-orders #orders-tree .ot-tree-left+.az-project-title{margin-left:48px}
+ #orders-screen #ot-site-orders #orders-tree .ot-tree-left+.az-project-title .ot-site-name{padding-left:4px}
+}
+#orders-screen #orders-tree [data-orders-tree],#orders-screen #orders-tree [data-orders-finance]{width:100%;border:0}
+#orders-screen #ot-site-orders #orders-tree [data-archive-order]{display:none!important}
+#orders-screen #orders-tree .ot-tree-unit .ot-tx-arrow{flex:none}
+#orders-screen #orders-tree .ot-tree-label,#orders-screen #orders-tree .ot-tree-preview small{overflow-wrap:anywhere}
+@media(max-width:520px){
+ #orders-screen:not(.ot-site-list) #orders-tree .az-project-head{
+  display:grid;grid-template-columns:48px minmax(0,1fr) 56px;grid-template-rows:auto auto;
+  padding:4px 2px 4px calc(2px + var(--ot-level) * 3px);gap:0 3px;
+ }
+ #orders-screen:not(.ot-site-list) #orders-tree .ot-tree-left{grid-area:1/1}
+ #orders-screen:not(.ot-site-list) #orders-tree [data-archive-order]{grid-area:2/1;min-width:48px;min-height:48px}
+ #orders-screen:not(.ot-site-list) #orders-tree .az-project-title{grid-area:1/2/3/3}
+ #orders-screen:not(.ot-site-list) #orders-tree .ot-tree-tools{grid-area:1/3/3/4}
+ #orders-screen:not(.ot-site-list) #orders-tree .ot-row-metrics{display:flex;flex-wrap:wrap;column-gap:8px}
+ #orders-screen:not(.ot-site-list) #orders-tree .ot-row-metrics>span{min-width:0}
+}
+</style>
+</head><body><div id="ot-release-label"><span></span><button id="ot-test-build" type="button" hidden></button><button id="ot-update-button" type="button" aria-label="Обновить приложение">↻</button></div><div class="az-on" id="orders-screen"><div class="az-body"><div class="ot-original-header">
   <div class="ot-list-heading">
    <h1 class="ot-original-title">Заказы</h1>
    <span id="ot-orders-counter" class="ot-original-counter" role="status"></span>
@@ -942,7 +1013,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.91';
+window.otVersion = '127-preview31.50.92';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -2413,13 +2484,19 @@ function txSettled(t){return otSettled(t);}
 function normalizeTxFlags(t,checked){if(CASH_KINDS.has(t.kind)){t.paid=checked;t.done=checked}else{t.done=checked;if(WORK_KINDS.has(t.kind))delete t.paid}return t}
 const otDefaultBranches=['Работы','Стоимость работ','Доходы','Оплата заказчика','Зарплата','Начисления зарплаты','Расходы','Выплата зарплаты','Дополнительные расходы','Склад','Основные материалы','Расходники','Прочие списания','Закупка материалов','Возврат материалов','Прочее','Прочие операции'];
 let activeOrder='cottage';let state={tx:[],mode:'tree',open:otDefaultBranches};
-let orderExpansion={},orderFinanceExpansion={},orderCategoryExpansion={};
+let orderExpansion=Object.create(null),orderFinanceExpansion=Object.create(null),orderCategoryExpansion={};
+let otTreeSearch={query:'',branches:new Map()};
+const otBranchUI={filters:Object.create(null),folds:Object.create(null),units:Object.create(null)};
 // UI state is kept separate from the transaction journal.
 const TREE_UI_KEY='otkos31-v22-tree-ui';
 try { const ui=JSON.parse(sessionStorage.getItem(TREE_UI_KEY)||'{}');
   if(ui&&typeof ui==='object'){
-    orderExpansion=ui.projects&&typeof ui.projects==='object'?ui.projects:{};
-    orderFinanceExpansion=ui.finances&&typeof ui.finances==='object'?ui.finances:{};
+    if(ui.projects&&typeof ui.projects==='object')Object.assign(orderExpansion,ui.projects);
+    for(const key of Object.keys(otBranchUI)){
+     const value=ui.branches?.[key];
+     if(value&&typeof value==='object')Object.assign(otBranchUI[key],value);
+    }
+    if(ui.finances&&typeof ui.finances==='object')Object.assign(orderFinanceExpansion,ui.finances);
     orderCategoryExpansion=ui.categories&&typeof ui.categories==='object'?ui.categories:{};
   }
 } catch(_e) {}
@@ -2428,7 +2505,7 @@ for(const labels of Object.values(orderCategoryExpansion)){
  if(labels.includes('Откосы')&&!labels.includes('Стоимость работ'))labels.push('Стоимость работ');
  if(labels.includes('Списание со склада')&&!labels.includes('Прочие списания'))labels.push('Прочие списания');
 }
-function rememberTreeUI(){try{sessionStorage.setItem(TREE_UI_KEY,JSON.stringify({projects:orderExpansion,finances:orderFinanceExpansion,categories:orderCategoryExpansion}));}catch(_e){}}
+function rememberTreeUI(){try{sessionStorage.setItem(TREE_UI_KEY,JSON.stringify({projects:orderExpansion,finances:orderFinanceExpansion,categories:orderCategoryExpansion,branches:otBranchUI}));}catch(_e){}}
 
 let financeMode='fact';let ordersScroll=0;
 function ocReadMap(key){try{const x=JSON.parse(window.otStorage.getItem(key)||'{}');return Object.assign(Object.create(null),x&&typeof x==='object'&&!Array.isArray(x)?x:{});}catch{return Object.create(null);}}
@@ -4435,9 +4512,9 @@ function otMeasureSketch(host,item){
 
 // The Site sketch reads the same allocation slots and exact work links as the
 // stage editor. A displayed number is not an identifier and must never post work.
-function otSiteSketchGallery(measure,order,spec,sills){
+function otSiteSketchGallery(measure,order,spec,sills,ownOnly=false){
  const gallery=otMeasureGallery(measure,order,spec,sills,true);
- const members=otProjectHierarchy(database.orders,order.id,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status));
+ const members=ownOnly?[order]:otProjectHierarchy(database.orders,order.id,o=>!o.archived&&!['Отказ','Отказан','Отказанные'].includes(o.status));
  if(!members.some(o=>String(o.id)===String(order.id)))members.unshift(order);
  const owners=new Map(members.map(o=>[String(o.id),o]));
  const projections=new Map();
@@ -5628,12 +5705,6 @@ function showOrderCard({id}, captureScroll = true){
  // Keep supplier receipts separate from cash settlement. Use the same groups,
  // transaction flags and integer amounts as the journal. Never total unlike groups.
  // Execution already has a badge. Keep independent receipt, payment and progress details.
- const entryDetail=t=>otLedgerStatus(t).replace(/^(?:Не исполнено|Исполнено)(?: · |$)/,'');
- const posted=lines=>lines.map(t=>({
-  key:String(t.id),label:t.name||t.article||t.group,settled:txSettled(t),
-  cents:otLineCents(t),detail:[t.date,(t.qty&&t.unit)?otReceiptQty(t.qty)+' '+t.unit:'',entryDetail(t)].filter(Boolean).join(' · '),
-  edit:String(t.orderId)===String(o.id)&&['payment','expense'].includes(t.kind)&&!t.stageWageIdV1
- }));
  modelForSite.finance={
   gross:(otScaled(2,projectDebt.received)+otScaled(2,projectDebt.customerRefunds))/100,
   refunds:projectDebt.customerRefunds,net:projectDebt.actualMargin,
@@ -5641,9 +5712,7 @@ function showOrderCard({id}, captureScroll = true){
   expenses:(otScaled(2,projectDebt.expensesPaid)-otScaled(2,projectDebt.customerRefunds))/100,
   wages:salaryAccrued,review:debtNeedsReview,
   canPost:!modelForSite.archived&&!otClosedOrderInPath(o.id,new Map(database.orders.map(order=>[String(order.id),order]))),
-  groups:otLedgerGroups(tx).flatMap(section=>section.groups.map(g=>({
-   title:g.label,rows:posted(g.entries)
-  })))
+  groups:otTreeLedgerGroups(tx,o.id)
  };
 
  }catch(error){console.warn("Данные карточки · finance",error.message);delete modelForSite.finance;}
@@ -9193,15 +9262,99 @@ function otInternalOrderTitle(order){
  return database.orders.some(other=>String(other.id)!==String(order.id)&&other.name===order.name)
   ? '№ '+order.id+' · '+name : name;
 }
-function ordersBranch(o,depth=0){const children=database.orders.filter(x=>x.parent===o.id);const showKids=!!orderExpansion[o.id],showFinance=!!orderFinanceExpansion[o.id];const own=database.journal.filter(t=>String(t.orderId)===String(o.id));const received=cashTotalsFor(own).income;return `<div class="az-project"><div class="az-project-head" style="padding-left:${8+Math.min(depth,6)*10}px">${children.length?`<button class="az-side ${showKids?'az-active':''}" data-orders-kids="${o.id}" title="Подпроекты" aria-label="Подпроекты" aria-expanded="${showKids}">${showKids?'▾':'▸'}</button>`:'<span class="az-side ot-empty-tree-slot" aria-hidden="true"></span>'}<button class="az-project-title" data-orders-open="${o.id}"><strong>${escape(otInternalOrderTitle(o))}</strong><small><span class="ot-status-mark" data-status="${escape(o.status)}">${otStatusIcon(o.status)}${escape(o.status)}</span> · ${otOperationsCount(own.length)}</small>${otOrderRowMetrics(own,o)}</button><button class="az-side" data-orders-finance="${o.id}" title="Транзакции" aria-label="Открыть транзакции">→</button></div>${showKids?children.map(x=>ordersBranch(x,depth+1)).join(''):''}${showFinance?`<div class="az-branch-contents">${financePreview(o.id)}</div>`:''}</div>`}
-function financePreview(id){
- const previousTx=state.tx,previousOpen=state.open;
+function ordersBranch(o,depth,children,kids,tx,own,work,canExpand){
+ const id=escape(o.id),name=escape(otInternalOrderTitle(o));
+ const left=canExpand?'<button type="button" class="az-side ot-tree-left '+(kids?'az-active':'')+'" '+
+  (children.length?'data-orders-kids':'data-orders-units')+'="'+id+'" aria-label="'+
+  (children.length?'Подпроекты':'Проёмы')+'" title="Состав проекта" aria-expanded="'+kids+'">'+(kids?'▾':'▸')+'</button>':'';
+ const title='<button type="button" class="az-project-title" data-orders-open="'+id+'"><strong>'+name+'</strong><small>'+
+  '<span class="ot-status-mark" data-status="'+escape(o.status)+'">'+otStatusIcon(o.status)+escape(o.status)+'</span>'+
+  (o.archived?' · Архив':'')+' · '+otOperationsCount(own.length)+'</small>'+otOrderRowMetrics(own,o,work)+'</button>';
+ const tools='<span class="ot-tree-tools"><button type="button" class="az-side ot-tx-arrow '+(tx?'az-active':'')+
+  '" data-orders-tree="'+id+'" aria-label="Транзакции · '+name+'" aria-expanded="'+tx+'">'+(tx?'▾':'→')+'</button>'+
+  '<button type="button" class="az-side" data-orders-finance="'+id+'" aria-label="Открыть транзакции" title="Открыть журнал">Журнал</button></span>';
+ const archive=o.archived?'Восстановить':'Архивировать';
+ return '<div class="az-project-head'+(canExpand?' ot-has-kids':'')+'" data-order-head="'+id+'" style="--ot-level:'+Math.min(depth,5)+'">'+
+  left+title+tools+'<button type="button" class="az-side" data-archive-order="'+id+'" aria-label="'+archive+'" title="'+archive+'">'+(o.archived?'↶':'▣')+'</button></div>';
+}
+// This projection and the Finance tab share the same journal groups, cents
+// and execution flags. Reading a branch never changes activeOrder or state.tx.
+function otTreeLedgerGroups(tx,id){
+ return otLedgerGroups(tx).flatMap(section=>section.groups.map(g=>({
+  section:section.name,title:g.label,rows:g.entries.map(t=>({
+   owner:String(t.orderId),key:String(t.id),label:t.name||t.article||t.group,settled:txSettled(t),
+   cents:otLineCents(t),detail:[t.date,(t.qty&&t.unit)?otReceiptQty(t.qty)+' '+t.unit:'',
+    otLedgerStatus(t).replace(/^(?:Не исполнено|Исполнено)(?: · |$)/,'')].filter(Boolean).join(' · '),
+   edit:String(t.orderId)===String(id)&&['payment','expense'].includes(t.kind)&&!t.stageWageIdV1
+  }))
+ })));
+}
+function otTreeFilter(key,mode){
+ return '<div class="ot-tree-filter" role="group" aria-label="Исполнение">'+
+  ['Все','Исполнено','Не исполнено'].map((label,i)=>{
+   const tab=['all','posted','pending'][i];
+   return '<button type="button" data-tree-filter="'+tab+'" data-branch="'+escape(key)+'" aria-pressed="'+(mode===tab)+'">'+label+'</button>';
+  }).join('')+'</div>';
+}
+function financePreview(o,own,children){
+ const id=String(o.id),key=JSON.stringify([id]),mode=otBranchUI.filters[key]||'all';
+ const rows=own.filter(otTxInPeriod),groups=otTreeLedgerGroups(rows,id);
+ const folds=otBranchUI.folds[key]||{};
+ const html=window.OtOrderSite.siteTransactions({finance:{groups}},mode,folds,true);
+ return '<section class="ot-tree-preview" data-preview-order="'+escape(id)+'" data-branch-key="'+escape(key)+'">'+
+  '<div class="ot-tree-label">Транзакции · '+otOperationsCount(rows.length)+'</div>'+
+  (children.length?'<small>Только этот проект. Сводные операции доступны в журнале с подпроектами.</small>':'')+
+  (rows.length?otTreeFilter(key,mode)+html:'<div class="empty">Нет транзакций за выбранный период</div>')+'</section>';
+}
+// Never apportion the full work price, a shared stage, or an advance to a
+// window. Display only the volume attached by the actual progress model.
+function otTreeWork(models,owner,opening){
+ const linked=[];
+ for(const {model,work} of models){
+  if(String(work.orderId)!==String(owner)||!model||model.blocked)continue;
+  const items=model.items.filter(i=>i.id===opening.id&&i.no===opening.number);
+  if(items.length!==1)continue;
+  const item=items[0];
+  linked.push({id:String(work.id),name:work.name||'Работы',qty:item.qty,unit:work.unit,done:!!item.done});
+ }
+ return linked;
+}
+function otTreeOpenings(o,models){
+ const api=window.OtOrderSite,owner=String(o.id);
  try{
-   state.tx=database.journal.filter(t=>String(t.orderId)===String(id)&&otTxInPeriod(t));
-   state.open=orderCategoryExpansion[id]||otDefaultBranches;
-   const html=projectTransactions(state.tx,id)+(state.tx.length?orderTotalsFooter(state.tx):'');
-   return `<div class="az-preview" data-preview-order="${escape(id)}">${html}</div>`;
- }finally{state.tx=previousTx;state.open=previousOpen}
+  const sills=window.OtOrderPlanning.validateSills((o.importedSillsV1||[]).map(s=>[s.label,s.material,s.length,s.depth,s.count])).map(s=>({...s,orderId:o.id}));
+  const gallery=otSiteSketchGallery(null,o,otProjectSpec(o.id),sills,true);
+  const entries=api.catalogue({gallery}),index=api.indexSketchOpenings(entries);
+  const units=[];
+  let issue=false;
+  for(const entry of entries){
+   if(entry.identityIssue||!entry.instances.length)issue=true;
+   for(const x of entry.instances){
+    if(api.exactSketchOpening(index,owner,x.id)?.entry!==entry){issue=true;continue;}
+    const kit=entry.kitItems.find(k=>k?.id===x.id);
+    const title='№'+String(x.number).padStart(2,'0')+' · '+(entry.title||entry.code);
+    const r=entry.row,dims=entry.sill?[r.length,r.depth]:[r.width,r.height];
+    const caption=[entry.sill?'Подоконник':kit?.sill?'Откосы + подоконник':'Откосы',dims.every(n=>n>0)?dims.join(' × ')+' мм':''].filter(Boolean).join(' · ');
+    const key=JSON.stringify([owner,x.id]),open=otBranchUI.units[owner]===x.id;
+    let body='';
+    if(open){
+     const rows=otTreeWork(models,owner,x),mode=otBranchUI.filters[key]||'all';
+     const visible=rows.filter(t=>mode==='all'||(mode==='posted')===t.done);
+     body='<div class="ot-tree-preview ot-window-work"><div class="ot-tree-label">Работы · №'+x.number+'</div>'+
+      (rows.length?otTreeFilter(key,mode)+(visible.map(t=>'<button type="button" class="transaction" data-tree-unit="'+escape(x.id)+'" data-owner="'+escape(owner)+'" data-tree-progress>'+
+       '<span>'+escape(t.name)+'<small>'+(t.done?'Исполнено':'Не исполнено')+'</small></span><strong>'+escape(otReceiptQty(t.qty)+' '+t.unit)+'</strong></button>').join('')||
+       '<small>Нет работ по выбранному фильтру.</small>'):'<small>Нет работ с точной привязкой к этому проёму.</small>')+'</div>';
+    }
+    units.push({no:x.number,html:'<div class="ot-tree-unit"><button type="button" data-owner="'+escape(owner)+'" data-tree-unit="'+escape(x.id)+'">'+escape(title)+
+     '<small>'+escape(caption)+'</small></button><button type="button" class="az-side ot-tx-arrow" data-owner="'+escape(owner)+'" data-unit-tree="'+escape(x.id)+
+     '" aria-expanded="'+open+'" aria-label="Работы · '+escape(title)+'">'+(open?'▾':'→')+'</button></div>'+body});
+   }
+  }
+  return units.sort((a,b)=>a.no-b.no).map(u=>u.html).join('')+(issue?'<small class="ot-tree-warning">Есть позиции без индивидуальной привязки. Откройте замеры в карточке.</small>':'');
+ }catch(error){
+  console.warn('Состав проёмов:',error.message);
+  return '<small class="ot-tree-warning">Проверьте замеры и комплектацию в карточке.</small>';
+ }
 }
 function otOrderPartyMatches(o,q,d,contains){if(!q)return true;const g=(d.partyGroups||[]).find(g=>g.id===o.customerGroupId);const p=(d.partyProfiles||[]).find(p=>p.id===o.contractPartyId);return [o.counterparty||o.party,g?.name,p?.name].some(v=>contains(v,q))}
 function otStatusMatches(value,filter){return filter==='all'||(filter==='measure'?['Просчёт','Новый замер','Согласование'].includes(value):filter==='orders'?['В работе','Исполнено','Закрыто'].includes(value):value===filter||(filter==='Отказ'&&['Отказанные','Отказан'].includes(value)))}
@@ -9325,13 +9478,44 @@ document.querySelectorAll('#orders-screen [data-finance-mode]').forEach(b=>b.cla
  ?'Факт + план: дополнительно показаны неисполненные платежи и обязательства. Долг заказчиков рассчитывается из начисленных работ, а не суммируется с плановыми платежами. Переводы и складские списания исключены.'
  :'Факт: поступления и расходы — только оплаченные операции. Денежный остаток не является заработанной прибылью. Прогноз не учитывает полную складскую себестоимость.';
  const listWork=otListWorkIndex(database,payments);
- const filteredBranch=(o,depth=0,seen=new Set())=>{if(!visible.has(o.id)||seen.has(o.id)||depth>30)return '';const nextSeen=new Set(seen);nextSeen.add(o.id);const children=view==='projects'?database.orders.filter(x=>x.parent===o.id&&visible.has(x.id)):[];const forced=status!=='all'||!!query||!!month||execution!=='all';const showKids=children.length>0&&(Object.prototype.hasOwnProperty.call(orderExpansion,o.id)?!!orderExpansion[o.id]:forced);const showFinance=!showKids&&!!orderFinanceExpansion[o.id];const own=database.journal.filter(t=>String(t.orderId)===String(o.id));const received=own.filter(t=>t.kind==='payment'&&txSettled(t)).reduce((a,t)=>a+sum(t),0);return `<div class="az-project"><div class="az-project-head" style="padding-left:${8+Math.min(depth,6)*10}px">${children.length?`<button class="az-side ${showKids?'az-active':''}" data-orders-kids="${o.id}" title="Подпроекты" aria-label="Подпроекты" aria-expanded="${showKids}">${showKids?'▾':'▸'}</button>`:'<span class="az-side ot-empty-tree-slot" aria-hidden="true"></span>'}<button class="az-project-title" data-orders-open="${o.id}"><strong>${escape(otInternalOrderTitle(o))}</strong><small><span class="ot-status-mark" data-status="${escape(o.status)}">${otStatusIcon(o.status)}${escape(o.status)}</span>${o.archived?" · Архив":""} · ${otOperationsCount(own.length)}</small>${otOrderRowMetrics(own,o,listWork.get(String(o.id))??[])}</button><button class="az-side" data-orders-finance="${o.id}" title="Транзакции" aria-label="Открыть транзакции">→</button><button class="az-side" data-archive-order="${escape(o.id)}" aria-label="${o.archived?'Восстановить':'Архивировать'}" title="${o.archived?'Восстановить':'Архивировать'}">${o.archived?'↶':'▣'}</button></div>${depth===0?otListShortcuts(o):''}${showKids?children.map(x=>filteredBranch(x,depth+1,nextSeen)).join(''):''}${showFinance?`<div class="az-branch-contents">${financePreview(o.id)}</div>`:''}</div>`};
+ const allocated=new Set(database.orders.flatMap(o=>(o.windowAllocations||[]).filter(a=>a.quantity>0).map(a=>String(a.projectId))));
+ const byParent=new Map();
+ for(const child of database.orders){
+  if(!visible.has(child.id)||child.parent==null)continue;
+  const key=String(child.parent);
+  if(!byParent.has(key))byParent.set(key,[]);
+  byParent.get(key).push(child);
+ }
+ // A search should reveal a matching child even under a collapsed ancestor.
+ // Temporary changes while searching never replace the normal expansion.
+ if(otTreeSearch.query!==query)otTreeSearch={query,branches:new Map()};
+ const filteredBranch=(o,depth=0,seen=new Set())=>{
+  const id=String(o.id);
+  if(!visible.has(o.id)||seen.has(id)||depth>30)return '';
+  const nextSeen=new Set(seen);nextSeen.add(id);
+  const children=view==='projects'?byParent.get(id)||[]:[];
+  const openings=view==='projects'&&scopedIds.has(id)&&
+   (allocated.has(id)||o.windowTypes?.some(t=>!isCatalogWindowType(t))||o.importedSillsV1?.length||o.openingKitV1?.items?.length);
+  const forced=status!=='all'||!!month||execution!=='all';
+  const fallback=children.length&&forced?'kids':'';
+  const saved=orderFinanceExpansion[id]?'tx':Object.hasOwn(orderExpansion,id)?orderExpansion[id]?'kids':'':fallback;
+  const side=query?(otTreeSearch.branches.get(id)??(children.length?'kids':saved)):saved;
+  const canExpand=!!(children.length||openings),kids=canExpand&&side==='kids',tx=side==='tx';
+  const own=payments.rows(o.id),work=listWork.get(id)||[];
+  let branch='';
+  if(tx)branch=financePreview(o,own,children);
+  if(kids)branch=children.map(x=>filteredBranch(x,depth+1,nextSeen)).join('')+(openings?otTreeOpenings(o,work):'');
+  return '<div class="az-project">'+ordersBranch(o,depth,children,kids,tx,own,work,canExpand)+branch+
+   (depth===0?otListShortcuts(o):'')+'</div>';
+ };
  const groups=Object.create(null);
  if(view==='projects'){$('orders-tree').innerHTML=database.orders.filter(o=>!o.parent&&visible.has(o.id)).map(o=>filteredBranch(o)).join('')||'<div class="az-card az-muted">По выбранным фильтрам объектов нет</div>'}
  else{
   const groupName=o=>view==='categories'?(o.category||'Без категории'):view==='counterparties'?(o.counterparty||'Без контрагента'):view==='installers'?(o.installer||'Без монтажника'):view==='date'?(String(o.date||o.created||'').slice(0,7)||'Без даты'):(o.status||'Без статуса');
   for(const o of shown){const name=groupName(o);(groups[name]??=[]).push(o)}
   $('orders-tree').innerHTML=Object.entries(groups).sort((a,b)=>a[0].localeCompare(b[0],'ru')).map(([name,orders])=>`<div class="az-card ot-view-group"><div class="ot-view-group-title">${escape(name)} <span class="az-muted">${orders.length}</span></div>${orders.map(o=>filteredBranch(o,0)).join('')}</div>`).join('')||'<div class="az-card az-muted">По выбранным фильтрам объектов нет</div>';
+  const viewLabel=$('ot-orders-view').selectedOptions[0]?.textContent||'Группировка';
+  $('orders-tree').insertAdjacentHTML('afterbegin','<div class="ot-group-return"><span>'+escape(viewLabel)+'</span><button type="button" data-orders-view-reset>К дереву проектов</button></div>');
  }
 
 
@@ -11980,27 +12164,82 @@ const next={...database,journal:[...updated,...result.entries]};
  read:()=>window.otAccountStore(window.otStorage,window.otStockJournal()).read(),
  change:(action,entry)=>window.otAccountStore(window.otStorage,window.otStockJournal()).change(action,entry),
  report:(scope)=>{const journal=window.otStockJournal(),records=window.otAccountStore(window.otStorage,journal).read(),report=window.otAccountTreeReport(journal,records);return {tree:window.otFinanceAccountTree(records,scope,report.balances),issues:report.issues,unknown:report.unknown};}
-};window.otRenderOrders=renderOrders;window.otRenderFinance=()=>{state.tx=database.journal.filter(t=>String(t.orderId)===String(activeOrder)&&window.otTxInPeriod(t));render();};renderOrders();render();$('az-app').classList.remove('az-on');document.getElementById('orders-screen').hidden=false;document.getElementById('orders-screen').addEventListener('click',e=>{const b=e.target.closest('[data-orders-kids],[data-orders-finance],[data-orders-open]');if(!b)return;if(b.dataset.ordersKids){const k=b.dataset.ordersKids;orderExpansion[k]=b.textContent.trim()!=='▾';if(orderExpansion[k])orderFinanceExpansion[k]=false;rememberTreeUI();const y=window.scrollY;renderOrders();window.scrollTo(0,y)}else if(b.dataset.ordersFinance){loadOrder(b.dataset.ordersFinance,'orders','finance')}else if(b.dataset.ordersOpen)openOrderCard(b.dataset.ordersOpen)});
-document.getElementById('orders-screen').addEventListener('change',e=>{
- const box=e.target.closest('.az-preview [data-check]');if(!box)return;
- const row=box.closest('[data-preview-order]');if(!row)return;
- const t=database.journal.find(t=>String(t.id)===String(box.dataset.check)&&String(t.orderId)===String(row.dataset.previewOrder));
- return otToggleJournalRow(box,t,true);
-});
-document.getElementById('orders-screen').addEventListener('click',e=>{
- const target=e.target.closest('.az-preview [data-toggle],.az-preview [data-edit]');if(!target)return;
- const branch=target.closest('.az-project');if(!branch)return;
- const title=branch.querySelector('[data-orders-open]');if(!title)return;
- const orderId=title.dataset.ordersOpen;
- e.preventDefault();e.stopPropagation();
- if(target.dataset.toggle){
-   const k=target.dataset.toggle;
-   const initial=otDefaultBranches;
-   const open=orderCategoryExpansion[orderId]||initial;
-   orderCategoryExpansion[orderId]=open.includes(k)?open.filter(x=>x!==k):[...open,k];rememberTreeUI();
-   const y=window.scrollY;renderOrders();window.scrollTo(0,y);
+};window.otRenderOrders=renderOrders;window.otRenderFinance=()=>{state.tx=database.journal.filter(t=>String(t.orderId)===String(activeOrder)&&window.otTxInPeriod(t));render();};renderOrders();render();$('az-app').classList.remove('az-on');document.getElementById('orders-screen').hidden=false;
+const otTreeHost=$('orders-tree');
+function otRerenderBranch(control,selector,opening){
+ const oldTop=control.getBoundingClientRect().top;
+ rememberTreeUI();renderOrders();
+ const next=otTreeHost.querySelector(selector);
+ if(!next)return;
+ next.focus({preventScroll:true});
+ const top=opening?Math.min(oldTop,Math.max(16,innerHeight-310)):oldTop;
+ window.scrollBy(0,next.getBoundingClientRect().top-top);
+}
+otTreeHost.addEventListener('toggle',event=>{
+ const area=event.target.closest('[data-branch-key]');
+ if(!area||!event.target.matches('[data-ledger-fold]'))return;
+ const key=area.dataset.branchKey;
+ if(!otBranchUI.folds[key])otBranchUI.folds[key]={};
+ const node=event.target;
+ if(otBranchUI.folds[key][node.dataset.ledgerFold]===node.open)return;
+ otBranchUI.folds[key][node.dataset.ledgerFold]=node.open;
+ rememberTreeUI();
+},true);
+otTreeHost.addEventListener('click',e=>{
+ const hit=e.target.closest('button'),head=e.target.closest('[data-order-head]');
+ const b=hit||head?.querySelector('[data-orders-tree]');
+ if(!b||!otTreeHost.contains(b))return;
+ const data=b.dataset;
+ if(data.ordersOpen)return openOrderCard(data.ordersOpen);
+ if(data.ordersFinance)return loadOrder(data.ordersFinance,'tree','finance');
+ if(data.ordersViewReset!==undefined){
+  const view=$('ot-orders-view');view.value='projects';view.dispatchEvent(new Event('change',{bubbles:true}));return;
  }
- else if(target.dataset.edit){loadOrder(orderId, 'tree');otOpenOrderJournalEntry(target.dataset.edit);}
+ if(data.ledgerEntry!==undefined){
+  const rows=database.journal.filter(t=>String(t.id)===data.ledgerEntry&&String(t.orderId)===data.owner&&otTxInPeriod(t));
+  if(rows.length!==1)return;
+  // Open the existing journal in read mode and focus the exact entry.
+  loadOrder(data.owner,'tree','finance');
+  if(otNavigation.active('finance')&&String(activeOrder)===data.owner){
+   state.mode='list';render();otFocusJournalEntry(data.ledgerEntry);
+  }
+  return;
+ }
+ if(data.treeUnit!==undefined){
+  if(!knownOrderRoute({id:data.owner}))return;
+  const sketch={filter:data.owner,selection:{projectId:data.owner,instance:data.treeUnit}};
+  otNavigation.open('card',{id:data.owner,sketch,...(data.treeProgress!==undefined?{consoleView:'progress'}:{})});
+  if(otSiteEnabled)requestAnimationFrame(()=>{
+   if(otNavigation.active('card')&&String(currentOrder()?.id)===data.owner)
+    $('ot-site-host').shadowRoot?.querySelector('.sketch-heading-copy')?.scrollIntoView({block:'center'});
+  });
+  return;
+ }
+ if(data.treeFilter){
+  const pane=b.closest('[data-branch-key]');
+  if(pane){
+   const key=pane.dataset.branchKey;
+   if(!otBranchUI.folds[key])otBranchUI.folds[key]={};
+   window.OtOrderSite.captureLedger(pane,otBranchUI.folds[key]);
+  }
+  otBranchUI.filters[data.branch]=data.treeFilter;
+  return otRerenderBranch(b,'[data-branch="'+CSS.escape(data.branch)+'"][data-tree-filter="'+data.treeFilter+'"]',false);
+ }
+ if(data.unitTree!==undefined){
+  const show=b.getAttribute('aria-expanded')!=='true';
+  if(show)otBranchUI.units[data.owner]=data.unitTree;else delete otBranchUI.units[data.owner];
+  return otRerenderBranch(b,'[data-owner="'+CSS.escape(data.owner)+'"][data-unit-tree="'+CSS.escape(data.unitTree)+'"]',show);
+ }
+ const attr=['data-orders-tree','data-orders-kids','data-orders-units'].find(a=>b.hasAttribute(a));
+ if(!attr)return;
+ const key=b.getAttribute(attr),open=b.getAttribute('aria-expanded')!=='true';
+ const side=open?(attr==='data-orders-tree'?'tx':'kids'):'';
+ if(otTreeSearch.query)otTreeSearch.branches.set(key,side);
+ else{
+  orderExpansion[key]=side==='kids';
+  orderFinanceExpansion[key]=side==='tx';
+ }
+ otRerenderBranch(b,'['+attr+'="'+CSS.escape(key)+'"]',open);
 });
 function otCommitEntries(entries) {
  const next = {...database, journal:[...database.journal, ...entries]};

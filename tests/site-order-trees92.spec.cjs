@@ -1,0 +1,74 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const reference=require('./fixtures/site-card-55.json');
+const key='otkos31_orders_alzex_one_journal_v1';
+const read=p=>p.evaluate(k=>[window.otDatabaseSnapshot(),localStorage.getItem(k)],key);
+function fixture(){
+ const db=structuredClone(reference),unit=db.orders[0];
+ unit.parent='floor';
+ const order=(id,parent,name)=>({id,parent,name,status:'В работе',date:unit.date});
+ db.orders.unshift(order('root',null,'Корпус'),order('floor','root','Этаж 3'),order('other',null,'Другой корпус'));
+ db.journal[1].orderId='root';
+ db.journal.push({...db.journal[1],id:'other-pay',orderId:'other',amount:1400});
+ return db;
+}
+for(const [width,site] of [[320,false],[390,true],[430,false]]){
+ test('R8.1 · trees, search, journal, exact opening, reload '+width,async({page})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.setViewportSize({width,height:810});
+  await page.addInitScript(({key,db,site})=>{
+   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(db));
+   if(site)localStorage.setItem('ot_shell_layout_v1','site');
+   else localStorage.removeItem('ot_shell_layout_v1');
+  },{key,db:fixture(),site});
+  await page.goto('http://127.0.0.1:8080/');
+  const tree=page.locator('#orders-tree'),on=s=>tree.locator(s);
+  const title=on('[data-orders-open="training-1024"]'),root=on('[data-orders-kids=root]');
+  const unit='[data-orders-units="training-1024"]',right='[data-orders-tree="training-1024"]';
+  await expect(root).toBeVisible();
+  const before=await read(page);
+  if(await root.getAttribute('aria-expanded')==='true')await root.click();
+  const search=page.locator('#ot-orders-query');
+  await search.fill('Северный');
+  await expect(title).toBeVisible();
+  await search.fill('');
+  await expect(title).toHaveCount(0);
+  await root.click();
+  const floor=on('[data-orders-kids=floor]');
+  if(await floor.getAttribute('aria-expanded')!=='true')await floor.click();
+  await on(unit).click();
+  await expect(on('.ot-tree-unit')).toHaveCount(8);
+  await on('[data-orders-tree=other]').click();
+  await on(right).click();
+  await expect(on('.ot-tree-unit')).toHaveCount(0);
+  await expect(on('[data-ledger-entry]')).toHaveCount(2);
+  await expect(on('[data-ledger-entry="seed-cash"]')).toHaveCount(0);
+  const area=on('[data-preview-order="training-1024"]');
+  await area.locator('.tree-section > summary').click();
+  await expect(area.locator('[data-ledger-entry="training-sum"]')).toBeVisible();
+  await area.locator('[data-tree-filter=posted]').click();
+  await expect(area.locator('[data-ledger-entry]')).toHaveCount(0);
+  await area.locator('[data-tree-filter=all]').click();
+  await expect(area.locator('[data-ledger-entry="training-sum"]')).toBeVisible();
+  await on('[data-orders-tree=root]').click();
+  await expect(title).toHaveCount(0);
+  await expect(on('[data-ledger-entry="seed-cash"]')).toHaveCount(1);
+  await expect(on('[data-ledger-entry="other-pay"]')).toHaveCount(1);
+  await root.click();await on(unit).click();
+  await on('[data-unit-tree=sill3]').click();
+  await expect(on('.ot-window-work')).not.toContainText('₽');
+  await page.reload();
+  await expect(on('.ot-window-work')).toContainText('Монтаж белых откосов');
+  expect(await tree.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await on('.ot-tree-unit [data-tree-unit=sill3]').click();
+  await expect(page.locator('#ot-site-host .sketch-heading-copy')).toContainText('Окно № 3');
+  await page.goBack();
+  await expect(on('.ot-window-work')).toBeVisible();
+  await on('[data-orders-finance="training-1024"]').click();
+  await expect(page.locator('#az-app.az-on')).toBeVisible();
+  await page.locator('#az-back').click();
+  await expect(title).toBeVisible();
+  expect(await read(page)).toEqual(before);
+  expect(errors).toEqual([]);
+ });
+}

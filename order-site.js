@@ -219,6 +219,18 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
 .stepper .fact-save{color:#23735a}
 .material-details summary{cursor:pointer}
 .tree-root{padding:0 13px 12px}
+.tree-section>summary{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:48px;list-style:none;padding:6px 0;overflow-wrap:anywhere}
+.tree-section>summary::-webkit-details-marker{display:none}
+.tree-section>summary svg,.tree-group:not([open])>summary svg{transform:rotate(-90deg)}
+.tree-section[open]>summary svg{transform:none}
+.tree-section>summary span{margin-left:auto;color:var(--muted)}
+.tree-section>.tree-body{padding:0 0 0 8px}
+.tree-section .tree-body .tree-body{padding:3px 0}
+.tree-section .transaction>span:first-child{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.tree-section .transaction>span:first-child small{display:block;color:var(--muted)}
+.tree-section summary{min-height:48px}
+.tree-section .tree-group>summary{flex-wrap:wrap}
+.tree-section .tree-group>summary>span{max-width:100%;overflow-wrap:anywhere}
 .tree-group{background:#fff;border:1px solid var(--line);border-radius:8px;margin:0 0 7px}
 .tree-group:last-child{margin-bottom:0}
 .tree-group summary{display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;padding:8px 9px;background:#f5f8fd;border-radius:8px}
@@ -799,29 +811,47 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
   const loose=looseSills.filter(e=>!linked.has(e));
   return windows.concat(loose.map((e,i)=>({...e,label:'Подоконник '+String(i+1).padStart(2,'0'),code:'П'+(i+1),title:e.row.label,finish:e.row.material})));
  }
-  function siteTransactions(d,filter='all'){
-  const groupTree=d.finance.groups.map(group=>{
+ // One hierarchy for the list preview and the Finance tab. A section is
+ // deliberately counted, never summed across different accounting meanings.
+ function siteTransactions(d,filter='all',folds={},preview=false){
+  const sections=new Map();
+  function branch(key,label,summary,body,major=false){
+   const open=folds[key]??(!preview||!major);
+   return '<details class="'+(major?'tree-section':'tree-group')+'" data-ledger-fold="'+esc(key)+'"'+(open?' open':'')+'><summary>'+
+    (preview?'':icon('ChevronDown',16))+'<strong>'+esc(label)+'</strong><span>'+summary+'</span></summary><div class="tree-body">'+body+'</div></details>';
+  }
+  for(const group of d.finance.groups){
    const rows=group.rows.filter(t=>filter==='all'||(filter==='posted')===t.settled);
-   if(!rows.length)return '';
+   if(!rows.length)continue;
+   const section=group.section||'Прочее';
+   if(!sections.has(section))sections.set(section,{count:0,body:''});
+   const part=sections.get(section);
+   part.count+=rows.length;
    const totals=[true,false].map(done=>{
-    const part=rows.filter(t=>t.settled===done);
-    if(!part.length)return '';
-    const cents=part.reduce((n,t)=>n+t.cents,0);
+    const same=rows.filter(t=>t.settled===done);
+    if(!same.length)return '';
+    const cents=same.reduce((n,t)=>n+t.cents,0);
     return (done?'Исполнено · ':'Ожидается · ')+(Number.isSafeInteger(cents)?rub(cents/100):'—');
    }).filter(Boolean).join('<br>');
    const html=rows.map(t=>{
-    const edit=t.edit&&d.finance.canPost?button('native-entry',icon('Pencil',16),'icon-btn',
+    const edit=!preview&&t.edit&&d.finance.canPost?button('native-entry',icon('Pencil',16),'icon-btn',
      'aria-label="Редактировать '+esc(t.label||group.title)+'" data-key="'+esc(t.key)+'"'):'';
-    return '<div class="transaction"><div><strong>'+esc(t.label||group.title)+'</strong><small>'+esc(t.detail)+'</small></div>'+
+    const tag=preview?'span':'div';
+    const contents='<'+tag+'><strong>'+esc(t.label||group.title)+'</strong><small>'+esc(t.detail)+'</small></'+tag+'>'+
      '<span class="value-pill '+(t.settled?'green':'amber')+'">'+(t.settled?'Исполнено':'Не исполнено')+'</span>'+
-     '<strong>'+rub(t.cents/100)+'</strong>'+edit+'</div>';
+     '<strong>'+rub(t.cents/100)+'</strong>';
+    return preview?'<button type="button" class="transaction" data-ledger-entry="'+esc(t.key)+'" data-owner="'+esc(t.owner)+'">'+contents+'</button>':
+     '<div class="transaction">'+contents+edit+'</div>';
    }).join('');
-   return '<details class="tree-group" open><summary>'+icon('ChevronDown',16)+'<strong>'+esc(group.title)+'</strong><span>'+
-    totals+'</span></summary><div class="tree-body">'+html+'</div></details>';
-  }).join('');
-  return groupTree||'<div class="empty">Нет транзакций по выбранному фильтру.</div>';
+   part.body+=branch(JSON.stringify([section,group.title]),group.title,totals,html);
+  }
+  return [...sections].map(([label,p])=>branch(JSON.stringify([label]),label,p.count,p.body,true)).join('')||
+    '<div class="empty">Нет транзакций по выбранному фильтру.</div>';
  }
- function siteFinance(d){
+ function captureLedger(tree,folds){
+  for(const node of tree.querySelectorAll('[data-ledger-fold]'))folds[node.dataset.ledgerFold]=node.open;
+ }
+ function siteFinance(d,folds={},mode="all"){
   const money=(label,n)=>'<div><small>'+label+'</small><strong>'+rub(n)+'</strong></div>';
   const fields='<div class="project-fields money-fields">'+money('Поступило от заказчика',d.finance.gross)+
    money('Возврат заказчику',d.finance.refunds)+money('К получению',d.receivable)+
@@ -833,7 +863,7 @@ select{appearance:none;min-height:36px;border:1px solid #dce5f1;border-radius:7p
    '<option value="posted">Исполнено</option><option value="pending">Не исполнено</option></select>';
   const issues=d.finance.review?'<p class="danger">Требуется сверка выплат бригадам.</p>':'';
   return '<div class="section-stack">'+panel('Оплаты по заказу',d.group?'Движение денег и долг по проекту, монтаж по подпроекту':'',add,fields+issues)+
-    panel('Дерево транзакций','',filter,'<div class="tree-root" data-site-tree>'+siteTransactions(d)+'</div>')+
+    panel('Дерево транзакций','',filter,'<div class="tree-root" data-site-tree>'+siteTransactions(d,mode,folds)+'</div>')+
     '<div class="row-actions">'+button('native-finance','Платежи и аналитика')+button('native-ledger','Журнал транзакций')+'</div></div>';
  }
 
@@ -1175,6 +1205,11 @@ function siteDocs(d){
 .sketch-norms>div{padding-top:6px}
 `;
   const shell=document.createElement('div');shell.className='shell r30-order';shadow.append(shell);
+  let ledgerMode='all',ledgerFolds={};
+  function keepLedger(){
+   const tree=find('[data-site-tree]');
+   if(tree)captureLedger(tree,ledgerFolds);
+  }
   function scopeSelection(){
    const entry=entries[picked];
    return entry?{key:openingKey(entry),projectId:String(entry.projectId??entry.owner),instance:instance??null}:null;
@@ -1312,6 +1347,7 @@ function siteDocs(d){
    const same=data?.id===next.id&&!next.fresh;
    const previous=same?{filter:project,selection:scopeSelection()}:null;
    shell.classList.remove('menu-open');
+   if(same)keepLedger();else{ledgerMode='all';ledgerFolds={};}
    if(!same){expanded.clear();expandedWindows=false;allInstances=false;clearMarks();}
    shown='';data=next;entries=catalogue(data);identityIndex=indexSketchOpenings(entries);
    const nextScope=resolveSketchScope(entries,data.gallery.projects??[],previous,identityIndex);
@@ -1367,13 +1403,15 @@ function siteDocs(d){
    find('.site-overview').hidden=current!=='overview';
    placeSketch();if(before!==current)paintSketch();
    const page=find('.site-page'),back=find('.site-editor-back');
-   const pages={calculator:data.siteCost&&siteCost,quote:data.siteQuote&&siteQuote,finance:data.finance&&siteFinance,
+   const pages={calculator:data.siteCost&&siteCost,quote:data.siteQuote&&siteQuote,finance:data.finance&&(()=>siteFinance(data,ledgerFolds,ledgerMode)),
     docs:data.siteAssets&&siteDocs,materials:data.siteAssets&&siteMaterials};
    const tab=key=>tabs.find(([name])=>name===key)?.[1];
    const display=wanted&&Object.hasOwn(pages,wanted)&&pages[wanted]&&current===wanted?wanted:'';
    shell.classList.toggle('r30-active',display==='calculator');
    if(shown!==display){
+    if(shown==='finance')keepLedger();
     page.innerHTML=display?pages[display](data):'';
+    if(display==='finance')find('[data-site-filter]').value=ledgerMode;
     for(const node of page.querySelectorAll('[data-r30-toggle]'))disclose(node,expanded.has(node.dataset.r30Toggle));
     page.setAttribute('aria-label',tab(display)||'');
     shown=display;
@@ -1406,7 +1444,10 @@ function siteDocs(d){
   shadow.addEventListener('change',e=>{
    const node=e.target;
    if(node.matches('[data-sketch-project]')){project=node.value;instance=null;expandedWindows=false;allInstances=false;clearMarks();paintSketch();rememberSketch();find('[data-sketch-project]')?.focus({preventScroll:true});return;}
-   if(node.matches('[data-site-filter]'))find('[data-site-tree]').innerHTML=siteTransactions(data,node.value);
+   if(node.matches('[data-site-filter]')){
+    keepLedger();ledgerMode=node.value;
+    find('[data-site-tree]').innerHTML=siteTransactions(data,ledgerMode,ledgerFolds);
+   }
    if(node.matches('select[data-site-quote-mode]')){
     try{if(callbacks.allowed('native-quote'))callbacks.go('native-quote',node);}
     finally{if(node.isConnected)node.value=data.siteQuote.mode;}
@@ -1631,5 +1672,5 @@ function siteDocs(d){
   }
   return {sync,close:()=>menu(false)};
  }
- root.OtOrderSite={mount,count,f,rub,catalogue,resolveSketchScope,indexSketchOpenings,exactSketchOpening,indexSketchKit,reconcileSketchMarks,sketchHeading,sketchState,sketchGroups,drawing,orders:siteOrders,module:siteModule,mountThemePicker};
+ root.OtOrderSite={siteTransactions,captureLedger,mount,count,f,rub,catalogue,resolveSketchScope,indexSketchOpenings,exactSketchOpening,indexSketchKit,reconcileSketchMarks,sketchHeading,sketchState,sketchGroups,drawing,orders:siteOrders,module:siteModule,mountThemePicker};
 })(window);
