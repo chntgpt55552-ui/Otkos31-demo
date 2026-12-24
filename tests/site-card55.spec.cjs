@@ -25,7 +25,7 @@ for(const width of [320,360,400,430]){
   await expect(card.locator('.metric>small')).toHaveText(['33,26 п.м по замерам','1 695,46 ₽ / п.м','24 281 ₽ прибыли','18 000 ₽ получено']);
   await expect(card.locator('.sketch-top strong')).toHaveText('Проём 01 · Гостиная');
   await expect(card.locator('.blueprint svg')).toHaveAttribute('aria-label',/1480.*1420/);
-  await expect(card.locator('.blueprint')).toContainText('Подоконник · 300 мм');
+  await expect(card.locator('.blueprint svg text').filter({hasText:'Подоконник ·'})).toHaveText(/^Подоконник · 1\s?480 × 300 мм$/);
   await expect(card.locator('.opening-tabs button')).toHaveCount(4);
   const boxes=await card.locator('.metric').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
   expect(boxes[0].y).toBe(boxes[1].y);expect(boxes[0].x).toBe(boxes[2].x);

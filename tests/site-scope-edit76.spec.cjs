@@ -28,7 +28,9 @@ async function select(card){
  await card.getByRole('button',{name:'Все окна типа',exact:true}).click();
  await card.locator('.sketch-instance').nth(1).click();
  await expect(card.locator('.sketch-physical')).toContainText('Окно № 4');
- await expect(card.locator('.sketch-top strong')).toContainText('Тип Б');
+ await expect(card.locator('.sketch-top strong')).toHaveText('Окно № 4');
+ await expect(card.locator('.sketch-heading-copy small')).toContainText('Тип Б');
+ await expect(card.locator('.sketch-heading-copy small')).toContainText('Учебный подпроект');
 }
 for(const width of [320,390]){
  test('XPS-000003 · child calculator retains exact type and window '+width,async({page})=>{
@@ -37,7 +39,9 @@ for(const width of [320,390]){
   await card.getByRole('button',{name:'Расчёт подпроекта →',exact:true}).click();
   await expect(card).toHaveAttribute('data-card-order',childId);
   await expect(card.locator('.tabs .current')).toHaveText('Расчёт');
-  await expect(card.locator('.sketch-top strong')).toContainText('Тип Б');
+  await expect(card.locator('.sketch-top strong')).toHaveText('Окно № 4');
+  await expect(card.locator('.sketch-heading-copy small')).toContainText('Тип Б');
+  await expect(card.locator('.sketch-heading-copy small')).toContainText('Учебный подпроект');
   await expect(card.locator('.sketch-physical')).toContainText('Окно № 4');
   await expect(card.locator('.sketch-calculation')).toContainText('1 шт. · 4,1 п.м. откосов');
   expect(await read(page)).toEqual(before);
@@ -50,7 +54,9 @@ for(const width of [320,390]){
   await expect(edit).toBeVisible();
   await edit.click();
   await expect(card).toHaveAttribute('data-card-order',childId);
-  await expect(card.locator('.sketch-top strong')).toContainText('Тип Б');
+  await expect(card.locator('.sketch-top strong')).toHaveText('Окно № 4');
+  await expect(card.locator('.sketch-heading-copy small')).toContainText('Тип Б');
+  await expect(card.locator('.sketch-heading-copy small')).toContainText('Учебный подпроект');
   await expect(card.locator('.sketch-physical')).toContainText('Окно № 4');
   const sheet=card.locator('#oc-sheet');
   await expect(sheet.locator('[data-r06-section=materials]')).toHaveAttribute('aria-expanded','true');

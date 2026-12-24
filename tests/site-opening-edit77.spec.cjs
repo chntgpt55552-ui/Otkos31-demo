@@ -33,7 +33,7 @@ for(const width of [320,390])test('individual sketch and editor preserve exact p
  await win(card,2).click();
  await expect(card.locator('.sketch-caption')).toContainText('Danke');
  await expect(card.locator('.sketch-caption')).toContainText('1 шт.');
- await expect(card.locator('.blueprint')).toContainText('Подоконник · 300 мм');
+ await expect(card.locator('.blueprint svg text').filter({hasText:'Подоконник ·'})).toHaveText(/^Подоконник · 2\s?600 × 300 мм$/);
  await expect(card.getByRole('button',{name:'Редактировать замер',exact:true})).toHaveCount(0);
  await card.getByRole('button',{name:'Открыть окно № 2',exact:true}).click();
  const d=board(page);

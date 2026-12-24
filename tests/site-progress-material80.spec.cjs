@@ -255,7 +255,7 @@ test('reload restores the measurement type but never pending multi-window marks'
  await expect(card.getByRole('status').filter({hasText:'Выбрано: 1'})).toBeVisible();
  await page.reload();await expect(card).toBeVisible();
  await expect(card.locator('.sketch-physical')).toHaveCount(0);
- await expect(card.locator('.sketch-bulk [role="status"]')).toHaveCount(0);
+ await expect(card.locator('.sketch-stage-action > [role="status"]')).toHaveCount(0);
  await expect(card.getByRole('tab',{name:'Ход работ',exact:true})).toHaveAttribute('aria-selected','true');
  await card.getByRole('button',{name:'Все окна проекта',exact:true}).click();
  await expect(win(card,1)).toHaveAttribute('aria-pressed','false');
@@ -308,7 +308,7 @@ test('ambiguous live sketch projection cannot produce individual or bulk selecti
  await expect(card.getByRole('button',{name:'Фактические материалы по этапам',exact:true})).toHaveCount(0);
  await card.getByRole('button',{name:'Выбрать несколько',exact:true}).click();
  await card.getByRole('button',{name:'Все оставшиеся',exact:true}).click();
- await expect(card.locator('.sketch-bulk [role="status"]')).toContainText('Выбрано: 1');
+ await expect(card.locator('.sketch-stage-action > [role="status"]')).toHaveText('Выбрано: 1 · Учебный объект · один вид работы');
  await expect(win(card,1)).toBeDisabled();
  await expect(win(card,3)).toHaveAttribute('aria-pressed','true');
  // A colliding ID belonging to the other owner is still independent.
@@ -326,7 +326,7 @@ test('pending bulk marks follow the displayed owner and never return after leavi
  await card.getByRole('button',{name:'Все окна проекта',exact:true}).click();
  const rootWindow=card.getByRole('button',{name:/Учебный объект · Окно 3 ·/});
  const childWindow=card.getByRole('button',{name:/Учебный подпроект · Окно 3 ·/});
- const status=card.locator('.sketch-bulk [role="status"]');
+ const status=card.locator('.sketch-stage-action > [role="status"]');
  await card.getByRole('button',{name:'Выбрать несколько',exact:true}).click();
  await rootWindow.click();
  await expect(status).toContainText('Выбрано: 1 · Учебный объект');

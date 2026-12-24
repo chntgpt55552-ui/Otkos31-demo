@@ -168,12 +168,16 @@ test('DEV-006 · selected drawing follows the source opening on redraw, not the 
   [entries[0],entries[1]]=[entries[1],entries[0]];
   view.render({...model,fresh:false,gallery:{...model.gallery,entries}});
   view.sync('overview','',false);
+  const tab=host.shadowRoot.querySelector('.opening-tabs .active');
   return {title:host.shadowRoot.querySelector('.sketch-top strong').textContent,
-   tab:host.shadowRoot.querySelector('.opening-tabs .active').textContent,
+   tab:tab.textContent,label:tab.getAttribute('aria-label'),pressed:tab.getAttribute('aria-pressed'),index:tab.dataset.index,
    dimensions:host.shadowRoot.querySelector('.blueprint svg').getAttribute('aria-label')};
  });
  expect(picked.title).toContain('Спальня');
- expect(picked.tab).toContain('Проём 01');
+ expect(picked.label).toBe('Проём 01');
+ expect(picked.tab).toBe('Т2 · 2 шт.');
+ expect(picked.pressed).toBe('true');
+ expect(picked.index).toBe('0');
  expect(picked.dimensions).toMatch(/1260.*1420/);
  expect(await read(page)).toEqual(before);
 });

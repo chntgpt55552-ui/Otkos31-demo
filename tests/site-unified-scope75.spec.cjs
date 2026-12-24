@@ -61,7 +61,8 @@ test('XPS-000006 · 30 from 100 physical IDs, cancelled preview, one confirmed s
  const chosen=Array.from({length:30},(_,i)=>i*3+2);
  for(const n of chosen)await win(card,n).click();
  await expect(card.locator('.sketch-instance[aria-pressed=true]')).toHaveCount(30);
- await expect(card.locator('.sketch-bulk')).toContainText('Выбрано: 30');
+ await expect(card.locator('.sketch-stage-action > [role="status"]')).toHaveText('Выбрано: 30 · Объект · один вид работы');
+ expect(await card.locator('.sketch-instance[aria-pressed=true]').evaluateAll(nodes=>nodes.map(el=>el.dataset.instance))).toEqual(chosen.map(n=>'phys-'+n));
  await card.getByRole('button',{name:'Отметить выбранные окна',exact:true}).click();
  let d=form(page);await expect(d).toBeVisible();
  await expect(d.getByLabel('Объём работ за этап')).toHaveValue('165');
@@ -85,7 +86,8 @@ test('XPS-000006 · 30 from 100 physical IDs, cancelled preview, one confirmed s
  await expect(d).toHaveCount(0);
  await expect(card.locator('.sketch-instance.done')).toHaveCount(30);
  await expect(card.locator('.sketch-instance.open')).toHaveCount(70);
- await expect(card.locator('.sketch-bulk')).toContainText('Выбрано: 0');
+ await expect(card.locator('.sketch-stage-action > [role="status"]')).toHaveText('Выбрано: 0 · Объект · один вид работы');
+ await expect(card.locator('.sketch-instance[aria-pressed=true]')).toHaveCount(0);
  await expect(win(card,2)).toBeDisabled();
  const after=await read(page);
  expect(after.orders).toEqual(before.orders);
