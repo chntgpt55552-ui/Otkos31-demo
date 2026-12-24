@@ -610,7 +610,7 @@ function open(ctx,initial){
     d.close();ctx.importCalculation(raw);return;
    }
    let batch;
-   try{batch=shared.previewMeasurements(raw);}catch(e){
+   try{batch=shared.previewMeasurements(route.text);}catch(e){
     if(e instanceof SyntaxError)throw Error('Не удалось прочитать JSON. Проверьте формат замеров.');
     throw e;
    }

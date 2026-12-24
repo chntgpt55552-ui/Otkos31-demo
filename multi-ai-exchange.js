@@ -12,6 +12,19 @@ function classifyImport(raw){
  if(!text.startsWith('{')&&!text.startsWith('['))return {kind:'measurements',text};
  let value;try{value=JSON.parse(text);}catch{throw Error('Ошибка JSON. Проверьте содержимое файла или вставленный текст.');}
  if(value?.format===FORMAT||value?.['формат']==='otkos31.private.review-snapshot'||(value?.version!==undefined&&Object.hasOwn(value,'data')))return {kind:'calculation',text,value};
+ // The simple measurement route cannot represent extra order/geometry fields.
+ // Reject them instead of allowing the original dimension parser to discard them.
+ if(value?.schemaVersion===1&&value.units==='mm'&&Array.isArray(value.windows)){
+  const extra=Object.keys(value).filter(k=>!['schemaVersion','units','windows'].includes(k));
+  if(extra.length)throw Error('Неподдерживаемые поля замеров: '+extra.join(', ')+'. Используйте полный расчёт или конструктор.');
+  for(const row of value.windows){
+   if(!plain(row))throw Error('Некорректная строка замеров');
+   const specific=['leftDepth','rightDepth','topDepth'].some(k=>Object.hasOwn(row,k));
+   const allowed=['height','width','count',...(specific?['leftDepth','rightDepth','topDepth']:['depth'])];
+   const fields=Object.keys(row).filter(k=>!allowed.includes(k));
+   if(fields.length)throw Error('Неподдерживаемые поля замера: '+fields.join(', ')+'. Используйте полный расчёт или конструктор.');
+  }
+ }
  return {kind:'measurements',text,value};
 }
 function inspect(input,preview){

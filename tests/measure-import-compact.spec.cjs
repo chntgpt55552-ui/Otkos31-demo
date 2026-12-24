@@ -132,3 +132,30 @@ test('global import recognizes measurements and creates no duplicate named draft
  await expect(dialog).toHaveCount(0);const after=await snapshot(page);expect(after.orders).toHaveLength(before.orders.length+1);expect(after.journal).toEqual(before.journal);
  expect(after.orders.find(o=>o.name==='Учебный глобальный импорт').windowTypes[0].count).toBe(2);
 });
+
+test('measurement replay across both import routes after reload is rejected with journal and IDs intact',async({page})=>{
+ const {dialog,raw,check,apply}=await start(page,390);
+ await raw.fill('1400×1200×250×2');await check.click();await apply.click();await expect(dialog).toHaveCount(0);
+ const saved=await snapshot(page);expect(saved.orders[0].windowTypes[0].count).toBe(2);
+ await page.reload();
+ await page.locator('#ot-module-nav [data-module=orders]').click();
+ await page.locator('details.ot-create-menu').evaluate(el=>{el.open=true;});
+ await page.getByRole('button',{name:'Импорт заказов из чата',exact:true}).click();
+ const global=page.getByRole('dialog',{name:'Импорт заказов из чата'});
+ await global.getByLabel('JSON расчёта заказа').fill(JSON.stringify({schemaVersion:1,units:'mm',windows:[{height:1400,width:1200,leftDepth:250,rightDepth:250,topDepth:250,count:2}]}));
+ await global.getByRole('button',{name:'Проверить расчёт'}).click();await global.getByLabel('Назначение импорта').selectOption('sample');
+ await global.getByRole('button',{name:'Добавить проверенные заказы'}).click();
+ await expect(global.getByRole('status')).toContainText('уже импортированы');expect(await snapshot(page)).toEqual(saved);
+});
+
+test('full import exposes both differing commercial totals before any write',async({page})=>{
+ await page.setViewportSize({width:390,height:720});await page.goto('http://127.0.0.1:8080/');
+ await page.locator('details.ot-create-menu').evaluate(el=>{el.open=true;});
+ await page.getByRole('button',{name:'Импорт заказов из чата',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Импорт заказов из чата'});
+ const packet={version:1,data:[{name:'Учебный расчёт',w:[[1200,1000,200,2]],cost:[['Панель','шт.',1,500]],simple:[['Откосы','шт.',1,14000]],extended:[['Монтаж','шт.',1,15000]],mode:'Простое',fee:0,vat:0,paid:0,format:2000}],cat:[]};
+ const before=await snapshot(page);await dialog.getByLabel('JSON расчёта заказа').fill(JSON.stringify(packet));await dialog.getByRole('button',{name:'Проверить расчёт'}).click();
+ await expect(dialog).toContainText('Простое КП');await expect(dialog).toContainText('Расширенное КП');await expect(dialog).toContainText('Итоги КП не совпадают');expect(await snapshot(page)).toEqual(before);
+ await expect(dialog.getByRole('button',{name:'Добавить проверенные заказы',includeHidden:true})).toBeDisabled();expect(await snapshot(page)).toEqual(before);
+ packet.data[0].extended[0][3]=14000;await dialog.getByLabel('JSON расчёта заказа').fill(JSON.stringify(packet));await dialog.getByRole('button',{name:'Проверить расчёт'}).click();await expect(dialog.getByRole('button',{name:'Добавить проверенные заказы'})).toBeEnabled();expect(await snapshot(page)).toEqual(before);
+});
