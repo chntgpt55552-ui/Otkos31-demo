@@ -1013,7 +1013,7 @@ window.otStorage = Object.freeze({
  setItem(key, value) { window.localStorage.setItem(key, value); },
  removeItem(key) { window.localStorage.removeItem(key); }
 });
-window.otVersion = '127-preview31.50.92';
+window.otVersion = '127-preview31.50.94';
 const otNavigation = (() => {
  const controllers = new Map();
  const key = 'otkos31RoutesV1261';
@@ -1627,6 +1627,7 @@ window.otOrderInPeriod=()=>true;window.otTxInPeriod=()=>true;
 <script src="calculation-card.js"></script>
 <script src="order-photos.js"></script>
 <script src="multi-ai-exchange.js"></script>
+<script src="shared-orders.js"></script>
 <script src="full-review-import.js"></script>
 <script src="cost-compare.js"></script>
 <script src="order-finance-breakdown.js"></script>
@@ -11716,6 +11717,16 @@ multiAIExportButton.onclick=()=>{try{
  const download=document.createElement('button');download.textContent='Сохранить JSON';download.onclick=()=>{if(!output.value)throw Error('Сначала подготовьте JSON');const blob=new Blob([output.value],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='otkos31-ai-calculation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};d.append(download);
  const close=document.createElement('button');close.textContent='Закрыть';close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
  }catch(e){alert('Экспорт: '+e.message);}};
+const sharedOrdersButton=document.createElement('button');
+sharedOrdersButton.id='ot-shared-orders';
+sharedOrdersButton.type='button';
+sharedOrdersButton.textContent='Общие заказы';
+sharedOrdersButton.setAttribute('aria-haspopup','dialog');
+sharedOrdersButton.addEventListener('click',()=>{
+ sharedOrdersButton.closest('details').open=false;
+ window.OtSharedOrders.open();
+});
+document.getElementById('ot-create-measure').before(sharedOrdersButton);
 const chatImportButton=$('ot-orders-import');
 chatImportButton.onclick=()=>otOpenChatImport();
 function otOpenChatImport(initialRaw='',preferredId=null){

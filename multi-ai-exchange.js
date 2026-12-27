@@ -40,11 +40,85 @@ function inspect(input,preview){
  return validated;
 }
 function makeImport(payload){keys(payload,['version','data','cat']);if(payload.version!==1||!Array.isArray(payload.data)||!payload.data.length)throw Error('Некорректный черновик');return {format:FORMAT,version:VERSION,intent:'import-draft',payload:JSON.parse(JSON.stringify(payload))};}
+// Reviewed calculation context for the owner, not the anonymized UA-01 task.
+// Labels, prices and paid-work reconciliation keys are intentional. Never
+// stringify arbitrary source objects: a field may contain another object,
+// an array, a getter or a toJSON hook that has no place in this format.
+const calculationSchema=(()=>{
+ const n='number',s='string',b='boolean';
+ const xy={x:n,y:n},segment={length:n,depth:n};
+ const edge={...segment,rise:n,enabled:b,pieces:[segment]};
+ const cut={length:n,depth:n,allowance:n,useProfile:b};
+ const windowRow={
+  name:s,count:n,mode:s,geometry:s,width:n,height:n,depth:n,drawingWidth:n,drawingHeight:n,
+  measurementKind:s,openingCount:n,cuttingMaterial:s,finish:s,color:s,filmLG:s,copyNos:[n],
+  cutPlanningV1:cut,stockSource:s,sourcePools:[{id:s,length:n,depth:n,newCount:n,existingCount:n}],
+  nodes:[{...xy,...edge}],
+  parts:[{...edge,side:s,geometry:s,direction:s,radius:n,angle:n,from:xy,to:xy,
+   stockSource:s,sourcePool:s,cutPlanningV1:cut}]
+ };
+ const lines=[[s,s,n,n]],commissions=[{name:s,rate:n,amountCents:n}];
+ const groups=[{name:s,unit:s,role:s}],volume={metres:n,openings:n};
+ return {
+  name:s,windowTypes:[windowRow],
+  importedSillsV1:[{label:s,material:s,length:n,depth:n,count:n}],
+  importedPaidWorksV1:[{id:s,name:s,quantity:n,unit:s,amount:n}],
+  importedCostsV1:lines,
+  quoteDraftsV1:{mode:s,simple:lines,extended:lines,vat:n,fee:n,commissionRowsV1:commissions,
+   pricingVolumeV1:{simple:volume,extended:volume},categories:{simple:[s],extended:[s]},
+   customerFormV1:groups,pausedCustomerFormV1:groups},
+  importedTermsV1:{fee:n,vat:n,format:n,extras:n,days:n,commissionRowsV1:commissions,
+   formats:[{length:n,width:n,cost:n,sale:n,discount:n}],
+   norms:{length:n,depth:n,foam:n,glue:n,tape:n,profile:n,allowance:n},
+   prices:{foam:n,glue:n,tape:n,bags:n,profile:n,labor:n,delivery:n}}
+ };
+})();
+function exportValue(value,schema){
+ const fail=()=>{throw Error('Проверьте структуру расчётных полей. Экспорт остановлен без изменений.');};
+ if(value===null)return null;
+ if(typeof schema==='string'){
+  if(typeof value!==schema||(schema==='number'&&!Number.isFinite(value)))fail();
+  return value;
+ }
+ if(Array.isArray(schema)){
+  if(!Array.isArray(value)||(schema.length>1&&value.length!==schema.length))fail();
+  const out=[];
+  for(let i=0;i<value.length;i++){
+   const item=Object.getOwnPropertyDescriptor(value,i);
+   if(!item||!Object.hasOwn(item,'value'))fail();
+   out.push(exportValue(item.value,schema.length===1?schema[0]:schema[i]));
+  }
+  return out;
+ }
+ if(!plain(value))fail();
+ const out={};
+ for(const [key,shape] of Object.entries(schema)){
+  const item=Object.getOwnPropertyDescriptor(value,key);
+  if(!item)continue;
+  if(!Object.hasOwn(item,'value'))fail();
+  if(item.value!==undefined)out[key]=exportValue(item.value,shape);
+ }
+ return out;
+}
 function exportOrder(order){
- if(!plain(order)||typeof order.name!=='string'||!order.name.trim())throw Error('Заказ не выбран');
- // Export only calculation fields, never journal, contacts, identifiers or payment details.
- const fields=['name','windowTypes','importedSillsV1','importedCostsV1','quoteDraftsV1','importedTermsV1','importedPaidWorksV1'];
- const payload={};for(const k of fields)if(Object.hasOwn(order,k)&&order[k]!==undefined)payload[k]=JSON.parse(JSON.stringify(order[k]));
+ if(!plain(order))throw Error('Заказ не выбран');
+ const payload=exportValue(order,calculationSchema);
+ if(!payload.name?.trim())throw Error('Заказ не выбран');
+ // Pool references matter only within a single window. Keep their relation
+ // while removing local identifiers. Paid-work IDs must round-trip exactly.
+ for(const row of payload.windowTypes??[]){
+  const pools=new Map();
+  for(const [i,pool] of (row?.sourcePools??[]).entries()){
+   if(!pool?.id||pools.has(pool.id))throw Error('Проверьте группы складских деталей');
+   const alias='pool-'+(i+1);
+   pools.set(pool.id,alias);pool.id=alias;
+  }
+  for(const part of row?.parts??[]){
+   if(part?.sourcePool==null)continue;
+   if(!pools.has(part.sourcePool))throw Error('Проверьте источник складской детали');
+   part.sourcePool=pools.get(part.sourcePool);
+  }
+ }
  return {format:FORMAT,version:VERSION,intent:'calculation-context',payload};
 }
 

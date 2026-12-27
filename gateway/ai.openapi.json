@@ -1,0 +1,131 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ОТКОС31. Внешний помощник",
+    "version": "1.0.0",
+    "description": "Для подключения используйте доверенный HTTPS-адрес своей установки. Передавайте только обезличенные данные. Клиент может предложить новый заказ и узнать статус подтверждённых заказов этого канала. Решение принимает руководитель в программе или на сайте."
+  },
+  "servers": [{"url": "/api/otkos/v1/ai"}],
+  "security": [{"agentToken": []}],
+  "paths": {
+    "/orders": {
+      "get": {
+        "operationId": "getAgentOrders",
+        "summary": "Проверить статусы подтверждённых заказов внешнего канала",
+        "responses": {
+          "200": {
+            "description": "Каждая запись содержит внешний код, состояние и ревизию. Черновики до подтверждения отсутствуют.",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["orders"],
+              "properties": {"orders": {"type": "array", "items": {"$ref": "#/components/schemas/OrderStatus"}}}
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Denied"},
+          "403": {"$ref": "#/components/responses/Denied"}
+        }
+      }
+    },
+    "/preview": {
+      "post": {
+        "operationId": "proposeAgentOrder",
+        "summary": "Передать новый заказ руководителю для проверки",
+        "description": "Предпросмотр не создаёт заказ, оплату, начисление или списание. Для повтора одной отправки сохраните исходное тело запроса, включая clientId. При конфликте сверьте состояние с руководителем.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/Proposal"},
+              "example": {
+                "kind": "create",
+                "orderId": "DEMO_01",
+                "clientId": "demo-request-0001",
+                "expectedRevision": 0,
+                "payload": {
+                  "name": "Учебный объект",
+                  "scope": "Сверить замеры двух проёмов",
+                  "windows": [{"height": 1470, "width": 1200, "depth": 220, "qty": 2}]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Идентификатор предложения и срок его действия. Требуется решение руководителя.",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "expiresAt"],
+              "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "expiresAt": {"type": "string", "format": "date-time"}
+              }
+            }}}
+          },
+          "400": {"description": "Проверьте поля и размеры предложения."},
+          "401": {"$ref": "#/components/responses/Denied"},
+          "403": {"$ref": "#/components/responses/Denied"},
+          "409": {"description": "Конфликт идентификатора операции или заказа."},
+          "413": {"description": "Превышен размер запроса."}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "agentToken": {"type": "http", "scheme": "bearer", "description": "Ограниченный по сроку секрет интеграции. Передавайте только по HTTPS в заголовке Authorization. Не включайте секрет в промпт, URL или JSON."}
+    },
+    "responses": {
+      "Denied": {"description": "Доступ отсутствует, истёк или ограничен."}
+    },
+    "schemas": {
+      "OrderId": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,96}$", "description": "Постоянный внешний код без имён, телефонов и адресов."},
+      "OrderStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "status", "revision"],
+        "properties": {
+          "ref": {"$ref": "#/components/schemas/OrderId"},
+          "status": {"type": "string", "enum": ["pending", "working", "waiting", "ready", "accepted"]},
+          "revision": {"type": "integer", "minimum": 0}
+        }
+      },
+      "Proposal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "orderId", "clientId", "expectedRevision", "payload"],
+        "properties": {
+          "kind": {"type": "string", "const": "create"},
+          "orderId": {"$ref": "#/components/schemas/OrderId"},
+          "clientId": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{10,100}$", "description": "Уникальный код операции. При повторной передаче той же операции используйте тот же код."},
+          "expectedRevision": {"type": "integer", "const": 0},
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "scope", "windows"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S"},
+              "scope": {"type": "string", "minLength": 1, "maxLength": 1200, "pattern": "\\S"},
+              "windows": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/Window"}}
+            }
+          }
+        }
+      },
+      "Millimetres": {"type": "integer", "minimum": 1, "maximum": 30000},
+      "Window": {
+        "description": "Высота, ширина и глубина в целых миллиметрах без припусков. Количество в штуках.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["height", "width", "depth", "qty"],
+        "properties": {
+          "height": {"$ref": "#/components/schemas/Millimetres"},
+          "width": {"$ref": "#/components/schemas/Millimetres"},
+          "depth": {"$ref": "#/components/schemas/Millimetres"},
+          "qty": {"type": "integer", "minimum": 1, "maximum": 500}
+        }
+      }
+    }
+  }
+}
